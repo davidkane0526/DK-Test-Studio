@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.46","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.47","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -859,7 +859,8 @@
     const channelFields=hardwareFields(logical,port.resource);
     select(channelFields,'rangeV','电压档','Voltage range',[{value:'10',label:'10 V'},{value:'40',label:'40 V'}],true);
     if(/^PMU[1-9]$/.test(mapping))select(channelFields,'channel','卡内通道','Card channel',[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],true);
-    number(channelFields,'loadOhms',tr('负载 (Ω)','Load (Ω)'));
+    const loadLabel=tr('估计负载 (Ω)','Estimated load (Ω)');
+    pmuLoadHelp(number(channelFields,'loadOhms',loadLabel).label,loadLabel);
     if(constant){
      const voltage=number(segmentLine().fields,'conditionV',fixedValue);
      timeHelp(voltage.label,tr('固定偏置','Fixed bias'),tr(
@@ -925,7 +926,7 @@
   function renderSmuPulseTiming(host,page,pulse,put){
    const values=pulse.settings;
    const settings=()=>values.smu;
-   const change=(key,value)=>put('smu',{...settings(),[key]:value});
+   const change=(key,value)=>put('smu',{...settings(),[key]:value},'smu.'+key);
    const field=(target,key,zh,en,logical)=>scalarField(target,tr(zh,en),settings()[key],value=>change(key,value),false,
     {'data-dkts-parameter-path':'smu.'+key,'aria-label':(logical?logical+' ':'')+tr(zh,en)},false,true);
    if(editorSection!=='sweep'){
@@ -939,10 +940,12 @@
    const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
    mountParameterIssue(input);
    pulseSweepNotice(input,pulse);
+   const terminals=[];
    for(const logical of ['D','G','S']){
     const mapped=page.terminals.find(term=>term.logical===logical)?.resource||'None';
     const drain=logical==='D',ground=logical==='S',role=drain?'x':ground?'condition':settings().gateRole;
     if(logical==='G'&&mapped==='None'&&role==='off')continue;
+    terminals.push({logical,limitKey:drain?'drainLimitA':logical==='G'&&role==='condition'?'gateLimitA':null});
     const {band,identity,settings:mode,modeFields,segments}=terminalInputRow(input,logical,mapped);
     band?.setAttribute?.('data-dkts-smu-pulse-terminal',logical);
     const fixed=(target,label,value)=>dcSelect(target,label,value,[value],null,{terminal:logical,disabled:true});
@@ -970,17 +973,21 @@
         change('segments',extras);
        },false,{'data-dkts-parameter-path':'smu.segments.'+(index-1)+'.'+key,'aria-label':logical+' '+(index+1)+' '+label},false,true);
       }
-      if(!index)field(fields,'drainLimitA','限流 (A)','Compliance (A)',logical);
       sweepSegmentActions(line,{removeId:'smu-pulse-segment-remove-'+index,addId:'smu-pulse-segment-add',index,rows:list.length,
        remove:()=>writeSegments(rows().filter((_,i)=>i!==index)),add:()=>{const current=rows();writeSegments([...current,{...current.at(-1)}]);}});
      }
     }else if(role==='condition'){
      const {fields}=segmentLine();
      field(fields,'gateV','设定值 (V)','Value (V)',logical);
-     field(fields,'gateLimitA','限流 (A)','Compliance (A)',logical);
     }
    }
-   const timing=dcLayout(dcPanel(host,tr('SMU 脉冲设置','SMU Pulse Settings'),'dkts-timing-panel'),'dkts-timing-fields');
+   const bottom=dcLayout(host,'dkts-dc-bottom dkts-smu-pulse-options');
+   renderDcLimitTable(bottom,terminals,[['I (A)','limitI']],(line,{logical,limitKey})=>{
+    scalarField(line,false,limitKey?settings()[limitKey]:'',limitKey?value=>change(limitKey,value):null,false,
+     {'data-dkts-dc-field':'limitI','data-dkts-parameter-path':limitKey?'smu.'+limitKey:undefined,
+      'aria-label':logical+' I (A)',placeholder:limitKey?undefined:'—'},!limitKey,true);
+   });
+   const timing=dcLayout(dcPanel(bottom,tr('SMU 脉冲设置','SMU Pulse Settings'),'dkts-timing-panel',{sizing:'fill'}),'dkts-timing-fields');
    const on=field(timing,'onMs','导通时间 (ms)','On time (ms)');
    timeHelp(on.label,tr('导通时间','On time'),tr(
     '本模式设为 5–20,000 整毫秒。由 4200A 的 SMU 执行，脉冲结束前读取 V/I。',
@@ -994,10 +1001,10 @@
    const pulse=p.kind==='pulse',draft=editorPlan.draft;
    const selected=pulse?measurementRuntime.pulseSweepPlan(p,draft.settings):null;
    const values=selected?.settings||draft.settings;
-   const put=(key,value)=>{
+   const put=(key,value,issuePath=key)=>{
     values[key]=value;
     draft.settings=values;
-    const valid=updateEditorPlan(key);
+    const valid=updateEditorPlan(issuePath);
     if(valid&&selected?.requiresPmu&&measurementRuntime.pulseSweepPlan(p,values).settings.testMode!==values.testMode)render();
    };
    const panel=(zh,en,target=host)=>{
@@ -1218,6 +1225,11 @@
    bindTimeTip(icon,label,text);
    return icon;
   }
+  function pmuLoadHelp(host,label){
+   timeHelp(host,label,tr(
+    '填写该通道在脉冲平顶的等效负载，计入串联接线和接触电阻。仪器用此值换算输出。阻值变化大时，先用低幅值核对器件实测 V/I，再按工作状态估算。用低阻值补偿高阻状态可能使实际电压偏高。',
+    'Enter this channel’s effective load on the pulse flat top, including series leads and contact resistance. The instrument uses it to scale the output. For a varying load, first verify DUT V/I at a low amplitude and estimate by operating state. A low-load estimate can raise DUT voltage in a high-resistance state.'));
+  }
   function timeWaitHelp(field,label,text,phases,highlight){
    const icon=timeIcon(field.label,'?',tr('时序示意 · ','Timing diagram · ')+label,'dkts-time-help');
    bindTimeTip(icon,label,text,body=>{
@@ -1315,11 +1327,9 @@
     const port=pulsePort(p,{...values,...settings});
     if(!port.match?.[3])channelSelect(input,'channel',tr('卡内通道','Card channel'),[['1','CH1'],['2','CH2']]);
     if(!byBias)channelSelect(input,'rangeV',tr('电压档','Voltage range'),[['10','10 V'],['40','40 V']]);
-    const loadLabel=byBias?tr('估计负载 (Ω)','Estimated load (Ω)'):tr('负载 (Ω)','Load (Ω)');
+    const loadLabel=tr('估计负载 (Ω)','Estimated load (Ω)');
     const load=field(input,loadLabel,settings.loadOhms,v=>{putChannel('loadOhms',v);refresh();},'loadOhms');
-    if(byBias)timeHelp(load.label,loadLabel,tr(
-     '供 PMU 补偿和量程校验。变阻器件须核对实际 V/I 及阻值范围；留空可编排，运行前须确认。',
-     'Used for PMU load compensation and range checks. Review the known resistance range. A blank value allows planning only.'));
+    pmuLoadHelp(load.label,loadLabel);
     const currentLabel=tr('固定电流档','Fixed current range');
     if(byBias)currentRangeControl=dcSelect(input,currentLabel,settings.currentRangeA,
      [{value:'',label:tr('请选择','Select')}],value=>{putChannel('currentRangeA',value);refresh();},{key:'arb-currentRangeA'});
@@ -1357,10 +1367,24 @@
     if(!byBias){
      const sequencePanel=panel('序列组合','Sequence list');
      sequencePanel.classList?.add('dkts-arb-sequence-controls');
-     dcSelect(sequencePanel,tr('序列','Sequence'),String(selected),blocks.map((b,i)=>({
+     const sequenceLabel=tr('编辑序列','Edit sequence');
+     const sequenceOptions=()=>blockList().map((b,i)=>({
       value:String(i),label:(i+1)+' · '+b.loops+' × '+b.segments.length+' '+tr('段','segments')
-     })),v=>{draft.arbBlock=Number(v);draft.arbPage=0;render();},{key:'arb-block'});
-     field(sequencePanel,tr('序列重复次数','Sequence repeats'),arb.loops,v=>change('loops',v),'arb.loops');
+     }));
+     const sequence=dcSelect(sequencePanel,sequenceLabel,String(selected),sequenceOptions(),v=>{
+      draft.arbBlock=Number(v);draft.arbPage=0;render();
+     },{key:'arb-block'});
+     timeHelp(sequence.label,sequenceLabel,tr(
+      '选择要编辑的序列。下方段表和预览显示所选序列的一遍。实机按编号执行全部序列。',
+      'Choose a sequence to edit. The segment table and preview show one pass of the selected sequence. The instrument runs every sequence in order.'));
+     const repeatLabel=tr('序列重复次数','Sequence repeats');
+     const repeats=field(sequencePanel,repeatLabel,arb.loops,v=>{
+      change('loops',v);
+      sequence.setOptions?.(sequenceOptions(),{value:String(selected)});
+     },'arb.loops');
+     timeHelp(repeats.label,repeatLabel,tr(
+      '当前序列的整张段表重复几遍，包括已启用的测量窗口，然后才执行下一个序列。',
+      'Repeat the full segment table, including enabled measurement windows, this many times before moving to the next sequence.'));
      const actions=dcLayout(sequencePanel,'dkts-arb-sequence-actions');
      if(blocks.length<512&&blocks.reduce((n,b)=>n+b.segments.length,0)<=2045)
       units.action.create(actions,{id:'dkts-arb-block-add',label:'＋ '+tr('新增序列','Add sequence'),variant:'secondary',direct:true,onInvoke:()=>{
@@ -1970,19 +1994,24 @@
     }
    }
    const bottom=dcLayout(host,'dkts-dc-bottom');
-   const limits=dcPanel(bottom,t('Limits'),'dkts-dc-limits',{sizing:'fill'});
-   const head=dcLayout(limits,'dkts-dc-limit-row');
-   for(const name of ['Node','I (A)','V (V)'])units.note.create(head,{variant:'meta',text:name});
-   for(const {logical,resource} of terminals){
-    const line=dcLayout(limits,'dkts-dc-limit-row'),row=dc.terminals[logical],ground=resource==='GNDU';
-    units.note.create(line,{variant:'meta',text:logical});
-    dcInput(line,false,ground?'':row.limitI,value=>{row.limitI=value;},
-     {key:'limitI',path:logical+'.limitI',terminal:logical+' I (A)',readOnly:ground,placeholder:ground?'—':undefined});
-    dcInput(line,false,ground?'':row.limitV,value=>{row.limitV=value;},
-     {key:'limitV',path:logical+'.limitV',terminal:logical+' V (V)',readOnly:ground,placeholder:ground?'—':undefined});
-   }
+   renderDcLimitTable(bottom,terminals,[['I (A)','limitI'],['V (V)','limitV']],(line,{logical,resource},[label,key])=>{
+    const row=dc.terminals[logical],ground=resource==='GNDU';
+    dcInput(line,false,ground?'':row[key],value=>{row[key]=value;},
+     {key,path:logical+'.'+key,terminal:logical+' '+label,readOnly:ground,placeholder:ground?'—':undefined});
+   });
    renderVariablesPanel(bottom,p,'fill');
    renderDcSpecs(bottom,p,s.specs.filter(spec=>spec.deviceId===s.activeDeviceId));
+  }
+  function renderDcLimitTable(host,terminals,columns,renderCell){
+   const limits=dcPanel(host,t('Limits'),'dkts-dc-limits',{sizing:'fill'});
+   limits.classList?.toggle('dkts-dc-limit-single',columns.length===1);
+   const head=dcLayout(limits,'dkts-dc-limit-row');
+   for(const name of ['Node',...columns.map(([label])=>label)])units.note.create(head,{variant:'meta',text:name});
+   for(const terminal of terminals){
+    const line=dcLayout(limits,'dkts-dc-limit-row');
+    units.note.create(line,{variant:'meta',text:terminal.logical});
+    for(const column of columns)renderCell(line,terminal,column);
+   }
   }
   function renderDcSpecs(host,p,available){
    const panel=dcPanel(host,t('Associate Spec'),'dkts-dc-specs',{sizing:'fill',actions:[{

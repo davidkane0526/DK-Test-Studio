@@ -1109,3 +1109,9 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 直连 SMU 单段保留 `Smupulse`，分段以 KXCI `EX` 数组调用 `Smupulselist` 一次，固定栅偏共享，漏极每个脉冲回到 0 V，仪器计时连续。允许降序、单点与重复的段端值，按实际输入保留顺序；总点数仍限 256。核对 ABI 后才出源，只发布匹配当次回执的实测结果。依据 [Keithley KXCI Rev E §4-9 数组示例](https://download.tek.com/manual/4200A-KXCI-907-01E_March2025.pdf)。
 - `npm test` 293 通过、2 跳过、0 失败，原生插件和宿主测试通过。模拟 KXCI 覆盖双轴顺序、逐通道原始数据与关断失败锁、老单段、SMU 单次电平表及缺失 ABI。新 C 模块通过严警告编译及模拟 LPT 的电平、偏置、漏极归零、时间和失败回执检查。同源 Chromium 1367／900／390 px 验证增删段、保存、工程端口和页头一致性。Windows 插件 0.8.46 经固定 DKDS 安装逻辑验证从 0.8.45 覆盖与回退。
 - 同提交发布 Core 网页与完整源码 ZIP。待现场核对 PMU 伴随固定脉冲时双通道的实际波形、点数、时间与重配间隔，以及 4200A 固件的 KULT 构建、长电平表与关断。软件测试没有连接实体仪器。
+
+## 2026-11-29 · SMU 限值布局与 PMU 帮助（R-20261129-005）
+
+- 基线 `f0c3cc6`。SMU Pulse I–V 移除扫段和栅偏行内的限流控件，共用 DC 的「限值」表组件。D 与启用的 G 各用工程中原有的限流值，每个漏极分段的 Start／Stop／Step 同列。脉冲时序放在限值卡右侧，窄屏纵排。无效限流继续阻止运行，旧值和 KULT 参数路径保留。
+- 任意波形区分选择编辑序列与实机按序执行，字段旁解释预览一遍、整块重复及测量窗口。重复次数输入后即时更新序列下拉的计数。标准 PMU、任意波形和分段偏置三处共用「估计负载」帮助，说明固定负载参与电压换算，低阻估值用于高阻态时有电压偏高风险。输出逻辑和保护策略沿用上一版。Clarius 对应 [Advanced Terminal Settings](https://download.tek.com/manual/4200A-914-01F_Clarius_April_2025.pdf)，固定负载和 LLEC 边界见 [Keithley PMU 手册 §2-22 至 2-29](https://download.tek.com/manual/4200A-PMU-900-01C_May31_2024.pdf)。
+- `npm test` 293 通过、2 跳过、0 失败，原生插件和宿主测试通过。固定 Core Chromium 验证 1367／900／390 px 同列、限流报错与保存、序列选取与动态重复计数、三处负载帮助与键盘打开。0.8.47 插件通过固定桌面安装逻辑的 0.8.46 覆盖与回退。交付同提交 Core 网页和完整源码 ZIP，实体仪器验收待现场执行。

@@ -1,13 +1,13 @@
 # DKTS Cloud Workspace snapshot
 
 - **Application version:** `V0.3.53`
-- **Development identity:** `a238` (provisional; based on GitHub `main` `67cc221e48bbc0ef8055628f17390b49c1676597`)
+- **Development identity:** `a239` (provisional; based on GitHub `main` `f0c3cc6ea6fe9fc34e8ca695067fba54f4b3087f`)
 - **Previous UI source ZIP:** `DK-Test-Studio-V0.3.44-a212-source.zip`
 - **Previous UI source ZIP SHA-256:** `1d419c99922a00868ebd877486768a61b57d2274f2c69fb5f67c2379adf8c077`
 - **Pinned read-only DKDS source:** `20f056851a61d2144e9524c3ed568628d4b8557c`
 - **Pinned DKDS ZIP SHA-256:** `ebf283772098f0de6182c7472c9360dec88ec40de13248bd930cc2b54af73225`
-- **DKTS native plugin:** `0.8.46` (Plugin API 1.19; not the DKTS application version)
-- **Provisional staged Android versionCode:** `100238` (real final number is workflow-assigned)
+- **DKTS native plugin:** `0.8.47` (Plugin API 1.19; not the DKTS application version)
+- **Provisional staged Android versionCode:** `100239` (real final number is workflow-assigned)
 
 ## This round (2026-11-14)
 

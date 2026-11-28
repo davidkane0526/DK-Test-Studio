@@ -334,6 +334,16 @@ const ctx={
  on.spec.onInput({target:{value:'10'}});
  assert.equal(run().disabled,false);
  assert.equal(pulseTiming().smu.onMs,'10');
+ const drainCompliance=arbitraryField('smu.drainLimitA');
+ assert.equal(drainCompliance.spec.attributes['aria-label'],'D I (A)');
+ drainCompliance.spec.onInput({target:{value:'0'}});
+ assert.equal(run().disabled,true);
+ assert.equal(pulseTiming().smu.drainLimitA,'0.001');
+ drainCompliance.spec.onInput({target:{value:'0.002'}});
+ arbitraryField('smu.gateLimitA').spec.onInput({target:{value:'0.003'}});
+ assert.equal(run().disabled,false);
+ assert.equal(pulseTiming().smu.drainLimitA,'0.002');
+ assert.equal(pulseTiming().smu.gateLimitA,'0.003');
  arbitraryField('smu.start').spec.onInput({target:{value:'0.2'}});
  arbitraryField('smu.gateV').spec.onInput({target:{value:'1.4'}});
  setPort('D','PMU1-1');
@@ -357,6 +367,8 @@ const ctx={
  setPort('G','SMU2');
  assert.equal(arbitraryField('smu.onMs').control.value,'10');
  assert.equal(arbitraryField('smu.gateV').control.value,'1.4');
+ assert.equal(arbitraryField('smu.drainLimitA').control.value,'0.002');
+ assert.equal(arbitraryField('smu.gateLimitA').control.value,'0.003');
  segmentAction('smu-pulse-segment-remove-1').onInvoke();
  assert.equal(pulseTiming().smu.segments.length,0);
  // Adding a DC test exposes its own controls and retains the existing I–V test.
