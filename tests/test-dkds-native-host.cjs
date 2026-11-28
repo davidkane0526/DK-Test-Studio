@@ -346,14 +346,19 @@ const ctx={
  segmentAction('pulse-segment-add').onInvoke();
  arbitraryField('xSegments.0.start').spec.onInput({target:{value:'0.3'}});
  assert.equal(pulseTiming().xSegments[0].start,'0.3');
- assert.deepEqual(Array.from(gatePulseRole().spec.options,row=>row.value),['off','condition']);
+ assert.deepEqual(Array.from(gatePulseRole().spec.options,row=>row.value),['off','psweep','condition']);
+ gatePulseRole().spec.onChange({target:{value:'psweep'}});
+ segmentAction('pulse-p-segment-add').onInvoke();
+ arbitraryField('secondary.segments.0.fixedV').spec.onInput({target:{value:'0.2'}});
+ assert.equal(pulseTiming().secondary.segments[0].fixedV,'0.2');
+ gatePulseRole().spec.onChange({target:{value:'condition'}});
  setPort('D','SMU1');
- assert.match(run().title,/多段脉冲扫描/);
- segmentAction('pulse-segment-remove-1').onInvoke();
- assert.equal(pulseTiming().xSegments.length,0);
+ assert.equal(arbitraryField('smu.segments.0.start').control.value,'0.3');
  setPort('G','SMU2');
  assert.equal(arbitraryField('smu.onMs').control.value,'10');
  assert.equal(arbitraryField('smu.gateV').control.value,'1.4');
+ segmentAction('smu-pulse-segment-remove-1').onInvoke();
+ assert.equal(pulseTiming().smu.segments.length,0);
  // Adding a DC test exposes its own controls and retains the existing I–V test.
  const oldIv=JSON.stringify(state.pages[0]);
  const beforeDc=record.fields.length;

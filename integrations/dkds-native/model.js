@@ -53,7 +53,7 @@
  const timeTerminalDefaults=value=>Object.fromEntries(TIME_TERMINALS.map(key=>[key,value]));
  const SMU_PULSE_DEFAULTS=Object.freeze({
   start:'0.1',stop:'1',step:'0.1',onMs:'5',offMs:'20',drainLimitA:'0.001',
-  gateRole:'off',gateV:'0',gateLimitA:'0.001'
+  gateRole:'off',gateV:'0',gateLimitA:'0.001',segments:Object.freeze([])
  });
  const TIMED_DEFAULTS=Object.freeze({
   time:Object.freeze({mode:'linear-step',smuMode:'',pmu:null,reference:'',sourceModes:Object.freeze(timeTerminalDefaults('voltage')),voltageLimitsV:Object.freeze(timeTerminalDefaults('')),
@@ -238,12 +238,21 @@
   return {...initial,terminal,role,conditionV:'0',stop:String(values.start),step:'0',currentRangeA:''};
  }
  const PULSE_SEGMENT_FIELDS=['start','stop','step','fixedV','basePeakV'];
- function pulseSweepSegments(v){
-  const first=Object.fromEntries(PULSE_SEGMENT_FIELDS.map(key=>[key,v[key]]));
-  return [first,...(v.xSegments||[])];
+ const SMU_SEGMENT_FIELDS=['start','stop','step'];
+ function pulseSweepSegments(v,extras=v.xSegments,fields=PULSE_SEGMENT_FIELDS){
+  const first=Object.fromEntries(fields.map(key=>[key,v[key]??'']));
+  return [first,...(extras||[])];
+ }
+ function pulseSegmentRows(v,extras,fields,path){
+  if(!Array.isArray(extras)||extras.length>15)invalidField(path,'Pulse I–V supports up to 16 sweep segments');
+  return pulseSweepSegments(v,extras,fields).map((levels,i)=>{
+   if(i&&(!levels||Object.keys(levels).length!==fields.length||fields.some(key=>typeof levels[key]!=='string')))
+    invalidField(path,'Invalid pulse segment');
+   return levels;
+  });
  }
  function pmuSweepRequirement(v){
-  if(v.xSegments?.length)return 'segments';
+  if(Array.isArray(v.xSegments)&&v.xSegments.some(row=>Number(row?.fixedV)!==0))return 'shape';
   if(v.terminal!=='D')return 'terminal';
   if(v.secondary&&(v.secondary.terminal!=='G'||v.secondary.role!=='condition'))return 'companion';
   if(v.sweep!=='amplitude'||v.mode!=='spot'||Number(v.fixedV)!==0||Number(v.pulseCount)!==1)return 'shape';
@@ -259,20 +268,23 @@
   if(mode==='smu-sweep'){
    const gate=values.secondary?.terminal==='G'&&values.secondary.role==='condition';
    const smu={...SMU_PULSE_DEFAULTS,...values.smu,start:values.start,stop:values.stop,step:values.step,
+    segments:values.xSegments.map(row=>Object.fromEntries(SMU_SEGMENT_FIELDS.map(key=>[key,row[key]]))),
     gateRole:gate?'condition':'off'};
    if(gate)smu.gateV=values.secondary.conditionV;
    return {...values,testMode:mode,sweepMode:mode,smu};
   }
-  const {start,stop,step,gateRole,gateV}={...SMU_PULSE_DEFAULTS,...values.smu};
+  const {start,stop,step,gateRole,gateV,segments}={...SMU_PULSE_DEFAULTS,...values.smu};
   const secondary=gateRole==='condition'?{
    ...(values.secondary?.terminal==='G'?values.secondary:pulseCompanion(values,'G','condition')),
    role:'condition',conditionV:gateV
   }:null;
-  return {...values,testMode:mode,sweepMode:mode,terminal:'D',start,stop,step,secondary};
+  const xSegments=segments.map(row=>({...row,fixedV:'0',basePeakV:''}));
+  return {...values,testMode:mode,sweepMode:mode,terminal:'D',start,stop,step,secondary,xSegments};
  }
  function pulseSecondarySettings(v){
   const secondary=v.secondary;
   const settings={...v,...secondary,secondary:null,sweep:secondary?.sweep??'amplitude',
+   xSegments:[],
    basePeakV:secondary?.basePeakV??'',rangePolicy:secondary?.rangePolicy??'fixed',
    prePercent:secondary?.prePercent??v.prePercent??'0',postPercent:secondary?.postPercent??v.postPercent??'0'};
   if(secondary?.role==='condition')Object.assign(settings,{
@@ -285,8 +297,15 @@
  function smuPulseSummary(settings){
   const v={...SMU_PULSE_DEFAULTS,...settings};
   const n=key=>atField('smu.'+key,()=>numeric(v[key],key));
-  const start=n('start'),stop=n('stop'),step=n('step');
-  const points=atField('smu.step',()=>segmentPoints({start,stop,step}));
+  const parts=pulseSegmentRows(v,v.segments,SMU_SEGMENT_FIELDS,'smu.segments').map((row,index)=>{
+   const prefix=index?'smu.segments.'+(index-1)+'.':'smu.';
+   const [start,stop,step]=SMU_SEGMENT_FIELDS.map(key=>atField(prefix+key,()=>numeric(row[key],key)));
+   for(const [key,voltage] of [['start',start],['stop',stop]])
+    if(Math.abs(voltage)>21)invalidField(prefix+key,'SMU pulse commissioning requires levels within ±21 V');
+   return {start,stop,step,points:atField(prefix+'step',()=>segmentPoints({start,stop,step}))};
+  });
+  const {start,stop,step}=parts[0];
+  const points=parts.reduce((count,part)=>count+part.points,0);
   if(points>256)invalidField('smu.step','SMU pulse supports up to 256 points per run');
   const onMs=n('onMs'),offMs=n('offMs');
   for(const [key,time] of [['onMs',onMs],['offMs',offMs]])
@@ -294,12 +313,31 @@
   if(points*(onMs+offMs)>120000)invalidField('smu.offMs','SMU pulse programmed waits exceed 120 s per run');
   if(!['off','condition'].includes(v.gateRole))invalidField('smu.gateRole','Invalid SMU gate role');
   const gate=v.gateRole==='condition',gateV=gate?n('gateV'):0;
-  for(const [key,voltage] of [['start',start],['stop',stop],['gateV',gateV]])
-   if(Math.abs(voltage)>21)invalidField('smu.'+key,'SMU pulse commissioning requires levels within ±21 V');
+  if(Math.abs(gateV)>21)invalidField('smu.gateV','SMU pulse commissioning requires levels within ±21 V');
   const drainLimitA=n('drainLimitA'),gateLimitA=gate?n('gateLimitA'):0;
   if(drainLimitA<=0||drainLimitA>1)invalidField('smu.drainLimitA','SMU pulse compliance must be greater than zero and at most 1 A');
   if(gate&&(gateLimitA<=0||gateLimitA>1))invalidField('smu.gateLimitA','SMU pulse compliance must be greater than zero and at most 1 A');
-  return {points,start,stop,step:points===1?0:step,onMs,offMs,gate,gateV,drainLimitA,gateLimitA};
+  return {points,start,stop,step,onMs,offMs,gate,gateV,drainLimitA,gateLimitA,
+   ...(parts.length>1?{segments:parts}:{})};
+ }
+ function pulseAxisParts(config,extras,path,firstPath,context){
+  return pulseSegmentRows(config,extras,PULSE_SEGMENT_FIELDS,path).map((levels,i)=>{
+   try{return {levels,summary:timedSummary('pulse',{...config,...levels,xSegments:[]},context)};}
+   catch(error){
+    if(PULSE_SEGMENT_FIELDS.includes(error.field))error.field=i?path+'.'+(i-1)+'.'+error.field:firstPath+error.field;
+    throw error;
+   }
+  });
+ }
+ function validatePulseSecondary(v){
+  const p=v.secondary;
+  if(p===null)return;
+  if(!p||typeof p!=='object'||Array.isArray(p)||p.terminal===v.terminal||!['S','D','G'].includes(p.terminal))throw Error('Select a distinct second pulse terminal');
+  const required=['terminal','channel','rangeV','loadOhms','fixedV','start','stop','step','widthUs','riseUs','fallUs','delayUs','windowStartUs','windowTimeUs','currentRangeA'];
+  const optional=['sweep','basePeakV','rangePolicy','prePercent','postPercent','role','conditionV'];
+  if(Object.keys(p).some(key=>key==='segments'?!Array.isArray(p[key]):![...required,...optional].includes(key)||typeof p[key]!=='string')||
+     required.some(key=>typeof p[key]!=='string'))throw Error('Invalid second pulse terminal parameters');
+  if(p.role!==undefined&&!['psweep','condition'].includes(p.role))throw Error('Invalid second pulse terminal role');
  }
  function timedSummary(kind,settings,context){
   const defaults=TIMED_DEFAULTS[kind];
@@ -307,22 +345,26 @@
   const v=timingSettings(kind,settings);
   if(kind==='time')return v.mode===TIME_PMU_MODE?timedSummary('pulse',v.pmu,context):timeSummary(v,context);
   if(kind==='pulse'&&v.testMode==='smu-sweep')return smuPulseSummary(v.smu);
-  if(kind==='pulse'&&v.testMode==='sweep'&&(!Array.isArray(v.xSegments)||v.xSegments.length>15))
-   invalidField('xSegments','Pulse I–V supports up to 16 sweep segments');
-  if(kind==='pulse'&&v.testMode==='sweep'&&v.xSegments.length){
-   if(v.secondary&&v.secondary.role!=='condition')
-    invalidField('xSegments','Multi-segment pulse requires a single sweep channel or Condition');
-   const segments=pulseSweepSegments(v).map((segment,i)=>{
-    if(!segment||Object.keys(segment).length!==PULSE_SEGMENT_FIELDS.length||
-       PULSE_SEGMENT_FIELDS.some(key=>typeof segment[key]!=='string'))invalidField('xSegments','Invalid pulse segment');
-    try{return {levels:segment,summary:timedSummary(kind,{...v,...segment,xSegments:[]},context)};}
-    catch(error){
-     if(i&&PULSE_SEGMENT_FIELDS.includes(error.field))error.field='xSegments.'+(i-1)+'.'+error.field;
-     throw error;
+  if(kind==='pulse'&&v.testMode==='sweep'){
+   validatePulseSecondary(v);
+   if(!Array.isArray(v.xSegments)||v.xSegments.length>15)invalidField('xSegments','Pulse I–V supports up to 16 sweep segments');
+   const psweep=v.secondary&&v.secondary.role!=='condition';
+   const pExtras=psweep?v.secondary.segments??[]:[];
+   if(v.xSegments.length||pExtras.length){
+    if(psweep&&v.mode!=='spot')invalidField(pExtras.length?'secondary.segments':'xSegments','Segmented dual-axis pulse requires Spot Mean');
+    const segments=pulseAxisParts(psweep?{...v,secondary:null}:v,v.xSegments,'xSegments','',context);
+    const points=segments.reduce((count,{summary})=>count+summary.points,0);
+    const result={...segments[0].summary,points,totalSweepPoints:points,peakV:Math.max(...segments.map(item=>item.summary.peakV)),segments};
+    if(psweep){
+     const outer=pulseAxisParts(pulseSecondarySettings(v),pExtras,'secondary.segments','secondary.',context);
+     const pPoints=outer.reduce((count,{summary})=>count+summary.points,0);
+     if(pPoints*segments.length>4096)invalidField('secondary.segments','Segmented dual-axis pulse exceeds 4096 instrument runs');
+     if(points*pPoints*segments[0].summary.pulseCount>16*65536)invalidField('pulseCount','Segmented dual-axis pulse exceeds the total readout limit');
+     result.secondary={...outer[0].summary,points:pPoints,peakV:Math.max(...outer.map(item=>item.summary.peakV)),segments:outer};
+     result.totalSweepPoints=points*pPoints;
     }
-   });
-   const points=segments.reduce((count,{summary})=>count+summary.points,0);
-   return {...segments[0].summary,points,totalSweepPoints:points,peakV:Math.max(...segments.map(item=>item.summary.peakV)),segments};
+    return result;
+   }
   }
   if(kind==='pulse'&&['sequence','bias-steps'].includes(v.testMode)){
    const capabilities=window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-capabilities');
@@ -372,10 +414,6 @@
   const captureWindowS=v.mode==='waveform'?duration*(1+pre+post)*1e-6:windowUs*1e-6;
   const result={points,pulseCount,rateHz,rangeV,peakV,basePeakV,captureWindowS,windowS:windowUs*1e-6,loadOhms:v.loadOhms===''?null:n('loadOhms')};
   if(v.secondary!==null){
-   if(!v.secondary||typeof v.secondary!=='object'||Array.isArray(v.secondary)||v.secondary.terminal===v.terminal||!['S','D','G'].includes(v.secondary.terminal))throw Error('Select a distinct second pulse terminal');
-   const required=['terminal','channel','rangeV','loadOhms','fixedV','start','stop','step','widthUs','riseUs','fallUs','delayUs','windowStartUs','windowTimeUs','currentRangeA'],optional=['sweep','basePeakV','rangePolicy','prePercent','postPercent','role','conditionV'];
-   if(Object.keys(v.secondary).some(k=>![...required,...optional].includes(k)||typeof v.secondary[k]!=='string')||required.some(k=>typeof v.secondary[k]!=='string'))throw Error('Invalid second pulse terminal parameters');
-   if(v.secondary.role!==undefined&&!['psweep','condition'].includes(v.secondary.role))throw Error('Invalid second pulse terminal role');
    if(v.secondary.role==='condition')atField('secondary.conditionV',()=>{
     const voltage=numeric(v.secondary.conditionV,'Fixed bias');
     if(Math.abs(voltage)>Number(v.secondary.rangeV))throw Error('Fixed bias exceeds the selected PMU voltage range');

@@ -1101,3 +1101,11 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - PMU Xsweep 复用 DC 的增删段控件，每段保存起止、步进和基线或固定峰值。最多 16 段，支持单轴和伴随 PMU Condition；SMU 和 Psweep 组合维持原能力边界。每段单独编译原生 KXCI，所有段核验后才出源。上一段关断未确认时阻止下一段。原始数据和曲线保留 Xsweep 段号及各段的仪器时间戳。参见 [Keithley KXCI 脉冲扫幅](https://download.tek.com/manual/4200A-KXCI-907-01E_March2025.pdf)。
 - PMU 通道控件同行，中间用现有主题分隔色，窄屏自然换行。模式说明使用字段旁问号；PMU 输出电压并测量电流，SMU 脉冲沿用电压 `mpulse`，GNDU 作为公共地。其余可用角色及扫描方法按端口和组合选择。参见 [4225-PMU 原厂电路说明](https://www.tek.com/-/media/documents/4200a-pmu-900-01a_dec_2020.pdf)。
 - `npm test` 291 通过、2 跳过、0 失败，原生插件及宿主测试通过。同源 Chromium 核对 DC／Pulse／Arb 页头坐标、工程端口选项和位置、直接进入任意波形、增删段与保存、模式提示、横向分隔和 1367／900／390 px。模拟 KXCI 验证各段命令、样本身份和关断失败锁。Windows 0.8.45 插件通过固定 DKDS 安装逻辑的 0.8.39／0.8.44 覆盖与回退。交付同提交网页和源码 ZIP。实机波形和段间关断仍待验收。
+
+## 2026-11-29 · PMU 双轴与 SMU 脉冲分段（R-20261129-004）
+
+- 基线 `67cc221`。同一个 Pulse I–V 入口按端口解析。PMU 的 Xsweep／Psweep 和直连 SMU 的 Xsweep 都使用同一增删段控件，每轴最多 16 段。兼容旧工程及原模块。零基线的兼容漏极段可随端口在 SMU／PMU 同步迁移。
+- PMU 双轴分段只在窗内均值执行。逐点展开 Psweep，每个外轴点用原基线与峰值的 `PULSE:TRAIN` 陪同原生 X 扫描，完成全部 X 段后前进。所有采集计划先做硬件校验，在同一仪器会话内执行，最多 4096 次采集。每次关断 ACK 和状态均核对，失败即停止。各通道保留原始 V/I、原始仪器时间以及段号，设定 P 基线和峰值单列。双轴单段沿用原生 STEP/SWEEP；同步波形保留原有单段配对。依据 [Keithley KXCI Rev E §7-16／21／26–29](https://download.tek.com/manual/4200A-KXCI-907-01E_March2025.pdf)。
+- 直连 SMU 单段保留 `Smupulse`，分段以 KXCI `EX` 数组调用 `Smupulselist` 一次，固定栅偏共享，漏极每个脉冲回到 0 V，仪器计时连续。允许降序、单点与重复的段端值，按实际输入保留顺序；总点数仍限 256。核对 ABI 后才出源，只发布匹配当次回执的实测结果。依据 [Keithley KXCI Rev E §4-9 数组示例](https://download.tek.com/manual/4200A-KXCI-907-01E_March2025.pdf)。
+- `npm test` 293 通过、2 跳过、0 失败，原生插件和宿主测试通过。模拟 KXCI 覆盖双轴顺序、逐通道原始数据与关断失败锁、老单段、SMU 单次电平表及缺失 ABI。新 C 模块通过严警告编译及模拟 LPT 的电平、偏置、漏极归零、时间和失败回执检查。同源 Chromium 1367／900／390 px 验证增删段、保存、工程端口和页头一致性。Windows 插件 0.8.46 经固定 DKDS 安装逻辑验证从 0.8.45 覆盖与回退。
+- 同提交发布 Core 网页与完整源码 ZIP。待现场核对 PMU 伴随固定脉冲时双通道的实际波形、点数、时间与重配间隔，以及 4200A 固件的 KULT 构建、长电平表与关断。软件测试没有连接实体仪器。

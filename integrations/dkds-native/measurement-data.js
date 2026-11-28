@@ -9,6 +9,7 @@
   ['plannedXCurrentA','Xsweep 设定电流','A','raw'],['plannedPCurrentA','Psweep 设定电流','A','raw'],['xCurrentA','Xsweep 实测电流','A','raw'],['pCurrentA','Psweep 实测电流','A','raw'],
   ['plannedSourceVoltageV','源极设定电压','V','raw'],['plannedDrainVoltageV','漏极设定电压','V','raw'],['plannedGateVoltageV','栅极设定电压','V','raw'],
   ['plannedXVoltageV','Xsweep 设定电压','V','raw'],['plannedPVoltageV','Psweep 设定电压','V','raw'],
+  ['plannedPBaseV','Psweep 基线设定','V','raw'],['plannedPPeakV','Psweep 峰值设定','V','raw'],
   ['pulseChannelSequence','通道原始点序','','index'],['pulseRunSequence','任务接收顺序','','index'],
   ['pulseVoltageV','脉冲实测电压','V','x'],['pulseCurrentA','脉冲实测电流','A','y'],
   ['drainVoltageV','漏极电压','V','x'],['drainCurrentA','漏极电流','A','y'],
@@ -75,7 +76,8 @@
   // Numeric acquisition channels stay in original units. Missing measurements
   // are NaN in the numeric DataTable; their null/status/response information
   // remains preserved verbatim in the raw metadata/text columns.
-  const columns=FIELDS.filter(([key])=>pulseRun?key!=='complianceFlag'&&rows.some(row=>row[key]!=null):!key.startsWith('pulse')).map(([key,name,unit,role])=>({
+  const columns=FIELDS.filter(([key])=>pulseRun?key!=='complianceFlag'&&rows.some(row=>row[key]!=null):
+   !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)).map(([key,name,unit,role])=>({
    key,name,unit,role,dtype:'float64',
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
   }));

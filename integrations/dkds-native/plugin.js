@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.45","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.46","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -337,7 +337,7 @@
    const pulseSettings=prepared.input?.settings;
    const timing=smuPulse?' SMU 导通 '+pulseSettings.onMs+' ms，关断等待 '+pulseSettings.offMs+' ms。':
     pulse&&!pulse.arb?' PMU 平顶 '+pulseSettings.widthUs+' µs，周期 '+pulseSettings.periodUs+' µs。'+
-     (pulse.programs?'共 '+pulse.programs.length+' 段，段间关闭输出。':''):'';
+     (pulse.programs?'共 '+pulse.programs.length+' 次仪器采集，每次结束后关闭输出。':''):'';
    const plan=prepared.compiled.plan;
    const channels=Object.entries(prepared.channels).map(([role,channel])=>role+'=SMU'+channel).join('，');
    const voltageSegments=plan.xSweep?[...plan.xSweep.segments,...(plan.pSweep?.segments||[])]:[];
@@ -734,6 +734,13 @@
   }
   const captureBudget=(result,rate)=>hardware.getPmuCaptureBudget((result.captureWindowS??result.windowS)*(result.totalSweepPoints||result.points)*result.pulseCount,
    result.captureWindowS??result.windowS,rate,{pulseCount:result.pulseCount,sweepPoints:result.points,stepPoints:result.secondary?.points||1});
+  const pulseParts=result=>result.segments?.map(item=>item.summary)||[result];
+  function pulseCaptureChecks(result){
+   const x=pulseParts(result),psweep=result.secondary?.segments;
+   if(!psweep)return {x,p:x.filter(part=>part.secondary).map(part=>({...part.secondary,totalSweepPoints:part.totalSweepPoints}))};
+   const totalSweepPoints=Math.max(...x.map(part=>part.points));
+   return {x,p:psweep.map(({summary})=>({...summary,points:1,totalSweepPoints}))};
+  }
   function pulseCompatibility(values,result,budget=captureBudget(result,result.rateHz)){
    const measured=hardware.getPulseTimingRecommendation(result.rangeV,null,true,'pmu',false,result.peakV);
    const timing=measured.kxciInterfaceTiming;
@@ -815,8 +822,7 @@
     if(ground)staticSelect(modeFields,false,'condition','Condition',modeKey);
     else{
      const available=roles.filter(option=>primary?option.value==='x':
-      outer?option.value!=='x'&&(!values.xSegments.length||option.value!=='psweep'):
-      (!values.secondary||['off','x'].includes(option.value))&&(!values.xSegments.length||option.value!=='psweep'));
+      outer?option.value!=='x':!values.secondary||['off','x'].includes(option.value));
      dcSelect(modeFields,false,role,available,next=>{
       if(next===role)return;
       if(next==='x')put('terminal',logical);
@@ -861,21 +867,24 @@
      continue;
     }
     const baseSweep=config.sweep==='base';
-    const segmentList=primary?model.pulseSweepSegments(values):[config];
+    const extras=primary?values.xSegments:config.segments??[];
+    const path=primary?'xSegments':'secondary.segments';
+    const segmentList=model.pulseSweepSegments(config,extras);
     const writeSegments=rows=>{
      const [first,...remaining]=rows;
-     Object.assign(values,first);
-     put('xSegments',remaining);
+     if(primary){Object.assign(values,first);put('xSegments',remaining);}
+     else put('secondary',{...values.secondary,...first,segments:remaining});
      redrawDc();
     };
     for(const [index,segment] of segmentList.entries()){
      const {line,fields}=segmentLine();
-     if(primary)line?.setAttribute?.('data-dkts-pulse-segment',String(index+1));
+     line?.setAttribute?.(primary?'data-dkts-pulse-segment':'data-dkts-pulse-p-segment',String(index+1));
      const level=(key,label)=>index?scalarField(fields,label,segment[key],value=>{
-      values.xSegments[index-1]={...values.xSegments[index-1],[key]:String(value)};
-      put('xSegments',values.xSegments);
+      extras[index-1]={...extras[index-1],[key]:String(value)};
+      if(primary)put('xSegments',extras);
+      else put('secondary',{...values.secondary,segments:extras});
       refresh();
-     },false,{'data-dkts-parameter-path':'xSegments.'+(index-1)+'.'+key,'aria-label':logical+' '+(index+1)+' '+label},false,true):
+     },false,{'data-dkts-parameter-path':path+'.'+(index-1)+'.'+key,'aria-label':logical+' '+(index+1)+' '+label},false,true):
       number(fields,key,label);
      for(const [key,label] of [['start','Start (V)'],['stop','Stop (V)'],['step','Step (V)'],
       baseSweep?['basePeakV',tr('固定峰值 (V)','Fixed peak (V)')]:['fixedV',tr('基线 (V)','Base (V)')]])level(key,label);
@@ -884,11 +893,12 @@
       timeHelp(legacy.label,tr('旧单点幅值','Legacy single-point amplitude'),
        tr('仅供缺少固定峰值的旧单点基线方案使用。','Used by older single-point base plans without an explicit peak.'));
      }
-     if(primary)sweepSegmentActions(line,{removeId:'pulse-segment-remove-'+index,addId:'pulse-segment-add',index,rows:segmentList.length,
-      allowAdd:!values.secondary||values.secondary.role==='condition',
-      blockedTitle:tr('多段扫描仅支持单轴或固定偏置','Multiple segments require a single sweep or fixed bias'),
-      remove:()=>writeSegments(model.pulseSweepSegments(values).filter((_,i)=>i!==index)),
-      add:()=>{const rows=model.pulseSweepSegments(values);writeSegments([...rows,{...rows.at(-1)}]);}});
+     const actionId=primary?'pulse-segment':'pulse-p-segment';
+     sweepSegmentActions(line,{removeId:actionId+'-remove-'+index,addId:actionId+'-add',index,rows:segmentList.length,
+      allowAdd:values.mode==='spot'||!values.secondary||values.secondary.role==='condition',
+      blockedTitle:tr('双轴分段需使用点测平均','Segmented dual-axis sweeps require Spot Mean'),
+      remove:()=>writeSegments(model.pulseSweepSegments(primary?values:values.secondary,extras).filter((_,i)=>i!==index)),
+      add:()=>{const rows=model.pulseSweepSegments(primary?values:values.secondary,extras);writeSegments([...rows,{...rows.at(-1)}]);}});
     }
     if(outer){
      const ranges=port.pmuVerified?hardware.getPmuCurrentRanges(Number(config.rangeV),port.withRpm):[];
@@ -923,7 +933,7 @@
     mountParameterIssue(panel);
     units.note.create(panel,{variant:'meta',text:editorSection==='target'?
      tr('每个脉冲结束前采集漏极 V/I。','Drain V/I are measured before each pulse ends.'):
-     tr('4200A 用户模块 DKTSsmu/Smupulse；采样后记录仪器计时器。','4200A user module DKTSsmu/Smupulse records the instrument timer after each reading.')});
+     tr('4200A 用户模块采样后记录仪器计时器。','The 4200A user module records the instrument timer after each reading.')});
     return;
    }
    const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
@@ -943,14 +953,29 @@
      change('gateRole',value);redrawDc();
     },{terminal:logical,ariaLabel:logical+' '+tr('扫描角色','Scan role'),path:'smu.gateRole'});
     fixed(mode,tr('方法','Method'),drain?'Linear Step':role==='condition'?'Constant':'—');
-    const fields=dcLayout(dcLayout(segments,'dkts-dc-primary'),'dkts-dc-segment-fields');
-    if(ground)dcInput(fields,tr('设定值 (V)','Value (V)'),'0',null,{terminal:logical,readOnly:true});
+    const segmentLine=()=>{const line=dcLayout(segments,'dkts-dc-primary');return {line,fields:dcLayout(line,'dkts-dc-segment-fields')};};
+    if(ground)dcInput(segmentLine().fields,tr('设定值 (V)','Value (V)'),'0',null,{terminal:logical,readOnly:true});
     else if(drain){
-     field(fields,'start','Start (V)','Start (V)',logical);
-     field(fields,'stop','Stop (V)','Stop (V)',logical);
-     field(fields,'step','Step (V)','Step (V)',logical);
-     field(fields,'drainLimitA','限流 (A)','Compliance (A)',logical);
+     const keys=['start','stop','step'],rows=()=>model.pulseSweepSegments(settings(),settings().segments,keys);
+     const writeSegments=([first,...extras])=>{put('smu',{...settings(),...first,segments:extras});redrawDc();};
+     const list=rows();
+     for(const [index,segment] of list.entries()){
+      const {line,fields}=segmentLine();
+      line?.setAttribute?.('data-dkts-smu-pulse-segment',String(index+1));
+      for(const [key,label] of [['start','Start (V)'],['stop','Stop (V)'],['step','Step (V)']]){
+       if(!index)field(fields,key,label,label,logical);
+       else scalarField(fields,label,segment[key],value=>{
+        const extras=settings().segments.slice();
+        extras[index-1]={...extras[index-1],[key]:String(value)};
+        change('segments',extras);
+       },false,{'data-dkts-parameter-path':'smu.segments.'+(index-1)+'.'+key,'aria-label':logical+' '+(index+1)+' '+label},false,true);
+      }
+      if(!index)field(fields,'drainLimitA','限流 (A)','Compliance (A)',logical);
+      sweepSegmentActions(line,{removeId:'smu-pulse-segment-remove-'+index,addId:'smu-pulse-segment-add',index,rows:list.length,
+       remove:()=>writeSegments(rows().filter((_,i)=>i!==index)),add:()=>{const current=rows();writeSegments([...current,{...current.at(-1)}]);}});
+     }
     }else if(role==='condition'){
+     const {fields}=segmentLine();
      field(fields,'gateV','设定值 (V)','Value (V)',logical);
      field(fields,'gateLimitA','限流 (A)','Compliance (A)',logical);
     }
@@ -1053,11 +1078,13 @@
      const presets=['1000','10000','100000','1000000','10000000','50000000','100000000','200000000'];
      let rates=[],rateHelp='';
      try{
-      const budget=captureBudget(model.timedSummary('pulse',values),null);
-      rates=presets.filter(rate=>Number(rate)>=budget.minSampleRateHz&&Number(rate)<=budget.kxciMaxSampleRateHz&&
-       Math.ceil(Number(rate)*budget.totalMeasureDurationS-1e-9)<budget.interfaceMaxGeneratedPointsPerChannel);
+      const {x,p}=pulseCaptureChecks(model.timedSummary('pulse',values));
+      const budgets=[...x,...p].map(part=>captureBudget(part,null));
+      rates=presets.filter(rate=>budgets.every(budget=>Number(rate)>=budget.minSampleRateHz&&Number(rate)<=budget.kxciMaxSampleRateHz&&
+       Math.ceil(Number(rate)*budget.totalMeasureDurationS-1e-9)<budget.interfaceMaxGeneratedPointsPerChannel));
       rateHelp=tr('KXCI 采样范围 ','KXCI sample rate ') +
-       Math.ceil(budget.minSampleRateHz)+' – '+Math.floor(budget.kxciMaxSampleRateHz)+tr(' Sa/s（上限待核验）',' Sa/s (boundary pending verification)');
+       Math.ceil(Math.max(...budgets.map(budget=>budget.minSampleRateHz)))+' – '+Math.floor(Math.min(...budgets.map(budget=>budget.kxciMaxSampleRateHz)))+
+       tr(' Sa/s（上限待核验）',' Sa/s (boundary pending verification)');
      }catch{}
      const selected=rates.find(rate=>Number(rate)===Number(values.rateHz));
      const customLabel=tr('自定义整数采样率','Custom integer rate');
@@ -1094,10 +1121,13 @@
      ' · '+String(slot.physicalModel||slot.family)+(withRpm?' + RPM':''):' · '+tr('模块待核验','Module unverified'))});
     let reason='';
     if(pulse){
-     const parts=result.segments?.map(item=>item.summary)||[result];
+     const parts=pulseParts(result);
      const budgets=parts.map(part=>captureBudget(part,part.rateHz));
-     units.note.create(summary,{variant:'meta',text:(parts.length>1?tr('各段每通道采样点合计','Estimated samples per channel across segments'):
-      tr('每通道预计采样点','Estimated samples per channel'))+' '+budgets.reduce((n,budget)=>n+budget.sampleCountAtSelectedRate,0)});
+     const nested=result.secondary?.segments;
+     const occurrences=nested?result.secondary.points:1;
+     units.note.create(summary,{variant:'meta',text:tr('Xsweep 通道预计采样点','Estimated samples on Xsweep channel')+' '+
+      occurrences*budgets.reduce((n,budget)=>n+budget.sampleCountAtSelectedRate,0)});
+     if(nested)units.note.create(summary,{variant:'meta',text:tr('仪器采集 ','Instrument runs ')+occurrences*parts.length});
      reason=parts.map((part,index)=>pulseCompatibility(values,part,budgets[index])).find(Boolean)||'';
      if(!reason&&(Number(values.holdUs)!==0||Number(values.baseDelayUs)!==0))
       reason=tr('保留的旧保持或基线延迟暂无 KXCI 映射。','Legacy hold or base delay awaits KXCI mapping.');
@@ -1505,7 +1535,9 @@
     'Switching Step must be positive':'切换步长须大于零。',
     'Sampling Step must be positive':'采样步长和频率须大于零。',
     'Pulse I–V supports up to 16 sweep segments':'Pulse I–V 最多支持 16 个扫描段。',
-    'Multi-segment pulse requires a single sweep channel or Condition':'多段脉冲支持单轴扫描或 Condition 固定偏置。',
+    'Segmented dual-axis pulse requires Spot Mean':'双轴分段请在「目标」选用窗内均值（Pulse I–V）。',
+    'Segmented dual-axis pulse exceeds 4096 instrument runs':'双轴分段最多 4096 次仪器采集，请减少 Psweep 点数或 Xsweep 段数。',
+    'Segmented dual-axis pulse exceeds the total readout limit':'双轴分段的总读数过多，请减少扫描点或每点脉冲数。',
     'Pulse base or top exceeds the selected voltage range':'脉冲电压超出所选 PMU 电压档，请调整量程或扫描电压。',
     'Fixed bias exceeds the selected PMU voltage range':'固定偏置超过所选 PMU 电压档。',
     'SMU pulse timing requires 5–20000 whole milliseconds':'请输入 5–20,000 整毫秒。',
@@ -1528,6 +1560,10 @@
    })[message]||message;
   }
   function planFieldLabel(path){
+   const pulseSegment=/^(xSegments|secondary\.segments|smu\.segments)\.(\d+)\.(.+)$/.exec(path);
+   if(pulseSegment)return (pulseSegment[1]==='secondary.segments'?'Psweep':'Xsweep')+
+    tr(' · 扫描段 ',' · Segment ')+(Number(pulseSegment[2])+2)+' · '+
+    ({start:'Start',stop:'Stop',step:'Step',fixedV:tr('基线','Base'),basePeakV:tr('固定峰值','Fixed peak')}[pulseSegment[3]]||pulseSegment[3]);
    const [head,index,key,terminal]=path.split('.');
    if(head==='X'||head==='P')return head+'sweep'+tr(' · 扫描段 ',' · Segment ')+(Number(index)+1)+' · '+
     ({start:'Start',stop:'Stop',step:'Step',range:tr('量程','Range'),speed:tr('速度','Speed')}[key]||key);
@@ -1588,15 +1624,14 @@
    if(page.kind==='pulse'){
     if(settings.testMode==='smu-sweep')return result;
     if(settings.testMode!=='sweep'){const port=pulsePort(page,settings);if(port.pmuVerified&&settings.currentRangeA&&!hardware.getPmuCurrentRanges(settings.rangeV,port.withRpm).includes(Number(settings.currentRangeA)))throw Object.assign(Error(tr('该电流档与实装 PMU/RPM 不匹配。','This range is incompatible with installed PMU/RPM.')),{field:'currentRangeA'});return result;}
-    const candidates=result.segments?.map(item=>item.summary)||[result];
-    for(const [index,summary] of candidates.entries()){
-     const issue=pulseCompatibility(settings,summary);
-     const prefix=candidates.length>1?tr('第 ','Segment ')+(index+1)+tr(' 段 · ',' · '):'';
-     if(issue)throw Error(prefix+issue);
-     if(settings.secondary){
-      const secondary=model.pulseSecondarySettings(settings),outer={...summary.secondary,totalSweepPoints:summary.totalSweepPoints};
-      const outerIssue=pulseCompatibility(secondary,outer);
-      if(outerIssue)throw Error(prefix+(settings.secondary.role==='condition'?tr('固定偏置','Fixed bias'):'Psweep')+' · '+outerIssue);
+    const {x,p}=pulseCaptureChecks(result);
+    const axes=[['Xsweep',settings,x]];
+    if(settings.secondary)axes.push([settings.secondary.role==='condition'?tr('固定偏置','Fixed bias'):'Psweep',model.pulseSecondarySettings(settings),p]);
+    for(const [axis,config,candidates] of axes){
+     for(const [index,summary] of candidates.entries()){
+      const issue=pulseCompatibility(config,summary);
+      const prefix=candidates.length>1?tr('第 ','Segment ')+(index+1)+tr(' 段 · ',' · '):'';
+      if(issue)throw Error(axis+' · '+prefix+issue);
      }
     }
     const port=pulsePort(page,settings);
@@ -1629,7 +1664,6 @@
      const reason={
       terminal:tr('当前 Xsweep 端子','the current Xsweep terminal'),
       companion:tr('当前伴随扫描或偏置端子','the current companion sweep or bias terminal'),
-      segments:tr('多段脉冲扫描','multi-segment pulse sweeps'),
       shape:tr('当前脉冲波形、基线或重复设置','the current waveform, baseline or pulse repetition'),
       timing:tr('已设定的 PMU 脉宽或采样时序','the configured PMU pulse or sampling timing')
      }[pulse.requiresPmu];

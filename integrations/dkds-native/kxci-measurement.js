@@ -423,12 +423,12 @@ async function executePulseSegments(programs,io){
    ...io,onBatch:rows=>io.onBatch(rows.map(row=>{
     const count=(channelCounts.get(row.pulseResource)||0)+1;
     channelCounts.set(row.pulseResource,count);
-    return {...row,xSegment:index+1,pulseChannelSequence:count,sequence:++sequence};
+    return {...row,...program.segment,pulseChannelSequence:count,sequence:++sequence};
    }))
   });
   if(result.shutdown!=='not-started')shutdown=result.shutdown;
   if(result.state!=='completed'||result.shutdown!=='commands-sent')
-   return {...result,shutdown,error:result.error?'第 '+(index+1)+' 段：'+result.error:''};
+   return {...result,shutdown,error:result.error?'第 '+(index+1)+' 次脉冲采集：'+result.error:''};
  }
  return {state:'completed',shutdown,error:''};
 }
@@ -440,7 +440,11 @@ async function executePulseTask(p,io){
  const verify=async()=>{const s=parseStatusByte(await command('SP',true));if(s.syntaxError)throw Error('仪器指令错误：'+await command(':ERROR:LAST:GET',true));return s};
  let touched=false,started=false,acknowledged=false,state='completed',error='',shutdown='not-started',sequence=0;
  const channels=p.channels||[p],closed=new Set(),cursors=new Map(channels.map(c=>[c.pulseChannel,0])),counts=new Map();
- const disable=async c=>{await command(c.offCommand);await verify();closed.add(c.pulseChannel)};
+ const disable=async c=>{
+   await command(c.offCommand);
+   if((await verify()).busy)throw Error(c.resource+' 关闭输出后仪器仍忙');
+   closed.add(c.pulseChannel);
+ };
  const appendError=e=>{error+=(error?'；':'')+String(e.message||e)};
  async function drain(c,live){
    if(c.skipRead)return;
@@ -525,15 +529,47 @@ function compilePulsePair(input,hardware){
  return {...main,pulse,channels:{...main.channels,...outer.channels},active:[...main.active,...outer.active],totalPoints:pulse.estimatedRecords,requiresInterlock:main.requiresInterlock||outer.requiresInterlock,canExecute:main.canExecute&&outer.canExecute};
 }
 function compilePulseSegments(input,hardware){
- const segments=input.summary.segments;
- if(!Array.isArray(segments)||segments.length<2||segments.length>16||
-    input.secondary&&input.secondary.settings.role!=='condition')
-  throw Error('多段脉冲需要单个扫描通道或固定偏置');
- const compiled=segments.map(({levels,summary},index)=>{
-  const segment={...input,settings:{...input.settings,...levels,xSegments:[]},summary};
-  try{return segment.secondary?compilePulsePair(segment,hardware):compilePulse(segment,hardware);}
-  catch(error){throw Error('第 '+(index+1)+' 段：'+error.message);}
- });
+ const segments=input.summary?.segments,outer=input.summary?.secondary?.segments;
+ const paired=input.secondary&&input.secondary.settings.role!=='condition';
+ if(!Array.isArray(segments)||!segments.length||segments.length>16||
+    (paired&&(!Array.isArray(outer)||!outer.length||outer.length>16||input.settings.mode!=='spot'))||
+    (!paired&&segments.length<2))throw Error('多段脉冲方案无效');
+ const compiled=[];
+ const compile=(secondary,outerIndex={})=>{
+  for(const [index,{levels,summary}] of segments.entries()){
+   const metadata={...outerIndex,xSegment:index+1};
+   const segment={...input,settings:{...input.settings,...levels,xSegments:[]},summary,secondary};
+   try{
+    const result=secondary?compilePulsePair(segment,hardware):compilePulse(segment,hardware);
+    compiled.push({...result,pulse:{...result.pulse,segment:metadata}});
+   }catch(error){
+    const prefix=metadata.pPoint?'Psweep 第 '+metadata.pPoint+' 点 · ':'';
+    throw Error(prefix+'Xsweep 第 '+metadata.xSegment+' 段：'+error.message);
+   }
+  }
+ };
+ if(paired){
+  const pCount=outer.reduce((count,part)=>count+part.summary.points,0);
+  if(!Number.isInteger(pCount)||pCount<1||pCount*segments.length>4096||
+     input.summary.totalSweepPoints*Number(input.settings.pulseCount)>16*65536)
+   throw Error('双轴分段的任务数或测量点数超限');
+  let pPoint=0;
+  for(const [index,{levels,summary}] of outer.entries()){
+   const {points,basePeakV}=summary;
+   const start=Number(levels.start),stop=Number(levels.stop),step=Number(levels.step);
+   if(!Number.isInteger(points)||points<1||points>4096||!Number.isFinite(start)||!Number.isFinite(stop)||!Number.isFinite(step)||
+      (points===1?start!==stop||step!==0:step===0||Math.abs((stop-start)/step-(points-1))>=1e-6))throw Error('Psweep 点数不一致');
+   for(let i=0;i<points;i++){
+    const level=i===points-1?stop:start+i*step;
+    const settings={...input.secondary.settings,...levels,start:String(level),stop:String(level),step:'0'};
+    if(settings.sweep==='base')settings.basePeakV=String(basePeakV);
+    const base=settings.sweep==='base'?level:Number(settings.fixedV);
+    const peak=settings.sweep==='base'?basePeakV:base+level;
+    compile({...input.secondary,settings,summary:{...summary,points:1}},
+     {pSegment:index+1,pPoint:++pPoint,plannedPVoltageV:settings.sweep==='base'?base:peak,plannedPBaseV:base,plannedPPeakV:peak});
+   }
+  }
+ }else compile(input.secondary);
  const first=compiled[0],programs=compiled.map(result=>result.pulse);
  const totalPoints=compiled.reduce((count,result)=>count+result.totalPoints,0);
  const commands=key=>[...new Set(programs.flatMap(program=>program[key]))];
@@ -591,17 +627,26 @@ function compileSegmentArbPair(input,hardware){
  const pulse={...x,setup,reads:[x.statusQuery,x.countQuery,y.countQuery],cleanup:[x.offCommand,y.offCommand,':PMU:ABORT'],channels:[x,y],resources:[x.resource,y.resource],peak:Math.max(x.peak,y.peak),estimatedRecords:x.estimatedRecords+y.estimatedRecords};
  return {...a,pulse,channels:{...a.channels,...b.channels},active:[...a.active,...b.active],totalPoints:pulse.estimatedRecords,requiresInterlock:a.requiresInterlock||b.requiresInterlock,canExecute:a.canExecute&&b.canExecute};
 }
-const SMU_PULSE_MODULE='DKTSsmu Smupulse';
-const SMU_PULSE_DESCRIPTION='GD '+SMU_PULSE_MODULE;
-const SMU_PULSE_ABI=/\bDKTS_SMU_PULSE_ABI_1\b/;
 function compileSmuPulse(input,hardware){
  const {inventory,capabilities}=hardware,v=input.settings;
  const check=(valid,message)=>{if(!valid)throw Error(message);};
  const {start,stop,points,onMs,offMs,gateV,drainLimitA,gateLimitA}=v;
  const token=input.token??1;
  check(Number.isInteger(token)&&token>=1&&token<=2147483647,'SMU 脉冲回执无效');
- check(Number.isInteger(points)&&points>=1&&points<=256&&Number.isFinite(start)&&Number.isFinite(stop)&&
-  (points===1?start===stop:start!==stop),'SMU 脉冲扫描范围或点数无效');
+ check(Number.isInteger(points)&&points>=1&&points<=256,'SMU 脉冲点数无效');
+ const listed=Array.isArray(v.segments);
+ const parts=listed?v.segments:[{start,stop,points}];
+ check(parts.length>=1&&parts.length<=16&&(!listed||parts.length>=2),'SMU 脉冲段数无效');
+ const levels=[];
+ for(const [index,part] of parts.entries()){
+  const {start,stop,step,points:count}=part;
+  check(Number.isFinite(start)&&Number.isFinite(stop)&&Number.isInteger(count)&&count>=1&&count<=points-levels.length&&
+   (count===1?start===stop:start!==stop)&&(!listed||(count===1?step===0:Number.isFinite(step)&&step!==0&&Math.abs((stop-start)/step-(count-1))<1e-6)),
+   'SMU 脉冲扫描范围或点数无效');
+  for(let i=0;i<count;i++)levels.push({segment:index+1,point:i+1,voltage:i===count-1?stop:start+(listed?step*i:(stop-start)*i/(count-1))});
+ }
+ check(levels.length===points,'SMU 脉冲点数不一致');
+ const voltages=listed?levels.map(point=>systemNumber(point.voltage)):null;
  check([onMs,offMs].every(ms=>Number.isInteger(ms)&&ms>=5&&ms<=20000)&&points*(onMs+offMs)<=120000,'SMU 脉冲等待参数无效');
  const selected=(resource,peak,limit)=>{
   const channel=/^SMU[1-8]$/.test(resource)?channelNumber(resource):null;
@@ -614,18 +659,25 @@ function compileSmuPulse(input,hardware){
   check(limits.known&&!limits.requiresInterlock&&current,'SMU 脉冲需选择可覆盖限流的固定电流档');
   return {channel,rangeV:limits.voltageRangeNominalV,rangeA:current};
  };
- const drain=selected(input.drain,Math.max(Math.abs(start),Math.abs(stop)),drainLimitA);
+ const drainPeak=Math.max(...levels.map((point,i)=>Math.max(Math.abs(point.voltage),voltages?Math.abs(Number(voltages[i])):0)));
+ const drain=selected(input.drain,drainPeak,drainLimitA);
  const gate=v.gate?selected(input.gate,gateV,gateLimitA):null;
  check(!gate||gate.channel!==drain.channel,'SMU 脉冲漏极和栅极须使用不同端口');
  const inputs=[drain.channel,gate?.channel||0,start,stop,points,onMs,offMs,gate?gateV:0,
   drainLimitA,drain.rangeV,drain.rangeA,gate?gateLimitA:0,gate?.rangeV||0,gate?.rangeA||0,token];
  const numerics=inputs.map(systemNumber);
  check([8,11].every(i=>Number(numerics[i])<=inputs[i]),'限流无法按 KXCI 数值格式无上调地表示');
- const moduleExecute='EX '+SMU_PULSE_MODULE+'('+[...numerics,'',points,'',points,'',points,''].join(',')+')';
+ const module=listed?'Smupulselist':'Smupulse',description='GD DKTSsmu '+module;
+ const abi=listed?'DKTS_SMU_PULSE_LIST_ABI_1':'DKTS_SMU_PULSE_ABI_1';
+ if(listed){
+  levels.forEach((point,i)=>{point.voltage=Number(voltages[i]);});
+  numerics.splice(2,2,voltages.join(';'));
+ }
+ const moduleExecute='EX DKTSsmu '+module+'('+[...numerics,'',points,'',points,'',points,''].join(',')+')';
  const reads=['GN receipt',...['vd','id','elapsed'].map(name=>'GN '+name+' '+points)];
- const smuPulse={setup:['UL',moduleExecute],reads:[SMU_PULSE_DESCRIPTION,...reads],cleanup:['AB','DE','SS','ZE'],rdNames:[],count:points,
-  moduleExecute,receipt:reads[0],columns:reads.slice(1),token,start,stop,gateV:gate?gateV:null,
-  resources:[input.drain,...(gate?[input.gate]:[])],peak:Math.max(Math.abs(start),Math.abs(stop),gate?Math.abs(gateV):0),
+ const smuPulse={setup:['UL',moduleExecute],reads:[description,...reads],cleanup:['AB','DE','SS','ZE'],rdNames:[],count:points,
+  module,description,abi,moduleExecute,receipt:reads[0],columns:reads.slice(1),token,levels,listed,gateV:gate?gateV:null,
+  resources:[input.drain,...(gate?[input.gate]:[])],peak:Math.max(drainPeak,gate?Math.abs(gateV):0),
   currentPeak:Math.max(drainLimitA,gate?gateLimitA:0)};
  const physicalVerified=inventory?.physicalModelsVerified===true&&inventory.hardwareLimitsVerified===true;
  const channels={drain:drain.channel,...(gate?{gate:gate.channel}:{})};
@@ -660,8 +712,9 @@ async function executeSmuPulseTask(p,io){
   if(cancelled())return {state:'stopped',shutdown,error};
   switched=true;
   await command('UL');await status();
-  const description=await command(SMU_PULSE_DESCRIPTION,true).catch(()=>{throw Error('未读到 DKTSsmu/Smupulse。请在 4200A 上用 KULT 安装并构建 DKTS SMU 脉冲模块。');});
-  if(!SMU_PULSE_ABI.test(description))throw Error('4200A 上的 DKTSsmu/Smupulse 版本或接口未核验');
+  const installHint='请在 4200A 上用 KULT 安装并构建 DKTSsmu/'+p.module+'。';
+  const description=await command(p.description,true).catch(()=>{throw Error('未读到仪器模块。'+installHint);});
+  if(!description.split(/\W+/).includes(p.abi))throw Error('仪器模块版本或接口未核验。'+installHint);
   if(!cancelled()){
    attempted=true;
    await command(p.moduleExecute);
@@ -676,9 +729,10 @@ async function executeSmuPulseTask(p,io){
     if(!cancelled()){
      const rows=elapsed.map((time,i)=>{
       const v=voltage[i],a=current[i],drainVoltageV=Math.abs(v.value)<1e20?v.value:null,drainCurrentA=Math.abs(a.value)<1e20?a.value:null;
-      return {sequence:i+1,cycle:1,point:i+1,timeS:time.value,timeOrigin:'instrument-after-mpulse',
+      const {voltage:plannedDrainVoltageV,segment:xSegment,point}=p.levels[i];
+      return {sequence:i+1,cycle:1,point,timeS:time.value,timeOrigin:'instrument-after-mpulse',
        source:'4200A-KXCI-SMU-PULSE',measurementCompleteness:drainVoltageV===null||drainCurrentA===null?'partial':'complete',
-       measurementStatus:'unknown',drainVoltageV,drainCurrentA,plannedDrainVoltageV:i===p.count-1?p.stop:p.start+(p.stop-p.start)*i/(p.count-1),
+       measurementStatus:'unknown',drainVoltageV,drainCurrentA,plannedDrainVoltageV,...(p.listed?{xSegment}:{}),
        ...(p.gateV===null?{}:{plannedGateVoltageV:p.gateV}),
        rawKxciResponse:[v.literal,a.literal,time.literal].join(';')};
      });

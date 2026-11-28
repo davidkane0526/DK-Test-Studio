@@ -34,7 +34,7 @@ function configuredPage(model){
 function makeInstrumentContext(modules,options={}){
  const commands=[],published=[],status=[];let closed=false;
  let lastQuery='',measurementStarted=false,syntaxPending=false,firstOutput=true,systemRun=false,pulseBusy=false,pulseReadCount=0;
- let kultBusy=false,kultToken=0;
+ let kultBusy=false,kultToken=0,kultList=[];
  const instrumentInfo=[
   'slotno:1,name:SMU1,model:KISMU4200,serialno:SMU001,hwver:1.0,fwver:1.0,caldate:Jan 01, 2025,caldue:Jan 01, 2026',
   'slotno:2,name:SMU2,model:KISMU4200,serialno:SMU002,hwver:1.0,fwver:1.0,caldate:Jan 01, 2025,caldue:Jan 01, 2026',
@@ -59,7 +59,8 @@ function makeInstrumentContext(modules,options={}){
     if(command==='*IDN?\0')return reply('KI4200A,1498377,V1.14\0');
     if(command==='*OPT?\0')return reply(options.rpm?'SMU1,SMU2,PMU1RPM1\0':options.pmu?'SMU1,SMU2,PMU1\0':'SMU1,SMU2\0');
     if(options.pmu){
-     if(options.failPmuOffAck&&command===':PMU:OUTPUT:STATE 1,0\0')return reply('');
+     if((options.failPmuOffAck&&command===':PMU:OUTPUT:STATE 1,0\0')||
+        (options.failPmuSecondOffAck&&command===':PMU:OUTPUT:STATE 2,0\0'))return reply('');
      if(command===':PMU:EXECUTE\0'){pulseBusy=true;return reply('ACK\0');}
      if(command===':PMU:TEST:STATUS?\0'){
       if(pulseBusy){pulseBusy=false;return reply('1\0');}
@@ -69,10 +70,22 @@ function makeInstrumentContext(modules,options={}){
      if(command===':PMU:DATA:GET 1,0,2,VH,IH,TH,SH\0'){
       return reply(pulseReadCount++===0?'\0':'0.75,1E-6,0.00003,0;0.76,1.1E-6,0.000061,0\0');
      }
+     if(command===':PMU:DATA:COUNT? 2\0'&&options.pmuPair)return reply('2\0');
+     if(command===':PMU:DATA:GET 2,0,2,VH,IH,TH,SH\0'&&options.pmuPair)
+      return reply('1.01,2E-9,0.00003,0;1.02,2.1E-9,0.000061,0\0');
      if(/^:PMU:(?:INIT |LOAD |LLEC:CONFIGURE |SOURCE:RANGE |MEASURE:(?:RANGE|MODE|PIV) |SAMPLE:RATE |PULSE:(?:BURST:COUNT|TIMES|TRAIN) |SWEEP:PULSE:AMPLITUDE |TIMES:PIV |SARB:|OUTPUT:STATE |ABORT\0)/.test(command))return reply('ACK\0');
     }
     if(options.smuPulse){
      if(command==='GD DKTSsmu Smupulse\0')return reply((options.missingKult?'ACK':'DKTS_SMU_PULSE_ABI_1')+'\0');
+     if(command==='GD DKTSsmu Smupulselist\0')return reply((options.kultList?'DKTS_SMU_PULSE_LIST_ABI_1':'DKTS_SMU_PULSE_ABI_1')+'\0');
+     if(command.startsWith('EX DKTSsmu Smupulselist(')){
+      const args=command.slice(command.indexOf('(')+1,-2).split(',');
+      assert.equal(args.length,21);
+      kultList=args[2].split(';').map(Number);
+      assert.equal(Number(args[3]),kultList.length);
+      kultToken=Number(args[13]);kultBusy=true;
+      return reply('ACK\0');
+     }
      if(command.startsWith('EX DKTSsmu Smupulse(')){
       const args=command.slice(command.indexOf('(')+1,-2).split(',');
       assert.equal(args.length,22);
@@ -83,6 +96,11 @@ function makeInstrumentContext(modules,options={}){
      if(command==='AB\0'){kultBusy=false;return reply('ACK\0');}
      if(command==='SP\0'&&kultBusy){if(!options.kultPersistentBusy)kultBusy=false;return reply('16\0');}
      if(command==='GN receipt\0')return reply(String(options.staleKult?kultToken-1:kultToken)+'\0');
+     if(kultList.length){
+      if(command===`GN vd ${kultList.length}\0`)return reply(kultList.map(v=>(v+0.001).toFixed(3)).join(';')+'\0');
+      if(command===`GN id ${kultList.length}\0`)return reply(kultList.map((_,i)=>(i+1)+'E-6').join(';')+'\0');
+      if(command===`GN elapsed ${kultList.length}\0`)return reply(kultList.map((_,i)=>((i+1)*0.025).toFixed(3)).join(';')+'\0');
+     }
      if(command==='GN vd 2\0')return reply('0.101;0.197\0');
      if(command==='GN id 2\0')return reply('1.2E-6;1E22\0');
      if(command==='GN elapsed 2\0')return reply('0.011;0.045\0');
@@ -844,7 +862,7 @@ test('PMU amplitude segments use one run and stop when shutdown is uncertain',as
   xSegments:[{start:'0.3',stop:'0.5',step:'0.2',fixedV:'0.05',basePeakV:''}]});
  const page=project.pages.find(row=>row.id===project.activeId),endpoint={host:'169.254.111.118',expectedSerial:'1498377'};
  const secondary={...model.pulseCompanion(page.timing,'G','psweep'),loadOhms:'1000000'};
- assert.throws(()=>model.timedSummary('pulse',{...page.timing,secondary}),/single sweep channel/);
+ assert.throws(()=>model.timedSummary('pulse',{...page.timing,secondary,mode:'waveform'}),/requires Spot Mean/);
  for(const fail of [false,true]){
   const fixture=makeInstrumentContext(modules,{pmu:true,failPmuOffAck:fail});
   const runtime=modules.get('measurementRuntime').createRuntime(fixture.ctx,{wait:async()=>{}});
@@ -870,6 +888,108 @@ test('PMU amplitude segments use one run and stop when shutdown is uncertain',as
     assert.deepEqual(Array.from(result.run.rows,row=>row.xSegment),[1,1,2,2]);
     assert.deepEqual(Array.from(result.run.rows,row=>row.pulseChannelSequence),[1,2,3,4]);
     assert.equal(fixture.published[0].metadata.timeOrigin,'instrument-per-segment');
+   }
+  }finally{await runtime.dispose();}
+ }
+});
+
+test('segmented PMU scans finish all X segments before advancing Psweep and publish raw records by channel',async()=>{
+ const {modules}=loadModules(),model=modules.get('model');
+ let project=model.setIvType(model.initial(),'pulse');
+ project=model.edit(project,'D',{resource:'PMU1-1'});
+ project=model.edit(project,'G',{resource:'PMU1-2'});
+ const state=()=>project.pages.find(page=>page.id===project.activeId);
+ const secondary={...model.pulseCompanion(state().timing,'G','psweep'),loadOhms:'1000000',
+  sweep:'base',start:'0',stop:'0.2',step:'0.2',basePeakV:'0.8',
+  segments:[{start:'-0.1',stop:'-0.1',step:'0',fixedV:'0',basePeakV:'1.2'}]};
+ project=model.editTiming(project,{loadOhms:'1000000',start:'0.5',stop:'1',step:'0.5',secondary,
+  xSegments:[{start:'0.3',stop:'0.5',step:'0.2',fixedV:'0.05',basePeakV:''}]});
+ const page=model.validate(JSON.parse(JSON.stringify(project))).pages.find(item=>item.id===project.activeId);
+ const endpoint={host:'169.254.111.118',expectedSerial:'1498377'};
+ for(const fail of [false,true]){
+  const fixture=makeInstrumentContext(modules,{pmu:true,pmuPair:true,failPmuSecondOffAck:fail});
+  const runtime=modules.get('measurementRuntime').createRuntime(fixture.ctx,{wait:async()=>{}});
+  try{
+   await runtime.connectAndInspect(endpoint);
+   const prepared=runtime.prepare(page);
+   assert.equal(prepared.canExecute,true,prepared.reason);
+   assert.equal(prepared.pointCount,24);
+   const programs=prepared.compiled.pulse.programs;
+   assert.deepEqual(Array.from(programs,run=>[run.segment.pSegment,run.segment.pPoint,run.segment.xSegment]),
+    [[1,1,1],[1,1,2],[1,2,1],[1,2,2],[2,3,1],[2,3,2]]);
+   assert.deepEqual(Array.from(programs,run=>run.setup.find(cmd=>cmd.startsWith(':PMU:PULSE:TRAIN 2,'))),
+    [':PMU:PULSE:TRAIN 2,0,0.8',':PMU:PULSE:TRAIN 2,0,0.8',':PMU:PULSE:TRAIN 2,0.2,0.8',
+     ':PMU:PULSE:TRAIN 2,0.2,0.8',':PMU:PULSE:TRAIN 2,-0.1,1.2',':PMU:PULSE:TRAIN 2,-0.1,1.2']);
+   const onlyP=runtime.prepare({...page,timing:{...page.timing,xSegments:[]}});
+   assert.ok(onlyP.canExecute,onlyP.reason);
+   assert.equal(onlyP.compiled.pulse.programs.length,3);
+   const native=runtime.prepare({...page,timing:{...page.timing,xSegments:[],secondary:{...secondary,segments:[]}}});
+   assert.ok(native.canExecute,native.reason);
+   assert.ok(native.compiled.pulse.setup.includes(':PMU:STEP:PULSE:BASE 2,0,0.2,0.2,0.8'));
+   runtime.start(page,true);
+   const result=await runtime.waitForCompletion();
+   const commands=fixture.commands.map(row=>row.command);
+   const starts=commands.flatMap((cmd,i)=>cmd===':PMU:EXECUTE\0'?[i]:[]);
+   assert.equal(starts.length,fail?1:6);
+   assert.equal(result.run.shutdown,fail?'unconfirmed':'commands-sent');
+   if(fail){
+    assert.equal(result.run.state,'failed');
+    assert.equal(runtime.prepare(page).canExecute,false);
+   }else{
+    assert.equal(result.run.state,'completed',result.run.error);
+    for(let i=1;i<starts.length;i++)assert.ok(commands.slice(starts[i-1],starts[i]).includes(':PMU:OUTPUT:STATE 2,0\0'));
+    assert.equal(fixture.published.length,2);
+    for(const table of fixture.published){
+     const column=name=>Array.from(table.columns.find(col=>col.key===name).values);
+     assert.deepEqual(column('xSegment'),[1,1,2,2,1,1,2,2,1,1,2,2]);
+     assert.deepEqual(column('pPoint'),[1,1,1,1,2,2,2,2,3,3,3,3]);
+     assert.deepEqual(column('plannedPBaseV'),[0,0,0,0,0.2,0.2,0.2,0.2,-0.1,-0.1,-0.1,-0.1]);
+     assert.deepEqual(column('timeS').slice(0,4),[0.00003,0.000061,0.00003,0.000061]);
+    }
+   }
+  }finally{await runtime.dispose();}
+ }
+});
+
+test('segmented SMU scans pass one KULT voltage list and preserve point order, real timestamps and old ABI checks',async()=>{
+ const {modules}=loadModules(),model=modules.get('model');
+ let project=model.setIvType(model.initial(),'pulse-smu');
+ const draft=project.pages.find(page=>page.id===project.activeId);
+ const smu={...draft.timing.smu,start:'0.1',stop:'0.2',step:'0.1',gateRole:'condition',gateV:'1.2',
+  segments:[{start:'0.3',stop:'-0.1',step:'-0.2'},{start:'0.25',stop:'0.25',step:'0'}]};
+ project=model.editTiming(project,{smu});
+ const page=model.validate(JSON.parse(JSON.stringify(project))).pages.find(item=>item.id===project.activeId);
+ assert.throws(()=>model.smuPulseSummary({...smu,segments:[{start:'0',stop:'22',step:'22'}]}),error=>error.field==='smu.segments.0.stop');
+ assert.throws(()=>model.smuPulseSummary({...smu,segments:[{start:'0',stop:'2',step:'0.005'}]}),/256 points/);
+ const compatible=model.pulseSweepSettings({...page.timing,fixedV:'0'},'sweep');
+ assert.equal(model.pmuSweepRequirement(compatible),'');
+ assert.equal(model.pulseSweepSettings(compatible,'smu-sweep').smu.segments.length,2);
+ for(const hasModule of [false,true]){
+  const fixture=makeInstrumentContext(modules,{smuPulse:true,kultList:hasModule});
+  const runtime=modules.get('measurementRuntime').createRuntime(fixture.ctx,{wait:async()=>{}});
+  try{
+   await runtime.connectAndInspect({host:'169.254.111.118',expectedSerial:'1498377'});
+   const prepared=runtime.prepare(page);
+   assert.equal(prepared.canExecute,true,prepared.reason);
+   assert.equal(prepared.pointCount,6);
+   const args=/Smupulselist\(1,2,([^,]+),6,5,20,1.2,/.exec(prepared.compiled.smuPulse.moduleExecute);
+   assert.ok(args,prepared.compiled.smuPulse.moduleExecute);
+   assert.deepEqual(args[1].split(';').map(Number),[0.1,0.2,0.3,0.1,-0.1,0.25]);
+   runtime.start(page,true);
+   const result=await runtime.waitForCompletion();
+   const commands=fixture.commands.map(row=>row.command);
+   assert.equal(commands.filter(cmd=>cmd.startsWith('EX DKTSsmu')).length,hasModule?1:0);
+   if(!hasModule){
+    assert.equal(result.run.state,'failed');
+    assert.match(result.run.error,/安装并构建 DKTSsmu\/Smupulselist/);
+    assert.equal(result.run.shutdown,'not-started');
+   }else{
+    assert.equal(result.run.state,'completed',result.run.error);
+    assert.equal(result.published.canonical,true);
+    assert.deepEqual(Array.from(result.run.rows,row=>[row.xSegment,row.point,row.plannedDrainVoltageV,row.timeS]),
+     [[1,1,0.1,0.025],[1,2,0.2,0.05],[2,1,0.3,0.075],[2,2,0.1,0.1],[2,3,-0.1,0.125],[3,1,0.25,0.15]]);
+    assert.equal(result.run.rows[3].rawKxciResponse,'0.101;4E-6;0.100');
+    assert.ok(result.run.rows.every(row=>row.plannedGateVoltageV===1.2&&row.gateVoltageV===undefined));
    }
   }finally{await runtime.dispose();}
  }
