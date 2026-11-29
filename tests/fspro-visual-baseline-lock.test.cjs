@@ -78,6 +78,6 @@ test('visual freeze does not authorize KXCI output or bypass raw-data execution'
  assert.match(runtime,/targets\.length!==1/);
  assert.match(runtime,/Forward \/ Reverse 或 Hysteresis/);
  assert.match(plugin,/ctx\.data\.sources\.list\(\)/);
- assert.match(plugin,/ctx\.io\.saveCsv\(rows,/);
+ assert.match(plugin,/ctx\.io\.saveCsv\(csv,/);
  assert.doesNotMatch(plugin,/\bME1\b|\bDV\b|\bUS\b|\bRV\b/);
 });

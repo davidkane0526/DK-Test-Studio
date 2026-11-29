@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.49","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.50","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -2769,7 +2769,11 @@
    const rows=ctx.data.model.rows(table);if(!Array.isArray(rows)||rows.length!==table.rowCount)throw Error('原始数据行数不匹配');
    if(target.needsVector){const state=acquisition(artifactMetadata(id))?.runState;if(state&&state!=='completed')throw Error(tr('向量计算需要完整采集记录','Vector Target requires a completed acquisition'));}
    const output=model.targetExportRows(target,rows);if(!output.length)throw Error('P 筛选后没有可导出记录');if(ctx.data.artifacts.artifactRevision(id)!==rev)throw Error('数据源发生变化，请重试');
-   const name=String(ref.name||'Measurement').replace(/[^a-zA-Z0-9._-]+/g,'_').slice(0,64);await ctx.io.saveCsv(output,'DKTS_Target_'+name+'.csv');ctx.status.set(tr('已导出独立计算结果，原始数据未修改','Computed Target exported; raw data unchanged'));
+   const columns=Object.keys(output[0]).map(key=>({key,values:output.map(row=>row[key])}));
+   const csv=ctx.io.csv.table({columns,rowCount:output.length});
+   const name=ctx.io.names.safe(ref.name,'Measurement').slice(0,96);
+   await ctx.io.saveCsv(csv,'DKTS_Target_'+name+'.csv');
+   ctx.status.set(tr('已导出独立计算结果，原始数据未修改','Computed Target exported; raw data unchanged'));
   }
   async function exportOriginalCsv(index){
    // Full-resolution export belongs to canonical Data Center Artifact + DKDS IO.
@@ -2784,19 +2788,17 @@
    const table=ctx.data.artifacts.get(ref.artifactId);
    if(!table||table.kind!=='data.table'||!Array.isArray(table.columns)||!table.columns.length)
     throw Error('选中数据源不是原始 DataTable');
-   // Check raw length before allocating a full row projection. For very large
-   // sources the Data Center's own streaming exporter remains authoritative.
    if(!Number.isSafeInteger(table.rowCount)||table.rowCount>250000)
     throw Error('原始数据过大或行数无效，请使用数据中心的完整导出功能');
-   const rows=ctx.data.model.rows(table);
-   if(!Array.isArray(rows)||rows.length!==table.rowCount)
+   if(table.columns.some(column=>column.values?.length!==table.rowCount))
     throw Error('导出数据行数与 Data Center 原始记录不一致');
-   // Use a detached canonical snapshot, keeping the Artifact itself immutable.
-   const safeName=String(ref.name||'Measurement').replace(/[^a-zA-Z0-9._-]+/g,'_').slice(0,64);
+   const columns=table.columns.map(column=>({key:column.key,values:column.values}));
+   const csv=ctx.io.csv.table({columns,rowCount:table.rowCount});
+   const name=ctx.io.names.safe(ref.name,'Measurement').slice(0,96);
    if(ctx.data.artifacts.artifactRevision(ref.artifactId)!==rev)
     throw Error('导出时数据源已变更，请重试');
-   await ctx.io.saveCsv(rows,'DKTS_4200A_'+safeName+'.csv');
-   ctx.status.set('已通过 DKDS 导出 '+rows.length+' 条原始数据（未抽稀）');
+   await ctx.io.saveCsv(csv,'DKTS_4200A_'+name+'.csv');
+   ctx.status.set('已通过 DKDS 导出 '+table.rowCount+' 条原始数据（未抽稀）');
    return true;
   }
   // Phones stack the frames: two 170px columns clipped titles and hid the Data menu.

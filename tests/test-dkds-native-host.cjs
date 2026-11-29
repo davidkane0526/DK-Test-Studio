@@ -154,7 +154,10 @@ const ctx={
  status:{set:text=>record.status.push(text)},
  workspace:{openPage:id=>record.opened=id},
  events:{on:(kind,cb)=>{record.onEvent={kind,cb};return()=>record.disposals++}},
- io:{saveCsv:async(rows,name)=>{record.exports.push({rows,name});return name;}},
+ io:{names:{safe:name=>name},csv:{table:({columns,rowCount})=>[
+  columns.map(c=>c.name||c.key).join(','),
+  ...Array.from({length:rowCount},(_,i)=>columns.map(c=>c.values[i]??'').join(',')),
+ ].join('\n')},saveCsv:async(text,name)=>{assert.equal(typeof text,'string');record.exports.push({text,name});return name;}},
  data:{sources:{list:()=>artifacts},artifacts:artifactStore,
   model:{rows:table=>table.columns[0].values.map((_,i)=>Object.fromEntries(
    table.columns.map(col=>[col.key,col.values[i]])))}},
@@ -279,6 +282,7 @@ const ctx={
  assert.ok(exportOriginal);
  await exportOriginal.onInvoke();
  assert.equal(record.exports.length,1);
+ assert.equal(record.exports[0].text,'VdSet,Id\n0,1e-9\n0.1,2e-9\n0.2,3e-9');
  assert.equal(record.fullReads,1);
  record.listItems.find(row=>row.title==='I–V 扫描').onInvoke();
  assert.equal(record.plots[0].getCurves().length,1,'test scope exposes its own run');
