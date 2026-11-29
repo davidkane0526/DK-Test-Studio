@@ -162,7 +162,7 @@ const ctx={
   model:{rows:table=>table.columns[0].values.map((_,i)=>Object.fromEntries(
    table.columns.map(col=>[col.key,col.values[i]])))}},
  ui:{unitTemplates:units,
-  settings:{define:(id,spec)=>({get:()=>({...spec.defaults}),open:()=>{record.settingsOpened=id;}})},
+  settings:{define:(id,spec)=>({get:key=>key===undefined?{...spec.defaults}:spec.defaults[key],set:()=>{},open:()=>{record.settingsOpened=id;}})},
   dialogs:{confirm:async spec=>{record.confirmations??=[];record.confirmations.push(spec);return false;},
    alert:async spec=>{record.alerts??=[];record.alerts.push(spec);}},
   activities:{add:spec=>{record.activity=spec}},
@@ -185,8 +185,8 @@ const ctx={
  assert.ok(record.fields.some(row=>row.spec.label==='漏极 · D'&&row.control.value==='SMU1'));
  assert.ok(record.fields.some(row=>row.spec.label==='栅极 · G'&&row.control.value==='SMU2'));
  assert.ok(record.fields.some(row=>row.spec.label==='体端 · B'&&row.control.value==='None'));
- assert.deepEqual(record.toolbar.map(row=>row.spec.id),['dkts-workspace-connect','dkts-workspace-scan','dkts-workspace-smu-integration','dkts-workspace-language']);
- assert.ok(record.toolbar.every(row=>row.spec.variant==='quiet'&&row.spec.section==='instrument'));
+ assert.deepEqual(record.toolbar.map(row=>row.spec.id),['dkts-workspace-connect','dkts-workspace-scan','dkts-workspace-smu-integration','dkts-workspace-language','dkts-workspace-stop']);
+ assert.ok(record.toolbar.every(row=>['quiet','destructive'].includes(row.spec.variant)&&row.spec.section==='instrument'));
  assert.deepEqual(Array.from(record.nativeCommands.actions,row=>row.id),record.toolbar.map(row=>row.spec.id));
  assert.equal(record.nativeCommands.activity,'dkts-keithley-4200');
  assert.ok(record.actions.some(row=>row.id==='dkts-toggle-templates'));
@@ -488,7 +488,7 @@ const ctx={
  assert.equal(timeField('time-segments').control.value,'30');
  assert.equal(timeField('time-points').control.value,'30');
  assert.ok(!record.actions.some(row=>/^dkts-save-(dc|time|timing)$/.test(row.id)));
- instance.deactivate();
+ await instance.deactivate();
  assert.ok(record.disposals>=1);
  console.log('Core-host native plugin: LabExpress main tabs, Unit extensions, X/P rows, Terminal, Fixed Bias, Target/Strategy/Limits/Page Var/Spec, Data Center and four PlotViews PASS');
 })().catch(error=>{console.error(error);process.exitCode=1;});

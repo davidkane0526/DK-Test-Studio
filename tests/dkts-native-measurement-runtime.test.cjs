@@ -66,9 +66,12 @@ function makeInstrumentContext(modules,options={}){
       if(pulseBusy){pulseBusy=false;return reply('1\0');}
       return reply('0\0');
      }
-     if(command===':PMU:DATA:COUNT? 1\0')return reply('2\0');
+     if(command===':PMU:DATA:COUNT? 1\0'){
+      options.onPmuCount?.();
+      return reply('2\0');
+     }
      if(command===':PMU:DATA:GET 1,0,2,VH,IH,TH,SH\0'){
-      return reply(pulseReadCount++===0?'\0':'0.75,1E-6,0.00003,0;0.76,1.1E-6,0.000061,0\0');
+      return reply(pulseReadCount++===0&&!options.immediatePmuData?'\0':'0.75,1E-6,0.00003,0;0.76,1.1E-6,0.000061,0\0');
      }
      if(command===':PMU:DATA:COUNT? 2\0'&&options.pmuPair)return reply('2\0');
      if(command===':PMU:DATA:GET 2,0,2,VH,IH,TH,SH\0'&&options.pmuPair)
@@ -110,6 +113,10 @@ function makeInstrumentContext(modules,options={}){
     if(command==='US\0')measurementStarted=true;
     if(command==='ME1\0'){systemRun=true;measurementStarted=true;return reply('ACK\0');}
     if(command==='ME4\0'){systemRun=false;return reply('ACK\0');}
+    if(command.startsWith("RD 'CH1T',")&&options.systemPreview){
+     await options.systemPreview();
+     return reply('0.12\0');
+    }
     if(/^(?:CH[1-9](?:,.*)?|SS|ZE|SM|MD|DM2|RS 7|VC[1-9],.*|ST .+|EC 1|WT .+|IN .+|NR .+|LI .+|VR1,.+|VL[1-9],.+|DT .+|HT .+|VP .+)\0$/.test(command))return reply('ACK\0');
     if(command==="DO 'V1'\0")return reply('N0.1,N0.1\0');
     if(command==="DO 'I1'\0")return reply('N1E-9,N2E-9\0');
@@ -130,7 +137,7 @@ function makeInstrumentContext(modules,options={}){
     if(command==='TI2\0')return reply('NBI+0.0000E+00\0');
     if(/^TV[12]\0$/.test(command)){const ch=Number(command[2]);const last=commands.filter(r=>r.command.startsWith('DV'+ch+',')).at(-1);const v=last?Number(last.command.split(',')[2]):0;return reply('N'+(ch===1?'A':'B')+'V'+v.toExponential(4)+'\0');}
     if(command==='SP\0'){
-      if(systemRun){systemRun=false;return reply('1\0');}
+      if(systemRun){if(options.systemPreview)return reply('16\0');systemRun=false;return reply('1\0');}
       if(options.busyAtStart&&!measurementStarted)return reply('16\0');
       if(syntaxPending){syntaxPending=false;return reply('2\0');}
       return reply('0\0');
@@ -296,9 +303,71 @@ test('native stop cancels the DKDS-owned point timer before shutting down SMUs',
  }finally{await runtime.dispose();}
 });
 
+test('native System Mode stops before the next preview read and waits before approving close',async()=>{
+ const {modules}=loadModules(),model=modules.get('model');
+ let reading,release;
+ const readingStarted=new Promise(resolve=>{reading=resolve;});
+ const fake=makeInstrumentContext(modules,{systemPreview:()=>new Promise(resolve=>{release=resolve;reading();})});
+ let marker,activeProject={id:'project-a',title:'原始工程'};
+ fake.ctx.project.current=()=>activeProject;
+ const changes=[];
+ const runtime=modules.get('measurementRuntime').createRuntime(fake.ctx,
+  {writeSafetyMarker:value=>{marker=value;},onChange:update=>changes.push(update)});
+ const page=model.validate(model.initial()).pages.find(page=>page.kind==='dc');
+ try{
+  await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+  runtime.start(page,true);
+  await readingStarted;
+  assert.equal(marker.name,page.name);
+  activeProject={id:'project-b',title:'另一工程'};
+  const close=runtime.prepareToClose();
+  runtime.stop();
+  assert.equal(runtime.status().activeProjectRun,false);
+  assert.equal(runtime.status().runInfo.projectName,'原始工程');
+  assert.equal(runtime.status().run.state,'stopping');
+  assert.equal(fake.commands.at(-1).command,"RD 'CH1T',1\0");
+  release();
+  assert.equal(await close,true);
+  assert.equal(marker,null);
+  const commands=fake.commands.map(row=>row.command);
+  const read=commands.lastIndexOf("RD 'CH1T',1\0");
+  assert.equal(commands[read+1],'ME4\0');
+  assert.ok(commands.indexOf('ZE\0',read+1)>read);
+  assert.equal(changes.filter(update=>update.event==='measurement-stopping').length,1);
+  assert.equal((await runtime.waitForCompletion()).run.shutdown,'commands-sent');
+ }finally{release?.();await runtime.dispose();}
+});
+
+test('a timed-out read and closed transport cannot produce a shutdown confirmation',async()=>{
+ const {modules}=loadModules(),model=modules.get('model');
+ let lost=false;
+ const attempts=[];
+ const fake=makeInstrumentContext(modules,{systemPreview:()=>{lost=true;throw Error('TCP read timeout; session closed');}});
+ const invoke=fake.ctx.capabilities.invoke;
+ fake.ctx.capabilities.invoke=(id,method,payload)=>{
+  if(lost&&method==='exchange'){
+   attempts.push(Buffer.from(payload.base64,'base64').toString('ascii'));
+   throw Error('TCP session is unavailable');
+  }
+  return invoke(id,method,payload);
+ };
+ const runtime=modules.get('measurementRuntime').createRuntime(fake.ctx);
+ await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+ runtime.start(model.validate(model.initial()).pages[0],true);
+ const result=await runtime.waitForCompletion();
+ assert.equal(result.run.state,'failed');
+ assert.equal(runtime.status().shutdownUnknown,true);
+ assert.ok(attempts.includes('ME4\0')&&attempts.includes('ZE\0'));
+ assert.equal(await runtime.prepareToClose(),false);
+ assert.equal(await runtime.dispose(),false);
+ assert.equal(fake.closed,false);
+});
+
 test('native runtime refuses disconnect when a final SMU-off ACK is unconfirmed',async()=>{
  const {modules}=loadModules(true),fake=makeInstrumentContext(modules,{failDvAck:true});
- const runtime=modules.get('measurementRuntime').createRuntime(fake.ctx,{wait:async()=>{}});
+ let marker=null;
+ const runtimeOptions={wait:async()=>{},readSafetyMarker:()=>marker,writeSafetyMarker:value=>{marker=value;}};
+ const runtime=modules.get('measurementRuntime').createRuntime(fake.ctx,runtimeOptions);
  try{
   await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
   const page=configuredPage(modules.get('model'));
@@ -311,6 +380,18 @@ test('native runtime refuses disconnect when a final SMU-off ACK is unconfirmed'
   assert.equal(runtime.status().connection.phase,'connected');
   assert.equal(fake.closed,false,'the controller must not close a session after an unconfirmed SMU-off ACK');
   assert.equal(runtime.prepare(page).canExecute,false);
+  assert.equal(await runtime.dispose(),false);
+  assert.equal(fake.closed,false,'deactivation must retain an unconfirmed live session');
+  assert.equal(marker.serial,'1498377');
+  const reloaded=modules.get('measurementRuntime').createRuntime(fake.ctx,runtimeOptions);
+  assert.equal(reloaded.status().shutdownUnknown,true);
+  assert.equal(await reloaded.prepareToClose(),false);
+  await assert.rejects(()=>reloaded.connect({}),/关闭未获确认/);
+  assert.equal(reloaded.acknowledgeShutdown(false),false);
+  assert.equal(reloaded.acknowledgeShutdown(true),true);
+  assert.equal(reloaded.status().shutdownUnknown,false);
+  assert.equal(marker,null);
+  assert.equal(runtime.acknowledgeShutdown(true),true);
  }finally{await runtime.dispose();}
 });
 
@@ -884,6 +965,30 @@ test('PMU commissioning blocks unchecked hardware and peaks above 21 V',async()=
   assert.throws(()=>unchecked.start(page,true),/核验|额定值|模块/);
   assert.ok(unknown.commands.every(row=>!row.command.startsWith(':PMU:')));
  }finally{await unchecked.dispose();}
+});
+
+test('PMU reports verified output-off before draining and preserving stopped acquisition data',async()=>{
+ const {modules}=loadModules(),model=modules.get('model');
+ let project=model.setIvType(model.initial(),'pulse');
+ project=model.edit(project,'D',{resource:'PMU1-1'});
+ project=model.editTiming(project,{start:'0.5',step:'0.5',loadOhms:'1000000',currentRangeA:'0.01'});
+ const changes=[];let count=0,runtime;
+ const mock=makeInstrumentContext(modules,{pmu:true,immediatePmuData:true,onPmuCount(){
+  if(++count===1)runtime.stop();
+  else assert.equal(runtime.status().run.shutdown,'commands-sent');
+ }});
+ runtime=modules.get('measurementRuntime').createRuntime(mock.ctx,{onChange:update=>changes.push(update)});
+ try{
+  await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+  runtime.start(project.pages.find(page=>page.id===project.activeId),true);
+  const finished=await runtime.waitForCompletion();
+  assert.equal(finished.run.state,'stopped',finished.run.error);
+  assert.equal(finished.rows,2);
+  assert.equal(mock.published.length,1);
+  const commands=mock.commands.map(row=>row.command);
+  assert.ok(commands.indexOf(':PMU:OUTPUT:STATE 1,0\0')<commands.findIndex(cmd=>cmd.startsWith(':PMU:DATA:GET')));
+  assert.ok(changes.some(e=>e.event==='measurement-saving'&&e.saving));
+ }finally{await runtime.dispose();}
 });
 
 test('an unacknowledged PMU output-off blocks further runs',async()=>{

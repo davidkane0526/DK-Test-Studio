@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.50","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.51","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -61,13 +61,21 @@
    ]
   });
   const connectionSettings=defineConnectionSettings();
+  const outputSafety=ctx.ui.settings.define('instrument-output-state',{defaults:{pending:null}});
+  const shutdownWarning=()=>tr('关断未确认，请在 4200A 现场检查输出。','Shutdown unconfirmed. Check outputs at the 4200A.');
   const measurementRuntime=measurementRuntimeModule.createRuntime(ctx,{
    getSmuIntegration:()=>state().smuIntegration,
+   readSafetyMarker:()=>outputSafety.get('pending'),
+   writeSafetyMarker:pending=>outputSafety.set({pending}),
    onChange:update=>{
     if(update.event==='measurement-progress'){
      if(update.run.currentStage&&runPageId!==update.run.currentStage.pageId){runPageId=update.run.currentStage.pageId;render();}
      const received=Math.max(update.run.totalRows,update.run.liveRows?.at(-1)?.sequence||0);
-     ctx.status.set('4200A 测量执行中：已接收 '+received+' / '+update.run.totalPoints+' 点');
+     if(update.run.state==='running'&&!update.shutdownUnknown)ctx.status.set('4200A 测量执行中：已接收 '+received+' / '+update.run.totalPoints+' 点');
+     if(update.run.state!=='running'||update.shutdownUnknown){
+      syncInstrumentButtons();
+      ctx.status.set(runToolbarPresentation(update).label);
+     }
      for(const item of plots)item?.requestRender?.('measurement-batch');
      return;
     }
@@ -83,10 +91,11 @@
       !update.executionAdapterAvailable?tr('宿主定时服务不可用','Host timing unavailable'):tr('模块扫描完成','Port scan complete'));
      ctx.status.set(counts+' · '+issue);
     }else if(update.event==='measurement-started')ctx.status.set('4200A 正在执行测量，停止时将关闭活动输出');
+    else if(update.event==='measurement-saving')ctx.status.set(runToolbarPresentation(update).label);
     else if(update.event==='measurement-finished'){
      runPageId=null;
      const run=update.run;
-     if(run.shutdown==='unconfirmed')ctx.status.set('严重警告：仪器输出关闭未获确认，请立即在仪器现场检查；不要断开连接');
+     if(update.shutdownUnknown)ctx.status.set(shutdownWarning());
      else if(run.state==='failed'){
       const dataStatus=update.publicationDeferred?'；已采集数据等待原工程重新打开标签':update.publishError?'；数据发布失败：'+update.publishError:'';
       ctx.status.set('测量失败：'+(run.error||'未知错误')+dataStatus);
@@ -108,7 +117,8 @@
      ctx.status.set(update.publishError?'测量数据写入失败：'+update.publishError:
       '已将 '+update.rows+' 行待写入数据保存到当前工程的数据中心');
      refreshData();
-    }else if(update.event==='measurement-stopping')ctx.status.set('正在停止测量并关闭活动 SMU 输出…');
+    }else if(update.event==='measurement-stopping')ctx.status.set(runToolbarPresentation(update).label);
+    else if(update.event==='shutdown-acknowledged')ctx.status.set(tr('已记录现场关断确认。','Instrument-side shutdown confirmation recorded.'));
     else if(update.event==='connection-lost')ctx.status.set(update.connection.diagnostic);
     else if(update.event==='disconnected')ctx.status.set('4200A 已断开');
     render();
@@ -343,8 +353,7 @@
    const current=measurementRuntime.status();
    if(current.run.running){
     measurementRuntime.stop();
-    ctx.status.set(tr('已请求停止，正在等待仪器关闭输出。','Stop requested; waiting for instrument shutdown.'));
-    render();return;
+    return;
    }
    if(!page||!prepared?.canExecute||runConfirmationPending)return;
    runConfirmationPending=true;
@@ -3115,14 +3124,15 @@
    renderEditor(p,s);
   }
   async function executeRoutineFromTree(routine){
-   if(measurementRuntime.status().run.running){if(measurementRuntime.status().run.currentStage?.routineId===routine.id)measurementRuntime.stop();return;}
+   const {run,runInfo,activeProjectRun}=measurementRuntime.status();
+   if(run.running){if(activeProjectRun&&runInfo?.routineId===routine.id)measurementRuntime.stop();return;}
    if(runConfirmationPending)return;runConfirmationPending=true;
    try{const snapshot=state(),pages=snapshot.pages.filter(p=>p.routineId===routine.id),current=snapshot.routines.find(r=>r.id===routine.id);
     const issue=pages.find(page=>pageParameterIssue(page));if(issue)throw Error(issue.name+'：'+pageParameterIssue(issue).message);
     const prepared=measurementRuntime.prepareRoutine(pages,current.loops);if(!prepared.canExecute)throw Error(prepared.reason);
     const accepted=await ctx.ui.dialogs.confirm({title:tr('执行测试流程','Run routine'),tone:'warning',destructive:true,message:current.name+' · '+pages.length+' × '+current.loops,detail:pages.map((p,i)=>(i+1)+'. '+p.name).join('\n')+'\n'+tr('按顺序执行。每阶段关闭输出后再进入下一阶段，不保证跨阶段偏置连续或硬件同步。请确认所有接线与保护条件。','Stages run sequentially with outputs closed between stages; no continuous bias or hardware synchronization is implied. Verify all wiring and protection.'),confirmLabel:tr('确认接线并开始输出','Confirm wiring and run')});if(!accepted)return;
     const latest=state();if(JSON.stringify(latest.pages.filter(p=>p.routineId===routine.id))!==JSON.stringify(pages)||latest.routines.find(r=>r.id===routine.id)?.loops!==current.loops||pages.some(p=>pageParameterIssue(p)))throw Error('流程参数已变化，请重新确认');
-    runPageId=pages[0].id;measurementRuntime.startRoutine(pages,current.loops,true);render();
+    runPageId=pages[0].id;measurementRuntime.startRoutine(pages,current.loops,true,current.name);render();
    }catch(e){if(!measurementRuntime.status().run.running)runPageId=null;await ctx.ui.dialogs.alert({title:tr('流程执行检查','Routine preflight'),message:String(e.message||e)});}
    finally{runConfirmationPending=false;}
   }
@@ -3136,7 +3146,7 @@
     onInvoke:()=>showRoutine(routine.id)});
    routineItem?.setAttribute?.('data-dkts-routine-item','true');
    addTreeMenu(routineRow,()=>[
-    {id:'routine-execute',label:measurementRuntime.status().run.currentStage?.routineId===routine.id&&measurementRuntime.status().run.running?tr('停止流程','Stop routine'):tr('执行流程','Run routine'),onInvoke:()=>executeRoutineFromTree(routine)},
+    {id:'routine-execute',label:measurementRuntime.status().activeProjectRun&&measurementRuntime.status().runInfo?.routineId===routine.id&&measurementRuntime.status().run.running?tr('停止流程','Stop routine'):tr('执行流程','Run routine'),onInvoke:()=>executeRoutineFromTree(routine)},
     {id:'routine-settings',label:tr('流程设置','Routine settings'),onInvoke:()=>openRoutineSettings(routine,more?.element)},
     {id:'routine-copy',label:tr('复制','Copy'),onInvoke:()=>duplicateTreeItem('routine',routine)},
     {id:'routine-template',label:tr('保存为模板','Save as template'),onInvoke:()=>saveSetupTemplate('routine',routine.id)},
@@ -3421,7 +3431,10 @@
   }
   const connectionLabel=()=>instrumentBusy?tr('处理中','Working'):
    measurementRuntime.status().connection.phase==='connected'?tr('已识别','Identified'):t('连接');
-  const instrumentIdle=()=>!instrumentBusy&&!measurementRuntime.status().run.running;
+  const instrumentIdle=()=>{
+   const {run,closing,saving,shutdownUnknown}=measurementRuntime.status();
+   return !instrumentBusy&&!run.running&&!closing&&!saving&&!shutdownUnknown;
+  };
   const languageTitle=()=>tr('Switch to English','切换为简体中文');
   function openSmuIntegration(anchor){
    if(!instrumentIdle())return;
@@ -3460,6 +3473,37 @@
    units.note.create(form,{variant:'meta',text:tr('较长的积分时间可降低噪声，也会增加采样耗时。',
     'Longer integration reduces noise and increases acquisition time.')});
   }
+  function runToolbarPresentation({run,runInfo,saving,shutdownUnknown}=measurementRuntime.status()){
+   const objectName=[runInfo?.projectName,runInfo?.name].filter(Boolean).join(' / ');
+   const display=(label,{phase='',enabled=false,visible=true,destructive=false}={})=>({
+    label:objectName?label+' · '+objectName:label,phase,enabled,visible,destructive
+   });
+   if(shutdownUnknown)return display(tr('关断未确认','Shutdown unconfirmed'),
+    {phase:'unconfirmed',enabled:!run.running,destructive:true});
+   if(saving||run.state==='stopping'&&run.shutdown==='commands-sent')return display(
+    tr('关断指令已确认，正在保存数据','Shutdown confirmed, saving data'),{phase:'saving'});
+   if(run.state==='stopping')return display(tr('正在中止','Stopping'),{phase:'stopping'});
+   if(run.running)return display(runInfo?.kind==='routine'?tr('停止流程','Stop routine'):tr('停止测试','Stop test'),
+    {phase:'running',enabled:true,destructive:true});
+   if(run.state==='stopped')return display(run.shutdown==='not-started'?tr('已中止，未开始输出','Stopped before output'):
+    tr('已中止，关断指令已确认','Stopped, shutdown confirmed'),{phase:'stopped'});
+   return display('',{visible:false});
+  }
+  async function stopOrReviewShutdown(){
+   const {run,shutdownUnknown,runInfo}=measurementRuntime.status();
+   if(run.state==='running'){measurementRuntime.stop();return;}
+   if(!shutdownUnknown||run.running)return;
+   const result=await ctx.ui.dialogs.show({
+    title:tr('确认仪器已关断','Confirm instrument shutdown'),tone:'warning',
+    message:shutdownWarning(),
+    detail:[runInfo?.serial,tr('确认全部活动通道的输出已关闭后，再解除软件锁定。',
+     'Unlock only after checking that all active channels are off at the instrument.')].filter(Boolean).join('\n'),
+    defaultAction:'cancel',cancelAction:'cancel',
+    actions:[{id:'cancel',label:t('取消'),kind:'secondary',autofocus:true},
+     {id:'verified',label:tr('已在仪器上确认关断','Shutdown verified at instrument'),kind:'danger'}]
+   });
+   if(result==='verified')measurementRuntime.acknowledgeShutdown(true);
+  }
   const instrumentCommands=[
    {id:'dkts-workspace-connect',order:8,label:connectionLabel,
     enabled:instrumentIdle,
@@ -3472,11 +3516,14 @@
     }},
    {id:'dkts-workspace-smu-integration',order:10,label:()=>tr('积分','Integration'),title:()=>tr('SMU 积分档','SMU integration'),enabled:instrumentIdle,
     onInvoke:({button}={})=>openSmuIntegration(button)},
-   {id:'dkts-workspace-language',order:11,label:()=>tr('EN','中文'),title:languageTitle,onInvoke:toggleLanguage}
-  ].map(action=>({...action,variant:'quiet'}));
+   {id:'dkts-workspace-language',order:11,label:()=>tr('EN','中文'),title:languageTitle,onInvoke:toggleLanguage},
+   {id:'dkts-workspace-stop',order:1,priority:10000,scope:'global',variant:'destructive',
+    label:()=>runToolbarPresentation().label,visible:()=>runToolbarPresentation().visible,
+    enabled:()=>runToolbarPresentation().enabled,onInvoke:stopOrReviewShutdown}
+  ].map(action=>({variant:'quiet',...action}));
   const desktopInstrumentButtons=instrumentCommands.map(action=>units.toolbar.contribute({
-   id:action.id,order:action.order,label:action.label(),activity:ACTIVITY,section:'instrument',
-   group:'analysis',priority:100,variant:action.variant,onClick:event=>action.onInvoke({button:event.currentTarget})
+   id:action.id,order:action.order,label:action.label(),activity:action.scope==='global'?'':ACTIVITY,section:'instrument',
+   group:'analysis',priority:action.priority||100,variant:action.variant,onClick:event=>action.onInvoke({button:event.currentTarget})
   }));
   // The native presenter reads the same activity-scoped actions from the SDK.
   // The detached Unit has no workspace geometry or duplicate visible controls.
@@ -3491,6 +3538,12 @@
     button.title=title;
     button.setAttribute('aria-label',title);
     button.disabled=action.enabled?.()===false;
+    if(action.id==='dkts-workspace-stop'){
+     const display=runToolbarPresentation();
+     button.hidden=!display.visible;
+     button.dataset.dktsRunPhase=display.phase;
+     button.dataset.dkdsComponentVariant=display.destructive?'destructive':'quiet';
+    }
    }
    nativeInstrumentCommands?.update();
   }
@@ -3697,11 +3750,28 @@
     else if(instrumentIdle()&&measurementRuntime.status().connection.phase==='disconnected')showOfflineStatus();
    }catch(error){ctx.status.set(String(error.message||error));}
   }
-  void restoreInstrument();
-  return {deactivate(){routineSettings?.close();closeTimeTimingTip();treeMenu?.dispose?.();projectSurface?.dispose();disposeTimePreview?.();window.removeEventListener?.('resize',updateEditorLayout);window.removeEventListener?.('resize',applyFrameLayout);
+  function beforeUnload(event){
+   const {run,saving,shutdownUnknown}=measurementRuntime.status();
+   if(!run.running&&!saving&&!shutdownUnknown)return;
+   measurementRuntime.stop();
+   event.preventDefault();
+   event.returnValue='';
+  }
+  function prepareToExit(event){
+   event.detail?.waitUntil?.(measurementRuntime.prepareToClose());
+  }
+  window.addEventListener?.('beforeunload',beforeUnload);
+  window.addEventListener?.('dkts:prepare-to-close',prepareToExit);
+  if(measurementRuntime.status().shutdownUnknown)ctx.status.set(shutdownWarning());
+  else void restoreInstrument();
+  return {async deactivate(){
+   const safe=await measurementRuntime.dispose().catch(()=>false);
+   if(!safe)ctx.status.set(shutdownWarning());
+   window.removeEventListener?.('beforeunload',beforeUnload);
+   window.removeEventListener?.('dkts:prepare-to-close',prepareToExit);
+routineSettings?.close();closeTimeTimingTip();treeMenu?.dispose?.();projectSurface?.dispose();disposeTimePreview?.();window.removeEventListener?.('resize',updateEditorLayout);window.removeEventListener?.('resize',applyFrameLayout);
    pad?.close?.();portPopover?.close?.();smuIntegrationPopover?.close?.();off?.();offProjectRestore?.();offTcp?.();stopConnectionCheck?.();
    window.removeEventListener?.('dkds:project-changed',restoreProjectResults);
-   void measurementRuntime.dispose().catch(()=>{});
    for(const item of plots)item?.dispose?.();
    for(const item of plotViews)item?.dispose?.();
    for(const item of frameTables)item?.dispose?.();frameGroup?.dispose?.();wb?.dispose?.();}};

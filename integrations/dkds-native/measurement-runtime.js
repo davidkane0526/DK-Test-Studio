@@ -327,7 +327,13 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   const runner=measurement.createRunner({controller,execution,wait,
    onProgress:()=>notify('measurement-progress')});
   const onChange=typeof options.onChange==='function'?options.onChange:()=>{};
-  let monitorTask=null,disposed=false,runSequence=0,runProject=null;
+  let monitorTask=null,disposed=false,closing=false,runSequence=0,runProject=null,runInfo=null,saving=false;
+  let safetyMarker=options.readSafetyMarker?.()||null;
+  const unknownShutdown=run=>run.shutdown==='unconfirmed'||Boolean(safetyMarker&&!run.running);
+  function setSafetyMarker(value){
+   options.writeSafetyMarker?.(value);
+   safetyMarker=value;
+  }
   const pendingResults=new Map();
   const currentProject=()=>{
    const project=ctx.project?.current?.();
@@ -340,7 +346,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   const notify=(event,details)=>{try{onChange(Object.freeze({event,...status(),...details}));}catch{}};
   function status(){
    const connection=controller.status(),run=runner.status(0);
-   return Object.freeze({connection,run,activeProjectRun:currentProject()===runProject,execution:execution.status(),
+   return Object.freeze({connection,run,runInfo:runInfo||safetyMarker,closing,saving,shutdownUnknown:unknownShutdown(run),activeProjectRun:currentProject()===runProject,execution:execution.status(),
     protocolVerified:hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.latestOfficialContentVerified===true&&hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.allowInstrumentOutput===true,
     systemModeProtocolVerified:hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.smuSystemModeManualVerified===true&&hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.allowSystemModeOutput===true,
     protocolRevision:String(hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.latestOfficialRevision||''),
@@ -350,8 +356,9 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   }
   function prepare(page){
    const connection=controller.status(),lastRun=runner.status(0);
-   if(lastRun.shutdown==='unconfirmed')return {ready:false,canExecute:false,
+   if(unknownShutdown(lastRun))return {ready:false,canExecute:false,
     reason:'上一次测量的输出关闭未获确认；必须先在仪器现场确认输出状态，禁止继续启动测量'};
+   if(closing||saving)return {ready:false,canExecute:false,reason:'正在结束当前测量'};
    if(connection.phase!=='connected')return {ready:false,canExecute:false,reason:'尚未连接并验证 Keithley 4200A'};
    if(connection.verificationPending)return {ready:false,canExecute:false,reason:'正在重新核验 4200A 连接，请稍候'};
    if(connection.inventoryPending)return {ready:false,canExecute:false,reason:'正在重新读取模块，请等待端口扫描完成'};
@@ -451,6 +458,9 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   async function monitor(runId,serial,route,scope,projectId){
    try{
     const current=await runner.waitForCompletion();
+    if(['commands-sent','not-started'].includes(current.shutdown))setSafetyMarker(null);
+    saving=current.totalRows>0&&!unknownShutdown(current);
+    if(saving)notify('measurement-saving');
     const rows=collectRows();
     let published=null,publishError='',publicationDeferred=false;
     if(rows.length){
@@ -467,11 +477,13 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
     }
     const smuRows=rows.filter(row=>row.source!=='4200A-KXCI-PMU');
     const pointStatus=smuRows.length&&typeof measurementData.statusSummary==='function'?measurementData.statusSummary(smuRows):null;
+    saving=false;
     notify('measurement-finished',{rows:rows.length,published,publishError,publicationDeferred,pointStatus,commandTrace:controller.measurementTrace()});
     return Object.freeze({run:current,rows:rows.length,published,publishError,publicationDeferred,pointStatus});
    }catch(error){
+    saving=false;
     const failure=String(error?.message||error);
-    try{ctx.status.set('测量结果处理失败：'+failure);}catch{}
+    notify('measurement-finished',{rows:0,published:null,publishError:failure,commandTrace:controller.measurementTrace()});
     return Object.freeze({run:runner.status(0),rows:0,published:null,publishError:failure});
    }
   }
@@ -479,14 +491,15 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    if(disposed)throw Error('测量运行时已释放');
    const run=runner.status(0);
    if(run.running)throw Error('测量执行期间不能重新连接仪器');
-   if(run.shutdown==='unconfirmed')throw Error('上次测量的 SMU 关闭未获确认，请先到仪器现场核查。');
+   if(unknownShutdown(run))throw Error('上次测量的输出关闭未获确认，请先到仪器现场核查。');
    const result=await controller.connect(settings||{},sessionId);
    notify('connected');
    return result;
   }
   async function inspectModules(options){
    if(disposed)throw Error('测量运行时已释放');
-   if(runner.status(0).running)throw Error('测量执行期间不能重新枚举模块');
+   const run=runner.status(0);
+   if(run.running||unknownShutdown(run))throw Error('请先确认测量输出已经关闭，再枚举模块');
    const result=await controller.inspectModules(options);
    notify('modules-inspected');
    if(result.phase!=='connected')throw Error(result.diagnostic||'端口扫描过程中连接已断开');
@@ -498,64 +511,94 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   }
   async function checkConnection(){
    const {connection,run}=status();
-   if(disposed||run.running||run.shutdown==='unconfirmed'||connection.phase!=='connected'||
+   if(disposed||run.running||unknownShutdown(run)||connection.phase!=='connected'||
       connection.inventoryPending||connection.verificationPending)
     return;
    const next=await controller.verifyLiveConnection();
    if(next.phase==='error')notify('connection-lost');
   }
+  function startOwned(input,connection,runId,scope,description){
+   const projectId=currentProject(),serial=connection.identity.serial;
+   const metadata=Object.freeze({...description,projectName:ctx.project?.current?.()?.title||'',serial});
+   setSafetyMarker(metadata);
+   runInfo=metadata;
+   runProject=projectId;
+   let initial;
+   try{
+    initial=runner.start(input,{inventory:connection.inventory,capabilities:hardwareCapabilities},'CONFIRM_WIRING_AND_OUTPUT');
+   }catch(error){
+    setSafetyMarker(null);
+    runInfo=null;runProject=null;
+    throw error;
+   }
+   monitorTask=monitor(runId,serial,connection.route,scope,projectId);
+   notify('measurement-started');
+   return initial;
+  }
   function start(page,confirmed){
    if(disposed)throw Error('测量运行时已释放');
    if(confirmed!==true)throw Error('必须经过用户确认接线、电流保护和实际仪器输出');
    const prepared=prepare(page);
-   if(!prepared.ready||!prepared.canExecute)
-    throw Error(prepared.reason||'测量方案未通过硬件安全校验');
-   const connection=controller.status(),serial=connection.identity.serial;
+   if(!prepared.ready||!prepared.canExecute)throw Error(prepared.reason||'测量方案未通过硬件安全校验');
+   const connection=controller.status();
    const runId='dkts-kxci-'+Date.now()+'-'+(++runSequence);
    controller.clearMeasurementTrace();
    const input=prepared.compiled.smuPulse?{...prepared.input,token:(Date.now()+runSequence)%2147483646+1}:prepared.input;
-   const projectId=currentProject();
-   const initial=runner.start(input,{
-    inventory:connection.inventory,capabilities:hardwareCapabilities
-   },'CONFIRM_WIRING_AND_OUTPUT');
-   runProject=projectId;
-   monitorTask=monitor(runId,serial,connection.route,measurementScope(page,prepared),projectId);
-   notify('measurement-started');
-   return Object.freeze({...initial,runId,prepared:{pointCount:prepared.pointCount,
-    channels:prepared.channels,active:prepared.active}});
+   const initial=startOwned(input,connection,runId,measurementScope(page,prepared),{kind:'test',name:page.name});
+   return Object.freeze({...initial,runId,prepared:{pointCount:prepared.pointCount,channels:prepared.channels,active:prepared.active}});
   }
-  function startRoutine(pages,repeat,confirmed){
+  function startRoutine(pages,repeat,confirmed,routineName=''){
    if(disposed||confirmed!==true)throw Error('必须确认流程接线及实际输出');
-   const p=prepareRoutine(pages,repeat);if(!p.canExecute)throw Error(p.reason||'流程校验失败');
-   const c=controller.status(),runId='dkts-routine-'+Date.now()+'-'+(++runSequence);controller.clearMeasurementTrace();
-   const projectId=currentProject();
-   const initial=runner.start(p.input,{inventory:c.inventory,capabilities:hardwareCapabilities},'CONFIRM_WIRING_AND_OUTPUT');
-   runProject=projectId;
-   monitorTask=monitor(runId,c.identity.serial,c.route,{routineSequence:true,routineId:pages[0].routineId},projectId);notify('measurement-started');return {...initial,runId};
+   const p=prepareRoutine(pages,repeat);
+   if(!p.canExecute)throw Error(p.reason||'流程校验失败');
+   const connection=controller.status(),runId='dkts-routine-'+Date.now()+'-'+(++runSequence);
+   controller.clearMeasurementTrace();
+   const initial=startOwned(p.input,connection,runId,{routineSequence:true,routineId:pages[0].routineId},
+    {kind:'routine',name:routineName,routineId:pages[0].routineId});
+   return {...initial,runId};
   }
   function stop(){
-   const result=runner.stop();notify('measurement-stopping');return result;
+   const before=runner.status(0);
+   if(before.state!=='running')return before;
+   const result=runner.stop();
+   notify('measurement-stopping');
+   return result;
+  }
+  async function prepareToClose(){
+   closing=true;
+   stop();
+   if(monitorTask)await monitorTask;
+   const safe=!unknownShutdown(runner.status(0));
+   if(!safe)closing=false;
+   return safe;
   }
   async function disconnect(){
-   if(runner.status(0).running){
-    runner.stop();
-    if(monitorTask)await monitorTask;
-   }
-   const finalRun=runner.status(0);
-   if(finalRun.shutdown==='unconfirmed')
-    throw Error('仪器输出关闭未获确认。为避免失去仪器控制连接，软件拒绝断开；请立即在仪器现场检查并手动关闭输出。');
-   const result=await controller.disconnect();notify('disconnected');return result;
+   stop();
+   if(monitorTask)await monitorTask;
+   if(unknownShutdown(runner.status(0)))
+    throw Error('仪器输出关闭未获确认。请在仪器现场检查并手动关闭输出。');
+   const result=await controller.disconnect();
+   notify('disconnected');
+   return result;
+  }
+  function acknowledgeShutdown(confirmed){
+   const run=runner.status(0);
+   if(confirmed!==true||run.running||saving||closing||!unknownShutdown(run))return false;
+   setSafetyMarker(null);
+   runner.acknowledgeShutdown();
+   notify('shutdown-acknowledged');
+   return true;
   }
   function waitForCompletion(){return monitorTask||Promise.resolve(null);}
   async function dispose(){
-   if(disposed)return;
-   if(runner.status(0).running)runner.stop();
-   if(monitorTask)await monitorTask;
+   if(disposed)return true;
+   if(!await prepareToClose())return false;
    await runner.dispose();
    await controller.dispose();
    disposed=true;
+   return true;
   }
-  return Object.freeze({flushPendingResults,connect,inspectModules,connectAndInspect,checkConnection,disconnect,
+  return Object.freeze({flushPendingResults,prepareToClose,acknowledgeShutdown,connect,inspectModules,connectAndInspect,checkConnection,disconnect,
    currentTcp:()=>hasShared()?shared('current'):null,
    prepare,prepareRoutine,start,startRoutine,stop,status,waitForCompletion,dispose,setTopologyProfile,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
    currentRanges:(resource,voltagePeaks)=>hardwareCapabilities.verifiedCurrentRanges(

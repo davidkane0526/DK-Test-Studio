@@ -872,3 +872,15 @@
 @container dkts-pmu-bias (max-width:480px){
  #dktsKeithley4200Page .dkts-arb-step-table .dkts-bias-step-row>:nth-child(4){grid-column:auto}
 }
+
+
+/* Keep the high-priority stop action readable when Core compacts the toolbar. */
+#dkts-workspace-stop{
+ max-inline-size:27ch;
+ overflow:hidden;
+ text-overflow:ellipsis;
+}
+#dkts-workspace-stop[hidden]{display:none}
+@media(max-width:720px){
+ #dkts-workspace-stop{max-inline-size:18ch}
+}

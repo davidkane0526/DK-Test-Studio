@@ -10,6 +10,7 @@ const {verifyUpdaterParity}=require('./verify-dkds-updater-parity.cjs');
 const {buildIdentity}=require('./core-build-identity.cjs');
 const {patchInteractiveTcp}=require('./dkds-tcp-interactive.cjs');
 const {patchDesktopKxci,patchAndroidKxci}=require('./dkts-kxci-framing.cjs');
+const {patchDesktopQuit,patchDesktopMain}=require('./dkts-measurement-exit.cjs');
 function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpdater=verifyUpdaterParity,patchUpdaters=true}={}){
  const upstream=path.resolve(source),output=path.resolve(target);
  if(output===upstream||output.startsWith(upstream+path.sep)||
@@ -122,6 +123,14 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
   "const APP_NAME = 'DK Test Studio';");
  replaceExact('desktop/main.js',"const APP_ID = 'com.dk.datastudio';",
   "const APP_ID = 'studio.dk.test';");
+ const quitScript=path.join(tmp,'desktop/main-modules/shutdown-runtime.js');
+ const mainScript=path.join(tmp,'desktop/main.js');
+ if(fs.existsSync(quitScript)&&fs.existsSync(mainScript)){
+  fs.writeFileSync(quitScript,patchDesktopQuit(fs.readFileSync(quitScript,'utf8')),'utf8');
+  fs.writeFileSync(mainScript,patchDesktopMain(fs.readFileSync(mainScript,'utf8')),'utf8');
+  fs.copyFileSync(path.join(dktsRoot,'tools/dkts-measurement-exit.cjs'),path.join(tmp,'desktop/dkts-measurement-exit.cjs'));
+ }
+
  // On first launch, DKTS should open its 4200A testing workspace, not Data
  // Center. Existing explicit SUPER preferences still override this default.
  replaceExact('src/core/plugins/kernel/modules/workspace/top.js',

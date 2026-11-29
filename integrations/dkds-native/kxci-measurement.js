@@ -257,6 +257,7 @@ function systemRows(program,columns,cycle,offset,startIndex=0){
 }
 async function executeSystemTask(program,io){
  const {command,wait,cancelled,onBatch,onPreview}=io;
+ const waitForPoll=io.waitForPoll||wait;
  const poll=async()=>{
   const raw=String(await command('SP',true)).trim().replace(/,+$/,'');
   if(!/^\d{1,3}$/.test(raw)||Number(raw)>255)throw Error('Invalid KXCI SP: '+raw);
@@ -276,7 +277,7 @@ async function executeSystemTask(program,io){
   configured=true;
   for(const cmd of program.setup){if(cancelled())break;
    const route=program.rpmRoutes?.find(r=>cmd==='RP '+r.pmu+', 2');if(route)switched.push(route);
-   await command(cmd);const status=await poll();if(status.busy)throw Error('配置期间仪器意外进入 Busy');}
+   await command(cmd);if(cancelled())break;const status=await poll();if(status.busy)throw Error('配置期间仪器意外进入 Busy');}
   for(let cycle=1;cycle<=program.cycles&&!cancelled();cycle++){
    // ME1 starts an entire instrument-owned test. No DV/TI loop here.
    triggered=true;await command('ME1');
@@ -290,14 +291,14 @@ async function executeSystemTask(program,io){
      idlePolls=0;
      // RD is optional preview, not measurement scheduling. A zero timestamp
      // is ambiguous; never invent a data point. Final DO is authoritative.
-     for(let k=0;k<8&&cursor<=program.count&&!cancelled();k++){
+     previewReads: for(let k=0;k<8&&cursor<=program.count&&!cancelled();k++){
       const raw=String(await command("RD '"+program.rdNames.at(-1)+"',"+cursor,true)).trim();
       if(!raw||raw==='0'||/^UNAVAILABLE$/i.test(raw))break;
       const time=parseSystemValues(raw);
       if(time.length!==1||time[0].value<=0)break;
       const columns={[program.timestamp]:time};
       let missing=false;
-      for(const s of program.signals){const raw=String(await command("RD '"+s.name+"',"+cursor,true)).trim();if(!raw||/^UNAVAILABLE$/i.test(raw)){missing=true;break;}columns[s.name]=parseSystemValues(raw);}
+      for(const s of program.signals){if(cancelled())break previewReads;const raw=String(await command("RD '"+s.name+"',"+cursor,true)).trim();if(!raw||/^UNAVAILABLE$/i.test(raw)){missing=true;break;}columns[s.name]=parseSystemValues(raw);}
       if(missing)break;
       if(Object.values(columns).some(v=>v.length!==1))throw Error('RD returned multiple points');
       const row=systemRows(program,columns,cycle,offset+cursor-1,cursor-1)[0];
@@ -306,19 +307,22 @@ async function executeSystemTask(program,io){
      }
      if(preview.length)onPreview(preview);
     }
-    await wait(100);
+    await waitForPoll(100);
    }
    if(!done)break;
    const columns={};
    for(const name of [...program.signals.map(s=>s.name),program.timestamp]){
+    if(cancelled())break;
     columns[name]=parseSystemValues(await command("DO '"+name+"'",true));
    }
+   if(cancelled()&&Object.keys(columns).length!==program.signals.length+1)break;
    // Trim only an unmeasured suffix before checking timestamp monotonicity.
    // Raw replies remain in the communication trace.
    const acquired=systemRows(program,acquiredColumnPrefix(program,columns),cycle,offset);
    preview=[];onPreview([]);
    for(let i=0;i<acquired.length;i+=128)onBatch(acquired.slice(i,i+128));
    offset+=acquired.length;
+   if(cancelled())break;
    if(acquired.some(r=>r.measurementStatus==='C'))throw Error('仪器检测到 Compliance，保留已取得的原始记录');
    if(acquired.length!==program.count)throw Error('仪器返回有效点数 '+acquired.length+'，预期 '+program.count);
    // GET is non-destructive; clear only before a new task.
@@ -352,6 +356,7 @@ async function executeSystemTask(program,io){
     }catch(e){safe=false;error+=(error?'；':'')+'关闭未确认：'+String(e.message||e);}
    }
    shutdown=safe?'commands-sent':'unconfirmed';if(!safe)state='failed';
+   io.onShutdown?.(shutdown);
   }
  }
  return {state,shutdown,error};
@@ -419,6 +424,7 @@ async function executePulseSegments(programs,io){
  const channelCounts=new Map();
  for(const [index,program] of programs.entries()){
   if(io.cancelled())return {state:'stopped',shutdown,error:''};
+  io.onShutdown?.('pending');
   const result=await executePulseTask(program,{
    ...io,onBatch:rows=>io.onBatch(rows.map(row=>{
     const count=(channelCounts.get(row.pulseResource)||0)+1;
@@ -435,6 +441,7 @@ async function executePulseSegments(programs,io){
 async function executePulseTask(p,io){
  if(p.programs)return executePulseSegments(p.programs,io);
  const {command,wait,cancelled,onBatch}=io;
+ const waitForPoll=io.waitForPoll||wait;
  const integerReply=(s,max)=>{const raw=String(s).trim().replace(/,\s*$/,'');if(!/^\d+$/.test(raw)||Number(raw)>max)throw Error('PMU 状态或点数无效');return Number(raw)};
  const status=async()=>integerReply(await command(p.statusQuery,true),1);
  const verify=async()=>{const s=parseStatusByte(await command('SP',true));if(s.syntaxError)throw Error('仪器指令错误：'+await command(':ERROR:LAST:GET',true));return s};
@@ -457,7 +464,7 @@ async function executePulseTask(p,io){
      if(cancelled()&&live)break;
      const n=Math.min(128,count-cursor),rows=parsePulseBlock(await command(':PMU:DATA:GET '+c.pulseChannel+','+cursor+','+n+','+c.fields,true),c,cursor);
      if(rows.length>n||!rows.length){if(live&&!rows.length)break;throw Error('PMU 缓冲区计数不一致')}
-     await verify();
+     if(!live||!cancelled())await verify();
      onBatch(rows.map(row=>({...row,pulseChannelSequence:row.sequence,sequence:++sequence,measurementCompleteness:!live&&c.expected!==null&&count!==c.expected?'partial':row.measurementCompleteness})));
      cursor+=rows.length;cursors.set(c.pulseChannel,cursor);
    }
@@ -466,14 +473,14 @@ async function executePulseTask(p,io){
    if((await verify()).busy||await status())throw Error('仪器正在执行其他测试');
    if(cancelled())return {state:'stopped',shutdown,error};
    await command(':ERROR:LAST:CLEAR');touched=true;
-   for(const c of p.setup){if(cancelled())break;await command(c);if((await verify()).busy)throw Error('配置期间 Busy')}
+   for(const c of p.setup){if(cancelled())break;await command(c);if(cancelled())break;if((await verify()).busy)throw Error('配置期间 Busy')}
    if(!cancelled()){
      started=true;await command(':PMU:EXECUTE');acknowledged=true;
      while(!cancelled()){
-       const busy=await status();await verify();
+       const busy=await status();if(!cancelled())await verify();
        if(!busy){started=false;break}
        for(const c of channels){if(cancelled())break;await drain(c,true)}
-       if(!cancelled())await wait(100);
+       if(!cancelled())await waitForPoll(100);
      }
    }
    if(cancelled())state='stopped';
@@ -484,6 +491,7 @@ async function executePulseTask(p,io){
      if(started){try{await command(':PMU:ABORT');let idle=false;for(let i=0;i<100;i++){if(!await status()){idle=true;break}await wait(100)}if(!idle)throw Error('中止后仍 Busy')}catch(e){safe=false;appendError(e)}}
      for(const c of channels)if(!closed.has(c.pulseChannel)){try{await disable(c)}catch(e){safe=false;appendError(e)}}
      shutdown=safe?'commands-sent':'unconfirmed';if(!safe)state='failed';
+     io.onShutdown?.(shutdown);
      // Never retrieve a previous run's buffer following an ambiguous EXECUTE ACK.
      if(safe&&acknowledged&&state!=='failed'){
        try{
@@ -691,6 +699,7 @@ function smuPulseValues(raw,count){
 }
 async function executeSmuPulseTask(p,io){
  const {command,wait,cancelled,onBatch}=io;
+ const waitForPoll=io.waitForPoll||wait;
  let switched=false,attempted=false,idle=false,state='completed',shutdown='not-started',error='';
  const append=e=>{error+=(error?'；':'')+String(e.message||e);};
  const status=async()=>{
@@ -703,7 +712,7 @@ async function executeSmuPulseTask(p,io){
   for(let checks=0;checks<seconds*5&&Date.now()<deadline;checks++){
    if(stopDuringWait&&cancelled())return false;
    if(!(await status()).busy)return true;
-   await wait(200);
+   await (stopDuringWait?waitForPoll:wait)(200);
   }
   throw Error('等待 SMU 脉冲仪器空闲超时');
  };
@@ -723,10 +732,13 @@ async function executeSmuPulseTask(p,io){
     const [receipt]=smuPulseValues(await command(p.receipt,true),1);
     if(receipt.value!==p.token)throw Error('SMU 脉冲没有返回本次运行的关断回执');
     const columns=[];
-    for(const query of p.columns)columns.push(smuPulseValues(await command(query,true),p.count));
-    const [voltage,current,elapsed]=columns;
-    if(elapsed.some(({value},i)=>value<0||(i&&value<elapsed[i-1].value)))throw Error('SMU 脉冲仪器时间无效');
-    if(!cancelled()){
+    for(const query of p.columns){
+     if(cancelled())break;
+     columns.push(smuPulseValues(await command(query,true),p.count));
+    }
+    if(columns.length===p.columns.length){
+     const [voltage,current,elapsed]=columns;
+     if(elapsed.some(({value},i)=>value<0||(i&&value<elapsed[i-1].value)))throw Error('SMU 脉冲仪器时间无效');
      const rows=elapsed.map((time,i)=>{
       const v=voltage[i],a=current[i],drainVoltageV=Math.abs(v.value)<1e20?v.value:null,drainCurrentA=Math.abs(a.value)<1e20?a.value:null;
       const {voltage:plannedDrainVoltageV,segment:xSegment,point}=p.levels[i];
@@ -755,6 +767,7 @@ async function executeSmuPulseTask(p,io){
    }
    shutdown=safe?'commands-sent':'unconfirmed';
    if(!safe)state='failed';
+   io.onShutdown?.(shutdown);
   }else if(switched){
    try{await command('DE');await status();}
    catch(e){state='failed';append(e);}
@@ -788,7 +801,7 @@ async function executeNativeSequence(compiled,io){
     io.onStage?.(stageInfo);
     const program=stage.compiled.pulse||stage.compiled.system;
     io.beginProgram(program);entered=true;
-    result=await (stage.compiled.pulse?executePulseTask:executeSystemTask)(program,{command:io.command,wait:io.wait,cancelled:io.cancelled,
+    result=await (stage.compiled.pulse?executePulseTask:executeSystemTask)(program,{command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
      onBatch:rows=>io.onBatch(rows.map(row=>({...row,...stageInfo,stageSequence:++local,sequence:++sequence}))),
      onPreview:rows=>io.onPreview(rows.map((row,i)=>({...row,...stageInfo,stageSequence:local+i+1,sequence:sequence+i+1})))});
    }catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}
@@ -944,23 +957,39 @@ function parseTv(raw,channel){
         '输出关闭未获确认，请在仪器现场检查：'+failed.join('; ');
       return ok;
     }
+    function progress(){try{onProgress(publicState(0));}catch{}}
+    async function waitForPoll(j,delay){
+      if(delay<=0||j.cancelled)return;
+      if(!wait)throw Error('宿主缺少受控时序调度器');
+      const pending=wait(delay);
+      try{
+        await Promise.race([Promise.resolve(pending),new Promise(resolve=>{
+          j.wake=()=>{try{pending?.cancel?.();}finally{resolve();}};
+        })]);
+      }finally{j.wake=null;}
+    }
+    function recordShutdown(job,status){
+      job.shutdown=status;
+      if(job.cancelled||status==='unconfirmed')progress();
+    }
     async function executeNative(j,lease){
       try{
         const {smuPulse,pulse,system}=j.compiled;
         const program=smuPulse||pulse||system;
         controller.beginSystemProgram(program);
         const task=smuPulse?executeSmuPulseTask:pulse?executePulseTask:executeSystemTask;
-        const result=await task(program,{command,wait,cancelled:()=>j.cancelled,
-          onBatch:rows=>{j.rows.push(...rows);try{onProgress(publicState(0));}catch{}},
-          onPreview:rows=>{j.previewRows=rows.slice();try{onProgress(publicState(0));}catch{}}});
+        const result=await task(program,{command,wait,waitForPoll:delay=>waitForPoll(j,delay),cancelled:()=>j.cancelled,
+          onShutdown:status=>recordShutdown(j,status),
+          onBatch:rows=>{j.rows.push(...rows);progress();},
+          onPreview:rows=>{j.previewRows=rows.slice();progress();}});
         Object.assign(j,result);
       }catch(error){j.state='failed';j.error=String(error.message||error);j.shutdown='unconfirmed';}
       finally{controller.endSystemProgram();j.previewRows=[];j.finishedAt=new Date().toISOString();lease.end();}
       return publicState(0);
     }
     async function executeRoutine(j,lease){
-     try{const progress=()=>{try{onProgress(publicState(0));}catch{}};j.stageResults=[];
-      const result=await executeNativeSequence(j.compiled,{command,wait,cancelled:()=>j.cancelled,beginProgram:p=>controller.beginSystemProgram(p),endProgram:()=>controller.endSystemProgram(),onStage:s=>{j.currentStage=s;progress();},onStageResult:r=>{j.stageResults.push(r);progress();},onBatch:rows=>{j.rows.push(...rows);progress();},onPreview:rows=>{j.previewRows=rows;progress();}});Object.assign(j,result);
+     try{j.stageResults=[];
+      const result=await executeNativeSequence(j.compiled,{command,wait,waitForPoll:delay=>waitForPoll(j,delay),onShutdown:status=>recordShutdown(j,status),cancelled:()=>j.cancelled,beginProgram:p=>controller.beginSystemProgram(p),endProgram:()=>controller.endSystemProgram(),onStage:s=>{j.currentStage=s;j.shutdown='pending';progress();},onStageResult:r=>{j.stageResults.push(r);progress();},onBatch:rows=>{j.rows.push(...rows);progress();},onPreview:rows=>{j.previewRows=rows;progress();}});Object.assign(j,result);
      }catch(e){j.state='failed';j.error=String(e.message||e);j.shutdown='unconfirmed';}
      finally{j.previewRows=[];j.finishedAt=new Date().toISOString();lease.end();}return publicState(0);
     }
@@ -973,13 +1002,7 @@ function parseTv(raw,channel){
       let outputAttempted=false;
       const timing=j.compiled.timeProgram;
       const started=Date.now();
-      const waitFor=async delay=>{
-        if(delay<=0||j.cancelled)return;
-        if(!wait)throw Error('宿主缺少受控时序调度器');
-        const pending=wait(delay);
-        await Promise.race([Promise.resolve(pending),new Promise(resolve=>{j.wake=()=>{try{pending?.cancel?.();}finally{resolve();}};})]);
-        j.wake=null;
-      };
+      const waitFor=delay=>waitForPoll(j,delay);
       const verifyError=async()=>{
         const flags=parseStatusByte(await command('SP',true));
         if(flags.syntaxError){
@@ -1134,6 +1157,7 @@ function parseTv(raw,channel){
     function start(input,hardware,authorization){
       if(job&&(job.state==='running'||job.state==='stopping'))
         throw Error('已有测试正在执行');
+      if(job?.shutdown==='unconfirmed')throw Error('上一次输出关断未获确认');
       if(authorization!=='CONFIRM_WIRING_AND_OUTPUT')
         throw Error('必须确认实际接线、电流保护及现场安全条件');
       if(controller.status().phase!=='connected')
@@ -1182,6 +1206,10 @@ function parseTv(raw,channel){
       }
       return publicState(job.rows.length);
     }
+    function acknowledgeShutdown(){
+      if(job?.state==='running'||job?.state==='stopping')throw Error('测量仍在运行');
+      if(job?.shutdown==='unconfirmed')job.shutdown='checked-on-instrument';
+    }
     function waitForCompletion(){
       return job?.task||Promise.resolve(publicState(0));
     }
@@ -1190,7 +1218,7 @@ function parseTv(raw,channel){
       // Wait for the owned execution task to finish before disconnecting.
       if(job?.task)await job.task;
     }
-    return Object.freeze({start,stop,status:publicState,waitForCompletion,dispose});
+    return Object.freeze({start,stop,acknowledgeShutdown,status:publicState,waitForCompletion,dispose});
   }
   const api=Object.freeze({compileSweep,compileNativeSequence,executeNativeSequence,points,parseTi,parseTv,voltageTrigger,parseStatusByte,createRunner,compileSystemPlan,parseSystemValues,systemRows,executeSystemTask,systemNumber,acquiredColumnPrefix,compilePulse,compilePulsePair,compileSegmentArb,compileSegmentArbPair,parsePulseBlock,executePulseTask});
   if(typeof window!=='undefined'&&window.DKDSPluginModules)
