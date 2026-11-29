@@ -20,6 +20,25 @@
    delayMs:finite(row.delayMs,label+' 第 '+(index+1)+' 段点间延迟')
   }));
  }
+function pageToRetentionProgram(page,model,globalIntegration){
+ const settings=page.timing,summary=model.timedSummary('retention',settings);
+ const ports=Object.fromEntries(page.terminals.map(term=>[term.logical,term.resource]));
+ if(settings.terminal!=='D'||!/^SMU[1-8]$/.test(ports.D)||ports.S!=='GNDU')
+  throw Error('阻态保持使用漏极 SMU 读出和源极 GNDU 回路');
+ if(['conditionV','conditionS','holdV'].some(key=>Number(settings[key])!==0))
+  throw Error('请清除旧版初始或保持偏置。此测试读取已有阻态');
+ const synthetic={
+  ...page,kind:'time',
+  terminals:page.terminals.map(term=>term.logical==='D'?{...term,rangeMode:'auto',complianceMode:'custom',compliance:String(summary.complianceA)}:
+   term.logical==='S'?term:{...term,resource:'None'})
+ };
+ const time=model.validate(model.initial()).pages.find(row=>row.kind==='time').timing;
+ synthetic.timing={...time,mode:'native-fixed',reference:'S',
+  segments:[{...time.segments[0],bias:{...time.segments[0].bias,D:String(summary.readV)}}],
+  events:[{...time.events[0],startS:String(summary.readSettleS),intervalS:'0',points:'1'}]};
+ const input=pageToBasicProgram(synthetic,model,globalIntegration);
+ return {...input,pageKind:'retention',requestedOutputs:['Vd','Id'],retentionSchedule:summary.schedule};
+}
 function pageToBasicProgram(page, model, globalIntegration='medium'){
  const check=(x,m)=>{if(!x)throw Error(m);};
  const n=(x,label)=>{check(x!==null&&x!==undefined&&String(x).trim()!==''&&Number.isFinite(Number(x)),label+' 数值无效');return Number(x);};
@@ -142,6 +161,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
  throw Error('测试类型尚未接入');
 }
  function pageToSweepProgram(page,model,globalIntegration='medium'){
+  if(page?.kind==='retention')return pageToRetentionProgram(page,model,globalIntegration);
   if(page?.kind==='dc'||page?.kind==='time')return pageToBasicProgram(page,model,globalIntegration);
   if(!page||!['iv','transfer','output'].includes(page.kind))
    throw Error('当前原生 KXCI 执行器仅支持 I–V、转移特性和输出特性');
@@ -341,7 +361,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   };
   const measurementScope=(page,prepared)=>({
    pageId:page.id,routineId:page.routineId,pageName:page.name,
-   ...(page.kind==='time'&&prepared.input.executionMode==='system'?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),
+   ...(['time','retention'].includes(page.kind)&&prepared.input.executionMode==='system'?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),
   });
   const notify=(event,details)=>{try{onChange(Object.freeze({event,...status(),...details}));}catch{}};
   function status(){

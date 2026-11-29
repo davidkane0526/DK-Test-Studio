@@ -361,6 +361,42 @@ async function executeSystemTask(program,io){
  }
  return {state,shutdown,error};
 }
+async function executeRetentionTask(program,io){
+ const clock=()=>globalThis.performance?.now?.()??Date.now();
+ const origin=clock(),elapsed=()=>Math.max(0,(clock()-origin)/1000);
+ let shutdown='not-started';
+ for(const [index,target] of program.retentionSchedule.entries()){
+  while(!io.cancelled()){
+   const delay=(target-elapsed())*1000;
+   if(delay<=0)break;
+   await io.waitForPoll(Math.min(delay,60000));
+  }
+  if(io.cancelled())break;
+  io.onShutdown?.('pending');
+  let triggerS=null;
+  const result=await executeSystemTask(program,{
+   ...io,onPreview:()=>{},command:(cmd,reply)=>{
+    if(cmd==='ME1')triggerS=elapsed();
+    return io.command(cmd,reply);
+   },
+   onBatch:rows=>{
+    const timeS=elapsed();
+    io.onBatch(rows.map(row=>{
+     const ratio=row.measurementStatus==='N'&&row.drainCurrentA!==0?Math.abs(row.drainVoltageV/row.drainCurrentA):NaN;
+     return {...row,sequence:index+1,point:index+1,timeS,plannedTimeS:target,
+      timeOrigin:'host-receipt',retentionTriggerS:triggerS,retentionInstrumentTimeS:row.timeS,
+      retentionResistanceOhm:Number.isFinite(ratio)?ratio:null};
+    }));
+   }
+  });
+  if(result.shutdown!=='not-started')shutdown=result.shutdown;
+  if(result.state!=='completed')return {...result,shutdown};
+ }
+ return {state:io.cancelled()?'stopped':'completed',shutdown,error:''};
+}
+function executeSystemProgram(program,io){
+ return program.retentionSchedule?executeRetentionTask(program,io):executeSystemTask(program,io);
+}
 function compilePulse(input,hardware){
  const {inventory,capabilities:h}=hardware,v=input.settings,s=input.summary;
  const check=(b,m)=>{if(!b)throw Error(m)},n=k=>{const x=Number(v[k]);check(v[k]!=null&&String(v[k]).trim()!==''&&Number.isFinite(x),'无效参数 '+k);return x};
@@ -801,7 +837,7 @@ async function executeNativeSequence(compiled,io){
     io.onStage?.(stageInfo);
     const program=stage.compiled.pulse||stage.compiled.system;
     io.beginProgram(program);entered=true;
-    result=await (stage.compiled.pulse?executePulseTask:executeSystemTask)(program,{command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
+    result=await (stage.compiled.pulse?executePulseTask:executeSystemProgram)(program,{command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
      onBatch:rows=>io.onBatch(rows.map(row=>({...row,...stageInfo,stageSequence:++local,sequence:++sequence}))),
      onPreview:rows=>io.onPreview(rows.map((row,i)=>({...row,...stageInfo,stageSequence:local+i+1,sequence:sequence+i+1})))});
    }catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}
@@ -867,12 +903,20 @@ async function executeNativeSequence(compiled,io){
     const requiresInterlock=highestV>21||active.some(role=>
       plan.limitsByRole?.[role]?.segmentLimits?.some(s=>s.requiresInterlock));
     const base={plan,channels,active};
-    const system=input.executionMode==='system'?compileSystemPlan(base,input,hardware.inventory):null;
+    let system=input.executionMode==='system'?compileSystemPlan(base,input,hardware.inventory):null;
+    const schedule=input.retentionSchedule;
+    if(schedule!==undefined){
+      if(!system||!system.timing||system.count!==1||system.cycles!==1||
+         !Array.isArray(schedule)||schedule.length<1||schedule.length>4096||
+         schedule.some((time,index)=>!Number.isFinite(time*1000)||time<0||index>0&&time<=schedule[index-1]))
+        throw Error('无效的阻态保持计划');
+      system=Object.freeze({...system,retentionSchedule:Object.freeze(schedule.slice())});
+    }
     return Object.freeze({plan,channels,active,system,physicalVerified,
       capabilityVerified:limitRoles,requiresInterlock,
       canExecute:physicalVerified&&limitRoles&&!requiresInterlock,
       commandMode:system?'KXCI-SYSTEM-ME1':'KXCI-US-DV-TI',measurementChannel:channels.drain,
-      totalPoints:plan.totalPoints,integration:input.systemIntegration||'IT2',timeProgram:input.timeProgram||null});
+      totalPoints:schedule?.length??plan.totalPoints,integration:input.systemIntegration||'IT2',timeProgram:input.timeProgram||null});
   }
 function voltageTrigger(channel){
  const ids=[1,2,3,4,7,8,9,10];
@@ -977,7 +1021,7 @@ function parseTv(raw,channel){
         const {smuPulse,pulse,system}=j.compiled;
         const program=smuPulse||pulse||system;
         controller.beginSystemProgram(program);
-        const task=smuPulse?executeSmuPulseTask:pulse?executePulseTask:executeSystemTask;
+        const task=smuPulse?executeSmuPulseTask:pulse?executePulseTask:executeSystemProgram;
         const result=await task(program,{command,wait,waitForPoll:delay=>waitForPoll(j,delay),cancelled:()=>j.cancelled,
           onShutdown:status=>recordShutdown(j,status),
           onBatch:rows=>{j.rows.push(...rows);progress();},

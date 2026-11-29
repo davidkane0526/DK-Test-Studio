@@ -5,7 +5,9 @@
  const OWNER='com.dkts.keithley-4200';
  const FIELDS=[
   ['sequence','序号','','index'],['routineSequence','流程接收顺序','','index'],['routineCycle','流程循环','','index'],['stageIndex','流程阶段','','index'],['timeSegment','时间偏置段','','index'],['timeS','测量时间','s','x'],
-  ['plannedTimeS','计划采样时间','s','raw'],['sampleStartS','主机采样起点','s','raw'],['sampleWindowOverrun','采样窗口超时','','raw'],
+  ['plannedTimeS','计划采样时间','s','raw'],
+  ['retentionTriggerS','读出触发时间','s','raw'],['retentionInstrumentTimeS','仪器读出内部时间','s','raw'],
+  ['retentionResistanceOhm','阻态保持电阻','Ω','derived'],['sampleStartS','主机采样起点','s','raw'],['sampleWindowOverrun','采样窗口超时','','raw'],
   ['plannedXCurrentA','Xsweep 设定电流','A','raw'],['plannedPCurrentA','Psweep 设定电流','A','raw'],['xCurrentA','Xsweep 实测电流','A','raw'],['pCurrentA','Psweep 实测电流','A','raw'],
   ['plannedSourceVoltageV','源极设定电压','V','raw'],['plannedDrainVoltageV','漏极设定电压','V','raw'],['plannedGateVoltageV','栅极设定电压','V','raw'],
   ['plannedXVoltageV','Xsweep 设定电压','V','raw'],['plannedPVoltageV','Psweep 设定电压','V','raw'],
@@ -76,7 +78,8 @@
   // Numeric acquisition channels stay in original units. Missing measurements
   // are NaN in the numeric DataTable; their null/status/response information
   // remains preserved verbatim in the raw metadata/text columns.
-  const columns=FIELDS.filter(([key])=>pulseRun?key!=='complianceFlag'&&rows.some(row=>row[key]!=null):
+  const retention=rows[0].timeOrigin==='host-receipt';
+  const columns=FIELDS.filter(([key])=>!key.startsWith('retention')||retention).filter(([key])=>pulseRun?key!=='complianceFlag'&&rows.some(row=>row[key]!=null):
    !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)).map(([key,name,unit,role])=>({
    key,name,unit,role,dtype:'float64',
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
@@ -96,7 +99,7 @@
    transient:false,
    source:source||{name:'KI4200A '+instrument},
    metadata:{instrument:'KI4200A',instrumentSerial:instrument,
-    rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),timeOrigin:rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
+    rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),timeOrigin:retention?'host-receipt':rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
      pulseRun&&rows[0].xSegment!=null?'instrument-per-segment':pulseRun||rows[0].source!=='4200A-KXCI-TI'?'instrument':'host-elapsed',...(pulseRun?{pulseResource:rows[0].pulseResource,pulseMode:rows[0].pulseMode,pulseProgram:rows[0].pulseProgram||'pulse-sweep'}:{}),...(scope?.pageId&&scope?.routineId?{dktsScope:{...scope}}:{}),
     acquisition:{runId:id,timestamp:String(startedAt||''),sequenceIndex:0,provenance:'source'},
     dktsRun:{finishedAt:String(finishedAt||''),runState,provenance:'kxci-native-acquisition'},

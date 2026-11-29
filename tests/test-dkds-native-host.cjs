@@ -80,6 +80,10 @@ const units={
    }
    return el();
  }},
+ status:{contribute:spec=>{
+  record.runStatus={...spec};
+  return {element:el(),update:patch=>Object.assign(record.runStatus,patch)};
+ }},
  toolbar:{
   create:(host,spec)=>{const element=el();host.children.push(element);record.nativeCommands=spec;return {element,actionGroup:{update(){}}};},
   contribute:spec=>{record.toolbar??=[];const button=el();record.toolbar.push({spec,button});return button;}
@@ -185,7 +189,10 @@ const ctx={
  assert.ok(record.fields.some(row=>row.spec.label==='漏极 · D'&&row.control.value==='SMU1'));
  assert.ok(record.fields.some(row=>row.spec.label==='栅极 · G'&&row.control.value==='SMU2'));
  assert.ok(record.fields.some(row=>row.spec.label==='体端 · B'&&row.control.value==='None'));
- assert.deepEqual(record.toolbar.map(row=>row.spec.id),['dkts-workspace-connect','dkts-workspace-scan','dkts-workspace-smu-integration','dkts-workspace-language','dkts-workspace-stop']);
+ assert.deepEqual(record.toolbar.map(row=>row.spec.id),['dkts-workspace-connect','dkts-workspace-scan','dkts-workspace-smu-integration','dkts-workspace-language']);
+ assert.equal(record.runStatus.id,'dkts-run-status');
+ assert.equal(record.runStatus.side,'right');
+ assert.equal(record.runStatus.hidden,true);
  assert.ok(record.toolbar.every(row=>['quiet','destructive'].includes(row.spec.variant)&&row.spec.section==='instrument'));
  assert.deepEqual(Array.from(record.nativeCommands.actions,row=>row.id),record.toolbar.map(row=>row.spec.id));
  assert.equal(record.nativeCommands.activity,'dkts-keithley-4200');
@@ -306,7 +313,7 @@ const ctx={
  record.actions.findLast(row=>row.id==='library-retention').onInvoke();
  assert.ok(record.fields.some(row=>row.spec.attributes?.['data-dkts-timing-field']==='firstS'));
  assert.deepEqual(Array.from(record.actions.find(row=>row.id==='dkts-frame-kind-1').items(),row=>row.id),
-  ['kind-it','kind-vt','kind-raw']);
+  ['kind-rt','kind-it','kind-vt','kind-raw']);
  record.actions.findLast(row=>row.id==='library-pulse').onInvoke();
  const pulseType=()=>record.fields.findLast(row=>row.spec.attributes?.['data-dkts-dc-field']==='preset');
  const pulseTiming=()=>state.pages.find(page=>page.id===state.activeId).timing;

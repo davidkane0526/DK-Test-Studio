@@ -874,13 +874,12 @@
 }
 
 
-/* Keep the high-priority stop action readable when Core compacts the toolbar. */
-#dkts-workspace-stop{
- max-inline-size:27ch;
+/* Preserve the bottom stop item when the status area gets narrow. */
+.dkts-run-status{
+ flex:none;
+ max-inline-size:min(42ch,58vw);
+}
+.dkts-run-status .plugin-status-label{
  overflow:hidden;
  text-overflow:ellipsis;
-}
-#dkts-workspace-stop[hidden]{display:none}
-@media(max-width:720px){
- #dkts-workspace-stop{max-inline-size:18ch}
 }

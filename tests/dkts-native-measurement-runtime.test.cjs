@@ -34,7 +34,7 @@ function configuredPage(model){
 function makeInstrumentContext(modules,options={}){
  const commands=[],published=[],status=[];let closed=false;
  let lastQuery='',measurementStarted=false,syntaxPending=false,firstOutput=true,systemRun=false,pulseBusy=false,pulseReadCount=0;
- let kultBusy=false,kultToken=0,kultList=[];
+ let kultBusy=false,kultToken=0,kultList=[],nativeCount=2;
  const instrumentInfo=[
   'slotno:1,name:SMU1,model:KISMU4200,serialno:SMU001,hwver:1.0,fwver:1.0,caldate:Jan 01, 2025,caldue:Jan 01, 2026',
   'slotno:2,name:SMU2,model:KISMU4200,serialno:SMU002,hwver:1.0,fwver:1.0,caldate:Jan 01, 2025,caldue:Jan 01, 2026',
@@ -111,6 +111,7 @@ function makeInstrumentContext(modules,options={}){
       return reply('ERROR\0');
     }
     if(command==='US\0')measurementStarted=true;
+    if(/^NR \d+\0$/.test(command))nativeCount=Number(command.slice(3,-1));
     if(command==='ME1\0'){systemRun=true;measurementStarted=true;return reply('ACK\0');}
     if(command==='ME4\0'){systemRun=false;return reply('ACK\0');}
     if(command.startsWith("RD 'CH1T',")&&options.systemPreview){
@@ -118,11 +119,11 @@ function makeInstrumentContext(modules,options={}){
      return reply('0.12\0');
     }
     if(/^(?:CH[1-9](?:,.*)?|SS|ZE|SM|MD|DM2|RS 7|VC[1-9],.*|ST .+|EC 1|WT .+|IN .+|NR .+|LI .+|VR1,.+|VL[1-9],.+|DT .+|HT .+|VP .+)\0$/.test(command))return reply('ACK\0');
-    if(command==="DO 'V1'\0")return reply('N0.1,N0.1\0');
-    if(command==="DO 'I1'\0")return reply('N1E-9,N2E-9\0');
+    if(command==="DO 'V1'\0")return reply(nativeCount===1?'N0.1\0':'N0.1,N0.1\0');
+    if(command==="DO 'I1'\0")return reply(nativeCount===1?'N1E-9\0':'N1E-9,N2E-9\0');
     if(command==="DO 'V2'\0")return reply(options.gateTimeSignals?'N0.5,N0.5\0':'N0,N0\0');
     if(command==="DO 'I2'\0")return reply(options.gateTimeSignals?'N3E-9,N4E-9\0':'N0,N0\0');
-    if(command==="DO 'V1T'\0")return reply('0,0.12\0');
+    if(command==="DO 'V1T'\0")return reply(nativeCount===1?'0\0':'0,0.12\0');
     if(measurementStarted&&options.syntaxOnFirstDv&&firstOutput&&/^DV[1-8],/.test(command)){firstOutput=false;syntaxPending=true;}
     if(options.failDvAck&&/^DV[1-8]/.test(command))return reply('');
     if(command==='UL\0'||command==='DE\0'||command==='US\0'||
@@ -520,6 +521,71 @@ test('real time model executes fixed-bias events with selected integration and a
   const rows=result.run.rows;
   assert.deepEqual(Array.from(rows,row=>row.timeS),[0,0.12]);
   assert.ok(rows.every(row=>row.source==='4200A-KXCI-DO'));
+ }finally{await runtime.dispose();}
+});
+
+test('retention reuses verified SMU time reads, turns output off between reads, and plots measured resistance',async()=>{
+ const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules);
+ const api=modules.get('measurementRuntime');
+ const page=model.add(model.validate(model.initial()),'retention').pages.at(-1);
+ Object.assign(page.timing,{firstS:'0.001',lastS:'0.004',points:'3',readSettleS:'0.01',spacing:'log'});
+ const settings=api.pageToSweepProgram(page,model);
+ assert.deepEqual(Array.from(settings.retentionSchedule,t=>Math.round(t*1000)),[1,2,4]);
+ assert.throws(()=>api.pageToSweepProgram({...page,timing:{...page.timing,holdV:'0.1'}},model),/旧版/);
+ const runtime=api.createRuntime(mock.ctx);
+ try{
+  await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+  const prepared=runtime.prepare(page);
+  assert.equal(prepared.canExecute,true,prepared.reason);
+  assert.equal(prepared.pointCount,3);
+  assert.equal(runtime.start(page,true).totalPoints,3);
+  const result=await runtime.waitForCompletion();
+  assert.equal(result.run.state,'completed',result.run.error);
+  assert.equal(result.run.shutdown,'commands-sent');
+  const ordered=mock.commands.map(row=>row.command);
+  const starts=ordered.flatMap((command,i)=>command==='ME1\0'?[i]:[]);
+  assert.equal(starts.length,3);
+  assert.equal(ordered.filter(cmd=>cmd==='WT 0.01\0').length,3);
+  assert.ok(starts.every((index,i)=>ordered.slice(index,starts[i+1]).includes('ZE\0')));
+  const [artifact]=mock.published;
+  assert.equal(artifact.rowCount,3);
+  assert.equal(artifact.metadata.timeOrigin,'host-receipt');
+  const read=(key)=>artifact.columns.find(c=>c.key===key).values;
+  assert.deepEqual(Array.from(read('retentionResistanceOhm'),Math.round),[100000000,100000000,100000000]);
+  assert.ok(read('timeS').every((t,i)=>t>=read('plannedTimeS')[i]));
+  assert.deepEqual(Array.from(read('retentionInstrumentTimeS')),[0,0,0]);
+  assert.deepEqual(Array.from(read('rawKxciResponse')),['N1E-9','N1E-9','N1E-9']);
+  const store={columnMetadata:()=>artifact.columns.map(c=>({...c,length:c.values.length})),
+   readColumnRange:(_,key,{start,limit})=>({values:read(key).slice(start,start+limit)})};
+  const curves=model.curvesFromArtifacts([{artifactId:artifact.id,name:artifact.name}],store,{axis:'rt'});
+  assert.equal(curves.length,1);
+  assert.equal(curves[0].points.length,3);
+ }finally{await runtime.dispose();}
+});
+
+test('retention can stop during a long interval without applying the next read bias',async()=>{
+ const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules);
+ const page=model.add(model.validate(model.initial()),'retention').pages.at(-1);
+ Object.assign(page.timing,{firstS:'0',lastS:'60',points:'2',spacing:'linear'});
+ let enterLongWait;
+ const waiting=new Promise(resolve=>{enterLongWait=resolve;});
+ const timeout=mock.ctx.ui.dom.timeout;
+ mock.ctx.ui.dom.timeout=(callback,delay)=>{
+  const cancel=timeout(callback,delay);
+  if(delay>1000)enterLongWait();
+  return cancel;
+ };
+ const runtime=modules.get('measurementRuntime').createRuntime(mock.ctx);
+ try{
+  await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+  runtime.start(page,true);
+  await waiting;
+  runtime.stop();
+  const result=await runtime.waitForCompletion();
+  assert.equal(result.run.state,'stopped',result.run.error);
+  assert.equal(result.rows,1);
+  assert.equal(result.run.shutdown,'commands-sent');
+  assert.equal(mock.commands.filter(row=>row.command==='ME1\0').length,1);
  }finally{await runtime.dispose();}
 });
 

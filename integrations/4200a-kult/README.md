@@ -4,7 +4,7 @@ Windows DKTS 的「类型 → Pulse I–V」匹配直连 SMU 时，单段调用 
 
 1. 在 4200A 上，用与实装 Clarius 配套的 KULT 打开或创建用户库 `DKTSsmu`。新建所需模块，返回类型为 `int`。使用以下顺序添加参数。
 2. 保留 KULT 自动生成的函数声明和 `keithley.h`。按模块名把 [Smupulse.c](Smupulse.c) 或 [Smupulselist.c](Smupulselist.c) 最外层花括号之间的函数体复制到代码区。`Smupulse` 的 Description 写 `DKTS_SMU_PULSE_ABI_1`，`Smupulselist` 写 `DKTS_SMU_PULSE_LIST_ABI_1`。
-3. 保存后执行 KULT 的「Build Library」，确认无构建错误。重新启动仪器上的 KXCI。在 Windows DKTS 装入 0.8.51 插件并重启。核验 4200A 型号及接线后打开对应测试，单项运行前由 DKTS 查询模块描述。
+3. 保存后执行 KULT 的「Build Library」，确认无构建错误。重新启动仪器上的 KXCI。在 Windows DKTS 装入 0.8.52 插件并重启。核验 4200A 型号及接线后打开对应测试，单项运行前由 DKTS 查询模块描述。
 4. 实机验收时记录漏极和栅极的物理波形、实际保持时间、不同量程下的读数、正常结束和停止后的关断。初次验收用已知负载。记录 `GD`、`EX`、`SP`、`GN`、`AB` 和关断的实际响应，方便核对该固件的 KXCI 行为。
 
 | 名称 | 类型 | 方向 | 说明 |

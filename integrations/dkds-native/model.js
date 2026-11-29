@@ -61,7 +61,7 @@
    segments:Object.freeze([{durationS:'1',bias:timeTerminalDefaults('0'),currentBias:timeTerminalDefaults('0')}]),
    events:Object.freeze([{terminal:'D',quantity:'Current',startS:'0.1',intervalS:'0.1',averageS:'0.02',points:'9'}])}),
   retention:Object.freeze({terminal:'D',conditionV:'0',conditionS:'0',holdV:'0',readV:'0.1',
-   firstS:'1',lastS:'100',windowS:'0.05',points:'10',spacing:'log',complianceA:'0.001'}),
+   firstS:'1',lastS:'100',windowS:'0.05',readSettleS:'0.05',points:'10',spacing:'log',complianceA:'0.001'}),
   pulse:Object.freeze({terminal:'D',channel:'1',rangeV:'10',loadOhms:'',sweep:'amplitude',fixedV:'0',basePeakV:'',
    start:'0.1',stop:'1',step:'0.1',widthUs:'500',periodUs:'1000',riseUs:'10',fallUs:'10',
    delayUs:'0',holdUs:'0',baseDelayUs:'0',windowStartUs:'100',windowTimeUs:'300',
@@ -84,7 +84,7 @@
   const nodes=timeGroundNodes(page);
   return timing.reference||nodes[1]||'GND';
  }
- const PLOT_KINDS=Object.freeze(['iv','transfer','it','vt','raw','target','target-h']);
+ const PLOT_KINDS=Object.freeze(['iv','transfer','it','vt','rt','raw','target','target-h']);
  const timeBiasKey=mode=>mode==='current'?'currentBias':'bias';
  const timeBias=(settings,segment,terminal)=>segment[timeBiasKey(settings.sourceModes?.[terminal])]?.[terminal];
  function timeGrid(v,{allowLegacySampleGrid=false}={}){
@@ -373,19 +373,25 @@
   if(!['S','D','G'].includes(v.terminal))throw Error('Select a Source, Drain or Gate terminal');
   const n=key=>numeric(v[key],key);
   if(kind==='retention'){
-   const points=positiveInt(v.points,65536,'Read points');
-   const first=n('firstS'),last=n('lastS'),window=n('windowS'),condition=n('conditionS');
-   if(!['log','linear'].includes(v.spacing)||first<0||condition<0||window<=0||last<first||
-      (points>1&&last===first)||(points===1&&last!==first)||(v.spacing==='log'&&first<=0))
-    throw Error('Enter a valid retention schedule. For one point, use the same first and last time.');
-   const shortest=points===1?Infinity:v.spacing==='linear'?(last-first)/(points-1):
-    first*Math.expm1((Math.log(last)-Math.log(first))/(points-1));
-   if(window>shortest+1e-12)throw Error('Read windows overlap. Increase the spacing or shorten the window.');
-   const peakV=Math.max(...['conditionV','holdV','readV'].map(key=>Math.abs(n(key))));
-   const complianceA=n('complianceA');
-   if(peakV>210||complianceA<=0||complianceA>1.05||(peakV>21&&complianceA>0.105))
-    throw Error('Retention bias or compliance exceeds the SMU planning envelope');
-   return {points,conditionS:condition,firstS:first,lastS:last,windowS:window,peakV,complianceA};
+   const points=atField('points',()=>positiveInt(v.points,4096,'Read points'));
+   const first=atField('firstS',()=>n('firstS')),last=atField('lastS',()=>n('lastS'));
+   const settle=atField('readSettleS',()=>n('readSettleS'));
+   if(first<0||v.spacing==='log'&&first<=0)invalidField('firstS','Logarithmic retention requires a positive first time');
+   if(!['log','linear'].includes(v.spacing)||!Number.isFinite(last*1000)||last<first||
+      (points>1&&last===first)||(points===1&&last!==first))
+    invalidField('lastS','Enter a valid retention schedule. For one point, use the same first and last time.');
+   const readV=atField('readV',()=>n('readV')),complianceA=atField('complianceA',()=>n('complianceA'));
+   if(settle<0||settle>100)invalidField('readSettleS','WT must be between 0 and 100 s');
+   if(!readV||Math.abs(readV)>21)invalidField('readV','Retention read voltage must be nonzero and within ±21 V');
+   if(complianceA<=0||complianceA>1.05)invalidField('complianceA','Retention bias or compliance exceeds the SMU planning envelope');
+   const schedule=Array.from({length:points},(_,i)=>{
+    if(i===0)return first;
+    if(i===points-1)return last;
+    const f=i/(points-1);
+    return v.spacing==='linear'?first+(last-first)*f:Math.exp(Math.log(first)+(Math.log(last)-Math.log(first))*f);
+   });
+   if(schedule.some((value,i)=>i>0&&value<=schedule[i-1]))invalidField('points','Retention times must be distinct');
+   return {points,firstS:first,lastS:last,readSettleS:settle,readV,complianceA,schedule};
   }
   const rangeV=n('rangeV'),fixedV=n('fixedV'),start=n('start'),stop=n('stop'),step=n('step');
   if(![10,40].includes(rangeV)||!['1','2'].includes(v.channel)||!['amplitude','base'].includes(v.sweep)||!['spot','waveform'].includes(v.mode))
@@ -1639,7 +1645,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     iv:['drainvoltagev','vdset','vd','voltage','vds','drainvoltage','x'],
     transfer:['gatevoltagev','vg','vgs','gatevoltage'],
     it:['times','time','elapsedseconds','seconds','t'],
-    vt:['times','time','elapsedseconds','seconds','t'],target:[]
+    vt:['times','time','elapsedseconds','seconds','t'],rt:['times','time','elapsedseconds','seconds','t'],target:[]
    };
    if(!Object.prototype.hasOwnProperty.call(xkeys,axis))throw Error('Unknown graph axis');
    const pulse=cols.some(c=>norm(c)==='pulsevoltagev')&&cols.some(c=>norm(c)==='pulsecurrenta');
@@ -1647,7 +1653,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    const targetCols=axis==='target'&&target?Object.fromEntries([...new Set([...Object.values(target.inputs).map(v=>v.key),...(target.pFilter?[target.pFilter.key]:[])])].map(key=>[key,cols.find(c=>norm(c)===key.toLowerCase())])):null;
    if(axis==='target'&&(!targetCols||Object.values(targetCols).some(c=>!c)))continue;
    const x=axis==='target'?Object.values(targetCols)[0]:pulse?choose(axis==='iv'?['pulsevoltagev']:xkeys[axis],'x',false):choose(xkeys[axis],'x',axis==='iv');
-   const y=axis==='target'?x:ref.plotSignal?choose([ref.plotSignal.key.toLowerCase()],'y',false):pulse?choose(axis==='vt'?['pulsevoltagev']:['pulsecurrenta'],'y',false):axis==='vt'?choose(['drainvoltagev','measuredvoltagev','measuredvoltage','voltagev','voltage','vd'],'y',false):
+   const y=axis==='target'?x:axis==='rt'?choose(['retentionresistanceohm'],'y',false):ref.plotSignal?choose([ref.plotSignal.key.toLowerCase()],'y',false):pulse?choose(axis==='vt'?['pulsevoltagev']:['pulsecurrenta'],'y',false):axis==='vt'?choose(['drainvoltagev','measuredvoltagev','measuredvoltage','voltagev','voltage','vd'],'y',false):
     choose(['draincurrenta','id','current','ids','i','draincurrent','y'],'y',axis!=='it');
       if(!x||!y||(axis!=='target'&&x===y))continue;
    const total=Math.min(...(targetCols?Object.values(targetCols):[x,y]).map(c=>Number(c.length)||0));

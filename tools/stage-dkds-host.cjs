@@ -119,6 +119,11 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
    "<StatusBar style={shell.theme === 'dark' ? 'light' : 'dark'} />",
    "<StatusBar hidden style={shell.theme === 'dark' ? 'light' : 'dark'} />");
  }
+ if(fs.existsSync(path.join(tmp,'mobile/src/components/NativeStatusBar.tsx'))){
+  replaceExact('mobile/src/components/NativeStatusBar.tsx',
+   'const preservationPriority = (row: StatusRow) => {',
+   "const preservationPriority = (row: StatusRow) => {\n  if (row.id === 'dkts-run-status') return 1000;");
+ }
  replaceExact('desktop/main.js',"const APP_NAME = 'DK Data Studio';",
   "const APP_NAME = 'DK Test Studio';");
  replaceExact('desktop/main.js',"const APP_ID = 'com.dk.datastudio';",
