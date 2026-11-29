@@ -1,10 +1,10 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.52","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.53","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
-   uiShell=ctx.modules.require('uiShell');
+   uiShell=ctx.modules.require('uiShell'),aiModule=ctx.modules.require('aiWorkflow');
   if(typeof measurementData?.publishRaw!=='function')throw Error('KXCI Data Center publisher missing');
   const ACTIVITY='dkts-keithley-4200',PAGE='dktsKeithley4200Page';
   const preferences=ctx.ui.settings.define('workspace-language',{defaults:{language:'zh-CN'}});
@@ -14,7 +14,7 @@
   let templatesCollapsed=navigationPreferences.get('templatesCollapsed')===true;
   const templateGroups={...navigationPreferences.get('templateGroups')};
   const userTemplates=ctx.ui.settings.define('test-templates',{defaults:{items:[]}});
-  let routineSettings=null;
+  let routineSettings=null,aiWorkflow=null;
   const tr=(zh,en)=>language==='en'?en:zh;
   const t=key=>uiShell.translate(key,language);
   const newTestKinds=model.KINDS.filter(kind=>!['iv','arb'].includes(kind.id));
@@ -93,6 +93,7 @@
     }else if(update.event==='measurement-started')ctx.status.set('4200A 正在执行测量，停止时将关闭活动输出');
     else if(update.event==='measurement-saving')ctx.status.set(runStatusPresentation(update).label);
     else if(update.event==='measurement-finished'){
+     try{aiWorkflow?.recordFinish(update);}catch(error){console.warn('DKTS AI journal',error);}
      runPageId=null;
      const run=update.run;
      if(update.shutdownUnknown)ctx.status.set(shutdownWarning());
@@ -114,6 +115,7 @@
      else ctx.status.set('测量 '+run.state+'；没有可发布的仪器原始读数');
      refreshData();
     }else if(update.event==='measurement-data-restored'){
+     try{aiWorkflow?.recordRestore(update);}catch(error){console.warn('DKTS AI journal',error);}
      ctx.status.set(update.publishError?'测量数据写入失败：'+update.publishError:
       '已将 '+update.rows+' 行待写入数据保存到当前工程的数据中心');
      refreshData();
@@ -145,6 +147,63 @@
    return units.field.create(host,{...spec,variant,className});
   }
   const state=()=>model.validate(store.get());
+  aiWorkflow=aiModule.create(ctx,{model,runtime:measurementRuntime,state,
+   busy:()=>instrumentBusy||runConfirmationPending||executionDialogOpen||connectionDialogOpen,
+   refresh:()=>render(),
+   confirm:async authorization=>{
+    const result=await ctx.ui.dialogs.show({
+     title:tr('授权 AI 自动测量','Authorize AI measurements'),tone:'warning',
+     message:authorization.project+' · '+authorization.name+' · 4200A '+authorization.serial,
+     detail:tr('授权 ', 'Authorize ')+authorization.runCount+tr(' 次，', ' runs for ')+authorization.minutes+
+      tr(' 分钟。每次最多 ', ' minutes. Max ')+authorization.points+tr(' 个采样点。', ' samples per run.')+
+      '\n'+authorization.terminals.map(row=>row.name+' · '+row.ports.join(' / ')).join('\n')+
+      '\n'+tr('使用当前方案的接线、输出和限值。允许在已授权范围内自动读取。请确认现场接线和保护。授权到期将请求停止 AI 测量。',
+       'The saved wiring, output and limits apply. Verify the physical wiring and protection. Expiry requests a stop of the AI run.'),
+     defaultAction:'cancel',cancelAction:'cancel',
+     actions:[{id:'cancel',label:t('取消'),kind:'secondary',autofocus:true},
+      {id:'authorize',label:tr('确认接线并授权','Confirm wiring and authorize'),kind:'danger'}]
+    });
+    return result==='authorize';
+   }});
+  async function openAiWorkflow(){
+   const grant=aiWorkflow.grantStatus();
+   const current=state(),request=plotScope==='routine'?{routineId:current.activeRoutineId}:{pageId:current.activeId};
+   const selected=request.pageId?current.pages.find(row=>row.id===request.pageId):current.routines.find(row=>row.id===request.routineId);
+   const actions=[{id:'cancel',label:t('关闭'),kind:'secondary',autofocus:true}];
+   if(grant.active||grant.owned)actions.push({id:'revoke',label:tr('结束授权','End authorization'),kind:'danger'});
+   else if(selected)actions.push({id:'start',label:tr('授权当前方案','Authorize current plan'),kind:'primary'});
+   actions.push({id:'summary',label:tr('查看上下文摘要','View context summary')},
+    {id:'inherit',label:tr('继承上下文','Inherit context')});
+   if(aiWorkflow.countPatches())actions.push({id:'export',label:tr('导出源码提案','Export source proposal')});
+   const pick=await ctx.ui.dialogs.show({title:tr('AI 测量','AI measurements'),
+    message:grant.active?tr('剩余授权次数 ', 'Runs remaining ')+grant.remaining:
+     selected?.name||tr('选择一个测试或流程','Select a test or routine'),actions,
+    defaultAction:'cancel',cancelAction:'cancel'});
+   try{
+    if(pick==='revoke')aiWorkflow.revoke();
+    else if(pick==='export')await aiWorkflow.exportPatch();
+    else if(pick==='summary'){
+     const {checkpoint,plans,runs,analyses,recent}=aiWorkflow.journal();
+     const summary={checkpoint:checkpoint.slice(0,1200),plans:plans.slice(-2),runs:runs.slice(-3),analyses:analyses.slice(-3),
+      recent:recent.slice(-4).map(({role,content})=>({role,content:content.slice(0,350)}))};
+     await ctx.ui.dialogs.alert({title:tr('上下文摘要','Context summary'),
+      detail:JSON.stringify(summary,null,2).slice(0,5000),detailOpen:true,
+      detailLabel:tr('可复制到另一个工程','Copy to another project'),okLabel:t('关闭')});
+    }
+    else if(pick==='inherit'){
+     const summary=await ctx.ui.dialogs.prompt({title:tr('继承上下文','Inherit context'),
+      inputLabel:tr('另一个工程的上下文摘要','Context summary from another project')});
+     if(summary)aiWorkflow.inherit({summary,source:'manual'});
+    }else if(pick==='start'){
+     const limits=await ctx.ui.dialogs.prompt({title:tr('授权次数与时限','Run limit and duration'),
+      inputLabel:tr('次数，分钟','Runs, minutes'),value:'5, 30'});
+     if(!limits)return;
+     const values=String(limits).trim().split(/[,，\s]+/).map(Number);
+     if(values.length!==2)throw Error(tr('输入两项：次数和分钟','Enter run count and minutes'));
+     await aiWorkflow.authorize(request,...values);
+    }
+   }catch(error){ctx.status.set(String(error.message||error));}
+  }
   const active=()=>{const s=state();return s.pages.find(x=>x.id===s.activeId);};
   const saveProject=value=>{store.patch(value);ctx.project.capture?.();};
   const persist=value=>{saveProject(model.validate(value));render();};
@@ -3050,6 +3109,8 @@
    ])units.action.create(projectActions,{id,label,variant:'quiet',direct:true,onInvoke});
    units.action.create(projectActions,{id:'add-test-page',label:t('+ Page'),menu:true,variant:'quiet',
     items:()=>newTestKinds.map(kind=>({id:'add-test-'+kind.id,label:t(kind.label),onInvoke:()=>openTestType(kind.id)}))});
+   units.action.create(projectActions,{id:'dkts-ai-workflow',label:tr('AI 测量','AI measurements'),
+    variant:'quiet',direct:true,onInvoke:()=>void openAiWorkflow()});
    renderSharedPorts(s);
    const projectHeader=units.header.create(navigation,{kind:'panel',variant:'content',
     title:t('Project Explorer'),meta:'',actionHost:true});
@@ -3737,7 +3798,10 @@
    editorPlan=null;
    render();
   });
-  const restoreProjectResults=()=>ctx.ui.dom?.frame?.(()=>measurementRuntime.flushPendingResults());
+  const restoreProjectResults=()=>ctx.ui.dom?.frame?.(()=>{
+   aiWorkflow.flush();
+   measurementRuntime.flushPendingResults();
+  });
   window.addEventListener?.('dkds:project-changed',restoreProjectResults);
   window.addEventListener?.('resize',updateEditorLayout);
   window.addEventListener?.('resize',applyFrameLayout);
@@ -3776,6 +3840,7 @@
   if(measurementRuntime.status().shutdownUnknown)ctx.status.set(shutdownWarning());
   else void restoreInstrument();
   return {async deactivate(){
+   aiWorkflow.revoke();
    const safe=await measurementRuntime.dispose().catch(()=>false);
    if(!safe)ctx.status.set(shutdownWarning());
    window.removeEventListener?.('beforeunload',beforeUnload);

@@ -13,7 +13,7 @@ function loadModules(protocolVerified=false){
  };
  const sandbox={window,atob,btoa,console,setTimeout,clearTimeout,Date,Math,Promise,Object,Array,Number,String,RegExp,Error,RangeError,Map,Set,Symbol};
  for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.js',
-  'measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','measurement-runtime.js'])
+  'measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','measurement-runtime.js','ai-workflow.js'])
   vm.runInNewContext(fs.readFileSync(path.join(dir,file),'utf8'),sandbox,{filename:file});
  if(protocolVerified){
   const original=modules.get('dkts-capabilities'),database=JSON.parse(JSON.stringify(original.DATABASE));
@@ -1300,4 +1300,85 @@ test('test and routine duplication preserve settings and order with fresh projec
  const restored=model.insertSetup(base,{...template,name:'工作模板'});
  assert.equal(restored.routines.at(-1).name,'工作模板');
  assert.deepEqual(Array.from(restored.pages.slice(2),row=>row.kind),['dc','dc','dc','time']);
+});
+
+
+test('AI runs an authorized measured plan, archives trace and analysis, and derives the next authorized plan',async()=>{
+ const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules);
+ const pageState=model.add(model.validate(model.initial()),'retention');
+ const page=pageState.pages.at(-1);
+ Object.assign(page.timing,{firstS:'0',lastS:'0.002',points:'2',spacing:'linear'});
+ const commands=new Map(),caps=new Map();
+ let project={id:'a',title:'设备 A'},journalState;
+ mock.ctx.project.current=()=>project;
+ mock.ctx.state={create(value){journalState=value;return {get:()=>journalState,patch:patch=>Object.assign(journalState,patch)};}};
+ mock.ctx.commands={register:(id,handler)=>commands.set(id,handler)};
+ mock.ctx.capabilities.register=(id,spec)=>caps.set(id,spec.methods);
+ mock.ctx.data.model.createAnalysisResult=spec=>({...spec,kind:'result.analysis'});
+ const stored=id=>mock.published.find(row=>row.id===id);
+ const artifacts=mock.ctx.data.artifacts;
+ artifacts.listMetadata=({id})=>mock.published.filter(row=>!id||id===row.id);
+ artifacts.columnMetadata=id=>stored(id).columns.map(col=>({...col,id:col.key}));
+ artifacts.readColumnRange=(id,key,{start,limit})=>({values:stored(id).columns.find(col=>col.key===key).values.slice(start,start+limit)});
+ let workflow;
+ const runtime=modules.get('measurementRuntime').createRuntime(mock.ctx,{onChange:update=>{
+  if(update.event==='measurement-finished')workflow.recordFinish(update);
+ }});
+ workflow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>pageState,confirm:async()=>true});
+ const call=(id,args={},source='dkts-mcp')=>commands.get('dkts.'+id)(args,{source});
+ try{
+  await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+  const first=call('plan',{pageId:page.id,reason:'建立阻态读出基准'});
+  assert.throws(()=>call('start',{planId:first.id}),/开启该工程/);
+  await workflow.authorize({pageId:page.id},2,1);
+  assert.throws(()=>call('start',{planId:first.id},'mcp'),/测量隔离/);
+  const started=call('start',{planId:first.id});
+  assert.equal(call('status').run.id,started.runId);
+  const done=await call('wait',{runId:started.runId});
+  assert.equal(done.finished,true);
+  assert.equal(done.run.shutdown,'commands-sent');
+  const frames=call('trace',{runId:started.runId,after:0,limit:6});
+  assert.ok(frames.nextCursor>0&&frames.entries.some(row=>typeof row.response==='string'));
+  const nextFrames=call('trace',{runId:started.runId,after:frames.nextCursor,limit:6});
+  assert.ok(nextFrames.entries.every(row=>row.sequence>frames.nextCursor));
+  const firstId=done.artifactIds[0];
+  const analysis=call('analyze',{artifactId:firstId,columns:['retentionResistanceOhm']});
+  assert.equal(Math.round(analysis.stats[0].mean),100000000);
+  assert.equal(stored(analysis.resultArtifactId).lineage.parents[0],firstId);
+  const next=call('plan',{pageId:page.id,evidence:[firstId],reason:'保留一个确认点',
+   adjustments:{firstS:0,lastS:0,points:1,spacing:'linear'}});
+  const excess=call('plan',{pageId:page.id,evidence:[firstId],
+   adjustments:{firstS:0,lastS:0.01,points:3,spacing:'linear'}});
+  assert.throws(()=>call('start',{planId:excess.id}),/点数超过/);
+  const owner=project;
+  project={id:'b',title:'设备 B'};
+  assert.throws(()=>call('start',{planId:next.id}),/开启该工程/);
+  assert.throws(()=>call('trace',{runId:started.runId}),/没有该测试/);
+  project=owner;
+  const second=call('start',{planId:next.id});
+  assert.equal(second.remaining,0);
+  assert.equal((await call('wait',{runId:second.runId})).run.rows,1);
+  assert.equal(call('run_record',{runId:second.runId}).planId,next.id);
+  call('checkpoint',{summary:'原始表确认 100 MΩ，下一轮检查时间漂移。'});
+  const projectContext=caps.get('dkts.workflow').conversation();
+  assert.equal(projectContext.context.runs.length,2);
+  assert.ok(projectContext.context.checkpoint.includes('100 MΩ'));
+  assert.equal(caps.get('dkts.workflow').appendTurn({token:projectContext.token,row:{role:'assistant',content:'已生成结果'}}),true);
+  for(let i=0;i<25;i++)caps.get('dkts.workflow').appendTurn({token:projectContext.token,row:{role:'user',content:'记录 '+i}});
+  assert.equal(caps.get('dkts.workflow').history().length,26);
+  const compacted=call('context');
+  assert.equal(compacted.recent.length,10);
+  assert.equal(compacted.earlier.length,16);
+  call('inherit',{summary:'来自上批实验的条件',source:'上批'});
+  assert.equal(call('context').inherited[0].source,'上批');
+  const proposal=call('propose_patch',{title:'测量界面修正',baseCommit:'a'.repeat(40),patch:'diff --git a/README.md b/README.md'});
+  assert.equal(workflow.lastPatch().id,proposal.id);
+  assert.throws(()=>call('start',{planId:first.id}),/开启该工程/);
+  await workflow.authorize({pageId:page.id},2,1);
+  const stopped=call('start',{planId:first.id});
+  runtime.stop();
+  assert.equal((await call('wait',{runId:stopped.runId})).run.state,'stopped');
+  assert.equal(call('status').authorization.active,false);
+  assert.throws(()=>call('start',{planId:first.id}),/开启该工程/);
+ }finally{workflow.revoke();await runtime.dispose();}
 });

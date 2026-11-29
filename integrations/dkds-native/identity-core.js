@@ -130,6 +130,7 @@
     }
     // Internal measurement-only path. UI receives no raw-command endpoint.
     const trace=[];
+    let exchangeSequence=0,inFlight=null;
     let systemProgram=null;
     function beginSystemProgram(program){
       if(systemProgram)throw Error('已有 System Mode 任务');
@@ -145,7 +146,15 @@
     }
     function endSystemProgram(){systemProgram=null;}
     function measurementTrace(){return trace.map(x=>({...x}));}
-    function clearMeasurementTrace(){trace.length=0;}
+    function clearMeasurementTrace(){trace.length=0;exchangeSequence=0;inFlight=null;}
+    function exchangeRecords(after=0,limit=40){
+      const first=trace[0]?.sequence??exchangeSequence+1;
+      const entries=trace.filter(row=>row.sequence>after).slice(0,limit).map(row=>({
+        ...row,responseLength:row.response.length,response:row.response.slice(0,2048),truncated:row.response.length>2048
+      }));
+      return {entries,nextCursor:entries.at(-1)?.sequence??after,firstAvailable:first,missed:after<first-1,
+        inFlight:inFlight?{sequence:inFlight.sequence,command:inFlight.command,sentAt:inFlight.sentAt}:null};
+    }
     async function measurementExchange(text,expectReply=false){
       if(phase!=='connected'||!connection||!identity||inventoryPending||verificationPending||
          inventory?.physicalModelsVerified!==true||
@@ -177,7 +186,8 @@
       const id=connection.sessionId;
       // Ethernet KXCI returns one NUL-terminated response for every command.
       // Always consume it; otherwise ACK from DV/US/RI/RG can poison the next TI.
-      const item={command:cmd,sentAt:new Date().toISOString(),response:'',error:'',durationMs:0},started=Date.now();
+      const item={sequence:++exchangeSequence,command:cmd,sentAt:new Date().toISOString(),response:'',error:'',durationMs:0},started=Date.now();
+      inFlight=item;
       try{
        const answer=await tcp.exchange({sessionId:id,base64:btoa(cmd+'\0'),responseTerminator:'nul',
          noReply:false,readTimeoutMs:settings?.timeoutMs||5000,idleTimeoutMs:expectReply?120:30,maxBytes:systemRead?262144:8192});
@@ -192,11 +202,11 @@
         throw Error('未收到 ACK 或成功状态：'+raw);
        return '';
       }catch(error){item.error=String(error?.message||error);throw Error(cmd+'：'+item.error);}
-      finally{item.durationMs=Date.now()-started;trace.push(item);if(trace.length>256)trace.shift();}
+      finally{inFlight=null;item.durationMs=Date.now()-started;trace.push(item);if(trace.length>256)trace.shift();}
     }
     async function disconnect(){if(inventoryPending)await inventoryPending.catch(()=>{});if(pending)await pending.catch(()=>{});if(verificationPending)await verificationPending.catch(()=>{});await closeCurrent();phase='disconnected';diagnostic='';settings=null;return status();}
     async function dispose(){await disconnect();tcp.closeAll?.();}
-    return Object.freeze({connect,inspectModules,verifyLiveConnection,disconnect,status,dispose,measurementExchange,measurementTrace,clearMeasurementTrace,beginSystemProgram,endSystemProgram});
+    return Object.freeze({connect,inspectModules,verifyLiveConnection,disconnect,status,dispose,measurementExchange,measurementTrace,exchangeRecords,clearMeasurementTrace,beginSystemProgram,endSystemProgram});
   }
   const api=Object.freeze({createIdentityController,normalizeSettings,summarizeError});
   if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-identity-core',api);

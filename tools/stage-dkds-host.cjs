@@ -11,6 +11,7 @@ const {buildIdentity}=require('./core-build-identity.cjs');
 const {patchInteractiveTcp}=require('./dkds-tcp-interactive.cjs');
 const {patchDesktopKxci,patchAndroidKxci}=require('./dkts-kxci-framing.cjs');
 const {patchDesktopQuit,patchDesktopMain}=require('./dkts-measurement-exit.cjs');
+const {patchKernel,patchAgent,patchMcp,patchConnectivity}=require('./dkts-ai-host.cjs');
 function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpdater=verifyUpdaterParity,patchUpdaters=true}={}){
  const upstream=path.resolve(source),output=path.resolve(target);
  if(output===upstream||output.startsWith(upstream+path.sep)||
@@ -94,6 +95,15 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
   connectivity.requiresCore.push('events');
   connectivity.capabilities.push('network.tcp.interactive');
   fs.writeFileSync(file,JSON.stringify(connectivity,null,2)+'\n','utf8');
+ }
+ for(const [relative,patch] of [
+  ['src/core/host/studio-kernel-runtime.js',patchKernel],
+  ['src/core/services/connectivity-runtime.js',patchAgent],
+  ['src/core/services/mcp-runtime.js',patchMcp],
+  ['src/plugins/connectivity-center/plugin.js',patchConnectivity]
+ ]){
+  const target=path.join(tmp,relative);
+  if(fs.existsSync(target))fs.writeFileSync(target,patch(fs.readFileSync(target,'utf8').replace(/\r\n?/g,'\n')),'utf8');
  }
  // The protocol framing patch is confined to the DKTS staged host.
  for(const [relative,patch] of [['desktop/main-modules/tcp-runtime.js',patchDesktopKxci],['mobile/plugins/DkdsLanTcp.template',patchAndroidKxci]]){

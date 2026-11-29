@@ -7,7 +7,7 @@
 1. 登录同一 InstaBox 账号，复用现有 Free 实例 `box-fe583e`。开始前用 `instabox usage --json` 确认费用和超额均为 0，使用 `instabox get box-fe583e --json` 核对实例。
 2. 从 GitHub `main` 的最新提交或该提交的源码 ZIP 接续。若另有更新且已校验的未提交源码，先核对其基线和改动。每轮验证后直接提交并推送唯一的 `main`，核对 [固定网页预览](https://davidkane0526.github.io/DK-Test-Studio/core/) 的 [部署 SHA](https://davidkane0526.github.io/DK-Test-Studio/core/preview.json)，确认同一提交后把网页地址交付给用户。主线同步与网页部署在每轮验证后执行，Windows 和 Android 编译须取得明确授权。
 
-3. 使用 Node.js 22。运行 `npm install --omit=dev --ignore-scripts --no-package-lock` 安装预览所需依赖，然后运行 `npm test`、`node tests/test-dkds-native-plugin.cjs` 和 `node tests/test-dkds-native-host.cjs`。`node tools/build-dkds-native-plugin.cjs` 构建当前独立插件 0.8.52。
+3. 使用 Node.js 22。运行 `npm install --omit=dev --ignore-scripts --no-package-lock` 安装预览所需依赖，然后运行 `npm test`、`node tests/test-dkds-native-plugin.cjs` 和 `node tests/test-dkds-native-host.cjs`。`node tools/build-dkds-native-plugin.cjs` 构建当前独立插件 0.8.53。
 4. 同源预览使用只读 DKDS SHA `20f056851a61d2144e9524c3ed568628d4b8557c`。实例缓存是 `/data/home/DKTS/a207/upstream/DK-Data-Studio`，也可从 GitHub 的同 SHA 复原。把该目录和输出目录传给 `node tools/build-same-source-preview.cjs`。本地使用输出目录内的启动脚本。GitHub Actions 按同一提交部署固定网页；InstaBox 供本地开发和验收。
 5. 最终发布由 `.github/workflows/dkts-framework-contract.yml` 执行。获得最终构建授权后，正式 `main` 提交附 `[DKTS-FINAL-BUILD]`。用 `gh run list --commit <SHA>` 对照源码归档、正式序号、Windows 原生预览／编译、Android 编译及固定签名。只有同 SHA 的发布任务成功后才交付 `dkts-v<版本>-a<序号>` 的统一 Release。核对 `PROVENANCE.txt` 的源提交，再下载资产并运行 `sha256sum -c SHA256SUMS.txt`。
 
@@ -26,7 +26,7 @@
 
 ## Windows 原生 PMU 验收插件
 
-在 DKTS V0.3.53 a226 的 Windows 客户端，打开「软件管理 → 插件管理 → 安装插件」，选择本轮 `DKTS-4200A-native-v0.8.52.dkplugin` 后重启。此包以同 ID 0.8.52 覆盖 DKTS 内置的 0.8.39，软件版本仍显示 V0.3.53。通过插件管理的「恢复内置版本」可回退。Android a226 允许安装独立插件，现有安装流程不接受覆盖已内置的 DKTS 插件 ID。
+在 DKTS V0.3.53 a226 的 Windows 客户端，打开「软件管理 → 插件管理 → 安装插件」，选择本轮 `DKTS-4200A-native-v0.8.53.dkplugin` 后重启。此包以同 ID 0.8.53 覆盖 DKTS 内置的 0.8.39，软件版本仍显示 V0.3.53。通过插件管理的「恢复内置版本」可回退。Android a226 允许安装独立插件，现有安装流程不接受覆盖已内置的 DKTS 插件 ID。
 
 连接 4200A 并完成物理模块验证，指定实际 4225-PMU 通道或已确认的 RPM 映射。标准脉冲选「类型 → Pulse I–V」，由活动端口自动匹配 SMU 或 PMU，Segment Arb 用「任意波形」或时间扫描的「分段脉冲 · PMU」。填写实际负载，Segment Arb 选择相符的固定电流档。执行前核对状态和接线确认对话框，核对仪器端的波形、时间戳、停止关断及 Data Center 原始数据。网页 Core 供离线预览。
 
@@ -42,10 +42,12 @@ SMU Pulse I–V 的「限值」沿用 DC 的端子表，D 与启用的固定偏�
 
 底栏在测试或流程执行时显示全局「停止测试／停止流程」。停止会中断轮询等待，跳过还未发送的采集请求。正在进行的 KXCI TCP 交换依旧保持请求／回包顺序。关断指令收到确认后可继续读取保存已采集的数据。关断未确认时，底栏维持告警并锁定再次执行及主动断开。解除前要在仪器上核对所有活动通道。持久标记保存在当前客户端的插件设置中。
 
-原生插件 0.8.52 提供全局停止、浏览器离开防护、正常插件卸载等待和退出检查处理器。DKTS 派生桌面宿主源码增加关闭前握手，等待结果后才走正式退出。旧桌面主程序的退出逻辑不会随插件覆盖更新；目前没有构建新的 Windows 或 Android 安装包。
+原生插件 0.8.53 提供全局停止、浏览器离开防护、正常插件卸载等待和退出检查处理器。DKTS 派生桌面宿主源码增加关闭前握手，等待结果后才走正式退出。旧桌面主程序的退出逻辑不会随插件覆盖更新；目前没有构建新的 Windows 或 Android 安装包。
 
 ### 阻态保持与 MCP／AI 审计
 
 - 保持特性沿用已经验证的 SMU 时间读出指令链。漏极 SMU 读出，源极使用 GNDU。测量已有阻态，确认运行后开始计时，按线性或对数计划触发单点读出，每次读出后关输出。R–t 使用主机收到读数的实际时间。从实测 V/I 派生电阻，电流为零、非正常状态和非有限结果不生成电阻点。保留原始 V/I、仪器响应、计划时间、触发时间及每次仪器内部时戳，进入数据中心并随工程存档。读出稳定等待映射到仪器 WT，旧版仅规划的窗口值保留在工程中。带初始或保持偏置的旧方案可明确清除后使用。
-- 固定 Core 的桌面 MCP 提供经 Token 验证的 Streamable HTTP，内置 AI Agent 支持 OpenAI 兼容和 Anthropic 工具调用。两个入口共用 Core Kernel。已用 MCP 消息处理器验证能从数据中心读出模拟采集的保持结果，能列出工程、数据、图表和通用操作。本轮未启动对外 MCP 监听或调用模型服务。
-- DKTS 未注册测试专用域命令。AI 尚不能调用受 DKTS 参数校验、输出确认、采集和关断管理的测试流程。Core 完整权限另有通用能力调用，可能到达原始 TCP。这条路不走 DKTS 的仪器执行检查。后续应提供定型的读取状态、草拟参数、预检、提交运行申请、停止和读取结果接口。实际输出在客户端经操作者确认。
+- 在 4200A 工作区选择已保存测试或流程，连接并确认仪器，然后用「AI 测量 → 授权当前方案」设置次数与分钟数。内置 AI 从底栏打开并沿用 Core 的模型配置。桌面 MCP 仍使用 Core 的 Token 和 Streamable HTTP。两者共用 `dkts_list`、`dkts_plan`、`dkts_start`、`dkts_trace`、`dkts_wait`、`dkts_stop`、`dkts_analyze` 与归档工具。通用能力调用与直接插件安装不向自动化开放。
+- 授权绑定工程、已核验的仪器会话和方案。保持／SMU 固定偏置时间扫描允许在授权范围内调整读出计划。其他测试可调用已经通过执行预检的模板。底栏停止也结束该轮自动授权。`continueOnFinish` 允许内置 AI 在测量结果入档后继续，底栏手动测试仍可单独使用。
+- AI 聊天、计划、回包记录、统计和摘要写入工程，统计与原始 DataTable 在数据中心关联。「AI 测量」菜单可查看、复制并继承摘要。MCP 使用 `dkts_context`、`dkts_checkpoint` 与 `dkts_inherit`。工程文件包含结果和上下文，授权与模型密钥由客户端单独管理。
+- AI 可保存关联证据的 Git 补丁。通过「导出源码提案」得到 JSON，在对应提交的源码下运行 `node tools/stage-ai-patch.cjs <proposal.json>`，将通过检查的补丁应用到独立源码目录，供本地检查和测试。完整 MCP 和内置 AI 测量依赖本轮 DKTS 派生宿主。网页只供预览，实机、真实模型服务及桌面 MCP 网络监听尚待原生宿主验收。

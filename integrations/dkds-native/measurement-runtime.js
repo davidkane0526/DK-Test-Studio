@@ -347,7 +347,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   const runner=measurement.createRunner({controller,execution,wait,
    onProgress:()=>notify('measurement-progress')});
   const onChange=typeof options.onChange==='function'?options.onChange:()=>{};
-  let monitorTask=null,disposed=false,closing=false,runSequence=0,runProject=null,runInfo=null,saving=false;
+  let monitorTask=null,disposed=false,closing=false,runSequence=0,runProject=null,runInfo=null,activeRunId=null,saving=false;
   let safetyMarker=options.readSafetyMarker?.()||null;
   const unknownShutdown=run=>run.shutdown==='unconfirmed'||Boolean(safetyMarker&&!run.running);
   function setSafetyMarker(value){
@@ -366,7 +366,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   const notify=(event,details)=>{try{onChange(Object.freeze({event,...status(),...details}));}catch{}};
   function status(){
    const connection=controller.status(),run=runner.status(0);
-   return Object.freeze({connection,run,runInfo:runInfo||safetyMarker,closing,saving,shutdownUnknown:unknownShutdown(run),activeProjectRun:currentProject()===runProject,execution:execution.status(),
+   return Object.freeze({connection,run,runId:activeRunId,runInfo:runInfo||safetyMarker,closing,saving,shutdownUnknown:unknownShutdown(run),activeProjectRun:currentProject()===runProject,execution:execution.status(),
     protocolVerified:hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.latestOfficialContentVerified===true&&hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.allowInstrumentOutput===true,
     systemModeProtocolVerified:hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.smuSystemModeManualVerified===true&&hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.allowSystemModeOutput===true,
     protocolRevision:String(hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.latestOfficialRevision||''),
@@ -472,7 +472,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
      pendingResults.set(id,[...remaining,result]);
      continue;
     }
-    notify('measurement-data-restored',{rows:result.rows.length,...publishResult(result)});
+    notify('measurement-data-restored',{runId:result.runId,rows:result.rows.length,...publishResult(result)});
    }
   }
   async function monitor(runId,serial,route,scope,projectId){
@@ -542,13 +542,14 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    const metadata=Object.freeze({...description,projectName:ctx.project?.current?.()?.title||'',serial});
    setSafetyMarker(metadata);
    runInfo=metadata;
+   activeRunId=runId;
    runProject=projectId;
    let initial;
    try{
     initial=runner.start(input,{inventory:connection.inventory,capabilities:hardwareCapabilities},'CONFIRM_WIRING_AND_OUTPUT');
    }catch(error){
     setSafetyMarker(null);
-    runInfo=null;runProject=null;
+    runInfo=null;runProject=null;activeRunId=null;
     throw error;
    }
    monitorTask=monitor(runId,serial,connection.route,scope,projectId);
@@ -609,6 +610,12 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    notify('shutdown-acknowledged');
    return true;
   }
+  function telemetry({runId,after=0,limit=40}={}){
+   if(!activeRunId||runId!==activeRunId||currentProject()!==runProject)throw Error('当前工程没有匹配的测量执行记录');
+   if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(limit)||limit<1||limit>64)
+    throw Error('无效的指令反馈游标或条数');
+   return {runId,...controller.exchangeRecords(after,limit)};
+  }
   function waitForCompletion(){return monitorTask||Promise.resolve(null);}
   async function dispose(){
    if(disposed)return true;
@@ -620,7 +627,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   }
   return Object.freeze({flushPendingResults,prepareToClose,acknowledgeShutdown,connect,inspectModules,connectAndInspect,checkConnection,disconnect,
    currentTcp:()=>hasShared()?shared('current'):null,
-   prepare,prepareRoutine,start,startRoutine,stop,status,waitForCompletion,dispose,setTopologyProfile,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
+   prepare,prepareRoutine,start,startRoutine,stop,status,telemetry,waitForCompletion,dispose,setTopologyProfile,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
    currentRanges:(resource,voltagePeaks)=>hardwareCapabilities.verifiedCurrentRanges(
     controller.status(),resource,voltagePeaks)});
  }

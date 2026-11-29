@@ -13,7 +13,7 @@ const sandbox={
 };
 for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.js',
  'measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js',
- 'measurement-runtime.js','ui-shell.js','plugin.js'])
+ 'measurement-runtime.js','ai-workflow.js','ui-shell.js','plugin.js'])
  vm.runInNewContext(fs.readFileSync(dir+'/'+file,'utf8'),sandbox,{filename:file});
 assert.equal(definitions.length,1);
 const record={actions:[],fields:[],panels:[],plots:[],plotViews:[],headers:[],layoutSpecs:[],dividers:[],summaries:[],metrics:[],
@@ -150,7 +150,10 @@ const artifactStore={
 };
 const ctx={
  modules:{require:name=>registry.get('com.dkts.keithley-4200:'+name)},
- state:{create:(init,options)=>{assert.equal(options.projectSlice,'settings');
+ commands:{register:()=>{}},
+ state:{create:(init,options)=>{
+  if(options.projectSlice==='ai-workflow'){let journal=init;return {get:()=>journal,patch:delta=>{journal={...journal,...delta};}};}
+  assert.equal(options.projectSlice,'settings');
   assert.deepEqual(Array.from(init.pages,page=>page.kind),['dc','time']);
   state=ctx.modules.require('model').editPage(init,{kind:'iv'});
   return {get:()=>state,patch:delta=>{state={...state,...delta};}}}},
@@ -172,7 +175,7 @@ const ctx={
   activities:{add:spec=>{record.activity=spec}},
   pages:{add:()=>el()},
   topWorkspace:{register:spec=>{record.top=spec}}},
- capabilities:{invoke:async()=>{throw Error('Mock TCP not connected');},
+ capabilities:{register:()=>{},invoke:async()=>{throw Error('Mock TCP not connected');},
   get:id=>id==='network.tcp'?{id,methods:['open','exchange','close']}:null}
  };
 (async()=>{
