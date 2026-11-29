@@ -814,7 +814,7 @@ async function executeNativeSequence(compiled,io){
     }
     const planner=typeof require==='function'
       ?require('./measurement-plan.js')
-      :window.DKDSPluginModules.require('dkts-plan');
+      :window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-plan');
     const plan=planner.normalizeSweepProgram(input,hardware);
     const active=ROLES.filter(role=>channelNumber(plan.terminals[role])!==null);
     const channels=Object.fromEntries(active.map(role=>[role,channelNumber(plan.terminals[role])]));
@@ -916,7 +916,9 @@ function parseTv(raw,channel){
       const rows=j.rows.slice(from,Math.min(from+250,j.rows.length));
       return {runId:j.id,state:j.state,running:j.state==='running'||j.state==='stopping',
         totalPoints:j.compiled.totalPoints,totalRows:j.rows.length,
-        nextCursor:from+rows.length,rows,liveRows:j.state==='running'?[...j.rows.slice(-4096).filter(r=>!j.currentStage||(r.stageIndex===j.currentStage.stageIndex&&r.routineCycle===j.currentStage.routineCycle)),...(j.previewRows||[])].slice(-4096):[],currentStage:j.currentStage||null,stageResults:j.stageResults?.slice()||[],error:j.error,
+        nextCursor:from+rows.length,rows,liveRows:j.state==='running'?[...j.rows.slice(-4096).filter(r=>!j.currentStage||(r.stageIndex===j.currentStage.stageIndex&&r.routineCycle===j.currentStage.routineCycle)),...(j.previewRows||[])].slice(-4096):[],currentStage:j.currentStage||null,
+        timeSignals:j.currentStage?.timeSignals||(j.compiled.system?.timing||j.compiled.system?.timeList?j.compiled.system.requestedOutputs:null),
+        stageResults:j.stageResults?.slice()||[],error:j.error,
         shutdown:j.shutdown,startedAt:j.startedAt,finishedAt:j.finishedAt};
     }
     async function command(cmd,reply=false){

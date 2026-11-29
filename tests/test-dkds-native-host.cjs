@@ -121,6 +121,10 @@ const units={
 };
 let state;
 const artifacts=[{artifactId:'a1',name:'Raw IV'}];
+const rawId='dkts:kxci:native',isTableId=id=>id==='a1'||id===rawId;
+let showNative=false;
+const nativeMeta={id:rawId,name:'原生采集',rowCount:3,metadata:{rawInstrumentResponse:true,
+ dktsScope:{pageId:'page-1',routineId:'routine-1'},dktsRun:{runState:'completed'}}};
 const table={kind:'data.table',rowCount:3,name:'Raw IV',columns:[
  {id:'v',key:'VdSet',role:'x',values:[0,0.1,0.2]},
  {id:'i',key:'Id',role:'y',values:[1e-9,2e-9,3e-9]}
@@ -128,16 +132,16 @@ const table={kind:'data.table',rowCount:3,name:'Raw IV',columns:[
 const reads=[];
 let revision=1;
 const artifactStore={
- listMetadata:({id}={})=>id==='a1'?[{id,rowCount:3,metadata:{dktsScope:{pageId:'page-1',routineId:'routine-1',pageName:'Raw IV'}}}]:[],
- get:id=>{record.fullReads++;return id==='a1'?table:null;},
+ listMetadata:({id,kind}={})=>showNative&&(id===rawId||kind==='data.table')?[nativeMeta]:id==='a1'?[{id,rowCount:3,metadata:{dktsScope:{pageId:'page-1',routineId:'routine-1',pageName:'Raw IV'}}}]:[],
+ get:id=>{record.fullReads++;return isTableId(id)?table:null;},
  artifactRevision:()=>revision,
- columnMetadata:id=>id==='a1'?table.columns.map(x=>({
+ columnMetadata:id=>isTableId(id)?table.columns.map(x=>({
    id:x.id,key:x.key,role:x.role,length:x.values.length
  })):null,
  readColumnRange:(id,key,{start,limit})=>{
   reads.push({id,key,start,limit});
   const column=table.columns.find(x=>x.id===key||x.key===key);
-  return id==='a1'&&column?{values:column.values.slice(start,start+limit)}:null;
+  return isTableId(id)&&column?{values:column.values.slice(start,start+limit)}:null;
  }
 };
 const ctx={
@@ -278,6 +282,12 @@ const ctx={
  assert.equal(record.fullReads,1);
  record.listItems.find(row=>row.title==='I–V 扫描').onInvoke();
  assert.equal(record.plots[0].getCurves().length,1,'test scope exposes its own run');
+ showNative=true;
+ assert.deepEqual(Array.from(record.plots[0].getCurves(),curve=>curve.artifactId),['a1',rawId]);
+ nativeMeta.metadata.excluded=true;
+ assert.deepEqual(Array.from(record.plots[0].getCurves(),curve=>curve.artifactId),['a1']);
+ showNative=false;
+
  assert.deepEqual(Array.from(record.actions.find(row=>row.id==='dkts-frame-kind-1').items(),row=>row.id),
   ['kind-iv','kind-it','kind-raw']);
  const historyAction=()=>record.actions.findLast(row=>row.id==='dkts-history-plot');

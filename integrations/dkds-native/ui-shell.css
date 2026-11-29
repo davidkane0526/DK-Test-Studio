@@ -485,6 +485,13 @@
  background-blend-mode:multiply;color:var(--text-primary);
  font:700 9px/1 system-ui,sans-serif;cursor:help
 }
+#dktsKeithley4200Page .dkts-time-icon.dkts-pmu-load-reference{
+  inline-size:auto;
+  border-radius:4px;
+  padding-inline:4px;
+  white-space:nowrap;
+}
+
 #dktsKeithley4200Page .dkts-time-switch{cursor:pointer}
 .dkts-smu-timing-popover{
  z-index:var(--dkds-layer-global-float,2400);inline-size:min(410px,calc(100vw - 16px));pointer-events:none

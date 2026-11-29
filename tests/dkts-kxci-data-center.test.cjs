@@ -39,6 +39,9 @@ test('actual KXCI TI rows publish canonical full-resolution DataTable with raw s
  assert.equal(result.rows,2);assert.equal(record.published.length,1);
  const artifact=record.published[0];
  assert.equal(artifact.id,'dkts:kxci:run-007');assert.equal(artifact.semanticType,'science.transport.iv');
+ assert.equal(artifact.metadata.acquisition.provenance,'source');
+ assert.equal(artifact.metadata.dktsRun.runState,'stopped');
+ assert.equal(artifact.metadata.dktsRun.finishedAt,'2026-11-11T07:00:01.000Z');
  assert.deepEqual(Array.from(artifact.metadata.dataAssignments),['com.dkts.keithley-4200']);
  const c=key=>artifact.columns.find(col=>col.key===key);
  assert.deepEqual(Array.from(c('drainVoltageV').values),[.05,.1]);

@@ -327,11 +327,20 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   const runner=measurement.createRunner({controller,execution,wait,
    onProgress:()=>notify('measurement-progress')});
   const onChange=typeof options.onChange==='function'?options.onChange:()=>{};
-  let monitorTask=null,disposed=false,runSequence=0;
+  let monitorTask=null,disposed=false,runSequence=0,runProject=null;
+  const pendingResults=new Map();
+  const currentProject=()=>{
+   const project=ctx.project?.current?.();
+   return project?.history??project?.id??null;
+  };
+  const measurementScope=(page,prepared)=>({
+   pageId:page.id,routineId:page.routineId,pageName:page.name,
+   ...(page.kind==='time'&&prepared.input.executionMode==='system'?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),
+  });
   const notify=(event,details)=>{try{onChange(Object.freeze({event,...status(),...details}));}catch{}};
   function status(){
    const connection=controller.status(),run=runner.status(0);
-   return Object.freeze({connection,run,execution:execution.status(),
+   return Object.freeze({connection,run,activeProjectRun:currentProject()===runProject,execution:execution.status(),
     protocolVerified:hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.latestOfficialContentVerified===true&&hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.allowInstrumentOutput===true,
     systemModeProtocolVerified:hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.smuSystemModeManualVerified===true&&hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.allowSystemModeOutput===true,
     protocolRevision:String(hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.latestOfficialRevision||''),
@@ -403,7 +412,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   function prepareRoutine(pages,repeat){
    if(!Array.isArray(pages)||!pages.length||runner.status(0).running)return {ready:false,canExecute:false,reason:'流程为空或仪器正在执行'};
    try{const stages=pages.map(page=>{const p=prepare(page);if(!p.canExecute)throw Error(page.name+'：'+(p.reason||'执行前检查失败'));if(p.compiled.smuPulse)throw Error(page.name+'：SMU 脉冲请单项运行');
-    if(!p.compiled.system&&!p.compiled.pulse)throw Error(page.name+'：流程当前仅支持仪器原生执行');return {input:p.input,scope:{pageId:page.id,routineId:page.routineId,pageName:page.name}};});
+    if(!p.compiled.system&&!p.compiled.pulse)throw Error(page.name+'：流程当前仅支持仪器原生执行');return {input:p.input,scope:measurementScope(page,p)};});
     const input={executionMode:'routine',repeat,stages},c=controller.status(),compiled=measurement.compileSweep(input,{inventory:c.inventory,capabilities:hardwareCapabilities});return {ready:true,canExecute:compiled.canExecute,pointCount:compiled.totalPoints,input,compiled};
    }catch(e){return {ready:false,canExecute:false,reason:String(e.message||e)};}
   }
@@ -418,27 +427,48 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    }
    return rows;
   }
-  async function monitor(runId,serial,route,scope){
+  function publishResult(result){
+   const {scope}=result;
+   try{
+    const published=(scope?.routineSequence?measurementData.publishSequence:measurementData.publishRun)(ctx,result);
+    return {published,publishError:published?.errors?.join('；')||''};
+   }catch(error){return {published:null,publishError:String(error?.message||error)};}
+  }
+  function flushPendingResults(){
+   const id=currentProject();
+   const results=pendingResults.get(id);
+   if(!results?.length)return;
+   pendingResults.delete(id);
+   for(const result of results){
+    if(currentProject()!==id){
+     const remaining=pendingResults.get(id)||[];
+     pendingResults.set(id,[...remaining,result]);
+     continue;
+    }
+    notify('measurement-data-restored',{rows:result.rows.length,...publishResult(result)});
+   }
+  }
+  async function monitor(runId,serial,route,scope,projectId){
    try{
     const current=await runner.waitForCompletion();
     const rows=collectRows();
-    let published=null,publishError='';
+    let published=null,publishError='',publicationDeferred=false;
     if(rows.length){
-     try{
-      const connection=controller.status();
-      published=(scope?.routineSequence?measurementData.publishSequence:measurementData.publishRun)(ctx,{
-       runId,rows,serial,stageResults:current.stageResults,startedAt:current.startedAt,
-       finishedAt:current.finishedAt,runState:current.state,scope,
-       source:{name:'KI4200A '+serial,model:'KI4200A',serial,
-        firmware:connection.identity?.version||'',transport:'KXCI TCP',route}
-      });
-      if(published?.errors?.length)publishError=published.errors.join('；');
-     }catch(error){publishError=String(error?.message||error);}
+     const connection=controller.status();
+     const result={runId,rows,serial,stageResults:current.stageResults,startedAt:current.startedAt,
+      finishedAt:current.finishedAt,runState:current.state,scope,
+      source:{name:'KI4200A '+serial,model:'KI4200A',serial,
+       firmware:connection.identity?.version||'',transport:'KXCI TCP',route}};
+     if(projectId!==currentProject()){
+      const pending=pendingResults.get(projectId)||[];
+      pendingResults.set(projectId,[...pending,result]);
+      publicationDeferred=true;
+     }else ({published,publishError}=publishResult(result));
     }
     const smuRows=rows.filter(row=>row.source!=='4200A-KXCI-PMU');
     const pointStatus=smuRows.length&&typeof measurementData.statusSummary==='function'?measurementData.statusSummary(smuRows):null;
-    notify('measurement-finished',{rows:rows.length,published,publishError,pointStatus,commandTrace:controller.measurementTrace()});
-    return Object.freeze({run:current,rows:rows.length,published,publishError,pointStatus});
+    notify('measurement-finished',{rows:rows.length,published,publishError,publicationDeferred,pointStatus,commandTrace:controller.measurementTrace()});
+    return Object.freeze({run:current,rows:rows.length,published,publishError,publicationDeferred,pointStatus});
    }catch(error){
     const failure=String(error?.message||error);
     try{ctx.status.set('测量结果处理失败：'+failure);}catch{}
@@ -484,10 +514,12 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    const runId='dkts-kxci-'+Date.now()+'-'+(++runSequence);
    controller.clearMeasurementTrace();
    const input=prepared.compiled.smuPulse?{...prepared.input,token:(Date.now()+runSequence)%2147483646+1}:prepared.input;
+   const projectId=currentProject();
    const initial=runner.start(input,{
     inventory:connection.inventory,capabilities:hardwareCapabilities
    },'CONFIRM_WIRING_AND_OUTPUT');
-   monitorTask=monitor(runId,serial,connection.route,{pageId:page.id,routineId:page.routineId,pageName:page.name});
+   runProject=projectId;
+   monitorTask=monitor(runId,serial,connection.route,measurementScope(page,prepared),projectId);
    notify('measurement-started');
    return Object.freeze({...initial,runId,prepared:{pointCount:prepared.pointCount,
     channels:prepared.channels,active:prepared.active}});
@@ -496,8 +528,10 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    if(disposed||confirmed!==true)throw Error('必须确认流程接线及实际输出');
    const p=prepareRoutine(pages,repeat);if(!p.canExecute)throw Error(p.reason||'流程校验失败');
    const c=controller.status(),runId='dkts-routine-'+Date.now()+'-'+(++runSequence);controller.clearMeasurementTrace();
+   const projectId=currentProject();
    const initial=runner.start(p.input,{inventory:c.inventory,capabilities:hardwareCapabilities},'CONFIRM_WIRING_AND_OUTPUT');
-   monitorTask=monitor(runId,c.identity.serial,c.route,{routineSequence:true,routineId:pages[0].routineId});notify('measurement-started');return {...initial,runId};
+   runProject=projectId;
+   monitorTask=monitor(runId,c.identity.serial,c.route,{routineSequence:true,routineId:pages[0].routineId},projectId);notify('measurement-started');return {...initial,runId};
   }
   function stop(){
    const result=runner.stop();notify('measurement-stopping');return result;
@@ -521,7 +555,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    await controller.dispose();
    disposed=true;
   }
-  return Object.freeze({connect,inspectModules,connectAndInspect,checkConnection,disconnect,
+  return Object.freeze({flushPendingResults,connect,inspectModules,connectAndInspect,checkConnection,disconnect,
    currentTcp:()=>hasShared()?shared('current'):null,
    prepare,prepareRoutine,start,startRoutine,stop,status,waitForCompletion,dispose,setTopologyProfile,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
    currentRanges:(resource,voltagePeaks)=>hardwareCapabilities.verifiedCurrentRanges(

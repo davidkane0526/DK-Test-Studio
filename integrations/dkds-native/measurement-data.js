@@ -90,16 +90,16 @@
   }
   const table=ctx.data.model.createTable({
    id:'dkts:kxci:'+id,
-   name:'4200A '+id,
+   name:scope?.pageName?[scope.pageName,scope.routineCycle?('循环 '+scope.routineCycle):null,
+    pulseRun?rows[0].pulseResource:null,startedAt].filter(Boolean).join(' · '):'4200A '+id,
    semanticType:'science.transport.iv',
    transient:false,
    source:source||{name:'KI4200A '+instrument},
    metadata:{instrument:'KI4200A',instrumentSerial:instrument,
     rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),timeOrigin:rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
      pulseRun&&rows[0].xSegment!=null?'instrument-per-segment':pulseRun||rows[0].source!=='4200A-KXCI-TI'?'instrument':'host-elapsed',...(pulseRun?{pulseResource:rows[0].pulseResource,pulseMode:rows[0].pulseMode,pulseProgram:rows[0].pulseProgram||'pulse-sweep'}:{}),...(scope?.pageId&&scope?.routineId?{dktsScope:{...scope}}:{}),
-    acquisition:{runId:id,timestamp:String(startedAt||''),
-     finishedAt:String(finishedAt||''),runState,sequenceIndex:0,
-     provenance:'kxci-native-acquisition'},
+    acquisition:{runId:id,timestamp:String(startedAt||''),sequenceIndex:0,provenance:'source'},
+    dktsRun:{finishedAt:String(finishedAt||''),runState,provenance:'kxci-native-acquisition'},
     dataAssignments:[OWNER]},
    columns
   });
@@ -138,7 +138,7 @@ function publishSequence(ctx,opts){
  for(const [key,rows] of groups){
   const stage=stageResults.find(s=>s.routineCycle===rows[0].routineCycle&&s.stageIndex===rows[0].stageIndex);
   if(!stage||stage.pageId!==rows[0].pageId){errors.push('Stage '+key+' status missing');continue;}
-  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId};
+  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{})};
   try{const p=publishRun(ctx,{...opts,scope,runId:opts.runId+'-c'+stage.routineCycle+'-s'+stage.stageIndex,runState:stage.state,rows});artifacts.push(...(p.artifacts||[p]));}
   catch(e){errors.push('Stage '+key+': '+String(e.message||e));}
  }

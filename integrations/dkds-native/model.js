@@ -1612,12 +1612,23 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  // Core owns the canonical DataTable buffer and the drawing engine.
  // A curve reads bounded, immutable column slices instead of copying a whole
  // Artifact with artifacts.get(). Display decimation never changes raw data.
+ function timePlotSignals(signals,axis){
+  if(!Array.isArray(signals)||!['it','vt'].includes(axis))return null;
+  const quantity=axis==='it'?'I':'V',roles={d:'drain',g:'gate',s:'source',b:'body'};
+  return [...new Set(signals)].filter(signal=>typeof signal==='string'&&signal.length===2&&
+   signal[0]===quantity&&Object.prototype.hasOwnProperty.call(roles,signal[1]))
+   .map(signal=>({signal,key:roles[signal[1]]+(quantity==='I'?'CurrentA':'VoltageV')}));
+ }
  function curvesFromArtifacts(refs,store,{maxRead=65536,maxDisplay=8192,axis='iv',target=null}={}){
   const out=[];
   if(!Array.isArray(refs)||!store?.columnMetadata||!store?.readColumnRange)return out;
   const budget=Math.max(1,Math.min(65536,Math.floor(Number(maxRead)||65536)));
   const display=Math.max(4,Math.min(16384,Math.floor(Number(maxDisplay)||8192)));
-  for(const ref of refs){
+  const plotRefs=refs.flatMap(ref=>{
+   const signals=timePlotSignals(ref?.timeSignals,axis);
+   return signals?signals.map(plotSignal=>({...ref,plotSignal})): [ref];
+  });
+  for(const ref of plotRefs){
    if(!ref||!ref.artifactId||ref.excluded===true)continue;
    const id=String(ref.artifactId),cols=store.columnMetadata(id);
    if(!Array.isArray(cols)||!cols.length)continue;
@@ -1636,7 +1647,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    const targetCols=axis==='target'&&target?Object.fromEntries([...new Set([...Object.values(target.inputs).map(v=>v.key),...(target.pFilter?[target.pFilter.key]:[])])].map(key=>[key,cols.find(c=>norm(c)===key.toLowerCase())])):null;
    if(axis==='target'&&(!targetCols||Object.values(targetCols).some(c=>!c)))continue;
    const x=axis==='target'?Object.values(targetCols)[0]:pulse?choose(axis==='iv'?['pulsevoltagev']:xkeys[axis],'x',false):choose(xkeys[axis],'x',axis==='iv');
-   const y=axis==='target'?x:pulse?choose(axis==='vt'?['pulsevoltagev']:['pulsecurrenta'],'y',false):axis==='vt'?choose(['drainvoltagev','measuredvoltagev','measuredvoltage','voltagev','voltage','vd'],'y',false):
+   const y=axis==='target'?x:ref.plotSignal?choose([ref.plotSignal.key.toLowerCase()],'y',false):pulse?choose(axis==='vt'?['pulsevoltagev']:['pulsecurrenta'],'y',false):axis==='vt'?choose(['drainvoltagev','measuredvoltagev','measuredvoltage','voltagev','voltage','vd'],'y',false):
     choose(['draincurrenta','id','current','ids','i','draincurrent','y'],'y',axis!=='it');
       if(!x||!y||(axis!=='target'&&x===y))continue;
    const total=Math.min(...(targetCols?Object.values(targetCols):[x,y]).map(c=>Number(c.length)||0));
@@ -1707,7 +1718,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    keep(series[series.length-1]);
    chosen.sort((a,b)=>a.index-b.index);
    const partial=readRows<total;
-   out.push({id:partitions.size>1?id+':'+group:id,artifactId:id,label:String(ref.name||id)+(partitions.size>1?' · '+group:'')+
+   const signal=ref.plotSignal?.signal,curveId=signal?id+':'+signal:id;
+   out.push({id:partitions.size>1?curveId+':'+group:curveId,artifactId:id,label:String(ref.name||id)+(signal?' · '+signal:'')+(partitions.size>1?' · '+group:'')+
      (partial?' (preview '+readRows+'/'+total+')':''),
     points:chosen.map(x=>x.point),...(axis==='target'?{target:{x:target.x,y:target.y}}:{}),
     source:{artifactId:id,kind:'dkds-artifact-bounded-preview',
@@ -1718,6 +1730,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   }
   return out;
  }
- const api=Object.freeze({KINDS,PLOT_KINDS,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts});
+ const api=Object.freeze({KINDS,PLOT_KINDS,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

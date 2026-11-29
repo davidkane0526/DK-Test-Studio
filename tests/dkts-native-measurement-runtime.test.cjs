@@ -9,7 +9,7 @@ function loadModules(protocolVerified=false){
  const modules=new Map(),window={DKTSHardwareCapabilities:null};
  window.DKDSPluginModules={
   define:(id,name,value)=>{assert.equal(id,OWNER);modules.set(name,value);},
-  require:(id,name)=>{if(!modules.has(name??id))throw Error('missing module '+(name??id));if(name)assert.equal(id,OWNER);return modules.get(name??id);}
+  require:(id,name)=>{assert.equal(id,OWNER);if(!modules.has(name))throw Error('missing module '+name);return modules.get(name);}
  };
  const sandbox={window,atob,btoa,console,setTimeout,clearTimeout,Date,Math,Promise,Object,Array,Number,String,RegExp,Error,RangeError,Map,Set,Symbol};
  for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.js',
@@ -113,7 +113,8 @@ function makeInstrumentContext(modules,options={}){
     if(/^(?:CH[1-9](?:,.*)?|SS|ZE|SM|MD|DM2|RS 7|VC[1-9],.*|ST .+|EC 1|WT .+|IN .+|NR .+|LI .+|VR1,.+|VL[1-9],.+|DT .+|HT .+|VP .+)\0$/.test(command))return reply('ACK\0');
     if(command==="DO 'V1'\0")return reply('N0.1,N0.1\0');
     if(command==="DO 'I1'\0")return reply('N1E-9,N2E-9\0');
-    if(command==="DO 'V2'\0"||command==="DO 'I2'\0")return reply('N0,N0\0');
+    if(command==="DO 'V2'\0")return reply(options.gateTimeSignals?'N0.5,N0.5\0':'N0,N0\0');
+    if(command==="DO 'I2'\0")return reply(options.gateTimeSignals?'N3E-9,N4E-9\0':'N0,N0\0');
     if(command==="DO 'V1T'\0")return reply('0,0.12\0');
     if(measurementStarted&&options.syntaxOnFirstDv&&firstOutput&&/^DV[1-8],/.test(command)){firstOutput=false;syntaxPending=true;}
     if(options.failDvAck&&/^DV[1-8]/.test(command))return reply('');
@@ -438,6 +439,58 @@ test('real time model executes fixed-bias events with selected integration and a
   const rows=result.run.rows;
   assert.deepEqual(Array.from(rows,row=>row.timeS),[0,0.12]);
   assert.ok(rows.every(row=>row.source==='4200A-KXCI-DO'));
+ }finally{await runtime.dispose();}
+});
+
+test('native time preserves selected gate signals and keeps results in the originating project',async()=>{
+ const {modules}=loadModules(),fake=makeInstrumentContext(modules,{gateTimeSignals:true});
+ const original={id:'project-a',history:{}},other={id:'project-b',history:{}};
+ let project=original;
+ fake.ctx.project.current=()=>project;
+ const model=modules.get('model'),runtime=modules.get('measurementRuntime').createRuntime(fake.ctx);
+ try{
+  const page=model.add(model.validate(model.initial()),'time').pages.at(-1);
+  page.timing.mode='native-fixed';
+  page.timing.events=[{...page.timing.events[0],terminal:'G',points:'2'},
+   {...page.timing.events[0],terminal:'G',quantity:'Voltage',points:'2'}];
+  await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+  runtime.start(page,true);
+  assert.equal(runtime.status().activeProjectRun,true);
+  assert.deepEqual(Array.from(runtime.status().run.timeSignals),['Ig','Vg']);
+  project=other;
+  assert.equal(runtime.status().activeProjectRun,false);
+  const result=await runtime.waitForCompletion();
+  assert.equal(result.run.state,'completed');
+  assert.equal(result.publicationDeferred,true);
+  assert.equal(fake.published.length,0);
+  runtime.flushPendingResults();
+  project={id:original.id,history:{}};
+  runtime.flushPendingResults();
+  assert.equal(fake.published.length,0);
+  project=original;
+  runtime.flushPendingResults();
+  runtime.flushPendingResults();
+  assert.equal(fake.published.length,1);
+  const [artifact]=fake.published;
+  assert.deepEqual(Array.from(artifact.metadata.dktsScope.timeSignals),['Ig','Vg']);
+  assert.equal(artifact.metadata.dktsScope.pageId,page.id);
+  assert.ok(artifact.name.startsWith(page.name+' · '));
+  const store={
+   columnMetadata:()=>artifact.columns.map(c=>({...c,length:c.values.length})),
+   readColumnRange:(_,key,{start,limit})=>({values:artifact.columns.find(c=>c.key===key).values.slice(start,start+limit)}),
+  };
+  const refs=[{artifactId:artifact.id,name:artifact.name,timeSignals:artifact.metadata.dktsScope.timeSignals}];
+  const current=model.curvesFromArtifacts(refs,store,{axis:'it'});
+  const voltage=model.curvesFromArtifacts(refs,store,{axis:'vt'});
+  assert.equal(current.length,1);
+  assert.equal(voltage.length,1);
+  assert.ok(current[0].label.endsWith(' · Ig'));
+  assert.ok(voltage[0].label.endsWith(' · Vg'));
+  assert.deepEqual(Array.from(current[0].points,p=>p.y),[3e-9,4e-9]);
+  assert.deepEqual(Array.from(voltage[0].points,p=>p.y),[0.5,0.5]);
+  assert.equal(model.curvesFromArtifacts([{...refs[0],timeSignals:['Vg']}],store,{axis:'it'}).length,0);
+  const legacy=model.curvesFromArtifacts([{artifactId:artifact.id,name:artifact.name}],store,{axis:'it'});
+  assert.deepEqual(Array.from(legacy[0].points,p=>p.y),[1e-9,2e-9]);
  }finally{await runtime.dispose();}
 });
 

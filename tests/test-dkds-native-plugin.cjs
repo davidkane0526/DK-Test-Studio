@@ -4,7 +4,7 @@ const root=require('node:path').resolve(__dirname,'../integrations/dkds-native')
 const manifest=JSON.parse(fs.readFileSync(root+'/plugin.json','utf8'));
 const js=fs.readFileSync(root+'/plugin.js','utf8'),model=fs.readFileSync(root+'/model.js','utf8'),shell=fs.readFileSync(root+'/ui-shell.js','utf8'),css=fs.readFileSync(root+'/ui-shell.css','utf8');
 assert.equal(manifest.id,'com.dkts.keithley-4200');
-assert.equal(manifest.version,'0.8.48');
+assert.equal(manifest.version,'0.8.49');
 assert.ok(manifest.requiresCore.includes('ui.dom'),'native timing uses DKDS-owned lifecycle-managed timers');
 assert.equal(manifest.apiVersion,'1.19.0');
 assert.equal(manifest.pluginType,'workbench');
@@ -73,7 +73,7 @@ assert.match(js,/frameGroup\.adoptPlot\(/);
 assert.match(js,/id:'dkts-frame-kind-'/);
 assert.ok(js.split('units.panel.create(').slice(1).every(x=>!x.slice(0,130).includes("variant:'standard'")));
 assert.ok(/ctx\.data\.sources\.list/.test(js));
-assert.match(js,/model\.curvesFromArtifacts\(available,ctx\.data\.artifacts,\{axis:isTargetPlot\(axis\)\?'target':axis,target\}\)/);
+assert.match(js,/model\.curvesFromArtifacts\(refs,ctx\.data\.artifacts,\{axis:isTargetPlot\(axis\)\?'target':axis,target\}\)/);
 const plotReadSection=js.slice(js.indexOf('function curves('),js.indexOf('function graphSettings('));
 assert.ok(!/ctx\.data\.artifacts\.get\(/.test(plotReadSection));
 assert.match(js,/ctx\.data\.artifacts\.get\(ref\.artifactId\)/);

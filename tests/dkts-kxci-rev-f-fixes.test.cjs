@@ -85,7 +85,7 @@ test('Rev F 5-2/5-41/5-42: TI and TV replies with optional spaces parse identica
 
 test('Rev F 5-51: user-mode RI rejects an undocumented 1 A fixed range, keeps 100 mA',()=>{
  const fs=require('fs'),path=require('path'),vm=require('vm');
- const modules=new Map(),window={DKDSPluginModules:{define:(o,n,a)=>modules.set(n,a),require:n=>modules.get(n)}};
+ const modules=new Map(),window={DKDSPluginModules:{define:(o,n,a)=>modules.set(n,a),require:(_owner,name)=>modules.get(name)}};
  for(const n of ['hardware-capabilities.js','model.js','measurement-plan.js','measurement-runtime.js','kxci-measurement.js'])vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../integrations/dkds-native',n),'utf8'),{window});
  const m=modules.get('model'),r=modules.get('measurementRuntime'),k=modules.get('dkts-kxci-measurement');
  const hp=c=>({family:'SMU',channel:c,type:'HPSMU',physicalType:'HPSMU',physicalIdentityVerified:true,ratingsVerified:true,powerClass:'high',preamplifier:false});
