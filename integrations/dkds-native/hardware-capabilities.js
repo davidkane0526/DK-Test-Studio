@@ -495,6 +495,22 @@ function segmentArbPreview(settings,blockIndex=0,context){
  });
  return Object.freeze({source:'user-configured-plan',blockIndex,loops:summary.loops,durationTicks:elapsed,durationS:elapsed/1e8,minV:summary.minV,maxV:summary.maxV,segments:Object.freeze(segments)});
 }
+function segmentArbTimeline(settings,blockIndex=null){
+ const blocks=settings.arb.blocks||[settings.arb],segments=[];
+ let elapsed=0,ordinal=0;
+ for(const [index,block] of blocks.entries()){
+  if(blockIndex!==null&&index!==blockIndex){ordinal+=block.segments.length;continue;}
+  const preview=segmentArbPreview(settings,index);
+  for(const segment of preview.segments){
+   const {startTicks,endTicks,window}=segment;
+   segments.push({...segment,sequence:index+1,ordinal:ordinal++,repeats:preview.loops,
+    startTicks:elapsed+startTicks,endTicks:elapsed+endTicks,
+    window:window?{startTicks:elapsed+window.startTicks,endTicks:elapsed+window.endTicks}:null});
+  }
+  elapsed+=preview.durationTicks;
+ }
+ return segments;
+}
   function getPmuCurrentRanges(rangeV, withRpm = false) {
     const mod = getModuleCapability(withRpm ? 'PMURPM' : 'PMU');
     const ranges = mod.measurement[withRpm ? 'withRpmCurrentRangesA' : 'currentRangesA'][String(Number(rangeV))];
@@ -641,7 +657,7 @@ function segmentArbPreview(settings,blockIndex=0,context){
     });
   }
   function exportDatabase() { return JSON.parse(JSON.stringify(DATABASE)); }
-  const api = Object.freeze({ DATABASE, exportDatabase, getModuleCapability, getSmuLimits, verifiedCurrentRanges, getSourceLimits, getPulseOutputLimits, getSegmentArbLimits, normalizeSegmentArb, normalizeArbPair, segmentArbPreview, segmentArbSampleRate, segmentArbVoltageRange, getPmuCurrentRanges, getPmuCaptureBudget, getPulseTimingRecommendation, calculateChassisPower, getCvuCapabilities });
+  const api = Object.freeze({ DATABASE, exportDatabase, getModuleCapability, getSmuLimits, verifiedCurrentRanges, getSourceLimits, getPulseOutputLimits, getSegmentArbLimits, normalizeSegmentArb, normalizeArbPair, segmentArbPreview, segmentArbTimeline, segmentArbSampleRate, segmentArbVoltageRange, getPmuCurrentRanges, getPmuCaptureBudget, getPulseTimingRecommendation, calculateChassisPower, getCvuCapabilities });
   if (typeof window !== 'undefined') {
     window.DKTSHardwareCapabilities = api;
     if (window.DKDSPluginModules) window.DKDSPluginModules.define('com.dkts.keithley-4200', 'dkts-capabilities', api);

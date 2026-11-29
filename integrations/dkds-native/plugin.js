@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.47","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.48","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -1154,7 +1154,7 @@
    refreshTimingSummary();
   }
 
-  function createPlanPlot(host,page,title,xTitle,yTitle,getData,displayItems){
+  function createPlanPlot(host,page,title,xTitle,yTitle,getData,displayItems,renderControls){
    const card=units.panel.create(host,{variant:'plot-card',header:false,sizing:'content',className:'dkts-plan-plot-card'});
    // The Core plot card keeps a 340px minimum: let the plot fill it rather than
    // leave a blank band under the axes.
@@ -1173,6 +1173,7 @@
      {id:'dkts-plan-measured',label:tr('打开实测图窗','Open measured plots'),onInvoke:()=>showPageGraphs(page.id)}
     ];
    }});
+   renderControls?.(card.body);
    const plotHost=dcLayout(card.body,'dkts-plan-plot');
    const view=units.plotView.adopt('dkts-plan-'+page.id,card.element,{
     variant:'complete',title,plot:plotHost,header:header.element,actionsHost:header.actions,
@@ -1181,11 +1182,16 @@
    });
    const plot=units.scientificPlot.create(plotHost,{variant:'curve',source:'dkts-plan-'+page.id,xTitle,yTitle,
     getCurves:()=>getData().curves,getMarkers:()=>getData().markers,
+    ...(renderControls?{legend:{interaction:'none'}}:{}),
     emptyText:()=>tr('无有效方案','No valid plan')});
    disposeTimePreview=()=>{plot.dispose?.();view.dispose?.();};
    return plot;
   }
   const emptyPlanPlot=()=>({curves:[],markers:[],rows:[]});
+  const arbSegmentColors=['#2563c9','#c04a16','#14816d','#9245bd','#a52e62','#557829','#80601b','#007e9e','#b63c36','#5965be'];
+  function arbSegmentColor(ordinal){
+   return arbSegmentColors[ordinal]||`hsl(${(ordinal*137.508)%360}, 68%, ${ordinal%2?43:53}%)`;
+  }
   function timeIcon(host,glyph,label,kind){
    if(!host)return null;
    const icon=units.layout.create(host,{variant:'identity',tagName:'span',className:'dkts-time-icon '+kind});
@@ -1287,6 +1293,8 @@
    const putChannel=(key,value)=>{if(partnerActive)put('arbPartner',{...values.arbPartner,[key]:value});else put(key,value);};
    const blockList=()=>byBias?[current().biasSteps]:current().arb.blocks||[current().arb];
    const blocks=blockList(),selected=Math.max(0,Math.min(blocks.length-1,draft.arbBlock||0)),arb=blocks[selected];
+   const previewBlock=draft.arbPreviewBlock??'';
+   const clearPreview=()=>{draft.arbPreviewBlock='';draft.arbPreviewSegment='';};
    const change=(key,value)=>{
     if(byBias)put('biasSteps',{...values.biasSteps,[key]:value});
     else putChannel('arb',{blocks:blockList().map((block,i)=>i===selected?{...block,[key]:value}:block)});
@@ -1311,11 +1319,11 @@
        put('arbPartner',old?{...old,terminal}:{terminal,channel:values.channel,rangeV:values.rangeV,
         loadOhms:values.loadOhms,currentRangeA:values.currentRangeA,mode:values.mode,arb:JSON.parse(JSON.stringify(values.arb))});
       }
-      draft.arbBlock=0;draft.arbPage=0;redrawDc();
+      draft.arbBlock=0;draft.arbPage=0;clearPreview();redrawDc();
      },{key:'arb-second-terminal'});
      if(partner)dcSelect(input,tr('编辑端子','Edit terminal'),partnerActive?'1':'0',[
       {value:'0',label:t(logicalNames[values.terminal])},{value:'1',label:t(logicalNames[partner.terminal])}
-     ],v=>{draft.arbChannel=Number(v);draft.arbBlock=0;draft.arbPage=0;redrawDc();},{key:'arb-edit-terminal'});
+     ],v=>{draft.arbChannel=Number(v);draft.arbBlock=0;draft.arbPage=0;clearPreview();redrawDc();},{key:'arb-edit-terminal'});
     }
     if(byBias){
      input?.classList?.add('dkts-pmu-time-settings');
@@ -1375,8 +1383,8 @@
       draft.arbBlock=Number(v);draft.arbPage=0;render();
      },{key:'arb-block'});
      timeHelp(sequence.label,sequenceLabel,tr(
-      '选择要编辑的序列。下方段表和预览显示所选序列的一遍。实机按编号执行全部序列。',
-      'Choose a sequence to edit. The segment table and preview show one pass of the selected sequence. The instrument runs every sequence in order.'));
+      '选择要编辑的序列。下方段表随之切换，时序预览可以单独筛选。实机按编号执行全部序列。',
+      'Choose the sequence to show in the segment table. The preview has its own filters. The instrument runs every sequence in order.'));
      const repeatLabel=tr('序列重复次数','Sequence repeats');
      const repeats=field(sequencePanel,repeatLabel,arb.loops,v=>{
       change('loops',v);
@@ -1388,14 +1396,15 @@
      const actions=dcLayout(sequencePanel,'dkts-arb-sequence-actions');
      if(blocks.length<512&&blocks.reduce((n,b)=>n+b.segments.length,0)<=2045)
       units.action.create(actions,{id:'dkts-arb-block-add',label:'＋ '+tr('新增序列','Add sequence'),variant:'secondary',direct:true,onInvoke:()=>{
-       const end=blocks.at(-1).segments.at(-1).stopV;
+       const currentBlocks=blockList();
+       const end=currentBlocks.at(-1).segments.at(-1).stopV;
        const segment={startV:end,stopV:end,durationUs:'10',measure:false,measureStartUs:'0',measureStopUs:'0'};
-       putChannel('arb',{blocks:[...blocks,{loops:'1',segments:Array.from({length:3},()=>({...segment}))}]});
-       draft.arbBlock=blocks.length;draft.arbPage=0;render();
+       putChannel('arb',{blocks:[...currentBlocks,{loops:'1',segments:Array.from({length:3},()=>({...segment}))}]});
+       draft.arbBlock=currentBlocks.length;draft.arbPage=0;render();
       }});
      if(blocks.length>1)units.action.create(actions,{id:'dkts-arb-block-remove',label:tr('删除当前序列','Remove sequence'),
       variant:'quiet',direct:true,onInvoke:()=>{
-       putChannel('arb',{blocks:blocks.filter((_,i)=>i!==selected)});draft.arbBlock=Math.max(0,selected-1);draft.arbPage=0;render();
+       putChannel('arb',{blocks:blockList().filter((_,i)=>i!==selected)});draft.arbBlock=Math.max(0,selected-1);draft.arbPage=0;clearPreview();render();
       }});
     }
     sequenceLayout=dcLayout(host,byBias?'dkts-bias-step-layout':'dkts-bias-step-layout dkts-arb-workspace');
@@ -1441,7 +1450,7 @@
      }
      const remove=units.action.create(row,{id:'dkts-arb-remove-'+i,label:'−',variant:'secondary',direct:true,
       enabled:count>(byBias?1:3),onInvoke:()=>{
-       change('segments',blockList()[selected].segments.filter((_,j)=>i!==j));redrawDc();
+       draft.arbPreviewSegment='';change('segments',blockList()[selected].segments.filter((_,j)=>i!==j));redrawDc();
       }}).element;
      remove?.setAttribute?.('aria-label',tr('删除段 ','Remove segment ')+(i+1));
     }
@@ -1473,32 +1482,57 @@
     }
    }
    let plot=null,data=emptyPlanPlot();
+   function renderPreviewFilters(body){
+    const filters=dcLayout(body,'dkts-arb-preview-filters');
+    const label=tr('显示序列','Show sequences');
+    const sequence=dcSelect(filters,label,previewBlock,[
+     {value:'',label:tr('全部序列','All sequences')},
+     ...blocks.map((_,i)=>({value:String(i),label:tr('序列 ','Sequence ')+(i+1)}))
+    ],value=>{draft.arbPreviewBlock=value;draft.arbPreviewSegment='';redrawDc();},{key:'arb-preview-block'});
+    timeHelp(sequence.label,label,tr(
+     '全部序列按执行顺序各显示一遍。单看一个序列时，预览时间从 0 开始。',
+     'All sequences are shown once in execution order. A single sequence starts at zero in the preview.'));
+    const segmentOptions=blocks.flatMap((block,i)=>previewBlock!==''&&Number(previewBlock)!==i?[]:
+     block.segments.map((_,j)=>({value:(i+1)+'.'+(j+1),label:tr('序列 ','Sequence ')+(i+1)+tr(' · 段 ',' · Segment ')+(j+1)})));
+    dcSelect(filters,tr('显示时序段','Show segments'),draft.arbPreviewSegment??'',[{value:'',label:tr('全部时序段','All segments')},
+     ...segmentOptions],value=>{draft.arbPreviewSegment=value;draw();},{key:'arb-preview-segment'});
+   }
    if(editorSection==='sweep'){
-    plot=createPlanPlot(sequenceLayout||host,p,tr('时序预览','Sequence preview'),tr('时间 (µs)','Time (µs)'),tr('计划偏置 (V)','Planned bias (V)'),()=>data,
+    plot=createPlanPlot(sequenceLayout||host,p,tr('时序预览','Sequence preview'),byBias?tr('时间 (µs)','Time (µs)'):tr('预览时间 (µs)','Preview time (µs)'),tr('计划偏置 (V)','Planned bias (V)'),()=>data,
      ()=>[{id:'dkts-plan-windows',label:(draft.hideWindows?'':'✓ ')+tr('测量窗口','Acquisition windows'),onInvoke:()=>{
-      draft.hideWindows=!draft.hideWindows;refresh();
-     }}]);
+      draft.hideWindows=!draft.hideWindows;draw();
+     }}],byBias?undefined:renderPreviewFilters);
    }
    function draw(){
     if(!plot)return;
     data=emptyPlanPlot();
     try{
-     const preview=hardware.segmentArbPreview({...values,...current(),testMode:values.testMode},selected,timingContext());
+     const config={...values,...current(),testMode:values.testMode};
+     const segments=byBias?hardware.segmentArbPreview(config,selected,timingContext()).segments:
+      hardware.segmentArbTimeline(config,previewBlock===''?null:Number(previewBlock)).filter(segment=>
+       !draft.arbPreviewSegment||draft.arbPreviewSegment===segment.sequence+'.'+segment.index);
      const terminal=current().terminal,resource=pulsePort(p,current()).resource;
      const label=terminal+' · '+resource,points=[];
-     const color=terminalColor(terminal);
-     for(const segment of preview.segments){
+     const windows=[];
+     for(const segment of segments){
       const {startTicks,endTicks,startV,stopV,window}=segment;
+      const id=byBias?String(segment.index):segment.sequence+'.'+segment.index;
+      const color=byBias?terminalColor(terminal):arbSegmentColor(segment.ordinal);
+      const ends=[{x:startTicks/100,y:startV},{x:endTicks/100,y:stopV}];
+      if(byBias)points.push(...ends);
+      else data.curves.push({id:'arb-segment-'+id,label:id,color,opacity:1,strokeWidth:2.5,points:ends,legend:segments.length<=10});
       const at=ticks=>startV+(stopV-startV)*(ticks-startTicks)/(endTicks-startTicks);
-      points.push({x:startTicks/100,y:startV},{x:endTicks/100,y:stopV});
-      if(window&&!draft.hideWindows)data.curves.push({
-       id:'window-'+segment.index,label:tr('测量窗口','Acquisition window'),color,opacity:.30,strokeWidth:6,
+      if(window&&!draft.hideWindows)windows.push({
+       id:'window-'+id,label:tr('测量窗口','Acquisition window')+(byBias?'':' · '+id),color,opacity:.30,strokeWidth:6,legend:byBias,
        points:[{x:window.startTicks/100,y:at(window.startTicks)},{x:window.endTicks/100,y:at(window.endTicks)}]
       });
-      data.rows.push({source:'planned',terminal,segment:segment.index,start_us:startTicks/100,end_us:endTicks/100,
+      data.rows.push({source:'planned',terminal,...(byBias?{}:{sequence:segment.sequence,sequence_repeats:segment.repeats}),
+       segment:segment.index,start_us:startTicks/100,end_us:endTicks/100,
        start_V:startV,end_V:stopV,window_start_us:window?window.startTicks/100:'',window_end_us:window?window.endTicks/100:''});
      }
-     data.curves.unshift({id:terminal,label,color,points});
+     if(byBias)data.curves.push({id:terminal,label,color:terminalColor(terminal),points});
+     if(byBias)data.curves.push(...windows);
+     else data.curves.unshift(...windows);
     }catch{}
     plot.requestRender?.('timing-plan');
    }

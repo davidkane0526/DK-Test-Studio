@@ -855,6 +855,10 @@
 #dktsKeithley4200Page .dkts-arb-sequence-actions{
  display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-start
 }
+#dktsKeithley4200Page .dkts-arb-preview-filters{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:6px 10px
+}
+#dktsKeithley4200Page .dkts-arb-preview-filters .dkts-native-field{min-width:0}
 #dktsKeithley4200Page .dkts-arb-step-table{--dkts-pmu-segment-columns:22px repeat(6,minmax(0,1fr)) 30px}
 #dktsKeithley4200Page .dkts-arb-step-table .dkts-bias-step-header{align-items:end}
 #dktsKeithley4200Page :is(.dkts-arb-step-table,.dkts-dc-terminal) .dkds-field-label{min-width:0}
