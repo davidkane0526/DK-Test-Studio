@@ -15,7 +15,7 @@ function instrument({busyForever=false}={}){
   if(c==='SP')return busyForever&&started?'16':started?'1':'0';
   if(c==="DO 'V1'")return 'N0,N0.1,N0.2';
   if(c==="DO 'I1'")return 'N1E-9,N2E-9,N3E-9';
-  if(c==="DO 'V1T'")return '0,0.1,0.2';
+  if(c==="DO 'CH1T'")return '0,0.1,0.2';
   if(c===':ERROR:LAST:GET')return 'No error (0)';
   return '';
  }};
@@ -23,8 +23,8 @@ function instrument({busyForever=false}={}){
 
 test('bulk DO keeps its timestamp name and RD uses the Rev F example',()=>{
  const program=compileSystemPlan(base,{},{slots:[slot]});
- assert.equal(program.timestamp,'V1T');
- assert.ok(program.reads.includes("DO 'V1T'"));
+ assert.equal(program.timestamp,'CH1T');
+ assert.ok(program.reads.includes("DO 'CH1T'"));
  assert.equal(program.rdNames.at(-1),'CH1T');
 });
 
@@ -38,7 +38,7 @@ test('completed native run sends SS + ZE before removing channel definitions',as
  const program=compileSystemPlan(base,{},{slots:[slot]}),io=instrument();
  const result=await executeSystemTask(program,{command:io.command,wait:async()=>{},cancelled:()=>false,onBatch:()=>{},onPreview:()=>{}});
  assert.equal(result.state,'completed');assert.equal(result.shutdown,'commands-sent');
- const tail=io.commands.slice(io.commands.lastIndexOf("DO 'V1T'"));
+ const tail=io.commands.slice(io.commands.lastIndexOf("DO 'CH1T'"));
  assert.ok(tail.indexOf('ZE')>0&&tail.indexOf('ZE')<tail.lastIndexOf('DE'));
 });
 

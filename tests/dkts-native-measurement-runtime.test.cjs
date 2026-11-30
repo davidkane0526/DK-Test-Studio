@@ -123,7 +123,7 @@ function makeInstrumentContext(modules,options={}){
     if(command==="DO 'I1'\0")return reply(nativeCount===1?'N1E-9\0':'N1E-9,N2E-9\0');
     if(command==="DO 'V2'\0")return reply(options.gateTimeSignals?'N0.5,N0.5\0':'N0,N0\0');
     if(command==="DO 'I2'\0")return reply(options.gateTimeSignals?'N3E-9,N4E-9\0':'N0,N0\0');
-    if(command==="DO 'V1T'\0")return reply(nativeCount===1?'0\0':'0,0.12\0');
+    if(command==="DO 'CH1T'\0")return reply(nativeCount===1?'0\0':'0,0.12\0');
     if(measurementStarted&&options.syntaxOnFirstDv&&firstOutput&&/^DV[1-8],/.test(command)){firstOutput=false;syntaxPending=true;}
     if(options.failDvAck&&/^DV[1-8]/.test(command))return reply('');
     if(command==='UL\0'||command==='DE\0'||command==='US\0'||

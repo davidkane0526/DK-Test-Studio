@@ -189,9 +189,9 @@ function compileSystemPlan(compiled,input,inventory){
  const signals=available.length<=6?available:available.filter(s=>required.has(key(s)));
  assert(signals.length<=6,'LI 最多 6 项测量函数；保留漏极 V/I、各活动端保护读数及用户所选目标，请减少额外测量信号');
  setup.push('LI '+signals.map(s=>"'"+s.name+"'").join(','),'MD');
- // Rev F's CH<n>T example is for RD. Keep the existing DO name until
- // the bulk timestamp query has been checked on the instrument.
- const timestamp='V'+channels.drain+'T';
+ // Checked on 4200A 1498377: DO 'V1T' only answers ACK (no data), while
+ // RD 'CH1T' returns the timestamps. Use the Rev F CH<n>T name for DO as well.
+ const timestamp='CH'+channels.drain+'T';
  const reads=[...signals.map(s=>"DO '"+s.name+"'"),"DO '"+timestamp+"'"];
  // Rev F 5-20 ST standby only applies when a test completes; 5-26 ZE turns all
  // SMU outputs off. Always send SS+ZE after ME4, then return RPMs to pulse.
