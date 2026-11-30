@@ -3205,11 +3205,6 @@
     items:()=>newTestKinds.map(kind=>({id:'add-test-'+kind.id,label:t(kind.label),icon:testIcons[kind.id],onInvoke:()=>openTestType(kind.id)}))});
    units.action.create(projectActions,{id:'dkts-ai-workflow',label:tr('AI 测量','AI measurements'),
     variant:'quiet',direct:true,onInvoke:()=>void openAiWorkflow()});
-   units.action.create(projectActions,{id:'dkts-plugin-version',
-    label:pluginUpdate?tr('更新 v','Update v')+pluginUpdate.version:'v'+manifest.version,
-    title:pluginUpdate?tr('安装 DKTS 插件更新','Install the DKTS plugin update'):tr('检查 DKTS 插件更新','Check for DKTS plugin updates'),
-    variant:pluginUpdate?'primary':'quiet',direct:true,
-    onInvoke:()=>void (pluginUpdate?promptPluginUpdate(pluginUpdate):checkPluginUpdate({manual:true}))});
    renderSharedPorts(s);
    const projectHeader=units.header.create(navigation,{kind:'panel',variant:'content',
     title:t('Project Explorer'),meta:'',actionHost:true});
@@ -4022,9 +4017,7 @@
     if(info?.schema!=='dkts-plugin-channel-v1'||info.id!==manifest.id||!/^[\w.-]+\.dkplugin$/.test(String(info.file||''))||!/^[0-9a-f]{64}$/.test(String(info.sha256||'')))
      throw Error(tr('更新通道信息无效','Invalid update channel data'));
     const available=newerVersion(info.version,manifest.version)?info:null;
-    const changed=(pluginUpdate?.version||'')!==(available?.version||'');
     pluginUpdate=available;
-    if(changed)render(true);
     if(!available){if(manual)ctx.status.set(tr('DKTS 插件已是最新版本 v','DKTS plugin is up to date: v')+manifest.version);return;}
     ctx.status.set(tr('DKTS 插件有新版本 v','DKTS plugin update available: v')+available.version);
     if(manual||pluginUpdatePrefs.get('dismissed')!==available.version)await promptPluginUpdate(available);
@@ -4060,7 +4053,7 @@
    const pkg=JSON.parse(new TextDecoder().decode(bytes));
    if(pkg?.manifest?.id!==manifest.id||pkg.manifest.version!==info.version)throw Error(tr('插件包与更新通道不一致','Package does not match the channel'));
    await install(pkg,{enable:true});
-   pluginUpdate=null;pluginUpdatePrefs.set({dismissed:''});render(true);
+   pluginUpdate=null;pluginUpdatePrefs.set({dismissed:''});
    ctx.status.set(tr('DKTS 插件 v','DKTS plugin v')+info.version+tr(' 已安装，重启 DKTS 后生效',' installed; restart DKTS to use it'));
    await ctx.ui.dialogs.alert({title:tr('插件更新已安装','Plugin update installed'),
     message:tr('请重启 DKTS，v','Restart DKTS to start v')+info.version+tr(' 将在重启后启用。',' after restart.')});
