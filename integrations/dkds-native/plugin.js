@@ -21,8 +21,23 @@
    endurance:'⟳',retention:'⊣',arb:'⌁',time:'◷',pulse:'⊓',cv:'∥'});
   const testIcon=page=>page?.kind==='pulse'&&page.timing?.testMode==='sequence'?testIcons.arb:
    page?.kind==='dc'&&page.dc?.preset==='point-by-point'?'⊙':testIcons[page?.kind];
+  // Key into the stroke icon set in ui-shell.css (data-dkts-test-icon / data-dkts-icon).
+  const testIconKey=page=>page?.kind==='pulse'&&page.timing?.testMode==='sequence'?'arb':
+   page?.kind==='dc'&&page.dc?.preset==='point-by-point'?'dc-pbp':String(page?.kind||'');
+  const ICON_SPACER='⁠';
   const newTestKinds=model.KINDS.filter(kind=>!['iv','arb'].includes(kind.id));
   const planOnlyKinds=new Set(['pund','endurance','cv']);
+  // Anchored popovers toggle: tapping their button again closes them. With
+  // dismissOnOutside the press on the button closes the popover first, so a
+  // click that immediately follows that dismissal must not reopen it.
+  const popoverState=new Map();
+  function popoverShouldSkip(key,anchor,current){
+   const row=popoverState.get(key);
+   if(current){if(row?.anchor===anchor){current.close?.();return true;}return false;}
+   return Boolean(row&&row.anchor===anchor&&row.closedAt&&Date.now()-row.closedAt<450);
+  }
+  const popoverOpened=(key,anchor)=>popoverState.set(key,{anchor,closedAt:0});
+  const popoverClosed=key=>{const row=popoverState.get(key);if(row)row.closedAt=Date.now();};
   let updateGraphLanguage=()=>{};
   let treeMenu=null,executionDialogOpen=false,runPageId=null,runConfirmationPending=false;
   const segmentDrafts=new Map();
@@ -3029,11 +3044,11 @@
    return open;
   }
   // Template entries read as a left-aligned list, like the navigation tree.
-  const alignTemplateEntry=(action,icon)=>{
-   if(action?.element&&icon){
+  const alignTemplateEntry=(action,iconKey)=>{
+   if(action?.element&&iconKey){
     const glyph=units.layout.create(null,{variant:'identity',tagName:'span',className:'dkts-template-icon'});
     glyph.setAttribute('aria-hidden','true');
-    glyph.textContent=icon;
+    glyph.setAttribute('data-dkts-icon',iconKey);
     action.element.prepend(glyph);
    }
    if(action?.element)units.layout.apply(action.element,{variant:'identity',geometry:{alignSelf:'stretch',justifyContent:'flex-start'}});
@@ -3094,13 +3109,14 @@
    }
   }
   function openRoutineSettings(routine,anchor){
+   if(popoverShouldSkip('routine',anchor,routineSettings))return;
    routineSettings?.close();
    const rows=state().pages.filter(page=>page.routineId===routine.id);
    const order=rows.map(page=>page.id),names=new Map(rows.map(page=>[page.id,page.name]));
    const pop=units.popover.create(null,{variant:'picker',className:'dkts-routine-settings',anchor,placement:'bottom-start',
     title:tr('流程设置','Routine settings')+' · '+routine.name,role:'dialog',dismissOnOutside:true,
-    onClose:()=>{if(routineSettings===pop)routineSettings=null;}});
-   routineSettings=pop;
+    onClose:()=>{popoverClosed('routine');if(routineSettings===pop)routineSettings=null;}});
+   routineSettings=pop;popoverOpened('routine',anchor);
    const list=dcLayout(pop.body,'dkts-routine-sort-list');
    const renderRows=()=>{
     list.replaceChildren();
@@ -3210,15 +3226,15 @@
     title:t('Project Explorer'),meta:'',actionHost:true});
    projectHeader.element?.setAttribute?.('data-dkts-workspace-heading','true');
    const closeNav=units.action.create(projectHeader.actions,{id:'close-project-drawer',label:'‹',
-    title:t('收起工程导航'),variant:'quiet',direct:true,onInvoke:()=>projectSurface?.close()});
+    title:t('收起工程导航'),variant:'quiet',direct:true,onInvoke:()=>projectSurface?.toggle()});
    closeNav?.element?.setAttribute?.('data-dkts-nav-toggle','true');
    const treeHost=units.layout.create(navigation,{variant:'stack-compact',className:'dkts-project-tree'});
    for(const item of s.devices){
     const branch=units.layout.create(treeHost,{variant:'stack-compact',className:'dkts-device-branch'});
     branch?.setAttribute?.('data-dkts-device',item.id);
     const deviceRow=units.layout.create(branch,{variant:'identity',className:'dkts-tree-row dkts-tree-device'});
-    const deviceButton=units.list.create(deviceRow,{variant:'compact'}).item({leading:'▤',title:item.name,
-     attributes:{'data-dkts-device-item':item.id,title:item.name+' · '+tr('双击重命名器件','Double-click to rename device')},
+    const deviceButton=units.list.create(deviceRow,{variant:'compact'}).item({leading:ICON_SPACER,title:item.name,
+     attributes:{'data-dkts-test-icon':'device','data-dkts-device-item':item.id,title:item.name+' · '+tr('双击重命名器件','Double-click to rename device')},
      onInvoke:()=>{projectSurface?.close();editorOpen=false;plotScope='project';
       store.patch(model.selectDevice(state(),item.id));ctx.project.capture?.();render(true);}});
     deviceButton?.addEventListener?.('dblclick',()=>renameDevice(item));
@@ -3277,12 +3293,12 @@
     syncGroup();
     if(key==='builtIn'){
      for(const kind of newTestKinds)alignTemplateEntry(units.action.create(list,{id:'library-'+kind.id,label:t(kind.label),
-      title:planOnlyKinds.has(kind.id)?tr('仅方案编辑','Plan editor only'):undefined,variant:'quiet',direct:true,onInvoke:()=>openTestType(kind.id)}),testIcons[kind.id]);
+      title:planOnlyKinds.has(kind.id)?tr('仅方案编辑','Plan editor only'):undefined,variant:'quiet',direct:true,onInvoke:()=>openTestType(kind.id)}),kind.id);
     }else{
      const rows=templates.filter(item=>item.kind===key);
      if(!rows.length)units.note.create(list,{variant:'meta',text:tr('暂无模板','No templates')});
      for(const [index,setup] of rows.entries())alignTemplateEntry(units.action.create(list,{id:'dkts-user-template-'+key+'-'+index,
-      label:setup.name,variant:'quiet',direct:true,onInvoke:()=>useSetupTemplate(setup)}),(setup.kind==='test'?testIcon(setup.pages?.[0]):'▦'));
+      label:setup.name,variant:'quiet',direct:true,onInvoke:()=>useSetupTemplate(setup)}),(setup.kind==='test'?testIconKey(setup.pages?.[0]):'routine'));
     }
    }
    renderEditor(p,s);
@@ -3305,7 +3321,7 @@
    const routineHost=units.layout.create(treeHost,{variant:'identity',className:'dkts-tree-routine'});
    routineHost?.setAttribute?.('data-dkts-routine',routine.id);
    const routineRow=units.layout.create(routineHost,{variant:'identity',className:'dkts-tree-row'});
-   const routineItem=units.list.create(routineRow,{variant:'compact'}).item({leading:'▦',title:routine.name,attributes:{title:routine.name},
+   const routineItem=units.list.create(routineRow,{variant:'compact'}).item({leading:ICON_SPACER,title:routine.name,attributes:{'data-dkts-test-icon':'routine',title:routine.name},
     selected:plotScope==='routine'&&routine.id===s.activeRoutineId,
     onInvoke:()=>showRoutine(routine.id)});
    routineItem?.setAttribute?.('data-dkts-routine-item','true');
@@ -3328,7 +3344,7 @@
    for(const page of routinePages){
     const pageHost=units.layout.create(pagesHost,{variant:'identity',className:'dkts-project-page dkts-tree-row'});
     pageHost?.setAttribute?.('data-dkts-page-select',page.id);
-    const pageItem=units.list.create(pageHost,{variant:'compact'}).item({leading:testIcon(page),title:page.name,attributes:{title:page.name,'data-dkts-test-kind':page.kind},
+    const pageItem=units.list.create(pageHost,{variant:'compact'}).item({leading:ICON_SPACER,title:page.name,attributes:{title:page.name,'data-dkts-test-kind':page.kind,'data-dkts-test-icon':testIconKey(page)},
      selected:plotScope==='page'&&page.id===s.activeId,
      onInvoke:()=>showPageGraphs(page.id,true)});
     pageItem?.setAttribute?.('data-dkts-page-item','true');
@@ -3405,11 +3421,12 @@
    }
    let mobilePortAction=null;
    function openPortPopover(anchor){
+    if(popoverShouldSkip('port',anchor,portPopover))return;
     portPopover?.close?.();let draft=state();
     const pop=units.popover.create(workspace,{variant:'picker',title:t('Terminal 端口映射'),
      className:'dkts-dc-port-popover',role:'dialog',ariaLabel:tr('S、D、G、B 端口映射','S, D, G and B port mapping'),
-     anchor,placement:'bottom-start',dismissOnOutside:true,offset:4,onClose:()=>{if(portPopover===pop)portPopover=null;}});
-    portPopover=pop;
+     anchor,placement:'bottom-start',dismissOnOutside:true,offset:4,onClose:()=>{popoverClosed('port');if(portPopover===pop)portPopover=null;}});
+    portPopover=pop;popoverOpened('port',anchor);
     const form=units.layout.create(pop.body,{variant:'form-grid-2',className:'dkts-mobile-port-grid'});
     for(const logical of logicals){
      const resource=draft.portMapping[logical];
@@ -3592,6 +3609,7 @@
    pop.reposition();
   }
   async function scanPorts(anchor){
+   if(anchor&&popoverShouldSkip('port-scan',anchor,portScanPopover))return;
    if(!portScanPending&&measurementRuntime.status().connection.phase!=='connected'){
     portScanPopover?.close();
     await connectFromToolbar();
@@ -3602,8 +3620,8 @@
     const title=tr('4200A 端口扫描','4200A port scan');
     const pop=units.popover.create(null,{variant:'picker',className:'dkts-port-scan-popover',
      title,anchor,point:anchor?undefined:{x:8,y:48},placement:'bottom-start',offset:4,dismissOnOutside:true,
-     onClose:()=>{if(portScanPopover===pop)portScanPopover=null;}});
-    portScanPopover=pop;
+     onClose:()=>{popoverClosed('port-scan');if(portScanPopover===pop)portScanPopover=null;}});
+    portScanPopover=pop;popoverOpened('port-scan',anchor);
     pop.element.addEventListener('keydown',event=>{if(event.key==='Escape')pop.close();});
    }
    const alreadyScanning=portScanPending;
@@ -3692,11 +3710,12 @@
   const languageTitle=()=>tr('Switch to English','切换为简体中文');
   function openSmuIntegration(anchor){
    if(!instrumentIdle())return;
+   if(popoverShouldSkip('smu-integration',anchor,smuIntegrationPopover))return;
    smuIntegrationPopover?.close?.();
    const title=tr('SMU 积分档','SMU integration'),s=state(),p=s.pages.find(row=>row.id===s.activeId);
    const pop=units.popover.create(null,{variant:'picker',className:'dkts-smu-integration-popover',title,role:'dialog',ariaLabel:title,anchor,placement:'bottom-start',
-    dismissOnOutside:true,offset:4,onClose:()=>{if(smuIntegrationPopover===pop)smuIntegrationPopover=null;}});
-   smuIntegrationPopover=pop;
+    dismissOnOutside:true,offset:4,onClose:()=>{popoverClosed('smu-integration');if(smuIntegrationPopover===pop)smuIntegrationPopover=null;}});
+   smuIntegrationPopover=pop;popoverOpened('smu-integration',anchor);
    const form=units.layout.create(pop.body,{variant:'stack-compact'});
    const change=(apply,event,previous)=>{
     if(!instrumentIdle()){
@@ -3899,7 +3918,7 @@
    const frameActions=units.layout.create(graphicHeader.actions,{
     variant:'identity',className:'dkts-frame-actions'});
    const frameKind=units.action.create(frameActions,{
-    id:'dkts-frame-kind-'+(index+1),label:()=>tr('显示','View'),
+    id:'dkts-frame-kind-'+(index+1),label:()=>ICON_SPACER,
     title:'切换图窗 '+(index+1)+' 的图形类型',
     menu:true,variant:'quiet',items:()=>frameOptions(state()).map(kind=>({
      id:'kind-'+kind,
@@ -3909,9 +3928,11 @@
    });
    const frameData=units.action.create(frameActions,{
     id:'dkts-frame-data-'+(index+1),
-    label:()=>t('数据'),title:t('选择数据中心数据源或导出原始 CSV'),
+    label:()=>ICON_SPACER,title:t('选择数据中心数据源或导出原始 CSV'),
     menu:true,variant:'quiet',items:()=>frameDataMenu(index)
    });
+   frameKind?.element?.setAttribute?.('data-dkts-icon-action','view');
+   frameData?.element?.setAttribute?.('data-dkts-icon-action','data');
    graphUpdates.push(()=>{
     if(graphicHeader.title)graphicHeader.title.textContent=tr('图窗 ','Plot ')+(index+1);
     frameKind?.actionGroup?.update?.();

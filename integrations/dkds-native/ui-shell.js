@@ -597,27 +597,23 @@
   const row=Object.hasOwn(translations,key)?translations[key]:null;
   return row?row[language==='en'?1:0]:key;
  }
+ // The project navigation is a permanent column. toggle() collapses it to an
+ // icon rail and back; close() is kept for callers that used to dismiss the
+ // old overlay drawer after a selection and is now a no-op.
  function attach(units,root,nav){
-  let open=false;
-  const setOpen=value=>{
-   open=Boolean(value);
-   root?.setAttribute?.('data-dkts-nav-open',open?'true':'false');
+  let collapsed=false;
+  const setCollapsed=value=>{
+   collapsed=Boolean(value);
+   root?.setAttribute?.('data-dkts-nav-collapsed',collapsed?'true':'false');
+   root?.setAttribute?.('data-dkts-nav-open',collapsed?'false':'true');
   };
-  const close=()=>setOpen(false),toggle=()=>setOpen(!open);
+  const toggle=()=>setCollapsed(!collapsed);
   root?.setAttribute?.('data-dkts-shell','true');
   nav?.setAttribute?.('data-dkts-nav','true');
-  // Overlay is a DKDS Unit-owned layout, never custom HTML inserted into Core.
-  const scrim=units.layout.create(root,{variant:'identity'});
-  scrim?.setAttribute?.('data-dkts-nav-scrim','true');
-  scrim?.addEventListener?.('click',close);
-  const onKey=event=>{if(event.key==='Escape')close();};
-  root?.addEventListener?.('keydown',onKey);
-  setOpen(false);
-  return Object.freeze({setOpen,toggle,close,dispose:()=>{
-   scrim?.removeEventListener?.('click',close);
-   root?.removeEventListener?.('keydown',onKey);
-   scrim?.remove?.();
-  }});
+  // Phones start with the icon rail so the workbench keeps its width.
+  setCollapsed(Boolean(window.matchMedia?.('(max-width:620px)')?.matches));
+  return Object.freeze({setCollapsed,toggle,collapse:()=>setCollapsed(true),expand:()=>setCollapsed(false),
+   isCollapsed:()=>collapsed,setOpen:value=>setCollapsed(!value),close:()=>{},dispose:()=>{}});
  }
  window.DKDSPluginModules.define('com.dkts.keithley-4200','uiShell',Object.freeze({attach,translate}),{replace:true});
 })();

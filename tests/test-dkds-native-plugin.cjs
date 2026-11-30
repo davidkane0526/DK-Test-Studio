@@ -478,7 +478,7 @@ assert.doesNotMatch(css,/body\s*\{|\.dkds-plugin-workspace/);
 assert.match(css,/container-type:inline-size/,'scan rows adapt to their actual content width');
 const importantRules=[...css.matchAll(/#[^{]+\{[^{}]*!important[^{}]*\}/g)].map(x=>x[0]);
 assert(importantRules.length>0&&importantRules.every(rule=>
- /\[data-dkts-(?:nav-toggle|port-desktop|port-mobile)\]|\.dkts-sweep-segment \.dkds-field-label-row|\.dkts-(?:page-editor|project-plot-area)\[hidden\]/.test(rule)),
+ /\[data-dkts-(?:nav-toggle|port-desktop|port-mobile)\]|\[data-dkts-nav-collapsed="true"\]|\.dkts-sweep-segment \.dkds-field-label-row|\.dkts-(?:page-editor|project-plot-area)\[hidden\]/.test(rule)),
  'responsive visibility may override Unit inline display, never its geometry or paint');
 assert.doesNotMatch(css,/grid-template-columns:240px/);
 assert.match(js,/variant:'identity',className:'dkts-main-grid'/);

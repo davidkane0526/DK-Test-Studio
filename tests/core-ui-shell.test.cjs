@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.resolve(__dirname,'../integrations/dkds-native');
-test('DKTS Core mobile drawer uses SDK Units, scoped stylesheet, and close interactions',()=>{
+test('DKTS project navigation is a permanent column that collapses to an icon rail',()=>{
  let shellModule;
  const nodes=[];
  function el(){
@@ -13,30 +13,27 @@ test('DKTS Core mobile drawer uses SDK Units, scoped stylesheet, and close inter
    remove:()=>{node.removed=true}};
   nodes.push(node);return node;
  }
- const host=el(),nav=el();const layouts=[],actions=[];
- const units={layout:{create:(parent,spec)=>{
-  layouts.push(spec.variant);return el();
- }},action:{create:(parent,spec)=>{
-  actions.push(spec);return {element:el()};
- }}};
+ const host=el(),nav=el();const layouts=[];
+ const units={layout:{create:(parent,spec)=>{layouts.push(spec.variant);return el();}}};
  const sandbox={window:{DKDSPluginModules:{define:(id,name,api)=>{
   assert.equal(id,'com.dkts.keithley-4200');assert.equal(name,'uiShell');shellModule=api;
  }}}};
  vm.runInNewContext(fs.readFileSync(path.join(root,'ui-shell.js'),'utf8'),sandbox);
  assert(shellModule&&typeof shellModule.attach==='function');
- const drawer=shellModule.attach(units,host,nav);
- assert(layouts.includes('identity'),'scrim must be a DKDS Unit layout');
+ const shell=shellModule.attach(units,host,nav);
+ assert.equal(layouts.length,0,'no overlay scrim is created');
  assert.equal(host.attrs['data-dkts-shell'],'true');
  assert.equal(nav.attrs['data-dkts-nav'],'true');
- assert.equal(host.attrs['data-dkts-nav-open'],'false');
- const scrim=nodes.find(n=>n.attrs['data-dkts-nav-scrim']==='true');
- assert(scrim,'SDK-owned scrim exists');
- drawer.toggle();assert.equal(host.attrs['data-dkts-nav-open'],'true');
- scrim.events.click();assert.equal(host.attrs['data-dkts-nav-open'],'false');
- drawer.setOpen(true);host.events.keydown({key:'Escape'});
- assert.equal(host.attrs['data-dkts-nav-open'],'false');
- drawer.dispose();assert.equal(scrim.removed,true);
- assert.equal(host.events.keydown,undefined);
+ assert.equal(host.attrs['data-dkts-nav-collapsed'],'false');
+ shell.toggle();assert.equal(host.attrs['data-dkts-nav-collapsed'],'true');
+ shell.close();assert.equal(host.attrs['data-dkts-nav-collapsed'],'true','selection no longer dismisses the column');
+ shell.toggle();assert.equal(host.attrs['data-dkts-nav-collapsed'],'false');
+ shell.close();assert.equal(host.attrs['data-dkts-nav-collapsed'],'false');
+ shell.collapse();assert.equal(shell.isCollapsed(),true);
+ shell.expand();assert.equal(shell.isCollapsed(),false);
+ const shellCss=fs.readFileSync(path.join(root,'ui-shell.css'),'utf8');
+ assert.match(shellCss,/\.dkts-main-grid\[data-dkts-nav-collapsed="true"\]\{--dkts-nav-width:48px\}/);
+ assert.doesNotMatch(shellCss,/translateX\(-105%\)/,'the overlay drawer is gone');
  const manifest=JSON.parse(fs.readFileSync(path.join(root,'plugin.json'),'utf8'));
  assert.deepEqual(manifest.styles,['ui-shell.css']);
  const css=fs.readFileSync(path.join(root,'ui-shell.css'),'utf8');
@@ -46,7 +43,7 @@ test('DKTS Core mobile drawer uses SDK Units, scoped stylesheet, and close inter
  assert.match(css,/grid-template-columns:var\(--dkts-nav-width\) 5px minmax\(0,1fr\)/);
  const priorityRules=[...css.matchAll(/#[^{]+\{[^{}]*!important[^{}]*\}/g)].map(x=>x[0]);
  assert(priorityRules.length>=3,'explicit overrides are required for Core inline display attributes');
- assert(priorityRules.every(rule=>/(?:\[data-dkts-(?:nav-toggle|port-desktop|port-mobile)\]|\.dkts-sweep-segment \.dkds-field-label-row|\.dkts-(?:page-editor|project-plot-area)\[hidden\])/.test(rule)),
+ assert(priorityRules.every(rule=>/(?:\[data-dkts-(?:nav-toggle|port-desktop|port-mobile)\]|\[data-dkts-nav-collapsed="true"\]|\.dkts-sweep-segment \.dkds-field-label-row|\.dkts-(?:page-editor|project-plot-area)\[hidden\])/.test(rule)),
   'important is only permitted for DKTS-owned semantic responsive visibility');
  assert.match(css,/\[data-dkts-port-mobile\]\{display:none!important\}/);
  assert.match(css,/@media\(max-width:990px\)[\s\S]*\[data-dkts-port-desktop\]\{display:none!important\}/);
