@@ -16,7 +16,8 @@ module.exports=function scenarios(model){
   {name:'dc-optimized-gate-constant-0.5',page:dcPage(p=>{Object.assign(seg(p,'G'),{method:'constant',value:'0.5'});})},
   {name:'dc-optimized-psweep-gate',page:dcPage(p=>{p.dc.terminals.G.role='P';Object.assign(seg(p,'G'),{method:'step',start:'0',stop:'1',step:'0.5'});})},
   {name:'dc-optimized-generator-gate',page:dcPage(p=>{Object.assign(seg(p,'G'),{method:'generator',formula:'getx()/2'});})},
-  {name:'dc-optimized-current-source',page:dcPage(p=>{p.dc.terminals.D.mode='current';p.dc.terminals.D.limitV='1';Object.assign(seg(p,'D'),{method:'step',start:'0',stop:'1e-9',step:'2e-10'});})},
+  // Goes through model.editDc like the UI, which references current sources to GND.
+  {name:'dc-optimized-current-source',page:()=>{let state=base();const page=state.pages.find(p=>p.kind==='dc');state.activeId=page.id;const dc=JSON.parse(JSON.stringify(page.dc));dc.terminals.D.mode='current';dc.terminals.D.limitV='1';dc.terminals.G.limitI='0.001';Object.assign(dc.terminals.D.segments[0],{method:'step',start:'0',stop:'1e-9',step:'2e-10'});state=model.editDc(state,dc);return state.pages.find(p=>p.id===page.id);}},
   {name:'dc-optimized-reverse-polarity',page:dcPage(p=>{Object.assign(seg(p,'D'),{method:'step',start:'0',stop:'-1',step:'-0.2'});})},
   {name:'time-fixed',page:timePage(p=>{p.timing.mode='native-fixed';p.timing.segments[0].durationS='1';p.timing.segments[0].bias.D='0.1';Object.assign(p.timing.events[0],{startS:'0.1',intervalS:'0.1',averageS:'0.02',points:'5'});})},
   {name:'time-fixed-gate-bias',page:timePage(p=>{p.timing.mode='native-fixed';p.timing.segments[0].bias.D='0.1';p.timing.segments[0].bias.G='0.5';Object.assign(p.timing.events[0],{points:'5'});})},
