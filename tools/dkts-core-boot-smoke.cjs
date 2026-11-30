@@ -130,21 +130,33 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
     if(narrowSize.width>850||narrowSize.width<630)
      throw Error('Responsive Core screenshot width out of expected range');
     fs.writeFileSync(path.join(dir,'core-host-narrow.png'),narrow.toPNG());
-     const drawer=await win.webContents.executeJavaScript(`(()=>{
+     // Navigation is a permanent column; the toggle collapses it to an icon rail.
+     const measureNav=()=>win.webContents.executeJavaScript(`(()=>{
       const nav=document.querySelector('#dktsKeithley4200Page [data-dkts-nav]');
       const shell=document.querySelector('#dktsKeithley4200Page [data-dkts-shell]');
       const work=document.querySelector('#dktsKeithley4200Page [data-dkts-work]');
       const toggle=document.querySelector('#dktsKeithley4200Page [data-dkts-nav-toggle]');
       if(!nav||!shell||!work)return {ready:false};
-      const n=nav.getBoundingClientRect(),s=shell.getBoundingClientRect();
-      const w=work.getBoundingClientRect();
-      return {ready:true,sidebarRight:Math.round(n.right-s.left),
-       workWidth:Math.round(w.width),shellWidth:Math.round(s.width),
-       toggleVisible:!!toggle&&toggle.getBoundingClientRect().width>0};
+      const n=nav.getBoundingClientRect(),s=shell.getBoundingClientRect(),w=work.getBoundingClientRect();
+      return {ready:true,navWidth:Math.round(n.width),navLeft:Math.round(n.left-s.left),
+       workLeft:Math.round(w.left-s.left),workWidth:Math.round(w.width),shellWidth:Math.round(s.width),
+       collapsed:shell.getAttribute('data-dkts-nav-collapsed'),toggleVisible:!!toggle&&toggle.getBoundingClientRect().width>0};
      })()`,true);
-     if(!drawer.ready||drawer.sidebarRight>25||drawer.workWidth<drawer.shellWidth-24||
-        !drawer.toggleVisible)
-      throw Error('Mobile Core drawer must free graph width when closed: '+JSON.stringify(drawer));
+     let expanded=await measureNav();
+     if(expanded.ready&&expanded.collapsed==='true'){
+      await win.webContents.executeJavaScript(`document.querySelector('#dktsKeithley4200Page [data-dkts-nav-toggle]').click()`,true);
+      await new Promise(resolve=>setTimeout(resolve,250));
+      expanded=await measureNav();
+     }
+     if(!expanded.ready||expanded.collapsed!=='false'||expanded.navWidth<120||expanded.navWidth>240||
+        expanded.workLeft<expanded.navWidth||!expanded.toggleVisible)
+      throw Error('Narrow Core navigation must stay a visible column beside the workbench: '+JSON.stringify(expanded));
+     await win.webContents.executeJavaScript(`document.querySelector('#dktsKeithley4200Page [data-dkts-nav-toggle]').click()`,true);
+     await new Promise(resolve=>setTimeout(resolve,250));
+     const rail=await measureNav();
+     if(!rail.ready||rail.collapsed!=='true'||rail.navWidth>60||rail.workWidth<rail.shellWidth-70)
+      throw Error('Collapsed Core navigation must shrink to an icon rail and free graph width: '+JSON.stringify(rail));
+     await win.webContents.executeJavaScript(`document.querySelector('#dktsKeithley4200Page [data-dkts-nav-toggle]').click()`,true);
    }finally{
     win.setSize(...oldSize);
     win.setMinimumSize(...oldMin);
@@ -224,7 +236,10 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
     const opened=await win.webContents.executeJavaScript(`(()=>{
      const wrapper=document.querySelector('#dktsKeithley4200Page [data-dkts-port-mobile]');
      const button=wrapper?.querySelector('button')||wrapper;
-     if(!button)return false;button.click();return true;
+     if(!button)return false;
+     // The action toggles; a retried probe must not close an already open popover.
+     const open=[...document.querySelectorAll('[role="dialog"]')].some(node=>node.querySelector('select[aria-label*="(S)"]'));
+     if(!open)button.click();return true;
     })()`,true);
     if(!opened)throw Error('Phone port mapping action missing');
     await new Promise(resolve=>setTimeout(resolve,180));
