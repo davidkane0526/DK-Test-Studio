@@ -158,6 +158,64 @@ function makeInstrumentContext(modules,options={}){
  return {ctx,commands,published,status,timerState,get closed(){return closed;}};
 }
 
+test('port scan accepts wrapped and direct SystemUtil results, with positional fallback and a fail-closed refresh',async()=>{
+ const {modules}=loadModules(),protocol=modules.get('dkts-kxci');
+ const controllerModule=modules.get('dkts-identity-core');
+ const sent=[];
+ let badRefresh=false;
+ const card='slotno:1,name:SMU1,model:KI4201,serialno:SMU0001,caldate:Jan 01, 2025,caldue:Jan 01, 2026,';
+ const pmu='slotno:3,name:PMU1,model:KIPMU4225,serialno:PMU0001,';
+ const accessory='slotno:1,name:PA1,model:KI4200,serialno:PA0001';
+ const rpm='slotno:3,name:RPM1-1,model:KIRPM4225,serialno:RPM0001';
+ const responses=new Map([
+  [protocol.IDN_REQUEST,'KI4200A,1498377,V1.14'],
+  [protocol.OPTIONS_REQUEST,'SMUPA1,"",PMU1RPM1'],
+  [protocol.UL_REQUEST,'ACK'],
+  [protocol.INSTRUMENT_INFO_REQUEST,'0'],
+  [protocol.GN_RESULT_REQUEST,'ACK'],
+  [protocol.GP_RESULT_REQUEST,'result: "'+card+'\r\n'+pmu+'"'],
+  [protocol.REMOTE_MODULE_INFO_REQUEST,accessory+',\r\n'+rpm],
+  [protocol.SYSTEM_INFO_REQUEST,'serialno:1498377,swver:4200A-852-1.0,platformver:4200A-300-1,clariusver:V1.14'],
+  [protocol.DE_REQUEST,'ACK']
+ ]);
+ const controller=controllerModule.createIdentityController({
+  open:async()=>({sessionId:'modules'}),close:async()=>true,
+  async exchange({base64,responseTerminator}){
+   const command=Buffer.from(base64,'base64').toString('ascii');
+   assert.equal(responseTerminator,'nul');
+   sent.push(command);
+   assert.ok(responses.has(command),command);
+   const reply=badRefresh&&command===protocol.GP_RESULT_REQUEST?'slotno:1,name:SMU1,model:':responses.get(command);
+   return {base64:Buffer.from(reply+'\0','ascii').toString('base64')};
+  }
+ },protocol);
+ try{
+  await controller.connect({host:'fixture',expectedSerial:'1498377'});
+  const first=controller.inspectModules({refresh:true}),second=controller.inspectModules({refresh:true});
+  for(const result of await Promise.all([first,second])){
+   assert.equal(result.inventoryPending,false);
+   assert.equal(result.inventoryError,'');
+   assert.equal(result.inventory.physicalModelsVerified,true);
+   assert.equal(result.inventory.slots[1].family,'empty');
+   assert.equal(result.inventory.instrumentInfoRecords[0].calibrationDueDate,'Jan 01, 2026');
+   assert.equal(result.inventory.ports.find(port=>port.id==='PMU1-1').hasRpm,true);
+   assert.equal(result.inventory.ports.find(port=>port.id==='PMU1-2').hasRpm,false);
+   assert.ok(modules.get('dkts-capabilities').verifiedCurrentRanges(result,'SMU1',[1]).includes(1e-12));
+  }
+  assert.equal(sent.filter(command=>command===protocol.OPTIONS_REQUEST).length,1);
+  assert.equal(sent.filter(command=>command===protocol.GP_RESULT_REQUEST).length,1);
+  assert.equal(sent.at(-1),protocol.DE_REQUEST);
+  badRefresh=true;
+  const failed=await controller.inspectModules({refresh:true});
+  assert.equal(failed.phase,'connected');
+  assert.equal(failed.inventory.physicalModelsVerified,false);
+  assert.match(failed.inventoryError,/GN result、GP 1/);
+  assert.equal(failed.inventoryTrace.find(entry=>entry.command==='GP 1').response,'slotno:1,name:SMU1,model:');
+  assert.equal(modules.get('dkts-capabilities').verifiedCurrentRanges(failed,'SMU1',[1]),null);
+  assert.equal(sent.at(-1),protocol.DE_REQUEST);
+ }finally{await controller.disconnect();}
+});
+
 test('native Page maps to the same guarded Xsweep/Psweep KXCI domain contract',()=>{
  const {modules}=loadModules(),model=modules.get('model');
  let state=model.editPage(model.initial(),{kind:'iv'});
@@ -647,6 +705,7 @@ test('Rev F scoped System Mode can run independently of the old User Mode gate',
  try{
   const state=model.validate(model.initial()),page=state.pages.find(p=>p.kind==='dc');
   page.dc.preset='optimized';
+  page.dc.terminals.D.minimumRangeA='1e-6';
   page.dc.terminals.D.segments[0].stop='0.1';
   page.dc.terminals.D.segments[0].step='0.1';
   await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
@@ -657,6 +716,7 @@ test('Rev F scoped System Mode can run independently of the old User Mode gate',
   assert.equal(result.published.canonical,true);
   assert.equal(fake.commands.filter(c=>c.command==='ME1\0').length,1);
   assert.ok(fake.commands.some(c=>c.command==='IT3\0'));
+  assert.ok(fake.commands.some(c=>c.command==='RG 1,0.000001\0'));
   assert.ok(!fake.commands.some(c=>/^(DV|TI)/.test(c.command)));
  }finally{await runtime.dispose();}
 });

@@ -81,7 +81,7 @@
  #dktsKeithley4200Page .dkts-terminal-strip{flex-wrap:wrap;min-height:54px}
  #dktsKeithley4200Page .dkts-terminal-control-group{flex-wrap:wrap}
 }
-@media(max-width:900px){
+@media (max-width:1120px), (max-width:1366px) and (pointer:coarse){
  #dktsKeithley4200Page [data-dkts-nav]{
   position:absolute;left:0;top:0;bottom:0;width:var(--dkts-nav-width);z-index:21;
   visibility:hidden;transform:translateX(-105%);transition:transform 150ms ease;padding:12px 10px;max-width:84vw
@@ -255,7 +255,7 @@
  #dktsKeithley4200Page [data-dkts-port-mobile]{display:none!important}
  #dktsKeithley4200Page .dkts-terminal-strip{min-height:0}
 }
-@media(max-width:900px){
+@media (max-width:1120px), (max-width:1366px) and (pointer:coarse){
  #dktsKeithley4200Page .dkts-main-grid{
   grid-template-columns:minmax(0,1fr);
   --dkts-nav-width:min(max(240px,var(--dkds-unit-project-width,270px)),84vw)
@@ -296,8 +296,6 @@
 
 /* Keep workspace controls in the Core header. Only their group owns spacing. */
 #dktsKeithley4200Page .dkts-page-heading{padding:5px 12px}
-#dktsKeithley4200Page .dkts-page-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-#dktsKeithley4200Page .dkts-page-actions>span{flex:none}
 #dktsKeithley4200Page .dkts-sweep-remove{display:grid;place-items:center;align-self:center}
 #dktsKeithley4200Page .dkts-navigation-scroll>.dkts-project-tree,
 #dktsKeithley4200Page .dkts-device-branch,
@@ -337,7 +335,6 @@
 
 
 #dktsKeithley4200Page .dkts-page-heading{padding:5px 12px}
-#dktsKeithley4200Page .dkts-page-actions{align-items:center;justify-content:flex-end}
 #dktsKeithley4200Page .dkts-page-heading .dkts-terminal-strip{
  flex:0 1 auto;align-items:center;min-height:0;padding:0;gap:7px
 }
@@ -666,6 +663,9 @@
  display:grid;align-content:start;gap:5px
 }
 #dktsKeithley4200Page .dkts-dc-limit-row{grid-template-columns:40px minmax(0,1fr) minmax(0,1fr);align-items:center}
+#dktsKeithley4200Page .dkts-dc-limit-with-range .dkts-dc-limit-row{
+ grid-template-columns:30px repeat(2,minmax(0,.8fr)) minmax(0,1.25fr)
+}
 #dktsKeithley4200Page .dkts-dc-limit-single .dkts-dc-limit-row{grid-template-columns:40px minmax(0,1fr)}
 #dktsKeithley4200Page .dkts-dc-strategy-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
 #dktsKeithley4200Page :is(.dkts-dc-reference,.dkts-dc-editor) .dkts-native-field{min-width:0}
@@ -680,7 +680,7 @@
  #dktsKeithley4200Page .dkts-dc-terminal{grid-template-columns:minmax(112px,1fr) minmax(168px,1.6fr)}
  #dktsKeithley4200Page .dkts-dc-segments{grid-area:4/1/5/-1;padding-inline-end:var(--dkts-dc-column-padding)}
 }
-@container (max-width:570px){
+@container (max-width:720px){
  #dktsKeithley4200Page .dkts-dc-bottom{grid-template-columns:minmax(0,1fr)}
 }
 @container (max-width:400px){
@@ -693,7 +693,9 @@
  #dktsKeithley4200Page :is(.dkts-dc-terminal-id,.dkts-dc-terminal-modes){padding-inline:10px}
  #dktsKeithley4200Page :is(.dkts-dc-terminal-label,.dkts-dc-terminal-caption){gap:5px}
  #dktsKeithley4200Page .dkts-dc-terminal-modes{column-gap:8px}
- #dktsKeithley4200Page .dkts-dc-segment-fields{grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(min(100%,92px),1fr))}
+ #dktsKeithley4200Page .dkts-dc-terminal{--dkts-dc-actions-width:58px;--dkts-dc-segment-gap:5px}
+ #dktsKeithley4200Page .dkts-dc-segment-fields{grid-template-columns:none;column-gap:6px}
+ #dktsKeithley4200Page .dkts-dc-segment-actions{gap:3px}
 }
 #dktsKeithley4200Page .dkts-time-panel>[data-dkds-unit-panel-body=true]{display:grid;gap:12px;padding:12px 14px;min-width:0}
 #dktsKeithley4200Page .dkts-time-panel .dkts-dc-strategy-fields{max-width:660px}
@@ -882,4 +884,21 @@
 .dkts-run-status .plugin-status-label{
  overflow:hidden;
  text-overflow:ellipsis;
+}
+
+.dkts-template-icon{
+ flex:0 0 1.1em;margin-inline-end:.4em;text-align:center;color:var(--accent-primary);font-family:system-ui,sans-serif
+}
+.dkts-port-scan-popover{
+ z-index:var(--dkds-layer-global-float,2400);inline-size:min(510px,calc(100vw - 16px));
+ max-block-size:min(580px,calc(100dvh - 64px));overflow:auto
+}
+.dkts-port-scan-popover>[data-dkds-unit-popover-body]{
+ display:grid;gap:8px;padding:10px 12px
+}
+.dkts-port-scan-popover p{margin:0}
+.dkts-port-scan-popover details pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+.dkts-port-scan-row{
+ display:grid;grid-template-columns:minmax(82px,auto) minmax(0,1fr);align-items:baseline;
+ gap:10px;padding-block:6px;border-block-end:1px solid var(--divider-subtle)
 }

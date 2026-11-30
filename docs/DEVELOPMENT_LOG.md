@@ -1157,3 +1157,11 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 
 - 基线 `f6298db`。以同一应用逻辑制作 V0.3.54 原生验收包，使用签收标记触发唯一 main 的统一构建。Windows 便携包优先交付。正式 aNNN 由同一提交的主线工作流分配。
 - 固定 DKDS 框架与 0.8.53 原生插件进入构建，保留 KXCI 实机通信、底栏停止、阻态保持与 AI/MCP。实验室实机验收由现场完成。
+
+## 2026-11-30 · R-20261130-005 · 移动端参数与 4200A 端口扫描
+
+- 基线为 GitHub `main` 的 `2a111a032db00a5eaebaf23b28e34ca10d040ada`。DKTS 原生工作区在平板和手机将工程导航放入抽屉，项目工具栏保留打开入口。DC／脉冲编辑沿用端子顺序和单端子区域，窄屏保留 Start、Stop、Step 同行。工程树、新增菜单和测试模板采用可区分的类型图标。
+- 对照 Tektronix KCon 的模块清单和 KXCI 第 4 节。端口按钮打开实时进度，扫描结果显示端口映射、槽位、实装模块、PA／RPM、版本、校准和 KXCI 回包。SystemUtil 兼容直接数据与状态回包，按名称读取失败时以参数位置读取，恢复系统模式后再解锁执行。模块核验失败时保留诊断与已读记录，继续限制实装范围和测量执行。
+- 核验后，DC、时间扫描和 PMU 从实装端口刷新适用档位。DC Optimized 和原生时间扫描通过已支持的 RG 设置最低自动电流档，逐点 DC、PMU 路径保留各自的量程语义。既有测试及工程迁移仍可加载。
+- 涉及 `integrations/dkds-native/{plugin,ui-shell,model,kxci-protocol,identity-core,measurement-runtime}`、插件打包清单和回归测试。全量测试 305 通过、2 跳过，原生插件与宿主契约通过。实际 Core 浏览器验证 1440／1024／390 px，模拟仪器验证扫描进度、按钮保留、PA／RPM 列表和不同 SMU 的电流档位。
+- 本轮交付原生插件 0.8.54、Git 同提交源码 ZIP 和 Core 网页预览。截图未提供仪器原始回包。实体 4200A、Windows 插件覆盖和 Android 原生运行待现场核验。

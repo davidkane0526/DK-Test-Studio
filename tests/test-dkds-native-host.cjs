@@ -18,7 +18,7 @@ for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.
 assert.equal(definitions.length,1);
 const record={actions:[],fields:[],panels:[],plots:[],plotViews:[],headers:[],layoutSpecs:[],dividers:[],summaries:[],metrics:[],
  listItems:[],popovers:[],plotGroups:[],tables:[],closedPads:0,top:null,activity:null,composed:null,disposals:0,captures:0,status:[],pageHeaders:0,fullReads:0,exports:[]};
-const el=()=>({children:[],textContent:'',dataset:{},attributes:{},hidden:false,classList:{add(){},remove(){},toggle(){}},setAttribute(k,v){this.attributes[k]=String(v);},getAttribute(k){return this.attributes[k]??null;},appendChild(node){this.children.push(node);return node;},querySelector(){return null;},querySelectorAll(){return[];},replaceChildren(...nodes){this.children=nodes;}});
+const el=()=>({children:[],textContent:'',dataset:{},attributes:{},hidden:false,classList:{add(){},remove(){},toggle(){}},setAttribute(k,v){this.attributes[k]=String(v);},getAttribute(k){return this.attributes[k]??null;},appendChild(node){this.children.push(node);return node;},prepend(node){this.children.unshift(node);},querySelector(){return null;},querySelectorAll(){return[];},replaceChildren(...nodes){this.children=nodes;}});
 const units={
  pageHeader:{create:()=>{record.pageHeaders++;return {actions:el()}}},page:{create:()=>({element:el()})},
  header:{create:(host,spec)=>{record.headers.push(spec);return{element:el(),title:el(),actions:el()}}},
@@ -116,7 +116,7 @@ const units={
  }},
  check:{create:(host,spec)=>{const element=el(),input={checked:spec.checked};record.checks??=[];record.checks.push({spec,input});host?.children?.push(element);return{element,input}}},
  field:{create:(host,spec)=>{const control={value:spec.value,disabled:spec.disabled,attributes:{},setAttribute(k,v){this.attributes[k]=String(v);}};
-   record.fields.push({spec,control});host?.children?.push(control);return{control,element:el()}}},
+   record.fields.push({spec,control});host?.children?.push(control);return{control,element:el(),setOptions(options,{value}={}){control.options=options;control.value=value;}}}},
  scientificPlot:{create:(host,spec)=>{record.plots.push(spec);return{
    requestRender:()=>{record.refreshCount=(record.refreshCount||0)+1;},
    dispose:()=>record.disposals++}}},

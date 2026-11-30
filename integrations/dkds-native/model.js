@@ -843,6 +843,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  }
  function validateDcShape(dc){
   const text=(value,max=256)=>typeof value==='string'&&value.length<=max;
+  const validRange=value=>value==='auto'||/^[0-9]+(?:\.[0-9]+)?(?:e[+-]?\d+)?$/i.test(value);
   if(!dc||!DC_PRESETS.includes(dc.preset)||!validDcBody(dc.bodyResource)||!text(dc.group,64)||!['NMOS','PMOS','Other'].includes(dc.polarity)||
      !['GND','D','G','S','B'].includes(dc.reference)||!text(dc.referenceV)||!text(dc.outputs,128)||
      !Array.isArray(dc.specIds)||dc.specIds.length>100||new Set(dc.specIds).size!==dc.specIds.length||
@@ -858,7 +859,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
       !Array.isArray(row.segments)||!row.segments.length||row.segments.length>16||
       !row.segments.every(seg=>seg&&Object.hasOwn(DC_METHODS,seg.method)&&
        ['value','start','stop','step','points','list','formula'].every(field=>text(seg[field],field==='list'?2048:256))&&
-       text(seg.range,32)&&(seg.range==='auto'||/^[0-9]+(?:\.[0-9]+)?(?:e[+-]?\d+)?$/i.test(seg.range))))
+       text(seg.range,32)&&validRange(seg.range))||
+      (row.minimumRangeA!==undefined&&(!text(row.minimumRangeA,32)||!validRange(row.minimumRangeA))))
     throw Error('Invalid DC terminal: '+key);
   }
  }

@@ -78,7 +78,10 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    check(row.ref==='GND'||ports[row.ref]?.resource==='GNDU','仅支持接地参考：'+k);
    check(new Set(row.segments.map(s=>s.range)).size===1,'扫描段间量程切换尚未接入');
    const range=row.segments[0].range;
-   portSettings[r]={rangeMode:range==='auto'?'auto':'fixed',rangeA:range==='auto'?'1e-6':range,complianceMode:'custom',...(current?{complianceV:n(row.limitV,k+' 限压')}:{complianceA:n(row.limitI,k+' 限流')})};
+   const floor=!current&&dc.preset==='optimized'&&row.minimumRangeA!=='auto'?row.minimumRangeA:null;
+   portSettings[r]={rangeMode:range!=='auto'?'fixed':floor?'limited-auto':'auto',
+    rangeA:range!=='auto'?range:floor||'1e-6',complianceMode:'custom',
+    ...(current?{complianceV:n(row.limitV,k+' 限压')}:{complianceA:n(row.limitI,k+' 限流')})};
    if(row.role==='CONDITION'){const s=row.segments[0];if(s.method==='generator'){check(dc.preset==='optimized','Generator 使用 Optimized 原生扫描');generatorFormulas[r]=s.formula;}else{check(s.method==='constant','未知 Condition 模式');(current?fixedCurrents:fixedVoltages)[r]=v(s.value);}continue;}
    const segs=[];
    const make=(a,b,c)=>current?{startA:a,stopA:b,stepA:c,rangeA:range,delayMs:delay}:segment(a,b,c,range,delay);
@@ -300,7 +303,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
     ctx.capabilities.invoke('network.tcp','close',payload),
    release:async payload=>{sharedSessions.delete(payload.sessionId);return shared('release',payload);}
   });
-  const controller=identity.createIdentityController(tcp,protocol);
+  const controller=identity.createIdentityController(tcp,protocol,{delay:createHostWait(ctx.ui?.dom)});
   const execution=plan.createExecutionCoordinator();
   let topologyProfile=null;
   function setTopologyProfile(profile){if(runner.status(0).running)throw Error('测量期间不能更改接线');topologyProfile=profile||null;}

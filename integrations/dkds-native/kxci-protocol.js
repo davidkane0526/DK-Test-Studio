@@ -4,7 +4,7 @@
   const INSTRUMENT_INFO_REQUEST='EX SystemUtil instrumentinfo(,4096,)\0';
   const REMOTE_MODULE_INFO_REQUEST='EX SystemUtil remotemoduleinfo(,4096,)\0';
   const SYSTEM_INFO_REQUEST='EX SystemUtil systeminfo(,2048,)\0';
-  const GN_RESULT_REQUEST='GN result\0',DE_REQUEST='DE\0';
+  const GN_RESULT_REQUEST='GN result\0',GP_RESULT_REQUEST='GP 1\0',DE_REQUEST='DE\0';
   function getCapabilities(){
     if(typeof window!=='undefined'&&window.DKTSHardwareCapabilities)return window.DKTSHardwareCapabilities;
     if(typeof module!=='undefined'&&typeof require==='function')return require('./hardware-capabilities.js');
@@ -32,7 +32,7 @@
   function parseSlot(token,index){
     const raw=String(token||'').trim().toUpperCase();
     const empty={slot:index+1,raw:'',logicalType:'EMPTY',type:'empty',physicalType:null,family:'empty',channel:null,physicalIdentityVerified:false,ratingsVerified:false,powerClass:'unknown',preamplifier:null,rpmCount:0,rpmChannels:[]};
-    if(!raw)return Object.freeze(empty);
+    if(!raw||raw==='""')return Object.freeze(empty);
     let type=null,logicalType=null,family=null,channel=null,rpmCount=0,rpmChannels=[],preamplifier=false;
     let m;
     if((m=/^(HPSMUPA|SMUPA|HPSMU|SMU)([1-9])$/.exec(raw))){
@@ -74,14 +74,20 @@
       hardwareLimitsVerified,physicalModelsVerified:false,instrumentInfoStatus:'not-read',remoteModuleInfoStatus:'not-read'
     });
   }
+  function kultResultText(value){
+    let text=String(value??'').replace(/^\uFEFF/,'').trim();
+    text=text.replace(/^(?:parameter\s+)?result\s*[:=]\s*/i,'');
+    if(text.startsWith('"')&&text.endsWith('"'))text=text.slice(1,-1).trim();
+    return text;
+  }
   function parseKultRecords(value,label,allowEmpty=false){
-    const raw=String(value??'').replace(/\0/g,'').trim();
+    const raw=kultResultText(value);
     if(!raw){if(allowEmpty)return Object.freeze([]);throw Error(label+' 响应为空');}
-    const chunks=raw.split(/(?=slotno:\s*\d+\s*,)/i).map(x=>x.trim()).filter(Boolean);
-    if(!chunks.length)throw Error(label+' 响应中没有 slotno 记录');
+    if(!/^slotno\s*:/i.test(raw))throw Error(label+' 未返回模块记录（预期以 slotno 开头）');
+    const chunks=raw.split(/(?:,|\r?\n)\s*(?=slotno\s*:)/i);
     return Object.freeze(chunks.map((record,index)=>{
-      const slot=record.match(/(?:^|,)\s*slotno:\s*(\d+)/i),name=record.match(/(?:^|,)\s*name:\s*([^,]+)/i),model=record.match(/(?:^|,)\s*model:\s*([^,]+)/i),serial=record.match(/(?:^|,)\s*serialno:\s*([^,]+)/i),hw=record.match(/(?:^|,)\s*hwver:\s*([^,]+)/i),fw=record.match(/(?:^|,)\s*fwver:\s*([^,]+)/i),date=record.match(/(?:^|,)\s*caldate:\s*(.*?),\s*caldue:\s*(.*)$/i);
-      if(!slot||!name||!model)throw Error(label+' 第 '+(index+1)+' 条记录缺少 slotno/name/model');
+      const slot=record.match(/(?:^|,)\s*slotno\s*:\s*(\d+)\s*(?=,|$)/i),name=record.match(/(?:^|,)\s*name\s*:\s*([^,]+)/i),model=record.match(/(?:^|,)\s*model\s*:\s*([^,]+)/i),serial=record.match(/(?:^|,)\s*serialno\s*:\s*([^,]+)/i),hw=record.match(/(?:^|,)\s*hwver\s*:\s*([^,]+)/i),fw=record.match(/(?:^|,)\s*fwver\s*:\s*([^,]+)/i),date=record.match(/(?:^|,)\s*caldate\s*:\s*(.*?),\s*caldue\s*:\s*(.*)$/i);
+      if(!slot||!name?.[1].trim()||!model?.[1].trim())throw Error(label+' 第 '+(index+1)+' 条记录缺少 slotno/name/model');
       return Object.freeze({slotNo:Number(slot[1]),name:name[1].trim(),model:model[1].trim(),serialNo:serial?.[1].trim()||'',hardwareVersion:hw?.[1].trim()||'',firmwareVersion:fw?.[1].trim()||'',calibrationDate:date?.[1].trim()||'',calibrationDueDate:date?.[2].replace(/,\s*$/,'').trim()||'',raw:record.replace(/,\s*$/,'')});
     }));
   }
@@ -183,7 +189,7 @@
       const channel=slot.family==='PMU'&&slot.channel==null?Number(record?.name?.match(/^PMU([1-9])$/i)?.[1]||0)||null:slot.channel;
       const enriched=Object.freeze({
         ...slot,channel,cardIndex:['PMU','PGU'].includes(slot.family)?channel:slot.cardIndex,type,physicalType,basePhysicalType,physicalModel:record?.model||null,
-        physicalName:record?.name||null,physicalSerialNo:record?.serialNo||null,
+        physicalSlotNo:record?.slotNo??null,physicalName:record?.name||null,physicalSerialNo:record?.serialNo||null,
         hardwareVersion:record?.hardwareVersion||'',firmwareVersion:record?.firmwareVersion||'',
         calibrationDate:record?.calibrationDate||'',calibrationDueDate:record?.calibrationDueDate||'',
         physicalIdentityVerified:Boolean(record&&!mismatch),modelIdentityVerified:Boolean(record&&!mismatch),
@@ -277,13 +283,13 @@ function resolvePulseResource(inventory,serial,profile,resource,legacyChannel){
  return confirmed.links.find(l=>l.smu===resource)?.pmu||resource;
 }
 function parseSystemInfo(value,serial){
- const raw=String(value||'').trim().replace(/,\s*$/,'');
+ const raw=kultResultText(value).replace(/,\s*$/,'');
  const fields=Object.fromEntries(raw.split(',').map(s=>s.trim().split(/:(.*)/s).slice(0,2).map(x=>x.trim())));
  if(!fields.serialno||!fields.swver||!fields.platformver||!fields.clariusver)throw Error('系统版本信息缺失');
  if(serial&&fields.serialno!==serial)throw Error('系统信息序列号不匹配');
  return Object.freeze({serial:fields.serialno,softwareVersion:fields.swver,platformVersion:fields.platformver,clariusVersion:fields.clariusver,raw});
 }
-  const api=Object.freeze({SYSTEM_INFO_REQUEST,portCatalog,topologySignature,confirmTopology,planSmURoutes,resolvePulseResource,parseSystemInfo,IDN_REQUEST,OPTIONS_REQUEST,UL_REQUEST,INSTRUMENT_INFO_REQUEST,REMOTE_MODULE_INFO_REQUEST,GN_RESULT_REQUEST,DE_REQUEST,parseIdentity,parseOptions,parseInstrumentInfo,parseRemoteModuleInfo,parseHardwareInventory});
+  const api=Object.freeze({SYSTEM_INFO_REQUEST,portCatalog,topologySignature,confirmTopology,planSmURoutes,resolvePulseResource,parseSystemInfo,IDN_REQUEST,OPTIONS_REQUEST,UL_REQUEST,INSTRUMENT_INFO_REQUEST,REMOTE_MODULE_INFO_REQUEST,GN_RESULT_REQUEST,GP_RESULT_REQUEST,DE_REQUEST,parseIdentity,parseOptions,parseInstrumentInfo,parseRemoteModuleInfo,parseHardwareInventory});
   if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-kxci',api);
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })();

@@ -27,12 +27,12 @@
     if(!frame.endsWith('\0')||frame.slice(0,-1).includes('\0'))throw Error('KXCI 响应不是单个完整 NUL 帧');
     return frame.slice(0,-1).trim();
   }
-  function createIdentityController(tcp,protocol){
+  function createIdentityController(tcp,protocol,{delay}={}){
     if(!tcp||typeof tcp.open!=='function'||typeof tcp.exchange!=='function'||typeof tcp.close!=='function')throw Error('必须提供宿主 TCP open/exchange/close 适配器');
     if(!protocol||typeof protocol.parseIdentity!=='function'||protocol.IDN_REQUEST!=='*IDN?\0')throw Error('缺少已验证的 KXCI 身份协议');
-    let connection=null,phase='disconnected',identity=null,diagnostic='',settings=null,pending=null,inventory=null,inventoryError='',inventoryPending=null,verificationPending=null;
-    function status(){return {phase,sessionId:connection?.sessionId||'',identity,inventory,inventoryError,inventoryPending:Boolean(inventoryPending),verificationPending:Boolean(verificationPending),route:connection?{localAddress:connection.localAddress,remoteAddress:connection.remoteAddress,remotePort:connection.remotePort,interfaceName:connection.interfaceName,routeStrategy:connection.routeStrategy}:null,summary:phase==='connected'?'4200A 已识别':phase==='connecting'?'正在连接':phase==='error'?summarizeError(diagnostic):'未连接',diagnostic};}
-    async function closeCurrent(){const id=connection?.sessionId;connection=null;identity=null;inventory=null;inventoryError='';if(id)await tcp.close({sessionId:id}).catch(()=>{});}
+    let connection=null,phase='disconnected',identity=null,diagnostic='',settings=null,pending=null,inventory=null,inventoryError='',inventoryTrace=[],inventoryPending=null,verificationPending=null;
+    function status(){return {phase,sessionId:connection?.sessionId||'',identity,inventory,inventoryError,inventoryTrace,inventoryPending:Boolean(inventoryPending),verificationPending:Boolean(verificationPending),route:connection?{localAddress:connection.localAddress,remoteAddress:connection.remoteAddress,remotePort:connection.remotePort,interfaceName:connection.interfaceName,routeStrategy:connection.routeStrategy}:null,summary:phase==='connected'?'4200A 已识别':phase==='connecting'?'正在连接':phase==='error'?summarizeError(diagnostic):'未连接',diagnostic};}
+    async function closeCurrent(){const id=connection?.sessionId;connection=null;identity=null;inventory=null;inventoryError='';inventoryTrace=[];if(id)await tcp.close({sessionId:id}).catch(()=>{});}
     async function connect(payload={},reuseSessionId=''){
       if(pending)return pending;
       const task=(async()=>{
@@ -63,52 +63,90 @@
       if(pending)await pending;
       if(verificationPending)await verificationPending;
       if(!connection||!identity||phase!=='connected')throw Error('必须先验证 4200A 仪器身份');
-      if(inventoryPending)return inventoryPending;
+      if(inventoryPending){await inventoryPending;return status();}
       if(!refresh&&inventory&&!inventoryError)return status();
-      const required=['OPTIONS_REQUEST','UL_REQUEST','INSTRUMENT_INFO_REQUEST','REMOTE_MODULE_INFO_REQUEST','GN_RESULT_REQUEST','DE_REQUEST'];
+      const required=['OPTIONS_REQUEST','UL_REQUEST','INSTRUMENT_INFO_REQUEST','REMOTE_MODULE_INFO_REQUEST','GN_RESULT_REQUEST','GP_RESULT_REQUEST','SYSTEM_INFO_REQUEST','DE_REQUEST'];
       if(required.some(name=>!protocol[name])||typeof protocol.parseOptions!=='function'||typeof protocol.parseHardwareInventory!=='function')throw Error('当前 KXCI 协议不支持物理模块信息查询');
       const targetId=connection.sessionId;
+      const trace=[];
       const request=(async()=>{
         const send=async(command,maxBytes=8192,expectData=true)=>{
-          // KXCI Ethernet always replies. Commands which have no textual result
-          // return ACK\0; draining it here prevents stale ACK bytes from being
-          // mistaken for the next GN result or TI measurement.
-          const response=await tcp.exchange({sessionId:targetId,base64:btoa(command),responseTerminator:'nul',
-            readTimeoutMs:settings?.timeoutMs||5000,idleTimeoutMs:expectData?120:30,maxBytes,noReply:false});
-          if(connection?.sessionId!==targetId)throw Error('连接已切换，模块查询已作废');
-          const raw=decodeKxciFrame(response?.base64);
-          if(!expectData&&raw.toUpperCase()!=='ACK')
-            throw Error('KXCI 写入命令未收到 ACK：'+command+' / '+(raw||'空响应'));
-          return raw;
-        };
-        let optionsRaw='',logicalInventory=null,enteredUserLibrary=false;
-        try{
-          optionsRaw=await send(protocol.OPTIONS_REQUEST,4096);logicalInventory=protocol.parseOptions(optionsRaw);
-          if(logicalInventory.logicalModules.length===0&&logicalInventory.unknownModules.length>0){
-            inventory=logicalInventory;
-            inventoryError='配置响应中没有可识别的模块类型，已停止后续模块查询';
-            return status();
+          try{
+            // Consume one complete response for every Ethernet command, including UL and DE.
+            const response=await tcp.exchange({sessionId:targetId,base64:btoa(command),responseTerminator:'nul',
+              readTimeoutMs:settings?.timeoutMs||5000,idleTimeoutMs:expectData?120:30,maxBytes,noReply:false});
+            if(connection?.sessionId!==targetId)throw Error('连接已切换，模块查询已作废');
+            const raw=decodeKxciFrame(response?.base64);
+            trace.push({command:command.slice(0,-1),response:raw});
+            if(!expectData&&raw.toUpperCase()!=='ACK')
+              throw Error('KXCI 模式切换未收到 ACK：'+command.slice(0,-1));
+            return raw;
+          }catch(error){
+            trace.push({command:command.slice(0,-1),error:String(error.message||error)});
+            throw error;
           }
-          enteredUserLibrary=true;await send(protocol.UL_REQUEST,1024,false);
-          await send(protocol.INSTRUMENT_INFO_REQUEST,1024);
-          const instrumentInfo=await send(protocol.GN_RESULT_REQUEST,8192);
-          await send(protocol.REMOTE_MODULE_INFO_REQUEST,1024);
-          const remoteModuleInfo=await send(protocol.GN_RESULT_REQUEST,8192);
-          const systemResult=await send(protocol.SYSTEM_INFO_REQUEST,1024);
-          const systemRaw=/^OK\b|^ACK$/i.test(systemResult)?await send(protocol.GN_RESULT_REQUEST,8192):systemResult;
-          await send(protocol.DE_REQUEST,1024,false);enteredUserLibrary=false;
-          const parsed=protocol.parseHardwareInventory(optionsRaw,instrumentInfo,remoteModuleInfo);
+        };
+        const readSystemUtil=async(command,parse)=>{
+          const reply=await send(command);
+          // EX can return a status or the output directly. GN and GP read the
+          // first output argument of the completed module by name or position.
+          if(!/^(?:ACK|OK|[+]?0+)$/i.test(reply))return {raw:reply,value:parse(reply)};
+          const named=await send(protocol.GN_RESULT_REQUEST);
+          try{return {raw:named,value:parse(named)};}catch(namedError){
+            if(/序列号不匹配/.test(namedError.message))throw namedError;
+            // The manual allows a short completion delay before reading output.
+            await delay?.(80);
+            const positional=await send(protocol.GP_RESULT_REQUEST);
+            try{return {raw:positional,value:parse(positional)};}catch(positionError){
+              if(/序列号不匹配/.test(positionError.message))throw positionError;
+              throw Error(namedError.message+'（GN result、GP 1 均未返回可解析的数据）');
+            }
+          }
+        };
+        let logicalInventory=null,enteredUserLibrary=false;
+        try{
+          const optionsRaw=await send(protocol.OPTIONS_REQUEST,4096);
+          logicalInventory=protocol.parseOptions(optionsRaw);
+          if(!logicalInventory.logicalModules.length)
+            throw Error('KXCI 配置未报告可识别的模块');
+          enteredUserLibrary=true;
+          await send(protocol.UL_REQUEST,1024,false);
+          const instrument=await readSystemUtil(protocol.INSTRUMENT_INFO_REQUEST,protocol.parseInstrumentInfo);
+          logicalInventory=Object.freeze({...logicalInventory,instrumentInfoRecords:instrument.value,
+            instrumentInfoStatus:'verified'});
+          const remote=await readSystemUtil(protocol.REMOTE_MODULE_INFO_REQUEST,protocol.parseRemoteModuleInfo);
+          logicalInventory=Object.freeze({...logicalInventory,remoteModuleInfoRecords:remote.value,
+            remoteModuleInfoStatus:'verified'});
           let systemInfo=null,systemInfoError='';
-          try{systemInfo=protocol.parseSystemInfo(systemRaw,identity.serial);}catch(e){systemInfoError=String(e.message||e);if(/序列号不匹配/.test(systemInfoError))throw e;}
-          inventory=Object.freeze({...parsed,systemInfo,systemInfoError,ports:Object.freeze(protocol.portCatalog(parsed))});inventoryError='';return status();
+          try{
+            systemInfo=(await readSystemUtil(protocol.SYSTEM_INFO_REQUEST,raw=>protocol.parseSystemInfo(raw,identity.serial))).value;
+          }catch(error){
+            systemInfoError=String(error.message||error);
+            if(/序列号不匹配/.test(systemInfoError))throw error;
+          }
+          await send(protocol.DE_REQUEST,1024,false);
+          enteredUserLibrary=false;
+          const parsed=protocol.parseHardwareInventory(optionsRaw,instrument.raw,remote.raw);
+          inventory=Object.freeze({...parsed,systemInfo,systemInfoError,ports:Object.freeze(protocol.portCatalog(parsed))});
+          inventoryError='';
         }catch(error){
           let reason=String(error?.message||error).slice(0,300);
-          if(enteredUserLibrary&&connection?.sessionId===targetId){try{await send(protocol.DE_REQUEST,1024,false);enteredUserLibrary=false;}catch(restoreError){reason+='；恢复 KXCI 系统模式失败：'+String(restoreError?.message||restoreError).slice(0,120);}}
-          inventory=logicalInventory;inventoryError='物理模块型号/PA/RPM 信息读取失败：'+reason;
-          if(/timeout|closed|econnreset|unavailable|not connected/i.test(reason)){await closeCurrent();phase='error';diagnostic='模块查询失败，原连接可能已关闭：'+reason;}
-          return status();
+          if(enteredUserLibrary&&connection?.sessionId===targetId){
+            try{await send(protocol.DE_REQUEST,1024,false);enteredUserLibrary=false;}
+            catch(restoreError){reason+='；恢复 KXCI 系统模式失败：'+String(restoreError?.message||restoreError).slice(0,120);}
+          }
+          if(enteredUserLibrary||/timeout|closed|econnreset|unavailable|not connected|序列号不匹配/i.test(reason)){
+            await closeCurrent();phase='error';diagnostic='端口扫描中断：'+reason;
+          }
+          inventory=logicalInventory;
+          inventoryError='实装模块未完成核验：'+reason;
+        }finally{
+          inventoryTrace=Object.freeze(trace.map(Object.freeze));
         }
-      })();inventoryPending=request;try{return await request;}finally{if(inventoryPending===request)inventoryPending=null;}
+      })();
+      inventoryPending=request;
+      try{await request;}finally{if(inventoryPending===request)inventoryPending=null;}
+      return status();
     }
     async function verifyLiveConnection(){
       if(verificationPending)return verificationPending;
