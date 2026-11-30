@@ -1213,3 +1213,8 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 用户要求软件自行检查新的 `.dkplugin`。Release 资产下载（302 至 release-assets）无 CORS 头，插件内无法 fetch；GitHub Pages 返回 `Access-Control-Allow-Origin: *`。`core-pages.yml` 每次部署时构建原生插件，经 `tools/publish-plugin-channel.cjs` 发布到 `/plugin/`（含 `latest.json`：版本、文件、字节数、SHA-256、来源提交）。
 - 插件启动 8 s 后与每 30 min（仪器空闲时）检查通道；有更高版本时提示，「稍后」按版本记忆，「安装更新」下载并核对大小、SHA-256、ID 与版本后经 `DKDSPlugins.external.installPackage` 安装为覆盖层，重启生效；测量中拒绝安装。工具栏新增版本按钮（手动检查 / 更新）。Android 覆盖层补丁扩展到生成包安装路径。
 - 基于 `a1c83fb`，应用 V0.3.59、原生插件 0.8.58、Android versionCode 51，包含 R-20261130-013 全部改动。新增更新通道与生成包覆盖测试；全量 307 通过、8 失败（既有 CRLF）、2 跳过。实机复测待 KXCI 重启。
+
+## 2026-11-30 · R-20261130-015 · 撤回抽屉与版本按钮，插件 0.8.59 经更新通道发布
+- 用户不满意 V0.3.59 的移动端导航抽屉样式和工具栏插件版本按钮，两者恢复为 V0.3.58 外观（`5d02a17`）；后台插件更新检查保留，端口扫描面板调整保留。
+- KXCI 重启后测试台复跑 19 个 DC/时间场景：14 完成；逐点 2 项按策略拦截；电流源 3 项开路触发 Compliance（DC 电流源经 `model.editDc` 自动 Ref GND 后可执行）。PMU 时间未执行。
+- 仅将原生插件升至 0.8.59（应用仍为 V0.3.59，不打正式编译标记），经 Pages 更新通道发布，用于实机验证应用内插件更新与 Android 覆盖层。
