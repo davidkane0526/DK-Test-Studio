@@ -29,3 +29,13 @@ test('preserve real zero and trim only unmeasured timestamp suffix',()=>{
  assert.equal(real.CH1T.length,2);assert.equal(real.CH1T[0].value,0);assert.equal(real.I1[1].status,'C');
  assert.throws(()=>acquiredColumnPrefix(program,{...columns,CH1T:parseSystemValues('0.1,0,0.3')}),/时间戳中间/);
 });
+
+test(':ERROR:LAST:GET ACK means no error; real error text is trimmed',()=>{
+ const {kxciLastError}=require('../integrations/dkds-native/kxci-measurement.js');
+ // Verbatim replies recorded from 4200A 1498377.
+ assert.equal(kxciLastError('ACK'),'');
+ assert.equal(kxciLastError('ACK\0'),'');
+ assert.equal(kxciLastError('KXCI command error. (-992)\r\n'),'KXCI command error. (-992)');
+ assert.equal(kxciLastError('No error (0)'),'');
+ assert.equal(kxciLastError(''),'');
+});

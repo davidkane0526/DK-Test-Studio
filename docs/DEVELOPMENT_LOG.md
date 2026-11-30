@@ -1198,3 +1198,13 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 ## 2026-11-30 · R-20261130-012 · V0.3.58 正式编译
 - 基于 `fff144e`，用原生插件 0.8.57 发布 DC 时间戳列 `CH<n>T` 修复（含 V0.3.57 的 0x0E 读数兼容）。应用版本增至 V0.3.58，Android versionCode 50；正式构建号由该发布提交对应的 `ui-update.yml` 运行分配。
 - 出包与签名以同提交 Actions、发布资产的 `PROVENANCE.txt` 和 `SHA256SUMS.txt` 为准。实体 4200A 仍待现场复测。
+
+## 2026-11-30 · R-20261130-013 · 实机全模式跑通、插件覆盖层与界面优化
+- 基线 `eedcc8b`（V0.3.58）。V0.3.58 实机 DC 测试 11/11 完成（`DO 'CH1T'` 返回 11 个时间戳，0x0E 读数解析正确，关断命令完整）。
+- 新增 `tools/bench-kxci.cjs` + `tools/bench-scenarios.cjs`：经平板 busybox nc 中继与 `adb forward`，用插件同一套 `measurement-runtime` 在实机上批量执行（含预检、执行、关断）。开路下实测：DC Optimized 步进/点数/对数/列表/往返/栅极恒压/Psweep/Generator/负向扫描、DC 电流源（Ref GND，开路触发 Compliance 属预期）、时间固定偏置/栅压/偏置列表/电流源 0 A、保持特性全部完成；逐点模式因用户模式输出策略关闭而被拦截（设计如此）。
+- PMU 时间（偏置序列）实机发现：执行后 `:PMU:TEST:STATUS?` 为 0 且缓冲区已有数据，但 SP 的 Busy(16) 位持续置位，`:PMU:ABORT`（约 60 s 才 ACK）、`:PMU:INIT 0/1`、`DE`、`MD/ME4`、`SS/ZE`、`BC`、`RP` 均不能清除，导致之后所有测试被拒。仪器输出已关闭，需在 4200A 端重启 KXCI；PMU 收尾协议待与现场共同核对，期间不再执行 PMU。`disable()` 关断后改为最多 3 s 内复核 SP。
+- `:ERROR:LAST:GET` 实机核对：无错误回 `ACK`，有错误回 `KXCI command error. (-992)\r\n`。新增 `kxciLastError` 统一解读，所有错误详情改用它。
+- Android 内置插件覆盖层：`tools/dkts-mobile-plugin-override.cjs` 在打包阶段为 `src/web-bridge.js` 提供 `pluginOverrideList` 与 `installationKind:'override'`，同 ID 更高版本 `.dkplugin` 可安装为重启生效的本地更新层，旧覆盖被新基线取代时自动清理；锚点已对固定 DKDS `20f0568` 验证。
+- 自动检验与提示：DC 电流源端自动设为 Ref GND（载入与编辑时）；参考端提示改中文；逐点模式与 RPM 拦截提示给出可执行的处理方法。
+- 界面：PMU 负载改为预设下拉（默认 1 MΩ，可自定义），电流档等选项改用工程单位；DKTS 图窗坐标轴按 SI 前缀显示（200n、1µ，对数轴逐刻度）；端口扫描面板和时间参数说明气泡点空白处关闭，面板收窄；移动端导航抽屉加半透明遮罩、阴影圆角、自适应宽度和更高触控行。
+- 测试：新增 kxciLastError、移动端覆盖层三项测试；全量 304 通过、8 失败、2 跳过，8 项为既有 Windows CRLF 字节一致性失败。未验证：覆盖层与界面改动待新 APK 实机确认；PMU 时间未完成。

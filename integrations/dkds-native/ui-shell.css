@@ -92,6 +92,21 @@
  #dktsKeithley4200Page [data-dkts-nav-scrim]{position:absolute;inset:0;z-index:20}
  #dktsKeithley4200Page [data-dkts-shell][data-dkts-nav-open="true"] [data-dkts-nav-scrim]{display:block}
  #dktsKeithley4200Page [data-dkts-nav-toggle]{display:inline-flex!important}
+ /* Mobile drawer: a dimmed sheet that clearly floats above the workbench. */
+ #dktsKeithley4200Page [data-dkts-shell][data-dkts-nav-open="true"] [data-dkts-nav-scrim]{
+  background:rgba(15,23,42,.32);animation:dkts-scrim-in 150ms ease both;touch-action:none
+ }
+ #dktsKeithley4200Page [data-dkts-nav]{
+  width:min(340px,86vw);border-radius:0 14px 14px 0;
+  box-shadow:0 12px 40px rgba(15,23,42,.28);overflow:hidden;overscroll-behavior:contain
+ }
+ #dktsKeithley4200Page .dkts-main-grid[data-dkts-shell]>.dkts-navigation-handle,
+ #dktsKeithley4200Page .dkts-main-grid[data-dkts-shell][data-dkts-nav-open=true]>.dkts-navigation-handle{display:none}
+}
+@keyframes dkts-scrim-in{from{opacity:0}to{opacity:1}}
+@media(max-width:620px){
+ #dktsKeithley4200Page [data-dkts-nav]{width:88vw;padding:10px 8px}
+ #dktsKeithley4200Page [data-dkts-nav] .dkts-tree-row{min-height:44px}
 }
 @media(max-width:620px){
  #dktsKeithley4200Page .dkts-page-editor{padding:0 7px 9px}
@@ -890,8 +905,8 @@
  flex:0 0 1.1em;margin-inline-end:.4em;text-align:center;color:var(--accent-primary);font-family:system-ui,sans-serif
 }
 .dkts-port-scan-popover{
- z-index:var(--dkds-layer-global-float,2400);inline-size:min(510px,calc(100vw - 16px));
- max-block-size:min(580px,calc(100dvh - 64px));overflow:auto
+ z-index:var(--dkds-layer-global-float,2400);inline-size:min(430px,calc(100vw - 16px));
+ max-block-size:min(480px,calc(100dvh - 72px));overflow:auto
 }
 .dkts-port-scan-popover>[data-dkds-unit-popover-body]{
  display:grid;gap:8px;padding:10px 12px

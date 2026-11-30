@@ -320,8 +320,8 @@ test('native runtime blocks legacy User Mode when its scoped execution permissio
   assert.equal(runtime.status().protocolVerified,false);
   const prepared=runtime.prepare(configuredPage(modules.get('model')));
   assert.equal(prepared.canExecute,false);
-  assert.match(prepared.reason,/当前执行模式尚未取得输出许可/);
-  assert.throws(()=>runtime.start(configuredPage(modules.get('model')),true),/当前执行模式尚未取得输出许可/);
+  assert.match(prepared.reason,/逐点模式（KXCI 用户模式）尚未开放实机输出/);
+  assert.throws(()=>runtime.start(configuredPage(modules.get('model')),true),/逐点模式（KXCI 用户模式）尚未开放实机输出/);
   assert.equal(commands.some(row=>/^DV/.test(row.command)),false);
  }finally{await runtime.dispose();}
 });

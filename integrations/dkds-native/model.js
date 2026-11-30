@@ -62,7 +62,7 @@
    events:Object.freeze([{terminal:'D',quantity:'Current',startS:'0.1',intervalS:'0.1',averageS:'0.02',points:'9'}])}),
   retention:Object.freeze({terminal:'D',conditionV:'0',conditionS:'0',holdV:'0',readV:'0.1',
    firstS:'1',lastS:'100',windowS:'0.05',readSettleS:'0.05',points:'10',spacing:'log',complianceA:'0.001'}),
-  pulse:Object.freeze({terminal:'D',channel:'1',rangeV:'10',loadOhms:'',sweep:'amplitude',fixedV:'0',basePeakV:'',
+  pulse:Object.freeze({terminal:'D',channel:'1',rangeV:'10',loadOhms:'1000000',sweep:'amplitude',fixedV:'0',basePeakV:'',
    start:'0.1',stop:'1',step:'0.1',widthUs:'500',periodUs:'1000',riseUs:'10',fallUs:'10',
    delayUs:'0',holdUs:'0',baseDelayUs:'0',windowStartUs:'100',windowTimeUs:'300',
    pulseCount:'1',mode:'spot',rateHz:'1000000',sampleStepUs:'',currentRangeA:'',rangePolicy:'fixed',prePercent:'0',postPercent:'0',secondary:null,arb:null,arbPartner:null,biasSteps:null,smu:null,xSegments:Object.freeze([]),sweepMode:'sweep',testMode:'sweep'})
@@ -893,11 +893,11 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    while(ref!=='GND'){
     if(visited.has(ref)||!byKey.has(ref)||
        (byKey.get(ref).resource!=='GNDU'&&dc.terminals[ref].mode!=='voltage'))
-     invalidField(logical+'.ref',logical+' Ref must lead to GND through mapped voltage terminals without a cycle');
+     invalidField(logical+'.ref',logical+' 的参考端必须经由已映射的电压源端子回到 GND，且不能循环引用');
     visited.add(ref);
     ref=byKey.get(ref).resource==='GNDU'?'GND':dc.terminals[ref].ref;
    }
-   if(current&&row.ref!=='GND')invalidField(logical+'.ref',logical+' Current mode uses Ref GND');
+   if(current&&row.ref!=='GND')invalidField(logical+'.ref',logical+' 为电流源时参考端必须为 GND');
    const compliance=Number(current?row.limitV:row.limitI);
    for(const [key,max] of [['limitI',1.05],['limitV',210]]){
     const limit=row[key],field=logical+'.'+key;
@@ -1135,7 +1135,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    }
    if(p.kind==='dc'){
     if(p.dc===undefined)p.dc=defaultDc(p);
-    else if(p.dc&&typeof p.dc==='object')migrateDcPreset(p.dc);
+    else if(p.dc&&typeof p.dc==='object'){migrateDcPreset(p.dc);normalizeDcRefs(p.dc);}
     validateDcShape(p.dc);
     if(p.dc.specIds.some(id=>specOwners.get(id)!==routineOwners.get(p.routineId)))
      throw Error('DC Spec must belong to the same Device');
@@ -1424,11 +1424,19 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   }
   return validate(s);
  }
+ // A current-sourcing SMU always references GND, and no terminal may reference
+ // a current source. Apply that automatically instead of rejecting the edit.
+ function normalizeDcRefs(dc){
+  const terminals=dc?.terminals||{};
+  for(const row of Object.values(terminals))if(row?.mode==='current')row.ref='GND';
+  for(const row of Object.values(terminals))if(row&&row.ref!=='GND'&&terminals[row.ref]?.mode==='current')row.ref='GND';
+  return dc;
+ }
  function editDc(s,settings){
   s=validate(s);
   const page=s.pages.find(p=>p.id===s.activeId);
   if(page.kind!=='dc')throw Error('Select a DC test');
-  const dc=clone({...settings,bodyResource:page.dc.bodyResource,specIds:page.dc.specIds});
+  const dc=normalizeDcRefs(clone({...settings,bodyResource:page.dc.bodyResource,specIds:page.dc.specIds}));
   dcSummary(page,dc);
   page.dc=dc;
   return validate(s);

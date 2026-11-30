@@ -950,8 +950,9 @@
     const channelFields=hardwareFields(logical,port.resource);
     select(channelFields,'rangeV','电压档','Voltage range',[{value:'10',label:'10 V'},{value:'40',label:'40 V'}],true);
     if(/^PMU[1-9]$/.test(mapping))select(channelFields,'channel','卡内通道','Card channel',[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],true);
-    const loadLabel=tr('估计负载 (Ω)','Estimated load (Ω)');
-    pmuLoadReference(number(channelFields,'loadOhms',loadLabel),loadLabel,value=>set('loadOhms',value));
+    const loadLabel=tr('估计负载','Estimated load');
+    pmuLoadChooser(channelFields,loadLabel,config.loadOhms,value=>set('loadOhms',value),redrawDc,
+     (host,label)=>number(host,'loadOhms',label),'pulse-'+logical+'-'+prefix);
     if(constant){
      const voltage=number(segmentLine().fields,'conditionV',fixedValue);
      timeHelp(voltage.label,tr('固定偏置','Fixed bias'),tr(
@@ -995,7 +996,7 @@
     if(outer){
      const ranges=port.pmuVerified?hardware.getPmuCurrentRanges(Number(config.rangeV),port.withRpm):[];
      select(channelFields,'currentRangeA','电流档','Current range',[{value:'',label:tr('自动','Auto')},
-      ...ranges.map(range=>({value:String(range),label:range+' A'}))],true);
+      ...ranges.map(range=>({value:String(range),label:formatSi(range,'A')}))],true);
      if(config.currentRangeA)select(channelFields,'rangePolicy','量程模式','Range mode',[{value:'fixed',label:tr('固定','Fixed')},
       {value:'limited-auto',label:tr('最低自动量程','Limited auto')}]);
      for(const [key,zh,en] of [['widthUs','平顶 (µs)','Flat top (µs)'],['riseUs','上升 (µs)','Rise (µs)'],
@@ -1114,7 +1115,7 @@
     const ranges=pmuVerified?hardware.getPmuCurrentRanges(values.rangeV,withRpm):[];
     const options=[['',tr('自动','Auto')],...ranges.map(range=>[String(range),String(range)+' A'])];
     if(values.currentRangeA&&!ranges.includes(Number(values.currentRangeA)))
-     options.push([values.currentRangeA,values.currentRangeA+' A · '+tr('待核验','Unverified')]);
+     options.push([values.currentRangeA,formatSi(values.currentRangeA,'A')+' · '+tr('待核验','Unverified')]);
     return options;
    };
    if(pulse&&values.testMode==='smu-sweep'){renderSmuPulseTiming(host,p,selected,put);return;}
@@ -1283,7 +1284,7 @@
     placements:['home','left','right','bottom','float','global'],stateVersion:'dkts-plan-v1',
     fileStem:'DKTS_plan_'+page.id,images:true,copy:true,csv:false
    });
-   const plot=units.scientificPlot.create(plotHost,{variant:'curve',source:'dkts-plan-'+page.id,xTitle,yTitle,
+   const plot=units.scientificPlot.create(plotHost,{variant:'curve',source:'dkts-plan-'+page.id,xTitle,yTitle,xTickFormat:axisSiFormat,yTickFormat:axisSiFormat,
     getCurves:()=>getData().curves,getMarkers:()=>getData().markers,
     ...(renderControls?{legend:{interaction:'none'}}:{}),
     emptyText:()=>tr('无有效方案','No valid plan')});
@@ -1319,7 +1320,8 @@
     closeTimeTimingTip();
     const popover=units.popover.create(null,{variant:'picker',anchor:icon,placement:'bottom-start',offset:4,
      className:'dkts-smu-timing-popover'+(draw?'':' dkts-short-time-tip'),title:label,header:Boolean(draw),
-     role:'tooltip',ariaLabel:label,close:false,dismissOnOutside:false});
+     role:'tooltip',ariaLabel:label,close:false,dismissOnOutside:true,
+     onClose:()=>{if(timeTimingTip?.popover===popover)timeTimingTip=null;}});
     timeTimingTip={anchor:icon,popover};
     draw?.(popover.body);
     units.note.create(popover.body,{variant:'meta',text});
@@ -1334,18 +1336,48 @@
    bindTimeTip(icon,label,text);
    return icon;
   }
-  function pmuLoadReference(field,label,commit){
-   timeHelp(field.label,label,tr(
-    '仪器根据此参考阻抗换算输出电平。1 MΩ 是 KXCI 的负载参考默认值。忆阻器的动态电阻通过实测电压与电流判断。低阻值补偿可能让高阻态的端电压升高。',
-    'The instrument scales output using this load reference. 1 MΩ is the KXCI default. Use measured voltage and current to determine a memristor’s changing resistance. Compensation for a low load can increase voltage in the high-resistance state.'));
-   const trigger=timeIcon(field.label,'1 MΩ',tr('采用仪器负载参考 1 MΩ','Apply the instrument load reference of 1 MΩ'),'dkts-time-switch');
-   trigger?.classList.add('dkts-pmu-load-reference');
-   if(!trigger)return;
-   const apply=()=>{field.setValue('1000000');commit('1000000');};
-   trigger.addEventListener('click',event=>{event.preventDefault();apply();});
-   trigger.addEventListener('keydown',event=>{
-    if(event.key==='Enter'||event.key===' '){event.preventDefault();apply();}
-   });
+  // Axis ticks: one SI prefix per axis, chosen from the largest tick, so a
+  // current axis reads 0, 200n, 400n … instead of 0.0000002, 0.0000004 ….
+  function axisSiFormat(value,index,nodes){
+   const v=Number(value);if(!Number.isFinite(v))return String(value);
+   const ticks=Array.isArray(nodes)&&nodes.length?nodes.map(n=>Number(n?.__data__)).filter(Number.isFinite):[v];
+   let max=Math.max(...ticks.map(Math.abs),Math.abs(v));
+   if(max===0||v===0)return '0';
+   // Log axes span decades: give each tick its own prefix (1p, 1n, 1µ).
+   const nonzero=ticks.map(Math.abs).filter(x=>x>0),min=nonzero.length?Math.min(...nonzero):max;
+   if(max/min>=1e3)max=Math.abs(v);
+   if(max>=0.01&&max<1e4)return String(Number(v.toPrecision(4)));
+   const prefixes=[[1e9,'G'],[1e6,'M'],[1e3,'k'],[1e-3,'m'],[1e-6,'µ'],[1e-9,'n'],[1e-12,'p'],[1e-15,'f']];
+   const [scale,prefix]=prefixes.find(([k])=>max>=k*0.9995)||prefixes.at(-1);
+   return String(Number((v/scale).toPrecision(4)))+prefix;
+  }
+  // Engineering notation for option labels: 1e-5 → "10 µA", 1000000 → "1 MΩ".
+  function formatSi(value,unit=''){
+   const n=Number(value);
+   if(!Number.isFinite(n))return String(value)+(unit?' '+unit:'');
+   if(n===0)return '0'+(unit?' '+unit:'');
+   const prefixes=[[1e9,'G'],[1e6,'M'],[1e3,'k'],[1,''],[1e-3,'m'],[1e-6,'µ'],[1e-9,'n'],[1e-12,'p'],[1e-15,'f']];
+   const [scale,prefix]=prefixes.find(([s])=>Math.abs(n)>=s*0.9995)||prefixes.at(-1);
+   return String(Number((n/scale).toPrecision(4)))+' '+prefix+unit;
+  }
+  const PMU_LOAD_PRESETS=Object.freeze(['1000000','100000','10000','1000','50']);
+  const pmuCustomLoad=new Set();
+  // The PMU needs a load reference, but users should pick one rather than type it.
+  // Presets cover the usual cases; "Custom" reveals the numeric field.
+  function pmuLoadChooser(host,label,value,commit,rerender,makeField,key){
+   const current=String(value??'').trim();
+   const isPreset=PMU_LOAD_PRESETS.some(v=>current!==''&&Number(v)===Number(current));
+   const custom=pmuCustomLoad.has(key)||(current!==''&&!isPreset);
+   const options=[
+    ...(current===''&&!custom?[{value:'',label:tr('请选择','Select')}]:[]),
+    {value:'1000000',label:tr('1 MΩ · 仪器默认（高阻 / 开路）','1 MΩ · instrument default (high-Z / open)')},
+    ...PMU_LOAD_PRESETS.slice(1).map(v=>({value:v,label:formatSi(v,'Ω')})),
+    {value:'custom',label:tr('自定义…','Custom…')}];
+   dcSelect(host,label,custom?'custom':(isPreset?String(Number(current)):''),options,v=>{
+    if(v==='custom'){pmuCustomLoad.add(key);rerender();return;}
+    pmuCustomLoad.delete(key);commit(v);rerender();
+   },{key:'pmu-load-'+key});
+   if(custom)makeField(host,tr('自定义负载 (Ω)','Custom load (Ω)'));
   }
   function timeWaitHelp(field,label,text,phases,highlight){
    const icon=timeIcon(field.label,'?',tr('时序示意 · ','Timing diagram · ')+label,'dkts-time-help');
@@ -1446,15 +1478,15 @@
     const port=pulsePort(p,{...values,...settings});
     if(!port.match?.[3])channelSelect(input,'channel',tr('卡内通道','Card channel'),[['1','CH1'],['2','CH2']]);
     if(!byBias)channelSelect(input,'rangeV',tr('电压档','Voltage range'),[['10','10 V'],['40','40 V']]);
-    const loadLabel=tr('估计负载 (Ω)','Estimated load (Ω)');
-    const load=field(input,loadLabel,settings.loadOhms,v=>{putChannel('loadOhms',v);refresh();},'loadOhms');
-    pmuLoadReference(load,loadLabel,value=>{putChannel('loadOhms',value);refresh();});
+    const loadLabel=tr('估计负载','Estimated load');
+    pmuLoadChooser(input,loadLabel,settings.loadOhms,v=>putChannel('loadOhms',v),render,
+     (host,label)=>field(host,label,settings.loadOhms,v=>{putChannel('loadOhms',v);refresh();},'loadOhms'),'time-'+(partnerActive?'partner':'main'));
     const currentLabel=tr('固定电流档','Fixed current range');
     if(byBias)currentRangeControl=dcSelect(input,currentLabel,settings.currentRangeA,
      [{value:'',label:tr('请选择','Select')}],value=>{putChannel('currentRangeA',value);refresh();},{key:'arb-currentRangeA'});
     else{
      const ranges=port.pmuVerified?hardware.getPmuCurrentRanges(Number(settings.rangeV),port.withRpm):[];
-     channelSelect(input,'currentRangeA',currentLabel,[['',tr('请选择固定电流档','Select a fixed range')],...ranges.map(r=>[String(r),String(r)+' A'])]);
+     channelSelect(input,'currentRangeA',currentLabel,[['',tr('请选择固定电流档','Select a fixed range')],...ranges.map(r=>[String(r),formatSi(r,'A')])]);
     }
     if(byBias){
      renderSamplingField(input,draft,[
@@ -1659,7 +1691,7 @@
      if(rangeDisplay)rangeDisplay.value=range?range+' V':'—';
      const context=timingContext(),port=pulsePort(p,settings);
      const ranges=range&&port.pmuVerified?hardware.getPmuCurrentRanges(range,context.withRpm).map(String):[];
-     const options=[{value:'',label:tr('请选择','Select')},...ranges.map(value=>({value,label:value+' A'}))];
+     const options=[{value:'',label:tr('请选择','Select')},...ranges.map(value=>({value,label:formatSi(value,'A')}))];
      if(values.currentRangeA&&!ranges.includes(values.currentRangeA))
       options.push({value:values.currentRangeA,label:values.currentRangeA+' A · '+tr('待核对','Review')});
      currentRangeControl?.setOptions?.(options,{value:values.currentRangeA});
@@ -2793,7 +2825,7 @@
    let target=null;if(isTargetPlot(kind)){try{target=model.targetForAxis(model.dcTargetColumns(active()),kind);}catch{}}
    const title=isTargetPlot(kind)?(target?target.x.signal+(target.x.unit?' ('+target.x.unit+')':''):'X'):['it','vt','rt'].includes(kind)?tr('时间 (s)','Time (s)'):kind==='transfer'?tr('栅极电压 (V)','Gate voltage (V)'):tr('漏极电压 (V)','Drain voltage (V)');
    const instance=units.scientificPlot.create(host,{variant:'curve',
-    source:'dkts-native-frame-'+(index+1),
+    source:'dkts-native-frame-'+(index+1),xTickFormat:axisSiFormat,yTickFormat:axisSiFormat,
     xTitle:title,yTitle:isTargetPlot(kind)?(target?target.y.signal+(target.y.unit?' ('+target.y.unit+')':''):'Y'):kind==='vt'?tr('电压 (V)','Voltage (V)'):kind==='rt'?tr('电阻 (Ω)','Resistance (Ω)'):tr('电流 (A)','Current (A)'),
     emptyText:()=>tr('暂无可显示的数据','No data to display'),
     getCurves:()=>frameCurves(index),getMarkers:()=>[]});
@@ -3569,7 +3601,7 @@
    if(!portScanPopover){
     const title=tr('4200A 端口扫描','4200A port scan');
     const pop=units.popover.create(null,{variant:'picker',className:'dkts-port-scan-popover',
-     title,anchor,point:anchor?undefined:{x:8,y:48},placement:'bottom-start',offset:4,
+     title,anchor,point:anchor?undefined:{x:8,y:48},placement:'bottom-start',offset:4,dismissOnOutside:true,
      onClose:()=>{if(portScanPopover===pop)portScanPopover=null;}});
     portScanPopover=pop;
     pop.element.addEventListener('keydown',event=>{if(event.key==='Escape')pop.close();});

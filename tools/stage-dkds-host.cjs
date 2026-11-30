@@ -12,6 +12,7 @@ const {patchInteractiveTcp}=require('./dkds-tcp-interactive.cjs');
 const {patchDesktopKxci,patchAndroidKxci}=require('./dkts-kxci-framing.cjs');
 const {patchDesktopQuit,patchDesktopMain}=require('./dkts-measurement-exit.cjs');
 const {patchKernel,patchAgent,patchMcp,patchConnectivity}=require('./dkts-ai-host.cjs');
+const {patchMobilePluginOverrides}=require('./dkts-mobile-plugin-override.cjs');
 function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpdater=verifyUpdaterParity,patchUpdaters=true}={}){
  const upstream=path.resolve(source),output=path.resolve(target);
  if(output===upstream||output.startsWith(upstream+path.sep)||
@@ -129,6 +130,11 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
    "<StatusBar style={shell.theme === 'dark' ? 'light' : 'dark'} />",
    "<StatusBar hidden style={shell.theme === 'dark' ? 'light' : 'dark'} />");
  }
+ // Android has no built-in override layer upstream (desktop does), so a newer
+ // com.dkts.keithley-4200 .dkplugin was rejected with "不能覆盖内置插件". Give the
+ // DKTS-derived Android bridge the same versioned override contract the Core
+ // package runtime already consumes: pluginOverrideList + installationKind.
+ if(fs.existsSync(path.join(tmp,'src/web-bridge.js')))patchMobilePluginOverrides(replaceExact);
  if(fs.existsSync(path.join(tmp,'mobile/src/components/NativeStatusBar.tsx'))){
   replaceExact('mobile/src/components/NativeStatusBar.tsx',
    'const preservationPriority = (row: StatusRow) => {',

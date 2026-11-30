@@ -264,7 +264,7 @@ async function executeSystemTask(program,io){
   const raw=String(await command('SP',true)).trim().replace(/,+$/,'');
   if(!/^\d{1,3}$/.test(raw)||Number(raw)>255)throw Error('Invalid KXCI SP: '+raw);
   const value=Number(raw);
-  if(value&2){let detail='';try{detail=await command(':ERROR:LAST:GET',true);}catch{}throw Error('KXCI syntax error SP='+value+' '+detail);}
+  if(value&2){let detail='';try{detail=kxciLastError(await command(':ERROR:LAST:GET',true));}catch{}throw Error('KXCI 命令错误（SP='+value+'）'+(detail?'：'+detail:''));}
   return {busy:Boolean(value&16),ready:Boolean(value&1)};
  };
  let configured=false,triggered=false,offset=0,shutdown='not-started',state='completed',error='',preview=[];
@@ -328,9 +328,8 @@ async function executeSystemTask(program,io){
    if(acquired.some(r=>r.measurementStatus==='C'))throw Error('仪器检测到 Compliance，保留已取得的原始记录');
    if(acquired.length!==program.count)throw Error('仪器返回有效点数 '+acquired.length+'，预期 '+program.count);
    // GET is non-destructive; clear only before a new task.
-   const last=String(await command(':ERROR:LAST:GET',true)).trim().replace(/,+$/,'');
-   const match=last.match(/\((-?\d+)\)/);
-   if(match?Number(match[1])!==0:!!last&&!/^ACK$|^no errors?\b/i.test(last))throw Error('KXCI 错误：'+last);
+   const last=kxciLastError(await command(':ERROR:LAST:GET',true));
+   if(last)throw Error('KXCI 错误：'+last);
   }
   if(cancelled())state='stopped';
  }catch(e){state='failed';error=String(e.message||e);}
@@ -482,12 +481,14 @@ async function executePulseTask(p,io){
  const waitForPoll=io.waitForPoll||wait;
  const integerReply=(s,max)=>{const raw=String(s).trim().replace(/,\s*$/,'');if(!/^\d+$/.test(raw)||Number(raw)>max)throw Error('PMU 状态或点数无效');return Number(raw)};
  const status=async()=>integerReply(await command(p.statusQuery,true),1);
- const verify=async()=>{const s=parseStatusByte(await command('SP',true));if(s.syntaxError)throw Error('仪器指令错误：'+await command(':ERROR:LAST:GET',true));return s};
+ const verify=async()=>{const s=parseStatusByte(await command('SP',true));if(s.syntaxError)throw Error('仪器指令错误：'+(kxciLastError(await command(':ERROR:LAST:GET',true))||'请查看仪器 KXCI Console'));return s};
  let touched=false,started=false,acknowledged=false,state='completed',error='',shutdown='not-started',sequence=0;
  const channels=p.channels||[p],closed=new Set(),cursors=new Map(channels.map(c=>[c.pulseChannel,0])),counts=new Map();
  const disable=async c=>{
    await command(c.offCommand);
-   if((await verify()).busy)throw Error(c.resource+' 关闭输出后仪器仍忙');
+   // A real 4200A can keep SP busy for a moment after the output-off ACK.
+   let busy=true;for(let i=0;i<30&&busy;i++){busy=(await verify()).busy;if(busy)await wait(100);}
+   if(busy)throw Error(c.resource+' 关闭输出后仪器仍忙');
    closed.add(c.pulseChannel);
  };
  const appendError=e=>{error+=(error?'；':'')+String(e.message||e)};
@@ -955,7 +956,15 @@ function parseTv(raw,channel){
     return Object.freeze({currentA,status,channel,
       rawResponse:text,requestedSmU:requested});
   }
-  function parseStatusByte(raw){
+  // Verified on 4200A 1498377: :ERROR:LAST:GET answers "ACK" when there is no
+// error and e.g. "KXCI command error. (-992)\r\n" after a rejected command.
+function kxciLastError(raw){
+ const text=String(raw??'').replace(/\0/g,'').trim().replace(/,+$/,'');
+ if(!text||/^ACK$/i.test(text)||/^no\s+errors?\b/i.test(text))return '';
+ const code=text.match(/\((-?\d+)\)/);
+ return code&&Number(code[1])===0?'':text.replace(/\s+/g,' ');
+}
+function parseStatusByte(raw){
     const text=String(raw??'').trim().replace(/,\s*$/,'');
     if(!/^\d{1,3}$/.test(text)||Number(text)>255)throw Error('KXCI SP 状态字节无法解析：'+text);
     const value=Number(text);
@@ -1053,7 +1062,7 @@ function parseTv(raw,channel){
         const flags=parseStatusByte(await command('SP',true));
         if(flags.syntaxError){
           let detail='';
-          try{detail=await command(':ERROR:LAST:GET',true);}catch(error){detail=String(error.message||error);}
+          try{detail=kxciLastError(await command(':ERROR:LAST:GET',true));}catch(error){detail=String(error.message||error);}
           throw Error('KXCI 命令错误（SP='+flags.value+'）：'+(detail||'请查看仪器 KXCI Console'));
         }
         if(flags.busy)throw Error('仪器仍处于 Busy 状态，拒绝叠加新的测量');
@@ -1183,12 +1192,8 @@ function parseTv(raw,channel){
         // handled as a communication failure, not as an acceptable null read.
         if(!j.cancelled){
           await verifyError();
-          const last=await command(':ERROR:LAST:GET',true);
-          const match=last.match(/\((-?\d+)\)/);
-          if(match&&Number(match[1])!==0)
-            throw Error('4200A KXCI 仪器错误：'+last.slice(0,140));
-          if(!match&&last&&!/^\s*(?:no\s+errors?\b|ACK$)/i.test(last))
-            throw Error('KXCI 错误查询响应无法确认：'+last.slice(0,140));
+          const last=kxciLastError(await command(':ERROR:LAST:GET',true));
+          if(last)throw Error('4200A KXCI 仪器错误：'+last.slice(0,140));
         }
       }catch(error){j.state='failed';j.error=String(error.message||error);}
       finally{
@@ -1266,7 +1271,7 @@ function parseTv(raw,channel){
     }
     return Object.freeze({start,stop,acknowledgeShutdown,status:publicState,waitForCompletion,dispose});
   }
-  const api=Object.freeze({compileSweep,compileNativeSequence,executeNativeSequence,points,parseTi,parseTv,voltageTrigger,parseStatusByte,createRunner,compileSystemPlan,parseSystemValues,systemRows,executeSystemTask,systemNumber,acquiredColumnPrefix,compilePulse,compilePulsePair,compileSegmentArb,compileSegmentArbPair,parsePulseBlock,executePulseTask});
+  const api=Object.freeze({kxciLastError,compileSweep,compileNativeSequence,executeNativeSequence,points,parseTi,parseTv,voltageTrigger,parseStatusByte,createRunner,compileSystemPlan,parseSystemValues,systemRows,executeSystemTask,systemNumber,acquiredColumnPrefix,compilePulse,compilePulsePair,compileSegmentArb,compileSegmentArbPair,parsePulseBlock,executePulseTask});
   if(typeof window!=='undefined'&&window.DKDSPluginModules)
     window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-kxci-measurement',api);
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
