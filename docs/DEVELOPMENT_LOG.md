@@ -1223,3 +1223,9 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 实机：V0.3.59 经应用内更新安装插件 0.8.59 覆盖层，重启后插件数 12→11，提示 `Plugin id already loaded: com.dkts.keithley-4200`，DKTS 顶栏按钮缺失。原因：Core `missingBuiltinCatalogRows` 只把 `packageSource==='builtin'` 视为已注册，覆盖层加载的插件被延迟补齐再次加载，`loadPackagedPlugin` 抛出重复 ID，`loadBuiltinRowSafe` 随即移除定义。
 - `tools/dkts-mobile-plugin-override.cjs` 新增 `patchOverrideReconcile`（打包阶段补丁固定 DKDS `20f0568` 的 `package-runtime.js`）：覆盖层计为已注册，覆盖分支已加载时直接返回。新增回归测试。
 - 应用 V0.3.60、versionCode 52，原生插件保持 0.8.59：新 APK 启动时 `pluginOverrideList` 会删除不高于内置版本的 0.8.59 覆盖，平板自动恢复。全量 308 通过、8 失败（既有 CRLF）、2 跳过。
+
+## 2026-11-30 · R-20261130-017 · 导航常驻列、统一图标与插件 0.8.60
+- 用户反馈：测试类型与图标不匹配、移动端图标大小不一、映射按钮再点不收起、不喜欢抽屉导航、图窗标题按钮应只用图标、抽屉打开时绘图区顶部空白。
+- `93e4337`：抽屉打开时拖动手柄独占网格一行导致空白（Core 将 split handle 固定为 relative，高于插件层）。`eba62b9`：导航改为所有宽度常驻列，窄屏约 200 px，「导航」/「‹」收起为 48 px 图标栏（手机默认收起），选择后不再自动收起；测试类型、器件、流程改用统一 SVG 线条图标（CSS mask，16 px）；图窗「显示」「数据」改为纯图标；映射、端口扫描、SMU 积分、流程设置面板可点按钮自身或空白处收起。
+- 本地网页版（`tools/build-same-source-preview.cjs` + 静态服务）按 1120/831 px 验证；全量 315 通过、2 失败（AI 源码提案、FS-Pro 截图不可变，均为既有）、2 跳过。
+- 仅原生插件升至 0.8.60，经 Pages 更新通道发布，用于验证 V0.3.60 的覆盖层修复。平板触控与高分屏效果待实机确认。
