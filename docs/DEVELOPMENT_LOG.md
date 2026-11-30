@@ -1233,3 +1233,8 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 ## 2026-11-30 · R-20261130-018 · V0.3.61 正式编译
 - 用户要求将插件 0.8.60（常驻导航列、统一线条图标、图标化图窗按钮、可切换弹出面板）编译进 Release。基于 `1eca5de`，应用 V0.3.61、Android versionCode 53、原生插件 0.8.60。实机效果待平板充电后验证。
 - 首次 V0.3.61 正式编译（`7ea8745`）在 Windows「Start real Electron host and capture nonblank DKTS workspace」失败：`tools/dkts-core-boot-smoke.cjs` 仍按旧抽屉断言“窄屏导航关闭时完全让出宽度”。改为断言窄屏导航为 120–240 px 常驻列、点导航后收起为 ≤60 px 图标栏且工作区接近满宽；导航与手机端口面板检查改为先读状态再操作，避免重试时误收起。Android 构建与签名在该次运行中成功。
+
+## 2026-11-30 · R-20261130-019 · 交接修订开发计划（文档）
+- 根据用户提供的 2026-11-30 交接文件，新增 [DEVELOPMENT_PLAN_2026-11-30.md](DEVELOPMENT_PLAN_2026-11-30.md)，保留既有路线图。
+- 修订实机状态：开路 19 项中 14 完成、2 策略拦截、3 Compliance；PMU Time 后 SP 持续 16/17，暂停 PMU 实机测试；DE ACK 不等于成功。优先恢复 Windows 发布和 KXCI 安全退出，再推进数据可靠性、插件覆盖验收及基础测量补齐。
+- 本次经用户授权仅推送文档；未改业务源码、软件版本、DKDS 上游或硬件状态，未请求正式安装包构建。公开计划不含本地网络地址、个人路径或调试凭据。
