@@ -30,6 +30,15 @@ const FIXTURE=`(()=>{
       const installed={...pending.pkg,installedAt:'now'};
       await mobilePluginPut(installed);
       return {ok:true,package:{...installed,previousPackage:pending.previous||null}};
+    },
+    pluginInstallGeneratedPackage: async payload=>{
+      try{
+        const pkg=payload?.package||payload;
+        const previous=await mobilePluginGet(pkg.manifest.id);
+        const installed={...pkg,installedAt:new Date().toISOString(),generatedBy:String(payload?.source||'studio-kernel')};
+        await mobilePluginPut(installed);
+        return {ok:true,package:{...installed,previousPackage:previous||null}};
+      }catch(err){return {ok:false,error:{message:String(err?.message||err)}};}
     }
   };
 })();`;
@@ -42,7 +51,7 @@ function patched(){
   value=value.replace(search,replace);
  });
  const window={DKDS_BUILTIN_PLUGINS:[{id:'com.dkts.keithley-4200',manifest:{version:'0.8.57'}}]};
- vm.runInNewContext(value,{window,Map,Promise,String,Number,Error});
+ vm.runInNewContext(value,{window,Map,Promise,String,Number,Error,Date});
  return window.api;
 }
 const pkg=(id,version)=>({manifest:{id,version}});
@@ -81,4 +90,15 @@ test('ordinary external plugins keep the existing install path',async()=>{
  await api.pluginInstallPackage(selected.token);
  assert.equal((await api.pluginExternalList()).packages.length,1);
  assert.equal((await api.pluginOverrideList()).packages.length,0);
+});
+
+test('in-app plugin updates (generated install path) also become overrides on Android',async()=>{
+ const api=patched();
+ const done=await api.pluginInstallGeneratedPackage({package:pkg('com.dkts.keithley-4200','0.8.59'),source:'dkts-plugin-update'});
+ assert.equal(done.ok,true);
+ assert.equal(done.installationKind,'override');
+ assert.equal(done.package.requiresRestart,true);
+ const stale=await api.pluginInstallGeneratedPackage({package:pkg('com.dkts.keithley-4200','0.8.59'),source:'dkts-plugin-update'});
+ assert.equal(stale.ok,false);
+ assert.match(stale.error.message,/高于当前有效版本 0\.8\.59/);
 });

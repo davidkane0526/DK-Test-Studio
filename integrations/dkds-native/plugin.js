@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.57","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.58","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -43,7 +43,7 @@
   const timeDrafts=new Map();
   const fieldIssues=new Map(),runButtons=new Map();
   let editorPlan=null,editorPageId=null,parameterStatus=null,parameterOutputs=null;
-  let disposeTimePreview=null,timeTimingTip=null;
+  let disposeTimePreview=null,timeTimingTip=null,pluginUpdate=null;
   const hardware=ctx.modules.require('dkts-capabilities');
   const defineConnectionSettings=()=>ctx.ui.settings.define('instrument-connection',{
    title:tr('4200A 高级连接设置','4200A advanced connection settings'),
@@ -3205,6 +3205,11 @@
     items:()=>newTestKinds.map(kind=>({id:'add-test-'+kind.id,label:t(kind.label),icon:testIcons[kind.id],onInvoke:()=>openTestType(kind.id)}))});
    units.action.create(projectActions,{id:'dkts-ai-workflow',label:tr('AI 测量','AI measurements'),
     variant:'quiet',direct:true,onInvoke:()=>void openAiWorkflow()});
+   units.action.create(projectActions,{id:'dkts-plugin-version',
+    label:pluginUpdate?tr('更新 v','Update v')+pluginUpdate.version:'v'+manifest.version,
+    title:pluginUpdate?tr('安装 DKTS 插件更新','Install the DKTS plugin update'):tr('检查 DKTS 插件更新','Check for DKTS plugin updates'),
+    variant:pluginUpdate?'primary':'quiet',direct:true,
+    onInvoke:()=>void (pluginUpdate?promptPluginUpdate(pluginUpdate):checkPluginUpdate({manual:true}))});
    renderSharedPorts(s);
    const projectHeader=units.header.create(navigation,{kind:'panel',variant:'content',
     title:t('Project Explorer'),meta:'',actionHost:true});
@@ -3997,6 +4002,72 @@
   const stopConnectionCheck=ctx.ui.dom?.interval?.(()=>{
    if(instrumentIdle()&&!runConfirmationPending)void measurementRuntime.checkConnection();
   },15000);
+  // In-app plugin updates. GitHub Pages serves the channel with CORS (release
+  // asset downloads do not), see tools/publish-plugin-channel.cjs. Nothing is
+  // installed without confirmation, and never during a measurement.
+  const PLUGIN_CHANNEL='https://davidkane0526.github.io/DK-Test-Studio/plugin/';
+  const pluginUpdatePrefs=ctx.ui.settings.define('plugin-update',{defaults:{dismissed:''}});
+  const pluginInstaller=()=>window.DKDSPlugins?.external?.installPackage;
+  let pluginUpdateBusy=false;
+  const versionParts=v=>String(v||'0').split(/[.+-]/).slice(0,3).map(x=>Number.parseInt(x,10)||0);
+  const newerVersion=(a,b)=>{const x=versionParts(a),y=versionParts(b);for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]>y[i];return false;};
+  async function checkPluginUpdate({manual=false}={}){
+   if(pluginUpdateBusy)return;
+   pluginUpdateBusy=true;
+   try{
+    if(manual)ctx.status.set(tr('正在检查 DKTS 插件更新…','Checking for DKTS plugin updates…'));
+    const response=await fetch(PLUGIN_CHANNEL+'latest.json?t='+Date.now(),{cache:'no-store'});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    const info=await response.json();
+    if(info?.schema!=='dkts-plugin-channel-v1'||info.id!==manifest.id||!/^[\w.-]+\.dkplugin$/.test(String(info.file||''))||!/^[0-9a-f]{64}$/.test(String(info.sha256||'')))
+     throw Error(tr('更新通道信息无效','Invalid update channel data'));
+    const available=newerVersion(info.version,manifest.version)?info:null;
+    const changed=(pluginUpdate?.version||'')!==(available?.version||'');
+    pluginUpdate=available;
+    if(changed)render(true);
+    if(!available){if(manual)ctx.status.set(tr('DKTS 插件已是最新版本 v','DKTS plugin is up to date: v')+manifest.version);return;}
+    ctx.status.set(tr('DKTS 插件有新版本 v','DKTS plugin update available: v')+available.version);
+    if(manual||pluginUpdatePrefs.get('dismissed')!==available.version)await promptPluginUpdate(available);
+   }catch(error){if(manual)ctx.status.set(tr('检查插件更新失败：','Plugin update check failed: ')+String(error.message||error));}
+   finally{pluginUpdateBusy=false;}
+  }
+  async function promptPluginUpdate(info){
+   const result=await ctx.ui.dialogs.show({title:tr('发现 DKTS 插件更新','DKTS plugin update'),tone:'info',
+    message:'v'+manifest.version+' → v'+info.version,
+    detail:tr('安装后重启 DKTS 生效，可在插件管理中恢复内置版本。测量进行中不会安装。',
+     'Restart DKTS after installing; the built-in version can be restored in the plugin manager. Updates never install during a measurement.')+
+     (info.commit?'\n'+tr('来源提交 ','Source commit ')+String(info.commit).slice(0,7):''),
+    defaultAction:'later',cancelAction:'later',
+    actions:[{id:'later',label:tr('稍后','Later'),kind:'secondary'},{id:'install',label:tr('安装更新','Install update'),kind:'primary',autofocus:true}]});
+   if(result!=='install'){pluginUpdatePrefs.set({dismissed:info.version});return;}
+   try{await installPluginUpdate(info);}
+   catch(error){ctx.status.set(tr('插件更新失败：','Plugin update failed: ')+String(error.message||error));
+    await ctx.ui.dialogs.alert({title:tr('插件更新失败','Plugin update failed'),message:String(error.message||error)});}
+  }
+  async function installPluginUpdate(info){
+   if(!instrumentIdle())throw Error(tr('测量进行中，结束后再安装插件更新','Finish the measurement before installing the update'));
+   const install=pluginInstaller();
+   if(typeof install!=='function')throw Error(tr('当前宿主不支持安装插件','This host cannot install plugins'));
+   ctx.status.set(tr('正在下载 DKTS 插件 v','Downloading DKTS plugin v')+info.version);
+   const response=await fetch(PLUGIN_CHANNEL+encodeURIComponent(info.file),{cache:'no-store'});
+   if(!response.ok)throw Error('HTTP '+response.status);
+   const bytes=new Uint8Array(await response.arrayBuffer());
+   if(bytes.length!==Number(info.bytes))throw Error(tr('插件包大小与更新通道不一致','Package size does not match the channel'));
+   if(globalThis.crypto?.subtle){
+    const digest=new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes));
+    if(Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')!==info.sha256)throw Error(tr('插件包 SHA-256 校验失败','Package SHA-256 mismatch'));
+   }
+   const pkg=JSON.parse(new TextDecoder().decode(bytes));
+   if(pkg?.manifest?.id!==manifest.id||pkg.manifest.version!==info.version)throw Error(tr('插件包与更新通道不一致','Package does not match the channel'));
+   await install(pkg,{enable:true});
+   pluginUpdate=null;pluginUpdatePrefs.set({dismissed:''});render(true);
+   ctx.status.set(tr('DKTS 插件 v','DKTS plugin v')+info.version+tr(' 已安装，重启 DKTS 后生效',' installed; restart DKTS to use it'));
+   await ctx.ui.dialogs.alert({title:tr('插件更新已安装','Plugin update installed'),
+    message:tr('请重启 DKTS，v','Restart DKTS to start v')+info.version+tr(' 将在重启后启用。',' after restart.')});
+  }
+  const pluginUpdatesEnabled=typeof fetch==='function'&&typeof pluginInstaller()==='function';
+  const cancelFirstPluginCheck=pluginUpdatesEnabled?ctx.ui.dom?.timeout?.(()=>void checkPluginUpdate(),8000):null;
+  const stopPluginUpdateCheck=pluginUpdatesEnabled?ctx.ui.dom?.interval?.(()=>{if(instrumentIdle())void checkPluginUpdate();},30*60*1000):null;
   async function restoreInstrument(){
    try{
     const session=await measurementRuntime.currentTcp(),saved=connectionSettings.get();
@@ -4026,7 +4097,7 @@
    window.removeEventListener?.('beforeunload',beforeUnload);
    window.removeEventListener?.('dkts:prepare-to-close',prepareToExit);
 routineSettings?.close();closeTimeTimingTip();treeMenu?.dispose?.();projectSurface?.dispose();disposeTimePreview?.();window.removeEventListener?.('resize',updateEditorLayout);window.removeEventListener?.('resize',applyFrameLayout);
-   pad?.close?.();portPopover?.close?.();portScanPopover?.close();smuIntegrationPopover?.close?.();off?.();offProjectRestore?.();offTcp?.();stopConnectionCheck?.();
+   pad?.close?.();portPopover?.close?.();portScanPopover?.close();smuIntegrationPopover?.close?.();off?.();offProjectRestore?.();offTcp?.();stopConnectionCheck?.();cancelFirstPluginCheck?.();stopPluginUpdateCheck?.();
    window.removeEventListener?.('dkds:project-changed',restoreProjectResults);
    for(const item of plots)item?.dispose?.();
    for(const item of plotViews)item?.dispose?.();

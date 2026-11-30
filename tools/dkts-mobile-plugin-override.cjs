@@ -43,5 +43,13 @@ function patchMobilePluginOverrides(replaceExact){
   "      await mobilePluginPut(installed);\n"+
   "      if(pending.bundled)return {ok:true,installationKind:'override',requiresRestart:true,package:{...installed,installationKind:'override',requiresRestart:true,previousPackage:pending.previous||null}};\n"+
   "      return {ok:true,package:{...installed,previousPackage:pending.previous||null}};");
+ // In-app plugin updates arrive through the generated-package path.
+ replaceExact(file,
+  "        const previous=await mobilePluginGet(pkg.manifest.id);\n        const installed={...pkg,installedAt:new Date().toISOString(),generatedBy:String(payload?.source||'studio-kernel')};\n        await mobilePluginPut(installed);\n        return {ok:true,package:{...installed,previousPackage:previous||null}};",
+  "        const previous=await mobilePluginGet(pkg.manifest.id),bundled=dktsBundledRow(pkg.manifest.id);\n"+
+  "        if(bundled){const effective=dktsEffectiveVersion(bundled,previous);if(!dktsNewer(pkg.manifest.version,effective))throw new Error(`内置插件更新版本必须高于当前有效版本 ${effective}`);}\n"+
+  "        const installed={...pkg,installedAt:new Date().toISOString(),generatedBy:String(payload?.source||'studio-kernel')};\n        await mobilePluginPut(installed);\n"+
+  "        if(bundled)return {ok:true,installationKind:'override',requiresRestart:true,package:{...installed,installationKind:'override',requiresRestart:true,previousPackage:previous||null}};\n"+
+  "        return {ok:true,package:{...installed,previousPackage:previous||null}};");
 }
 module.exports={patchMobilePluginOverrides};

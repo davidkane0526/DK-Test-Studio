@@ -1208,3 +1208,8 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 自动检验与提示：DC 电流源端自动设为 Ref GND（载入与编辑时）；参考端提示改中文；逐点模式与 RPM 拦截提示给出可执行的处理方法。
 - 界面：PMU 负载改为预设下拉（默认 1 MΩ，可自定义），电流档等选项改用工程单位；DKTS 图窗坐标轴按 SI 前缀显示（200n、1µ，对数轴逐刻度）；端口扫描面板和时间参数说明气泡点空白处关闭，面板收窄；移动端导航抽屉加半透明遮罩、阴影圆角、自适应宽度和更高触控行。
 - 测试：新增 kxciLastError、移动端覆盖层三项测试；全量 304 通过、8 失败、2 跳过，8 项为既有 Windows CRLF 字节一致性失败。未验证：覆盖层与界面改动待新 APK 实机确认；PMU 时间未完成。
+
+## 2026-11-30 · R-20261130-014 · 插件自动更新与 V0.3.59 正式编译
+- 用户要求软件自行检查新的 `.dkplugin`。Release 资产下载（302 至 release-assets）无 CORS 头，插件内无法 fetch；GitHub Pages 返回 `Access-Control-Allow-Origin: *`。`core-pages.yml` 每次部署时构建原生插件，经 `tools/publish-plugin-channel.cjs` 发布到 `/plugin/`（含 `latest.json`：版本、文件、字节数、SHA-256、来源提交）。
+- 插件启动 8 s 后与每 30 min（仪器空闲时）检查通道；有更高版本时提示，「稍后」按版本记忆，「安装更新」下载并核对大小、SHA-256、ID 与版本后经 `DKDSPlugins.external.installPackage` 安装为覆盖层，重启生效；测量中拒绝安装。工具栏新增版本按钮（手动检查 / 更新）。Android 覆盖层补丁扩展到生成包安装路径。
+- 基于 `a1c83fb`，应用 V0.3.59、原生插件 0.8.58、Android versionCode 51，包含 R-20261130-013 全部改动。新增更新通道与生成包覆盖测试；全量 307 通过、8 失败（既有 CRLF）、2 跳过。实机复测待 KXCI 重启。

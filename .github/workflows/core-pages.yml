@@ -34,6 +34,10 @@ jobs:
           node tools/prepare-dkds-plot-vendor.cjs
           node tools/build-web-demo.cjs
           node tools/build-core-pages.cjs dist/core-preview dist/web-ui-demo "$GITHUB_SHA"
+      - name: Publish the native plugin update channel
+        run: |
+          node tools/build-dkds-native-plugin.cjs
+          node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin "$GITHUB_SHA"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/web-ui-demo
