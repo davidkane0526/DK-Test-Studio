@@ -4,7 +4,7 @@
   const INSTRUMENT_INFO_REQUEST='EX SystemUtil instrumentinfo(,4096,)\0';
   const REMOTE_MODULE_INFO_REQUEST='EX SystemUtil remotemoduleinfo(,4096,)\0';
   const SYSTEM_INFO_REQUEST='EX SystemUtil systeminfo(,2048,)\0';
-  const GN_RESULT_REQUEST='GN result\0',GP_RESULT_REQUEST='GP 1\0',DE_REQUEST='DE\0';
+  const GN_RESULT_REQUEST='GN result\0',GP_RESULT_REQUEST='GP 1\0',DE_REQUEST='DE\0',SP_REQUEST='SP\0';
   function getCapabilities(){
     if(typeof window!=='undefined'&&window.DKTSHardwareCapabilities)return window.DKTSHardwareCapabilities;
     if(typeof module!=='undefined'&&typeof require==='function')return require('./hardware-capabilities.js');
@@ -289,7 +289,7 @@ function parseSystemInfo(value,serial){
  if(serial&&fields.serialno!==serial)throw Error('系统信息序列号不匹配');
  return Object.freeze({serial:fields.serialno,softwareVersion:fields.swver,platformVersion:fields.platformver,clariusVersion:fields.clariusver,raw});
 }
-  const api=Object.freeze({SYSTEM_INFO_REQUEST,portCatalog,topologySignature,confirmTopology,planSmURoutes,resolvePulseResource,parseSystemInfo,IDN_REQUEST,OPTIONS_REQUEST,UL_REQUEST,INSTRUMENT_INFO_REQUEST,REMOTE_MODULE_INFO_REQUEST,GN_RESULT_REQUEST,GP_RESULT_REQUEST,DE_REQUEST,parseIdentity,parseOptions,parseInstrumentInfo,parseRemoteModuleInfo,parseHardwareInventory});
+  const api=Object.freeze({SYSTEM_INFO_REQUEST,portCatalog,topologySignature,confirmTopology,planSmURoutes,resolvePulseResource,parseSystemInfo,IDN_REQUEST,OPTIONS_REQUEST,UL_REQUEST,INSTRUMENT_INFO_REQUEST,REMOTE_MODULE_INFO_REQUEST,GN_RESULT_REQUEST,GP_RESULT_REQUEST,DE_REQUEST,SP_REQUEST,parseIdentity,parseOptions,parseInstrumentInfo,parseRemoteModuleInfo,parseHardwareInventory});
   if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-kxci',api);
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })();

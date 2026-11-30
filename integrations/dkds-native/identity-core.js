@@ -65,19 +65,19 @@
       if(!connection||!identity||phase!=='connected')throw Error('必须先验证 4200A 仪器身份');
       if(inventoryPending){await inventoryPending;return status();}
       if(!refresh&&inventory&&!inventoryError)return status();
-      const required=['OPTIONS_REQUEST','UL_REQUEST','INSTRUMENT_INFO_REQUEST','REMOTE_MODULE_INFO_REQUEST','GN_RESULT_REQUEST','GP_RESULT_REQUEST','SYSTEM_INFO_REQUEST','DE_REQUEST'];
+      const required=['OPTIONS_REQUEST','UL_REQUEST','INSTRUMENT_INFO_REQUEST','REMOTE_MODULE_INFO_REQUEST','GN_RESULT_REQUEST','GP_RESULT_REQUEST','SYSTEM_INFO_REQUEST','DE_REQUEST','SP_REQUEST'];
       if(required.some(name=>!protocol[name])||typeof protocol.parseOptions!=='function'||typeof protocol.parseHardwareInventory!=='function')throw Error('当前 KXCI 协议不支持物理模块信息查询');
       const targetId=connection.sessionId;
       const trace=[];
       const request=(async()=>{
-        const send=async(command,maxBytes=8192,expectData=true)=>{
+        const send=async(command,maxBytes=8192,expectData=true,quiet=false)=>{
           try{
             // Consume one complete response for every Ethernet command, including UL and DE.
             const response=await tcp.exchange({sessionId:targetId,base64:btoa(command),responseTerminator:'nul',
               readTimeoutMs:settings?.timeoutMs||5000,idleTimeoutMs:expectData?120:30,maxBytes,noReply:false});
             if(connection?.sessionId!==targetId)throw Error('连接已切换，模块查询已作废');
             const raw=decodeKxciFrame(response?.base64);
-            trace.push({command:command.slice(0,-1),response:raw});
+            if(!quiet)trace.push({command:command.slice(0,-1),response:raw});
             if(!expectData&&raw.toUpperCase()!=='ACK')
               throw Error('KXCI 模式切换未收到 ACK：'+command.slice(0,-1));
             return raw;
@@ -86,16 +86,34 @@
             throw error;
           }
         };
+        const pause=delay||(ms=>new Promise(resolve=>setTimeout(resolve,ms)));
+        // Over Ethernet, the EX status (ACK/0) only means the module was accepted.
+        // The module keeps running (instrumentinfo takes ~1 s on a real 4200A), and
+        // GN/GP/DE sent meanwhile are rejected with -980 "Command not valid during
+        // test execution". Poll SP until the busy bit (16) clears, as in Keithley's
+        // KXCI examples, before reading outputs or leaving user-library mode.
+        const waitIdle=async(label)=>{
+          const seen=[];
+          try{
+            for(let i=0;i<150;i++){
+              const raw=String(await send(protocol.SP_REQUEST,256,true,true)).trim().replace(/,+$/,'');
+              if(seen.at(-1)!==raw)seen.push(raw);
+              if(!/^\d{1,3}$/.test(raw)||Number(raw)>255)throw Error('KXCI SP 回包无效：'+raw);
+              if(!(Number(raw)&16))return;
+              await pause(100);
+            }
+            throw Error(label+' 等待超时：SP 持续 Busy');
+          }finally{trace.push({command:'SP',response:seen.join(' → ')||'∅'});}
+        };
         const readSystemUtil=async(command,parse)=>{
           const reply=await send(command);
           // EX can return a status or the output directly. GN and GP read the
           // first output argument of the completed module by name or position.
           if(!/^(?:ACK|OK|[+]?0+)$/i.test(reply))return {raw:reply,value:parse(reply)};
+          await waitIdle(command.slice(3,-1));
           const named=await send(protocol.GN_RESULT_REQUEST);
           try{return {raw:named,value:parse(named)};}catch(namedError){
             if(/序列号不匹配/.test(namedError.message))throw namedError;
-            // The manual allows a short completion delay before reading output.
-            await delay?.(80);
             const positional=await send(protocol.GP_RESULT_REQUEST);
             try{return {raw:positional,value:parse(positional)};}catch(positionError){
               if(/序列号不匹配/.test(positionError.message))throw positionError;
@@ -109,6 +127,10 @@
           logicalInventory=protocol.parseOptions(optionsRaw);
           if(!logicalInventory.logicalModules.length)
             throw Error('KXCI 配置未报告可识别的模块');
+          // Do not enter user-library mode while another test (e.g. Clarius) is running.
+          const idle=String(await send(protocol.SP_REQUEST,256)).trim().replace(/,+$/,'');
+          if(!/^\d{1,3}$/.test(idle)||Number(idle)>255)throw Error('KXCI SP 回包无效：'+idle);
+          if(Number(idle)&16)throw Error('仪器已有测量正在运行，暂不扫描实装模块');
           enteredUserLibrary=true;
           await send(protocol.UL_REQUEST,1024,false);
           const instrument=await readSystemUtil(protocol.INSTRUMENT_INFO_REQUEST,protocol.parseInstrumentInfo);
@@ -124,6 +146,7 @@
             systemInfoError=String(error.message||error);
             if(/序列号不匹配/.test(systemInfoError))throw error;
           }
+          await waitIdle('DE');
           await send(protocol.DE_REQUEST,1024,false);
           enteredUserLibrary=false;
           const parsed=protocol.parseHardwareInventory(optionsRaw,instrument.raw,remote.raw);
@@ -132,7 +155,7 @@
         }catch(error){
           let reason=String(error?.message||error).slice(0,300);
           if(enteredUserLibrary&&connection?.sessionId===targetId){
-            try{await send(protocol.DE_REQUEST,1024,false);enteredUserLibrary=false;}
+            try{await waitIdle('DE');await send(protocol.DE_REQUEST,1024,false);enteredUserLibrary=false;}
             catch(restoreError){reason+='；恢复 KXCI 系统模式失败：'+String(restoreError?.message||restoreError).slice(0,120);}
           }
           if(enteredUserLibrary||/timeout|closed|econnreset|unavailable|not connected|序列号不匹配/i.test(reason)){

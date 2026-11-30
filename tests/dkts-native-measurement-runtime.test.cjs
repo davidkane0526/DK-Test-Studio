@@ -176,7 +176,8 @@ test('port scan accepts wrapped and direct SystemUtil results, with positional f
   [protocol.GP_RESULT_REQUEST,'result: "'+card+'\r\n'+pmu+'"'],
   [protocol.REMOTE_MODULE_INFO_REQUEST,accessory+',\r\n'+rpm],
   [protocol.SYSTEM_INFO_REQUEST,'serialno:1498377,swver:4200A-852-1.0,platformver:4200A-300-1,clariusver:V1.14'],
-  [protocol.DE_REQUEST,'ACK']
+  [protocol.DE_REQUEST,'ACK'],
+  [protocol.SP_REQUEST,'0']
  ]);
  const controller=controllerModule.createIdentityController({
   open:async()=>({sessionId:'modules'}),close:async()=>true,
@@ -213,6 +214,74 @@ test('port scan accepts wrapped and direct SystemUtil results, with positional f
   assert.equal(failed.inventoryTrace.find(entry=>entry.command==='GP 1').response,'slotno:1,name:SMU1,model:');
   assert.equal(modules.get('dkts-capabilities').verifiedCurrentRanges(failed,'SMU1',[1]),null);
   assert.equal(sent.at(-1),protocol.DE_REQUEST);
+ }finally{await controller.disconnect();}
+});
+
+function asyncSystemUtilController(protocol,controllerModule,{busyPolls,sent}){
+ // Real 4200A: EX answers 0 at once, the module keeps running, and GN/GP/DE
+ // sent while SP reports busy (16) are rejected with -980.
+ const card='slotno:1,name:SMU1,model:KI4201,serialno:SMU0001,';
+ const outputs={instrument:card,remote:'',system:'serialno:1498377,swver:4200A-852-1.0,platformver:4200A-300-1,clariusver:V1.14'};
+ let busyLeft=0,last='';
+ return controllerModule.createIdentityController({
+  open:async()=>({sessionId:'async-systemutil'}),close:async()=>true,
+  async exchange({base64}){
+   const command=Buffer.from(base64,'base64').toString('ascii');
+   sent.push(command);
+   let reply;
+   if(command===protocol.IDN_REQUEST)reply='KI4200A,1498377,V1.14';
+   else if(command===protocol.OPTIONS_REQUEST)reply='SMU1';
+   else if(command===protocol.UL_REQUEST)reply='ACK';
+   else if(command===protocol.SP_REQUEST){reply=busyLeft>0?'16':'0';if(busyLeft>0&&busyLeft!==Infinity)busyLeft--;}
+   else if([protocol.INSTRUMENT_INFO_REQUEST,protocol.REMOTE_MODULE_INFO_REQUEST,protocol.SYSTEM_INFO_REQUEST].includes(command)){
+    last=command===protocol.INSTRUMENT_INFO_REQUEST?'instrument':command===protocol.REMOTE_MODULE_INFO_REQUEST?'remote':'system';
+    busyLeft=busyPolls;reply='0';
+   }else if([protocol.GN_RESULT_REQUEST,protocol.GP_RESULT_REQUEST,protocol.DE_REQUEST].includes(command)){
+    if(busyLeft>0)reply='ERROR -980 Command not valid during test execution.';
+    else reply=command===protocol.DE_REQUEST?'ACK':outputs[last];
+   }else assert.fail('Unexpected command '+JSON.stringify(command));
+   return {base64:Buffer.from(reply+'\0','ascii').toString('base64')};
+  }
+ },protocol,{delay:async()=>{}});
+}
+
+test('port scan waits for SP to leave busy before GN/GP and DE after an asynchronous EX SystemUtil',async()=>{
+ const {modules}=loadModules(),protocol=modules.get('dkts-kxci'),controllerModule=modules.get('dkts-identity-core');
+ const sent=[],controller=asyncSystemUtilController(protocol,controllerModule,{busyPolls:3,sent});
+ try{
+  await controller.connect({host:'fixture',expectedSerial:'1498377'});
+  const result=await controller.inspectModules({refresh:true});
+  assert.equal(result.inventoryError,'');
+  assert.equal(result.phase,'connected');
+  assert.equal(result.inventory.instrumentInfoRecords[0].model,'KI4201');
+  assert.equal(result.inventory.systemInfo.serial,'1498377');
+  // Every EX status is followed by SP polls before GN; GP fallback is never needed.
+  const ex=sent.indexOf(protocol.INSTRUMENT_INFO_REQUEST);
+  assert.deepEqual(sent.slice(ex+1,ex+5),[protocol.SP_REQUEST,protocol.SP_REQUEST,protocol.SP_REQUEST,protocol.SP_REQUEST]);
+  assert.equal(sent[ex+5],protocol.GN_RESULT_REQUEST);
+  assert.equal(sent.includes(protocol.GP_RESULT_REQUEST),false);
+  assert.equal(sent.at(-1),protocol.DE_REQUEST);
+  assert.equal(sent.at(-2),protocol.SP_REQUEST);
+  // One idle check before UL, then SP polls collapsed into one trace entry per wait.
+  const polls=result.inventoryTrace.filter(entry=>entry.command==='SP').map(entry=>entry.response);
+  assert.equal(polls.join(' | '),'0 | 16 → 0 | 16 → 0 | 16 → 0 | 0');
+ }finally{await controller.disconnect();}
+});
+
+test('port scan fails closed when a SystemUtil module never leaves busy',async()=>{
+ const {modules}=loadModules(),protocol=modules.get('dkts-kxci'),controllerModule=modules.get('dkts-identity-core');
+ const sent=[],controller=asyncSystemUtilController(protocol,controllerModule,{busyPolls:Infinity,sent});
+ try{
+  await controller.connect({host:'fixture',expectedSerial:'1498377'});
+  const result=await controller.inspectModules({refresh:true});
+  assert.match(result.inventoryError,/SP 持续 Busy/);
+  assert.match(result.inventoryError,/恢复 KXCI 系统模式失败/);
+  // DE could not be sent while busy, so the session is closed instead of left in UL mode.
+  assert.equal(result.phase,'error');
+  assert.equal(sent.includes(protocol.GN_RESULT_REQUEST),false);
+  assert.equal(sent.includes(protocol.DE_REQUEST),false);
+  // 1 idle check + 150 polls for EX + 150 polls before the abandoned DE.
+  assert.equal(sent.filter(command=>command===protocol.SP_REQUEST).length,301);
  }finally{await controller.disconnect();}
 });
 
@@ -509,13 +578,20 @@ test('busy instrument preflight does not clear buffers or drive or disable other
  const {modules}=loadModules(true),fake=makeInstrumentContext(modules,{busyAtStart:true});
  const runtime=modules.get('measurementRuntime').createRuntime(fake.ctx,{wait:async()=>{}});
  try{
-  await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
-  runtime.start(configuredPage(modules.get('model')),true);
-  const final=await runtime.waitForCompletion();
-  assert.equal(final.run.state,'failed');
-  assert.equal(final.run.shutdown,'not-started');
-  assert.match(final.run.error,/已有测量/);
-  assert.ok(!fake.commands.some(row=>/^DV/.test(row.command)||row.command==='BC\0'||row.command==='US\0'));
+  const scanned=await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+  // The port scan now checks SP first and refuses to enter UL while another test runs,
+  // so the run is blocked at preflight instead of at the executor's own busy check.
+  assert.match(scanned.inventoryError,/已有测量/);
+  let error='';
+  try{
+   runtime.start(configuredPage(modules.get('model')),true);
+   const final=await runtime.waitForCompletion();
+   assert.equal(final.run.state,'failed');
+   assert.equal(final.run.shutdown,'not-started');
+   error=final.run.error;
+  }catch(e){error=String(e.message||e);}
+  assert.match(error,/已有测量/);
+  assert.ok(!fake.commands.some(row=>/^DV/.test(row.command)||row.command==='BC\0'||row.command==='US\0'||row.command==='UL\0'));
  }finally{await runtime.dispose();}
 });
 test('SP detects syntax error after first output before further source settings',async()=>{
