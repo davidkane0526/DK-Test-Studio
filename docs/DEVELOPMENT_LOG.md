@@ -1165,3 +1165,8 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 核验后，DC、时间扫描和 PMU 从实装端口刷新适用档位。DC Optimized 和原生时间扫描通过已支持的 RG 设置最低自动电流档，逐点 DC、PMU 路径保留各自的量程语义。既有测试及工程迁移仍可加载。
 - 涉及 `integrations/dkds-native/{plugin,ui-shell,model,kxci-protocol,identity-core,measurement-runtime}`、插件打包清单和回归测试。全量测试 305 通过、2 跳过，原生插件与宿主契约通过。实际 Core 浏览器验证 1440／1024／390 px，模拟仪器验证扫描进度、按钮保留、PA／RPM 列表和不同 SMU 的电流档位。
 - 本轮交付原生插件 0.8.54、Git 同提交源码 ZIP 和 Core 网页预览。截图未提供仪器原始回包。实体 4200A、Windows 插件覆盖和 Android 原生运行待现场核验。
+
+## 2026-11-30 · R-20261130-006 · V0.3.55 正式编译
+
+- 基于 GitHub `main` 提交 `33ae9566646a0dfd825d70986676a1912f58583d`，用原生插件 0.8.54 发布端口扫描、实装量程和移动端布局修复。应用版本增至 V0.3.55。正式构建号由该发布提交对应的 `ui-update.yml` 运行分配。
+- 在版本元数据更新后，`npm test` 305 通过、2 跳过，原生插件和宿主契约通过。正式编译由带发布标记的 `main` 提交触发，出包与签名以同提交 Actions、发布资产的 `PROVENANCE.txt` 和 `SHA256SUMS.txt` 为准。实体 4200A 仍待现场复测。
