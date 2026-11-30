@@ -1176,3 +1176,7 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - `identity-core` 端口扫描按 Keithley KXCI 示例在 EX 状态回包后轮询 `SP`，Busy（16）清除后才读取 GN/GP；`DE` 前同样等待空闲，等待上限约 15 秒，超时则不发 DE 并关闭会话。进入 `UL` 前先检查 `SP`，仪器已有测量时不扫描。连续 SP 轮询在 KXCI 诊断中合并为一行。`kxci-protocol` 导出 `SP_REQUEST`。
 - 涉及 `integrations/dkds-native/{identity-core,kxci-protocol}.js` 与 `tests/dkts-native-measurement-runtime.test.cjs`。新增异步 SystemUtil 与持续 Busy 回归测试，忙碌预检测试改为在扫描阶段拦截且不发送 UL。该测试文件 37/37 通过；Windows 全量 298 通过、8 失败、2 跳过，8 项失败在未修改的 `adf6e3b` 上相同（打包/字节一致性类）。
 - 未验证：实体 4200A 重新扫描、真实 instrumentinfo 回包格式是否以 `slotno:` 开头、DE 成功仍仅以 ACK 判断。Android 旧 `InstrumentBridge.java` 白名单未改。本轮未推送、未构建。
+
+## 2026-11-30 · R-20261130-008 · V0.3.56 正式编译
+- 基于 `da6769c`，用原生插件 0.8.55 发布端口扫描 SP 等待修复。应用版本增至 V0.3.56，Android versionCode 48；正式构建号由该发布提交对应的 `ui-update.yml` 运行分配。
+- 本地 Windows 环境测试结果见提交说明；出包与签名以同提交 Actions、发布资产的 `PROVENANCE.txt` 和 `SHA256SUMS.txt` 为准。实体 4200A 仍待现场复测。
