@@ -52,4 +52,19 @@ function patchMobilePluginOverrides(replaceExact){
   "        if(bundled)return {ok:true,installationKind:'override',requiresRestart:true,package:{...installed,installationKind:'override',requiresRestart:true,previousPackage:previous||null}};\n"+
   "        return {ok:true,package:{...installed,previousPackage:previous||null}};");
 }
-module.exports={patchMobilePluginOverrides};
+
+// Core treats only packageSource 'builtin' as registered, so a plugin loaded
+// through its override was re-queued by the deferred reconcile, failed with
+// "Plugin id already loaded" and its definition was removed (seen on Android
+// with com.dkts.keithley-4200 0.8.59). Count overrides as registered and make
+// the override branch idempotent.
+function patchOverrideReconcile(replaceExact){
+ const file='src/core/plugins/kernel/modules/package-runtime.js';
+ replaceExact(file,
+  "    const registered=new Set(definitions.filter(def=>String(def?.packageSource||'builtin')==='builtin').map(def=>String(def?.manifest?.id||'')).filter(Boolean));",
+  "    const registered=new Set(definitions.filter(def=>['builtin','override'].includes(String(def?.packageSource||'builtin'))).map(def=>String(def?.manifest?.id||'')).filter(Boolean));");
+ replaceExact(file,
+  "    if(override){\n      try{await loadOverridePackage(override);return;}",
+  "    if(override){\n      if(String(definitionById(id)?.packageSource||'')==='override')return;\n      try{await loadOverridePackage(override);return;}");
+}
+module.exports={patchMobilePluginOverrides,patchOverrideReconcile};

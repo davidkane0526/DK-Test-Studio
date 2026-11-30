@@ -1218,3 +1218,8 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 用户不满意 V0.3.59 的移动端导航抽屉样式和工具栏插件版本按钮，两者恢复为 V0.3.58 外观（`5d02a17`）；后台插件更新检查保留，端口扫描面板调整保留。
 - KXCI 重启后测试台复跑 19 个 DC/时间场景：14 完成；逐点 2 项按策略拦截；电流源 3 项开路触发 Compliance（DC 电流源经 `model.editDc` 自动 Ref GND 后可执行）。PMU 时间未执行。
 - 仅将原生插件升至 0.8.59（应用仍为 V0.3.59，不打正式编译标记），经 Pages 更新通道发布，用于实机验证应用内插件更新与 Android 覆盖层。
+
+## 2026-11-30 · R-20261130-016 · 修复覆盖层重复加载并发布 V0.3.60
+- 实机：V0.3.59 经应用内更新安装插件 0.8.59 覆盖层，重启后插件数 12→11，提示 `Plugin id already loaded: com.dkts.keithley-4200`，DKTS 顶栏按钮缺失。原因：Core `missingBuiltinCatalogRows` 只把 `packageSource==='builtin'` 视为已注册，覆盖层加载的插件被延迟补齐再次加载，`loadPackagedPlugin` 抛出重复 ID，`loadBuiltinRowSafe` 随即移除定义。
+- `tools/dkts-mobile-plugin-override.cjs` 新增 `patchOverrideReconcile`（打包阶段补丁固定 DKDS `20f0568` 的 `package-runtime.js`）：覆盖层计为已注册，覆盖分支已加载时直接返回。新增回归测试。
+- 应用 V0.3.60、versionCode 52，原生插件保持 0.8.59：新 APK 启动时 `pluginOverrideList` 会删除不高于内置版本的 0.8.59 覆盖，平板自动恢复。全量 308 通过、8 失败（既有 CRLF）、2 跳过。

@@ -12,7 +12,7 @@ const {patchInteractiveTcp}=require('./dkds-tcp-interactive.cjs');
 const {patchDesktopKxci,patchAndroidKxci}=require('./dkts-kxci-framing.cjs');
 const {patchDesktopQuit,patchDesktopMain}=require('./dkts-measurement-exit.cjs');
 const {patchKernel,patchAgent,patchMcp,patchConnectivity}=require('./dkts-ai-host.cjs');
-const {patchMobilePluginOverrides}=require('./dkts-mobile-plugin-override.cjs');
+const {patchMobilePluginOverrides,patchOverrideReconcile}=require('./dkts-mobile-plugin-override.cjs');
 function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpdater=verifyUpdaterParity,patchUpdaters=true}={}){
  const upstream=path.resolve(source),output=path.resolve(target);
  if(output===upstream||output.startsWith(upstream+path.sep)||
@@ -135,6 +135,7 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  // DKTS-derived Android bridge the same versioned override contract the Core
  // package runtime already consumes: pluginOverrideList + installationKind.
  if(fs.existsSync(path.join(tmp,'src/web-bridge.js')))patchMobilePluginOverrides(replaceExact);
+ if(fs.existsSync(path.join(tmp,'src/core/plugins/kernel/modules/package-runtime.js')))patchOverrideReconcile(replaceExact);
  if(fs.existsSync(path.join(tmp,'mobile/src/components/NativeStatusBar.tsx'))){
   replaceExact('mobile/src/components/NativeStatusBar.tsx',
    'const preservationPriority = (row: StatusRow) => {',

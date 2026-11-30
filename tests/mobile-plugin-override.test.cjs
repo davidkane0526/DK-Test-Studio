@@ -102,3 +102,40 @@ test('in-app plugin updates (generated install path) also become overrides on An
  assert.equal(stale.ok,false);
  assert.match(stale.error.message,/高于当前有效版本 0\.8\.59/);
 });
+
+test('an override-loaded built-in is not re-queued by the deferred reconcile and reloads are no-ops',async()=>{
+ const {patchOverrideReconcile}=require('../tools/dkts-mobile-plugin-override.cjs');
+ // Pinned DKDS 20f0568 package-runtime anchors, reduced to the failing path.
+ let value=`(()=>{
+  const definitions=[],loads=[];
+  const definitionById=id=>definitions.find(d=>d.manifest.id===id)||null;
+  const generatedBuiltinRows=()=>[{id:'com.dkts.keithley-4200'}];const startupRowId=row=>row.id;
+  async function loadOverridePackage(pkg){if(definitionById(pkg.manifest.id))throw new Error('Plugin id already loaded: '+pkg.manifest.id);loads.push(pkg.manifest.version);definitions.push({manifest:pkg.manifest,packageSource:'override'});}
+  const builtinOverrideById=new Map([['com.dkts.keithley-4200',{manifest:{id:'com.dkts.keithley-4200',version:'0.8.59'}}]]);
+  function missingBuiltinCatalogRows(){
+    const registered=new Set(definitions.filter(def=>String(def?.packageSource||'builtin')==='builtin').map(def=>String(def?.manifest?.id||'')).filter(Boolean));
+    return generatedBuiltinRows().filter(row=>{const id=startupRowId(row);return id&&!registered.has(id);});
+  }
+  async function loadBuiltinRow(row){
+    const id=String(row?.id||'');
+    const override=id?builtinOverrideById.get(id):null;
+    if(override){
+      try{await loadOverridePackage(override);return;}
+      catch(err){throw new Error('override failed: '+err.message);}
+    }
+  }
+  window.rt={definitions,loads,missingBuiltinCatalogRows,loadBuiltinRow};
+ })();`;
+ patchOverrideReconcile((file,search,replace)=>{
+  assert.equal(file,'src/core/plugins/kernel/modules/package-runtime.js');
+  assert.equal(value.split(search).length,2,'anchor must match once: '+search.slice(0,60));
+  value=value.replace(search,replace);
+ });
+ const window={};vm.runInNewContext(value,{window,Map,Set,String,Error,Promise});
+ const rt=window.rt,row={id:'com.dkts.keithley-4200'};
+ await rt.loadBuiltinRow(row);
+ assert.equal(rt.missingBuiltinCatalogRows().length,0,'override must count as registered');
+ await rt.loadBuiltinRow(row);
+ assert.equal(rt.loads.length,1,'second load must be a no-op, not "already loaded"');
+ assert.equal(rt.definitions.length,1);
+});
