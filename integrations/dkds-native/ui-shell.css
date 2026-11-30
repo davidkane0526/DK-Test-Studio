@@ -262,6 +262,11 @@
  }
  #dktsKeithley4200Page .dkts-navigation-handle{display:none;position:absolute;inset-block:0;left:var(--dkts-nav-width);z-index:22}
  #dktsKeithley4200Page [data-dkts-nav-open=true]>.dkts-navigation-handle{display:block}
+ /* Core keeps split handles position:relative above the plugin layer, so the
+    open-drawer handle used to take its own grid row and push the plot area
+    down. Share the work region's cell instead; left offsets it to the edge. */
+ #dktsKeithley4200Page .dkts-main-grid>.dkts-work-region{grid-row:1;grid-column:1}
+ #dktsKeithley4200Page .dkts-main-grid>.dkts-navigation-handle{grid-row:1;grid-column:1;justify-self:start;align-self:stretch}
 }
 @media(max-width:620px){
  #dktsKeithley4200Page .dkts-project-toolbar{padding:4px 6px}
