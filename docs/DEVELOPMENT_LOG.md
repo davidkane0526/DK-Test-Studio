@@ -1185,3 +1185,7 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 基线为 `90b0873`（V0.3.56）。实机 4200A（1498377）DC 测试 11 点经 MCP `dkts_status` 报 `Invalid KXCI reading`：DO 回包为 `N 92.68073E-06␎N 100.0899E-03␎…␎N 1.000107E+00␎`，读数以 SO（0x0E）分隔，`parseSystemValues` 仅按逗号拆分。
 - `integrations/dkds-native/kxci-measurement.js` 的 `parseSystemValues` 将 0x0E 视同逗号，空读数仍报错。DO、RD 与 PMU 分号分组均经此函数。新增实机原始回包解析与 SO 分隔 DO 列完整运行两项回归测试。
 - 未验证：0x0E 是 4200A 固件原样输出还是 TCP 桥接转换所致尚未抓包确认；实机重测待现场。本轮未推送、未构建。
+
+## 2026-11-30 · R-20261130-010 · V0.3.57 正式编译
+- 基于 `a80eec6`，用原生插件 0.8.56 发布 0x0E 读数分隔符兼容修复。应用版本增至 V0.3.57，Android versionCode 49；正式构建号由该发布提交对应的 `ui-update.yml` 运行分配。
+- 出包与签名以同提交 Actions、发布资产的 `PROVENANCE.txt` 和 `SHA256SUMS.txt` 为准。实体 4200A 仍待现场复测。

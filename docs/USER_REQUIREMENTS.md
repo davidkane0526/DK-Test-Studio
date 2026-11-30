@@ -731,3 +731,8 @@ PR #8 旧宿主分支安全功能应与新 Core 验证一致后由归档记录�
 
 - 用户要求「推送并正式编译」。以 `da6769c`（端口扫描等待 SystemUtil 完成）为基线，从 GitHub `main` 触发正式构建。
 - 验收：同一提交发布 Windows x64 便携版和固定签名 Android APK；实机重新扫描端口时 KXCI 控制台不再出现 GN/GP/DE 的 -980 错误。
+
+## R-20261130-010 · 发布 0x0E 读数解析修复
+
+- 用户要求「提交并正式编译」。以 `a80eec6`（DO/RD 读数兼容 0x0E 分隔符）为基线，从 GitHub `main` 触发正式构建。
+- 验收：同一提交发布 Windows x64 便携版和固定签名 Android APK；实机重跑 DC 测试不再报 `Invalid KXCI reading`，11 点全部入表。
