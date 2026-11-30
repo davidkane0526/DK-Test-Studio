@@ -736,3 +736,8 @@ PR #8 旧宿主分支安全功能应与新 Core 验证一致后由归档记录�
 
 - 用户要求「提交并正式编译」。以 `a80eec6`（DO/RD 读数兼容 0x0E 分隔符）为基线，从 GitHub `main` 触发正式构建。
 - 验收：同一提交发布 Windows x64 便携版和固定签名 Android APK；实机重跑 DC 测试不再报 `Invalid KXCI reading`，11 点全部入表。
+
+## R-20261130-012 · 发布 DC 时间戳列修复
+
+- 用户要求「提交并正式编译」。以 `fff144e`（DC 时间戳改用 `DO 'CH<n>T'`）为基线，从 GitHub `main` 触发正式构建。
+- 验收：同一提交发布 Windows x64 便携版和固定签名 Android APK；实机重跑 DC 测试完成，11 点数据与时间戳全部入表。

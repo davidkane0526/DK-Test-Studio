@@ -1194,3 +1194,7 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 基线为 `764d6da`（V0.3.57）。实机 DC 测试（run `dkts-kxci-1796028101098-1`）经 MCP `dkts_trace` 核对：0x0E 分隔的 `DO 'V1'`、`'I1'`、`'V2'`、`'I2'` 均返回 11 点并解析成功；`DO 'V1T'` 仅回 `ACK`，报“查询未返回数据”；同一运行中 `RD 'CH1T',n` 正常返回时间戳。
 - `compileSystemPlan` 的批量时间戳列由 `V<n>T` 改为 Rev F 的 `CH<n>T`，与 RD 预览一致；相关测试与模拟仪器同步改名。
 - 受影响测试文件 9/6/37 全部通过。未验证：`DO 'CH1T'` 尚未在实机执行，需重跑 DC 测试确认。本轮未推送、未构建。
+
+## 2026-11-30 · R-20261130-012 · V0.3.58 正式编译
+- 基于 `fff144e`，用原生插件 0.8.57 发布 DC 时间戳列 `CH<n>T` 修复（含 V0.3.57 的 0x0E 读数兼容）。应用版本增至 V0.3.58，Android versionCode 50；正式构建号由该发布提交对应的 `ui-update.yml` 运行分配。
+- 出包与签名以同提交 Actions、发布资产的 `PROVENANCE.txt` 和 `SHA256SUMS.txt` 为准。实体 4200A 仍待现场复测。
