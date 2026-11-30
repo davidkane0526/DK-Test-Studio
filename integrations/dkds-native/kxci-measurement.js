@@ -201,7 +201,9 @@ function compileSystemPlan(compiled,input,inventory){
  return Object.freeze({setup:Object.freeze(setup),reads:Object.freeze(reads),signals:Object.freeze(signals),timestamp,cleanup:Object.freeze(cleanup),count,cycles:plan.loops,xValues,pValues,active,channels,rpmRoutes:Object.freeze(rpmRoutes.slice()),xRole:x.terminal,pRole:p?.terminal||null,xMode:current(x.terminal)?'current':'voltage',pMode:p?(current(p.terminal)?'current':'voltage'):null,requestedOutputs:input.requestedOutputs||['Id'],timing,dcList:dcList?Object.freeze({...dcList,pValues:Object.freeze(dcList.pValues.slice()),multiChannel:Object.keys(followers).length>0}):null,timeList:timeList?Object.freeze({segmentIndices:Object.freeze(timeList.segmentIndices.slice()),multiChannel:Object.keys(followers).length>0}):null,rdNames:Object.freeze([...signals.map(s=>s.name),'CH'+channels.drain+'T'])});
 }
 function parseSystemValues(raw){
- const text=String(raw??'').trim().replace(/,\s*$/,'');
+ // A real 4200A (serial 1498377) separates DO/RD readings with SO (0x0E) instead of
+ // commas, e.g. "N 92.68073E-06\x0eN 100.0899E-03\x0e". Treat it as a comma.
+ const text=String(raw??'').replace(/\u000e/g,',').trim().replace(/,\s*$/,'');
  if(!text||/^UNAVAILABLE$/i.test(text)||/^ACK$/i.test(text))throw Error('KXCI data unavailable: '+text);
  return text.split(',').map(token=>{
   const literal=token.trim(),match=/^([NC])?\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?)$/i.exec(literal);

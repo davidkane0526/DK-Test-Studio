@@ -8,6 +8,19 @@ test('native test starts once and gets instrument data without DV/TI',async()=>{
 
 test('malformed data columns must not collapse empty values',()=>{assert.throws(()=>parseSystemValues('N0,,N1'),/Invalid KXCI reading/);});
 
+test('SO (0x0E) separated readings from a real 4200A parse like commas',()=>{
+ // Verbatim DO reply recorded from 4200A 1498377 (DC test, 11 points).
+ const raw='N 92.68073E-06\x0eN 100.0899E-03\x0eN 200.0724E-03\x0eN 300.0977E-03\x0eN 400.0909E-03\x0eN 500.0994E-03\x0eN 600.1216E-03\x0eN 700.0907E-03\x0eN 800.1334E-03\x0eN 900.1024E-03\x0eN 1.000107E+00\x0e';
+ const values=parseSystemValues(raw);
+ assert.equal(values.length,11);
+ assert.ok(values.every(v=>v.status==='N'));
+ assert.equal(values[0].value,92.68073e-6);
+ assert.equal(values[10].value,1.000107);
+ assert.throws(()=>parseSystemValues('N0\x0e\x0eN1'),/Invalid KXCI reading/);
+});
+
+test('native test completes when DO columns use SO separators',async()=>{const program=compileSystemPlan(base,{}, {slots:[slot]});let started=false,rows=[];const result=await executeSystemTask(program,{command:async c=>{if(c==='ME1')started=true;if(c==='SP')return started?'1':'0';if(c==="DO 'V1'")return 'N 0\x0eN 0.1\x0eN 0.2\x0e';if(c==="DO 'I1'")return 'N 1E-9\x0eN 2E-9\x0eN 3E-9\x0e';if(c==="DO 'V1T'")return '0\x0e0.1\x0e0.2\x0e';return '';},wait:async()=>{},cancelled:()=>false,onBatch:r=>rows.push(...r),onPreview:()=>{}});assert.equal(result.state,'completed',result.error);assert.equal(rows.length,3);});
+
 test('preserve real zero and trim only unmeasured timestamp suffix',()=>{
  const {acquiredColumnPrefix}=require('../integrations/dkds-native/kxci-measurement.js');
  const program=compileSystemPlan(base,{}, {slots:[slot]});
