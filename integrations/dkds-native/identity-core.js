@@ -247,6 +247,8 @@
     // No-output SystemUtil task that releases the SP busy latch left by
     // :PMU:EXECUTE (verified on 4200A 1498377, 2026-12-01).
     const PMU_LATCH_RELEASE=['UL','EX SystemUtil systeminfo(,2048,)','GN result'];
+    // User-mode RPM routing: page commands, PMU output off and RP to SMU (2) or PMU (0) only.
+    const USER_RPM_SWITCH=['SS','ZE',':PMU:TEST:STATUS?'],USER_RPM_PATTERN=/^(?:RP PMU[1-9]-[12], [02]|:PMU:OUTPUT:STATE [1-8],0)$/;
     async function measurementExchange(text,expectReply=false){
       if(phase!=='connected'||!connection||!identity||inventoryPending||verificationPending||
          inventory?.physicalModelsVerified!==true||
@@ -268,12 +270,12 @@
         throw Error('KXCI RI 参数越界');
       if(rg&&!(Number(rg[2])>0&&Number(rg[2])<=1))
         throw Error('KXCI RG 参数越界');
-      if(!systemAllowed&&!['US','DE','EM 1,0','BC','SP',':ERROR:LAST:CLEAR',':ERROR:LAST:GET',...PMU_LATCH_RELEASE].includes(cmd)&&
+      if(!systemAllowed&&!['US','DE','EM 1,0','BC','SP',':ERROR:LAST:CLEAR',':ERROR:LAST:GET',...PMU_LATCH_RELEASE,...USER_RPM_SWITCH].includes(cmd)&&!USER_RPM_PATTERN.test(cmd)&&
          !/^DV[1-9]$/.test(cmd)&&!/^TI[1-9]$/.test(cmd)&&!/^TV(?:[1-4]|[7-9]|10)$/.test(cmd)&&!/^IT[123]$/.test(cmd)&&!dv&&!ri&&!rg)
         throw Error('禁止非测量白名单 KXCI 指令');
-      if(expectReply&&!(systemRead||/^TI[1-9]$/.test(cmd)||/^TV(?:[1-4]|[7-9]|10)$/.test(cmd)||['SP',':ERROR:LAST:GET','GN result'].includes(cmd)))
+      if(expectReply&&!(systemRead||/^TI[1-9]$/.test(cmd)||/^TV(?:[1-4]|[7-9]|10)$/.test(cmd)||['SP',':ERROR:LAST:GET','GN result',':PMU:TEST:STATUS?'].includes(cmd)))
         throw Error('此 KXCI 指令没有测量响应');
-      if(!expectReply&&(systemRead||/^TI[1-9]$/.test(cmd)||/^TV(?:[1-4]|[7-9]|10)$/.test(cmd)||['SP',':ERROR:LAST:GET','GN result'].includes(cmd)))
+      if(!expectReply&&(systemRead||/^TI[1-9]$/.test(cmd)||/^TV(?:[1-4]|[7-9]|10)$/.test(cmd)||['SP',':ERROR:LAST:GET','GN result',':PMU:TEST:STATUS?'].includes(cmd)))
         throw Error('数据查询不能丢弃响应');
       const id=connection.sessionId;
       // Ethernet KXCI returns one NUL-terminated response for every command.

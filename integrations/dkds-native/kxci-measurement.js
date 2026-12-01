@@ -82,6 +82,20 @@ function systemNumber(value){
  if(!result)throw Error('KXCI 12-character numeric format cannot represent '+n);
  return result;
 }
+// User mode (point-by-point) on RPM-attached SMUs: the same route checks as
+// System Mode. The executor switches these RPMs to SMU before US and back to
+// PMU after the outputs are off (R-20261201-008).
+function checkUserRpmRoutes(routes,active,channels,inventory){
+ const installed=inventory?.slots||[];
+ for(const route of routes){
+  if(!(/^PMU[1-9]-[12]$/.test(route?.pmu)&&/^SMU[1-8]$/.test(route?.smu)&&Number.isInteger(route?.pulseChannel)&&route.pulseChannel>=1&&route.pulseChannel<=8))throw Error('RPM 路由无效');
+  if(!active.some(role=>'SMU'+channels[role]===route.smu))throw Error('RPM 目标 SMU 不在任务中');
+  const m=/^PMU([1-9])-([12])$/.exec(route.pmu);
+  if(!installed.some(s=>s.family==='PMU'&&s.channel===Number(m[1])&&s.rpmChannels?.includes(Number(m[2]))&&s.physicalIdentityVerified===true))throw Error('RPM 未由模块识别确认');
+  if(route.pulseChannel!==2*(Number(m[1])-1)+Number(m[2]))throw Error('脉冲通道编号不一致');
+ }
+ return Object.freeze(routes.map(route=>Object.freeze({pmu:route.pmu,smu:route.smu,pulseChannel:route.pulseChannel})));
+}
 function compileSystemPlan(compiled,input,inventory){
  const {plan,channels,active}=compiled,timing=input.timeProgram||null;
  const assert=(v,m)=>{if(!v)throw Error(m);};
@@ -972,7 +986,8 @@ async function executeNativeSequence(compiled,io){
         throw Error('无效的阻态保持计划');
       system=Object.freeze({...system,retentionSchedule:Object.freeze(schedule.slice())});
     }
-    return Object.freeze({plan,channels,active,system,physicalVerified,
+    const userRpmRoutes=system?Object.freeze([]):checkUserRpmRoutes(input.rpmRoutes||[],active,channels,hardware.inventory);
+    return Object.freeze({plan,channels,active,system,physicalVerified,userRpmRoutes,
       capabilityVerified:limitRoles,requiresInterlock,
       canExecute:physicalVerified&&limitRoles&&!requiresInterlock,
       commandMode:system?'KXCI-SYSTEM-ME1':'KXCI-US-DV-TI',measurementChannel:channels.drain,
@@ -1115,6 +1130,21 @@ function parseStatusByte(raw){
       const lastCommands=Object.create(null);
       let previousP=null,timeOrigin=null;
       let outputAttempted=false;
+      const switchedRpm=[];
+      // SP after an RPM/page command: wait while busy, fail on a syntax error.
+      const settleRpm=async()=>{
+        for(let i=0;i<30;i++){
+          const flags=parseStatusByte(await command('SP',true));
+          if(flags.syntaxError){
+            let detail='';
+            try{detail=kxciLastError(await command(':ERROR:LAST:GET',true));}catch(error){detail=String(error.message||error);}
+            throw Error('RPM 切换命令错误（SP='+flags.value+'）：'+(detail||'请查看仪器 KXCI Console'));
+          }
+          if(!flags.busy)return;
+          await waitForPoll(j,100);
+        }
+        throw Error('RPM 切换后 SP 持续 Busy');
+      };
       const timing=j.compiled.timeProgram;
       const started=Date.now();
       const waitFor=delay=>waitForPoll(j,delay);
@@ -1132,6 +1162,19 @@ function parseStatusByte(raw){
         if(initialStatus.busy)throw Error('仪器已有测量正在运行；未启动本次输出');
         await command(':ERROR:LAST:CLEAR');
         await command('EM 1,0');
+        // R-20261201-008: route RPM-attached SMUs to the SMU path before user mode.
+        const userRpmRoutes=j.compiled.userRpmRoutes||[];
+        if(userRpmRoutes.length){
+          const pulseState=String(await command(':PMU:TEST:STATUS?',true)).trim().replace(/,\s*$/,'');
+          if(pulseState!=='0')throw Error('PMU 正在测量或状态无法确认；未切换 RPM');
+          await command('SS');await settleRpm();
+          await command('ZE');await settleRpm();
+          for(const route of userRpmRoutes){
+            await command(':PMU:OUTPUT:STATE '+route.pulseChannel+',0');await settleRpm();
+            switchedRpm.push(route);
+            await command('RP '+route.pmu+', 2');await settleRpm();
+          }
+        }
         await command('US');
         await command('BC');
         // IT2 is the documented medium/default preset. Do not inherit IT1/IT3 from a previous run.
@@ -1257,8 +1300,23 @@ function parseStatusByte(raw){
         }
       }catch(error){j.state='failed';j.error=String(error.message||error);}
       finally{
-        const safe=outputAttempted?await shutdown(j):true;
-        if(!outputAttempted)j.shutdown='not-started';
+        const outputsOff=outputAttempted?await shutdown(j):true;
+        // Switch RPMs back to PMU after the SMU outputs are off, even after a failure.
+        let rpmRestored=true;
+        if(switchedRpm.length){
+          try{
+            await command('SS');await settleRpm();
+            await command('ZE');await settleRpm();
+            for(const route of [...switchedRpm].reverse()){await command('RP '+route.pmu+', 0');await settleRpm();}
+            await command('DE');await settleRpm();
+          }catch(error){
+            rpmRestored=false;
+            j.error=(j.error?j.error+'；':'')+'RPM 未能切回 PMU，请在仪器现场检查：'+String(error.message||error);
+          }
+        }
+        const safe=outputsOff&&rpmRestored;
+        if(!outputAttempted)j.shutdown=rpmRestored?'not-started':'unconfirmed';
+        else if(!rpmRestored)j.shutdown='unconfirmed';
         if(j.state!=='failed')j.state=safe?(j.cancelled?'stopped':'completed'):'failed';
         j.finishedAt=new Date().toISOString();
         lease.end();

@@ -64,6 +64,9 @@ module.exports=function scenarios(model){
   {name:'dc-pointbypoint-smu34',page:dcPage(p=>{p.dc.preset='point-by-point';p.terminals.find(t=>t.logical==='D').resource='SMU3';p.terminals.find(t=>t.logical==='G').resource='SMU4';})},
   {name:'dc-pointbypoint-smu34-psweep',page:dcPage(p=>{p.dc.preset='point-by-point';p.terminals.find(t=>t.logical==='D').resource='SMU3';p.terminals.find(t=>t.logical==='G').resource='SMU4';p.dc.terminals.G.role='P';Object.assign(seg(p,'G'),{method:'step',start:'0',stop:'1',step:'0.5'});})},
   {name:'dc-pointbypoint-smu34-fixed-1uA',page:dcPage(p=>{p.dc.preset='point-by-point';p.terminals.find(t=>t.logical==='D').resource='SMU3';p.terminals.find(t=>t.logical==='G').resource='SMU4';seg(p,'D').range='1e-6';p.dc.terminals.D.limitI='1e-6';})},
+  // Point-by-point through RPMs (SMU1/SMU2), stopped mid-run: RPMs must return to PMU.
+  {name:'stop-pointbypoint-rpm-midrun',stopAfterMs:14000,page:dcPage(p=>{p.dc.preset='point-by-point';})},
+  {name:'stop-pointbypoint-rpm-then-pmu',page:pulsePage('pulse',p=>Object.assign(p.timing,{start:'0.1',stop:'0.5',step:'0.1'}))},
   {name:'retention',page:()=>{const state=model.add(base(),'retention'),page=state.pages.at(-1);Object.assign(page.timing,{readV:'0.1',firstS:'0.2',lastS:'2',points:'4',spacing:'log',complianceA:'0.001'});return page;}}
  ];
 };

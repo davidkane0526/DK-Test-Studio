@@ -1340,3 +1340,11 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - P1-01：原生模式仅支持自动与限制最低档自动（`RG`），固定量程在原生 ME 扫描中被明确拦截（原厂 Rev F 不保证 RI 全程锁档）。台架：SMU1（带 PA）最低档 1 pA / 10 pA / 1 µA 均完成，`RG 1,1E-12` 被接受，开路首点 733 fA（1 µA 下限时 47 pA），1 pA 档 17.8 s 对 9.6 s。
 - 逐点模式（KXCI 用户模式）：新增专用策略 `smuUserModeManualVerified`/`allowUserModeOutput` 并开放。台架 SMU3/SMU4（无 RPM）：单扫描 11 点、Psweep 33 点、固定 1 µA 档（每点 DV 后 RI 3,1E-6）均完成并以 DV3/DV4 关断。经 RPM 的 SMU1/SMU2 仍被拦截，提示改为说明原因并建议改用未接 RPM 的 SMU 或 Optimized。
 - 未做：P1-03（SMU/PMU 混合同步）与 P1-04（时间扫描多端子独立事件）需新执行器，本轮只做评估；逐点模式经 RPM 的切换未实现；Core 的「复制数据」与刻度修正均在 DKTS 侧完成，Core 未改。
+
+## 2026-12-01 · R-20261201-008 · 逐点模式经 RPM 切换（插件 0.8.77）
+- 编译：用户模式编译结果新增 `userRpmRoutes`，与 System Mode 同样校验路由（PMU 通道格式、目标 SMU 在任务中、RPM 经模块识别、脉冲通道编号）。运行时不再拦截经 RPM 的逐点模式。
+- 执行：`EM 1,0` 后、`US` 前：确认 `:PMU:TEST:STATUS?`=0 → `SS` → `ZE` → 每个路由 `:PMU:OUTPUT:STATE n,0`、`RP PMUx-y, 2`，每步查 SP（忙则等待、语法错误读错误队列后中止）。收尾：`DV` 关输出后 `SS` → `ZE` → 逆序 `RP …, 0` → `DE`；切换过 RPM 时成功、失败、停止都执行；切回失败记关断未确认、禁止再次输出。
+- 白名单：测量通道仅新增 `SS`、`ZE`、`:PMU:TEST:STATUS?`（查询）、`RP PMU[1-9]-[12], [02]`、`:PMU:OUTPUT:STATE [1-8],0`（只允许关）。
+- 台架（开路）：`dc-pointbypoint-step`（SMU1 漏极 + SMU2 栅极，11 点，TV1 0.9001/1.0001 V）、`dc-pointbypoint-no-gate`（11 点）完成，随后 PMU 脉冲与 Optimized DC 正常；`stop-pointbypoint-rpm-midrun` 运行中停止，保留 8 行，RPM 切回、DE、SP=0，随后 PMU 正常。
+- 应用内（平板 0.8.77）：DC 测试切为「DC（逐点）」运行 11 点完成，指令记录 US…TI1…RP PMU1-2,0 / RP PMU1-1,0 / DE / SP 0；测试后类型恢复为「DC（优化加速）」。
+- 测试：新增 `tests/dkts-user-mode-rpm.test.cjs`；全量 365 项 363 通过、0 失败、2 跳过；两个独立原生测试通过。

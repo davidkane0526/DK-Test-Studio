@@ -420,7 +420,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
     }else{
      input=pageToSweepProgram(page,model,options.getSmuIntegration?.());
      const routes=protocol.planSmURoutes(connection.inventory,connection.identity.serial,topologyProfile,Object.values(input.sweepProgram.terminals));
-     if(routes.length&&input.executionMode!=='system')throw Error('逐点模式不能经 RPM 输出（RPM 切换只在仪器原生执行中进行）：'+routes.map(r=>r.smu||r.pmu).join('、')+' 接有 RPM。请改用未接 RPM 的 SMU，或在 DC 策略中选择 Optimized');
+     // User mode switches these RPMs to SMU itself (R-20261201-008).
      input.rpmRoutes=routes;
     }
     const compiled=measurement.compileSweep(input,{
