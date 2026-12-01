@@ -51,3 +51,10 @@ SMU Pulse I–V 的「限值」沿用 DC 的端子表，D 与启用的固定偏�
 - 授权绑定工程、已核验的仪器会话和方案。保持／SMU 固定偏置时间扫描允许在授权范围内调整读出计划。其他测试可调用已经通过执行预检的模板。底栏停止也结束该轮自动授权。`continueOnFinish` 允许内置 AI 在测量结果入档后继续，底栏手动测试仍可单独使用。
 - AI 聊天、计划、回包记录、统计和摘要写入工程，统计与原始 DataTable 在数据中心关联。「AI 测量」菜单可查看、复制并继承摘要。MCP 使用 `dkts_context`、`dkts_checkpoint` 与 `dkts_inherit`。工程文件包含结果和上下文，授权与模型密钥由客户端单独管理。
 - AI 可保存关联证据的 Git 补丁。通过「导出源码提案」得到 JSON，在对应提交的源码下运行 `node tools/stage-ai-patch.cjs <proposal.json>`，将通过检查的补丁应用到独立源码目录，供本地检查和测试。完整 MCP 和内置 AI 测量依赖本轮 DKTS 派生宿主。网页只供预览，实机、真实模型服务及桌面 MCP 网络监听尚待原生宿主验收。
+
+## 平板与 4200A 台架调试流程（2026-12-01）
+
+- 当前正式版本 V0.3.62（c4769d2），内置插件 0.8.82。日常迭代不编译 APK：改 `integrations/dkds-native/` → 同步升级 plugin.json、plugin.js 清单、`tools/build-dkds-native-plugin.cjs` 与两个插件测试中的版本号 → `npm run plugin:native` → `node tools/dev-plugin-install.cjs --adb <平板ADB地址>`（经 MCP 安装、ADB 重启并校验激活版本；需 `DKTS_MCP_TOKEN`）。
+- 台架直连：停止平板应用后，在平板上用 root busybox nc 把本地端口转发到 4200A KXCI 1225，再 `adb forward`，用 `node tools/bench-kxci.cjs <场景过滤>` 运行 `tools/bench-scenarios.cjs` 中的场景；结束后停止转发再启动应用。地址、端口和令牌不写入仓库。
+- 已验证的 KXCI 要点：SP 位 1=就绪、2=语法错误、16=忙；`:PMU:EXECUTE` 会锁存忙位，需用一次无输出 UL/EX/GN/DE 任务释放；系统模式只支持自动/有限自动量程，固定量程须用户模式；用户模式在 SMU1/SMU2 前先 `RP PMU1-x, 2`，结束恢复 `, 0`。接线 RPM1-1→SMU2、RPM1-2→SMU1，无 CVU，SMU1 带前置放大器。
+- 测试条件：开路、≤1 V；读数精度未验证。下一步见 [开发计划](DEVELOPMENT_PLAN_2026-11-30.md) 末节。
