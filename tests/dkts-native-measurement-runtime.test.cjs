@@ -143,7 +143,7 @@ function makeInstrumentContext(modules,options={}){
       if(syntaxPending){syntaxPending=false;return reply('2\0');}
       return reply('0\0');
     }
-    if(command===':ERROR:LAST:GET\0')return reply(options.syntaxOnFirstDv?'KXCI command error. (-992)\0':'No error (0)\0');
+    if(command===':ERROR:LAST:GET\0')return reply(options.syntaxOnFirstDv&&measurementStarted?'KXCI command error. (-992)\0':'No error (0)\0');
     if(payload.noReply===true)throw Error('KXCI Ethernet command must drain its ACK');
     throw Error('Unexpected mock KXCI command: '+JSON.stringify(command));
    }
@@ -177,7 +177,8 @@ test('port scan accepts wrapped and direct SystemUtil results, with positional f
   [protocol.REMOTE_MODULE_INFO_REQUEST,accessory+',\r\n'+rpm],
   [protocol.SYSTEM_INFO_REQUEST,'serialno:1498377,swver:4200A-852-1.0,platformver:4200A-300-1,clariusver:V1.14'],
   [protocol.DE_REQUEST,'ACK'],
-  [protocol.SP_REQUEST,'0']
+  [protocol.SP_REQUEST,'0'],
+  [':ERROR:LAST:GET\0','ACK']
  ]);
  const controller=controllerModule.createIdentityController({
   open:async()=>({sessionId:'modules'}),close:async()=>true,
@@ -205,7 +206,7 @@ test('port scan accepts wrapped and direct SystemUtil results, with positional f
   }
   assert.equal(sent.filter(command=>command===protocol.OPTIONS_REQUEST).length,1);
   assert.equal(sent.filter(command=>command===protocol.GP_RESULT_REQUEST).length,1);
-  assert.equal(sent.at(-1),protocol.DE_REQUEST);
+  assert.deepEqual(sent.slice(-3),[protocol.DE_REQUEST,protocol.SP_REQUEST,':ERROR:LAST:GET\0']);
   badRefresh=true;
   const failed=await controller.inspectModules({refresh:true});
   assert.equal(failed.phase,'connected');
@@ -213,11 +214,11 @@ test('port scan accepts wrapped and direct SystemUtil results, with positional f
   assert.match(failed.inventoryError,/GN result、GP 1/);
   assert.equal(failed.inventoryTrace.find(entry=>entry.command==='GP 1').response,'slotno:1,name:SMU1,model:');
   assert.equal(modules.get('dkts-capabilities').verifiedCurrentRanges(failed,'SMU1',[1]),null);
-  assert.equal(sent.at(-1),protocol.DE_REQUEST);
+  assert.deepEqual(sent.slice(-3),[protocol.DE_REQUEST,protocol.SP_REQUEST,':ERROR:LAST:GET\0']);
  }finally{await controller.disconnect();}
 });
 
-function asyncSystemUtilController(protocol,controllerModule,{busyPolls,sent}){
+function asyncSystemUtilController(protocol,controllerModule,{busyPolls,sent,deLastError='ACK'}){
  // Real 4200A: EX answers 0 at once, the module keeps running, and GN/GP/DE
  // sent while SP reports busy (16) are rejected with -980.
  const card='slotno:1,name:SMU1,model:KI4201,serialno:SMU0001,';
@@ -239,7 +240,8 @@ function asyncSystemUtilController(protocol,controllerModule,{busyPolls,sent}){
    }else if([protocol.GN_RESULT_REQUEST,protocol.GP_RESULT_REQUEST,protocol.DE_REQUEST].includes(command)){
     if(busyLeft>0)reply='ERROR -980 Command not valid during test execution.';
     else reply=command===protocol.DE_REQUEST?'ACK':outputs[last];
-   }else assert.fail('Unexpected command '+JSON.stringify(command));
+   }else if(command===':ERROR:LAST:GET\0')reply=deLastError;
+   else assert.fail('Unexpected command '+JSON.stringify(command));
    return {base64:Buffer.from(reply+'\0','ascii').toString('base64')};
   }
  },protocol,{delay:async()=>{}});
@@ -260,11 +262,10 @@ test('port scan waits for SP to leave busy before GN/GP and DE after an asynchro
   assert.deepEqual(sent.slice(ex+1,ex+5),[protocol.SP_REQUEST,protocol.SP_REQUEST,protocol.SP_REQUEST,protocol.SP_REQUEST]);
   assert.equal(sent[ex+5],protocol.GN_RESULT_REQUEST);
   assert.equal(sent.includes(protocol.GP_RESULT_REQUEST),false);
-  assert.equal(sent.at(-1),protocol.DE_REQUEST);
-  assert.equal(sent.at(-2),protocol.SP_REQUEST);
+  assert.deepEqual(sent.slice(-4),[protocol.SP_REQUEST,protocol.DE_REQUEST,protocol.SP_REQUEST,':ERROR:LAST:GET\0']);
   // One idle check before UL, then SP polls collapsed into one trace entry per wait.
   const polls=result.inventoryTrace.filter(entry=>entry.command==='SP').map(entry=>entry.response);
-  assert.equal(polls.join(' | '),'0 | 16 → 0 | 16 → 0 | 16 → 0 | 0');
+  assert.equal(polls.join(' | '),'0 | 16 → 0 | 16 → 0 | 16 → 0 | 0 | 0');
  }finally{await controller.disconnect();}
 });
 
@@ -282,6 +283,20 @@ test('port scan fails closed when a SystemUtil module never leaves busy',async()
   assert.equal(sent.includes(protocol.DE_REQUEST),false);
   // 1 idle check + 150 polls for EX + 150 polls before the abandoned DE.
   assert.equal(sent.filter(command=>command===protocol.SP_REQUEST).length,301);
+ }finally{await controller.disconnect();}
+});
+
+test('port scan fails closed on DE ACK followed by -980 without replaying DE',async()=>{
+ const {modules}=loadModules(),protocol=modules.get('dkts-kxci'),controllerModule=modules.get('dkts-identity-core');
+ const sent=[],controller=asyncSystemUtilController(protocol,controllerModule,{busyPolls:0,sent,deLastError:'KXCI command error. (-980)'});
+ try{
+  await controller.connect({host:'fixture',expectedSerial:'1498377'});
+  const result=await controller.inspectModules({refresh:true});
+  assert.equal(result.phase,'error');
+  assert.notEqual(result.inventory?.physicalModelsVerified,true);
+  assert.match(result.inventoryError,/-980/);
+  assert.equal(sent.filter(command=>command===protocol.DE_REQUEST).length,1);
+  assert.equal(result.inventoryTrace.find(entry=>entry.command===':ERROR:LAST:GET').response,'KXCI command error. (-980)');
  }finally{await controller.disconnect();}
 });
 
@@ -448,6 +463,11 @@ test('native System Mode stops before the next preview read and waits before app
   await readingStarted;
   assert.equal(marker.name,page.name);
   activeProject={id:'project-b',title:'另一工程'};
+  const markerBefore=marker,runIdBefore=runtime.status().runId,commandCount=fake.commands.length;
+  assert.throws(()=>runtime.start(page,true),/已有测量/);
+  assert.equal(marker,markerBefore,'rejected start must not erase the safety marker');
+  assert.equal(runtime.status().runId,runIdBefore,'rejected start must not change run ownership');
+  assert.equal(fake.commands.length,commandCount,'rejected start must not send an instrument command');
   const close=runtime.prepareToClose();
   runtime.stop();
   assert.equal(runtime.status().activeProjectRun,false);

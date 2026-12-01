@@ -484,11 +484,24 @@ async function executePulseTask(p,io){
  const verify=async()=>{const s=parseStatusByte(await command('SP',true));if(s.syntaxError)throw Error('仪器指令错误：'+(kxciLastError(await command(':ERROR:LAST:GET',true))||'请查看仪器 KXCI Console'));return s};
  let touched=false,started=false,acknowledged=false,state='completed',error='',shutdown='not-started',sequence=0;
  const channels=p.channels||[p],closed=new Set(),cursors=new Map(channels.map(c=>[c.pulseChannel,0])),counts=new Map();
+ // TEST STATUS is the PMU task state; SP busy is the KXCI command state.
+ // Neither proves physical output-off. Keep the existing commands-sent contract.
+ const verifyQuiescent=async label=>{
+   for(let i=0;i<30;i++){
+     const taskBusy=await status(),flags=await verify();
+     if(!taskBusy&&!flags.busy){
+       const last=kxciLastError(await command(':ERROR:LAST:GET',true));
+       if(last)throw Error(label+'：'+last);
+       return;
+     }
+     if(i<29)await wait(100);
+   }
+   throw Error(label+'：PMU TEST STATUS 或 KXCI SP 持续 Busy');
+ };
  const disable=async c=>{
    await command(c.offCommand);
-   // A real 4200A can keep SP busy for a moment after the output-off ACK.
-   let busy=true;for(let i=0;i<30&&busy;i++){busy=(await verify()).busy;if(busy)await wait(100);}
-   if(busy)throw Error(c.resource+' 关闭输出后仪器仍忙');
+   // ACK is transport acceptance, not confirmation of an idle, error-free KXCI.
+   await verifyQuiescent(c.resource+' 关闭输出后状态未获确认');
    closed.add(c.pulseChannel);
  };
  const appendError=e=>{error+=(error?'；':'')+String(e.message||e)};
@@ -534,7 +547,16 @@ async function executePulseTask(p,io){
      // Never retrieve a previous run's buffer following an ambiguous EXECUTE ACK.
      if(safe&&acknowledged&&state!=='failed'){
        try{
-         for(const c of channels)await drain(c,false);
+         let readError=null;
+         try{for(const c of channels)await drain(c,false);}catch(e){readError=e;}
+         // Check final KXCI state even if a data read failed.
+         try{await verifyQuiescent('PMU 数据回收后状态未获确认');}
+         catch(e){
+           shutdown='unconfirmed';io.onShutdown?.(shutdown);
+           if(readError)appendError(readError);
+           throw e;
+         }
+         if(readError)throw readError;
          if(cancelled())state='stopped';
          if(state==='completed'){
            const warnings=channels.filter(c=>!c.skipRead).filter(c=>cursors.get(c.pulseChannel)===0||(c.expected!==null&&cursors.get(c.pulseChannel)!==c.expected)).map(c=>c.resource+' 实测 '+cursors.get(c.pulseChannel)+' 点，计划 '+(c.expected??'非空')+' 点');
@@ -982,7 +1004,10 @@ function parseStatusByte(raw){
       if(!j)return {state:'idle',running:false,rows:[],nextCursor:0,totalRows:0};
       const from=integer(cursor,'数据游标',0,j.rows.length);
       const rows=j.rows.slice(from,Math.min(from+250,j.rows.length));
-      return {runId:j.id,state:j.state,running:j.state==='running'||j.state==='stopping',
+      // A task may already have failed while its asynchronous shutdown is active.
+      // Keep the execution lease visible until the cleanup has actually finished.
+      const running=!j.finishedAt;
+      return {runId:j.id,state:running&&j.state==='failed'?'stopping':j.state,running,
         totalPoints:j.compiled.totalPoints,totalRows:j.rows.length,
         nextCursor:from+rows.length,rows,liveRows:j.state==='running'?[...j.rows.slice(-4096).filter(r=>!j.currentStage||(r.stageIndex===j.currentStage.stageIndex&&r.routineCycle===j.currentStage.routineCycle)),...(j.previewRows||[])].slice(-4096):[],currentStage:j.currentStage||null,
         timeSignals:j.currentStage?.timeSignals||(j.compiled.system?.timing||j.compiled.system?.timeList?j.compiled.system.requestedOutputs:null),
@@ -1206,8 +1231,8 @@ function parseStatusByte(raw){
       return publicState(0);
     }
     function start(input,hardware,authorization){
-      if(job&&(job.state==='running'||job.state==='stopping'))
-        throw Error('已有测试正在执行');
+      if(job&&!job.finishedAt)
+        throw Error('已有测试正在执行或关断尚未完成');
       if(job?.shutdown==='unconfirmed')throw Error('上一次输出关断未获确认');
       if(authorization!=='CONFIRM_WIRING_AND_OUTPUT')
         throw Error('必须确认实际接线、电流保护及现场安全条件');
@@ -1258,7 +1283,7 @@ function parseStatusByte(raw){
       return publicState(job.rows.length);
     }
     function acknowledgeShutdown(){
-      if(job?.state==='running'||job?.state==='stopping')throw Error('测量仍在运行');
+      if(job&&!job.finishedAt)throw Error('测量仍在运行或关断尚未完成');
       if(job?.shutdown==='unconfirmed')job.shutdown='checked-on-instrument';
     }
     function waitForCompletion(){

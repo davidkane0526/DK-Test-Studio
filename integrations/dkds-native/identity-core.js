@@ -105,6 +105,31 @@
             throw Error(label+' 等待超时：SP 持续 Busy');
           }finally{trace.push({command:'SP',response:seen.join(' → ')||'∅'});}
         };
+        // DE ACK only acknowledges the Ethernet command. Keep inventory
+        // unverified until the instrument also reports idle and no last error.
+        let deSent=false;
+        const leaveUserLibrary=async()=>{
+          await waitIdle('DE');
+          deSent=true;
+          await send(protocol.DE_REQUEST,1024,false);
+          for(let i=0;i<30;i++){
+            const raw=String(await send(protocol.SP_REQUEST,256)).trim().replace(/,+$/,'');
+            if(!/^\d{1,3}$/.test(raw)||Number(raw)>255)throw Error('DE 后 SP 回包无效：'+raw);
+            const flags=Number(raw);
+            if(flags&2){
+              const last=await send(':ERROR:LAST:GET\0',8192);
+              throw Error('DE 后 KXCI 指令错误：SP='+raw+'；'+last);
+            }
+            if(!(flags&16)){
+              const last=String(await send(':ERROR:LAST:GET\0',8192)).trim();
+              if(!/^ACK$/i.test(last)&&!/^no\s+errors?(?:\s*\(0\))?\.?$/i.test(last))
+                throw Error('DE 后错误队列未确认：'+(last||'空回包'));
+              return;
+            }
+            if(i<29)await pause(100);
+          }
+          throw Error('DE 后 SP 持续 Busy');
+        };
         const readSystemUtil=async(command,parse)=>{
           const reply=await send(command);
           // EX can return a status or the output directly. GN and GP read the
@@ -146,8 +171,7 @@
             systemInfoError=String(error.message||error);
             if(/序列号不匹配/.test(systemInfoError))throw error;
           }
-          await waitIdle('DE');
-          await send(protocol.DE_REQUEST,1024,false);
+          await leaveUserLibrary();
           enteredUserLibrary=false;
           const parsed=protocol.parseHardwareInventory(optionsRaw,instrument.raw,remote.raw);
           inventory=Object.freeze({...parsed,systemInfo,systemInfoError,ports:Object.freeze(protocol.portCatalog(parsed))});
@@ -155,7 +179,9 @@
         }catch(error){
           let reason=String(error?.message||error).slice(0,300);
           if(enteredUserLibrary&&connection?.sessionId===targetId){
-            try{await waitIdle('DE');await send(protocol.DE_REQUEST,1024,false);enteredUserLibrary=false;}
+            // An ambiguous DE must not be replayed as if it had not been sent.
+            if(deSent)reason+='；DE 已发送但未获确认，请核查仪器模式';
+            else try{await leaveUserLibrary();enteredUserLibrary=false;}
             catch(restoreError){reason+='；恢复 KXCI 系统模式失败：'+String(restoreError?.message||restoreError).slice(0,120);}
           }
           if(enteredUserLibrary||/timeout|closed|econnreset|unavailable|not connected|序列号不匹配/i.test(reason)){

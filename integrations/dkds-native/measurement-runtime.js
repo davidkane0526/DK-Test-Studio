@@ -350,7 +350,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   const runner=measurement.createRunner({controller,execution,wait,
    onProgress:()=>notify('measurement-progress')});
   const onChange=typeof options.onChange==='function'?options.onChange:()=>{};
-  let monitorTask=null,disposed=false,closing=false,runSequence=0,runProject=null,runInfo=null,activeRunId=null,saving=false;
+  let monitorTask=null,monitorActive=false,disposed=false,closing=false,runSequence=0,runProject=null,runInfo=null,activeRunId=null,saving=false;
   let safetyMarker=options.readSafetyMarker?.()||null;
   const unknownShutdown=run=>run.shutdown==='unconfirmed'||Boolean(safetyMarker&&!run.running);
   function setSafetyMarker(value){
@@ -381,7 +381,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    const connection=controller.status(),lastRun=runner.status(0);
    if(unknownShutdown(lastRun))return {ready:false,canExecute:false,
     reason:'上一次测量的输出关闭未获确认；必须先在仪器现场确认输出状态，禁止继续启动测量'};
-   if(closing||saving)return {ready:false,canExecute:false,reason:'正在结束当前测量'};
+   if(lastRun.running||monitorActive||closing||saving)return {ready:false,canExecute:false,reason:'已有测量正在执行或归档'};
    if(connection.phase!=='connected')return {ready:false,canExecute:false,reason:'尚未连接并验证 Keithley 4200A'};
    if(connection.verificationPending)return {ready:false,canExecute:false,reason:'正在重新核验 4200A 连接，请稍候'};
    if(connection.inventoryPending)return {ready:false,canExecute:false,reason:'正在重新读取模块，请等待端口扫描完成'};
@@ -482,7 +482,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    try{
     const current=await runner.waitForCompletion();
     if(['commands-sent','not-started'].includes(current.shutdown))setSafetyMarker(null);
-    saving=current.totalRows>0&&!unknownShutdown(current);
+    saving=current.totalRows>0;
     if(saving)notify('measurement-saving');
     const rows=collectRows();
     let published=null,publishError='',publicationDeferred=false;
@@ -500,11 +500,11 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
     }
     const smuRows=rows.filter(row=>row.source!=='4200A-KXCI-PMU');
     const pointStatus=smuRows.length&&typeof measurementData.statusSummary==='function'?measurementData.statusSummary(smuRows):null;
-    saving=false;
+    saving=false;monitorActive=false;
     notify('measurement-finished',{rows:rows.length,published,publishError,publicationDeferred,pointStatus,commandTrace:controller.measurementTrace()});
     return Object.freeze({run:current,rows:rows.length,published,publishError,publicationDeferred,pointStatus});
    }catch(error){
-    saving=false;
+    saving=false;monitorActive=false;
     const failure=String(error?.message||error);
     notify('measurement-finished',{rows:0,published:null,publishError:failure,commandTrace:controller.measurementTrace()});
     return Object.freeze({run:runner.status(0),rows:0,published:null,publishError:failure});
@@ -541,7 +541,12 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    if(next.phase==='error')notify('connection-lost');
   }
   function startOwned(input,connection,runId,scope,description){
+   // Do not overwrite the active run's marker, scope or trace on a rejected start.
+   const previous=runner.status(0);
+   if(previous.running||monitorActive||saving||closing||unknownShutdown(previous))
+    throw Error('已有测量正在执行、归档或关断未获确认');
    const projectId=currentProject(),serial=connection.identity.serial;
+   controller.clearMeasurementTrace();
    const metadata=Object.freeze({...description,projectName:ctx.project?.current?.()?.title||'',serial});
    setSafetyMarker(metadata);
    runInfo=metadata;
@@ -555,6 +560,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
     runInfo=null;runProject=null;activeRunId=null;
     throw error;
    }
+   monitorActive=true;
    monitorTask=monitor(runId,serial,connection.route,scope,projectId);
    notify('measurement-started');
    return initial;
@@ -566,7 +572,6 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    if(!prepared.ready||!prepared.canExecute)throw Error(prepared.reason||'测量方案未通过硬件安全校验');
    const connection=controller.status();
    const runId='dkts-kxci-'+Date.now()+'-'+(++runSequence);
-   controller.clearMeasurementTrace();
    const input=prepared.compiled.smuPulse?{...prepared.input,token:(Date.now()+runSequence)%2147483646+1}:prepared.input;
    const initial=startOwned(input,connection,runId,measurementScope(page,prepared),{kind:'test',name:page.name});
    return Object.freeze({...initial,runId,prepared:{pointCount:prepared.pointCount,channels:prepared.channels,active:prepared.active}});
@@ -576,7 +581,6 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    const p=prepareRoutine(pages,repeat);
    if(!p.canExecute)throw Error(p.reason||'流程校验失败');
    const connection=controller.status(),runId='dkts-routine-'+Date.now()+'-'+(++runSequence);
-   controller.clearMeasurementTrace();
    const initial=startOwned(p.input,connection,runId,{routineSequence:true,routineId:pages[0].routineId},
     {kind:'routine',name:routineName,routineId:pages[0].routineId});
    return {...initial,runId};
@@ -608,8 +612,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   function acknowledgeShutdown(confirmed){
    const run=runner.status(0);
    if(confirmed!==true||run.running||saving||closing||!unknownShutdown(run))return false;
-   setSafetyMarker(null);
    runner.acknowledgeShutdown();
+   setSafetyMarker(null);
    notify('shutdown-acknowledged');
    return true;
   }
