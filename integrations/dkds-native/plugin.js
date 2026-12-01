@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.84","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.86","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -974,11 +974,29 @@
     {value:'psweep',label:'Psweep'},{value:'condition',label:'Condition'}
    ];
    const groundRef=page.terminals.find(term=>term.resource==='GNDU')?.logical||'GND';
-   for(const logical of ['D','G','S']){
+   for(const logical of ['D','G','S','B']){
     const mapping=page.terminals.find(term=>term.logical===logical)?.resource||'None';
     const outer=values.secondary?.terminal===logical,primary=values.terminal===logical;
     const config=primary?values:outer?values.secondary:null,prefix=outer?'secondary.':'';
     if(!config&&mapping==='None')continue;
+    // P1-03: a terminal on a directly wired SMU holds a fixed DC bias while the
+    // PMU pulses (KXCI user mode, read back before EXECUTE).
+    if(!config&&/^SMU[1-8]$/.test(mapping)){
+     const term=page.terminals.find(row=>row.logical===logical);
+     const {band,identity,settings,modeFields,segments}=terminalInputRow(host,logical,mapping);
+     band?.setAttribute?.('data-dkts-pulse-terminal',logical);band?.setAttribute?.('data-dkts-pulse-role','smu-bias');
+     dcSelect(identity,tr('参考','Ref'),groundRef,[{value:groundRef,label:groundRef}],null,{key:'pulse-ref-'+logical,terminal:logical,disabled:true});
+     dcSelect(modeFields,false,'voltage',[{value:'voltage',label:'Voltage'}],null,{key:'pulse-mode-'+logical,terminal:logical,disabled:true,ariaLabel:logical+' '+tr('模式','Mode')});
+     dcSelect(settings,tr('方法','Method'),'bias',[{value:'bias',label:tr('SMU 偏置','SMU bias')}],null,{key:'pulse-method-'+logical,terminal:logical,disabled:true});
+     const fields=dcLayout(dcLayout(segments,'dkts-dc-primary'),'dkts-dc-segment-fields');
+     const bias=validatedField(fields,tr('设定值 (V)','Value (V)'),term.bias,logical+'.bias',value=>model.edit(state(),logical,{bias:value}),{ariaLabel:logical+' '+tr('SMU 固定偏置 (V)','SMU fixed bias (V)')});
+     validatedField(fields,tr('限流 (A)','Limit (A)'),term.compliance,logical+'.compliance',value=>model.edit(state(),logical,{compliance:value,complianceMode:'custom'}),{ariaLabel:logical+' '+tr('SMU 偏置限流 (A)','SMU bias limit (A)')});
+     if(bias?.label)timeHelp(bias.label,tr('SMU 固定偏置','SMU fixed bias'),tr(
+      '脉冲期间由该 SMU 保持此电压；0 V 时不输出。经 RPM 连接的 SMU（SMU1/SMU2）不能与 PMU 同时使用。',
+      'This SMU holds the voltage during the pulse; 0 V leaves it idle. RPM-attached SMUs (SMU1/SMU2) cannot be used with the PMU at the same time.'));
+     continue;
+    }
+    if(logical==='B')continue;
     const ground=!config&&mapping==='GNDU',role=primary?'x':outer?config.role||'psweep':'off';
     const constant=ground||role==='condition';
     const port=pulsePort(page,{...values,...config,terminal:logical});
@@ -1845,6 +1863,11 @@
     ['Use 1–64 time segments','时间段须为 1–64 段。'],
     ['Use 1–16 measurement events','测量事件须为 1–16 个。'],
     ['Native fixed bias requires one bias segment','仪器固定偏置只能有一个偏置段。'],
+    ['Events share one instrument averaging window','各测量事件须使用同一平均窗口（一次仪器任务只有一个积分设置）。'],
+    ['Combined event grid exceeds 4096','各事件合并后的仪器采样点超过 4096，请让各事件的起点和间隔互为整数倍。'],
+    ['Independent events need a positive interval','独立测量事件的间隔须大于 0。'],
+    ['The common event interval must not be shorter','各事件间隔的公约数不能短于平均窗口。'],
+    ['Use whole microseconds','时间请精确到微秒。'],
     ['Native fixed bias requires 1–6','仪器固定偏置须选择 1–6 个测量信号。'],
     ['Select a ground reference','请选择接地参考。'],
     ['Logarithmic retention requires','对数读出计划的首次时间须为正数。'],
@@ -2546,9 +2569,12 @@
     }
     if(native){
      const event=settings.events[0];
-     const shared=(key,zh,en)=>plannedText(controls,event,key,zh,en,'events.0.'+key,()=>{
-      for(const signal of settings.events)signal[key]=event[key];
-     });
+     // P1-04: signals that still follow signal 1 move with it; signals given
+     // their own schedule on the Target tab keep it.
+     const shared=(key,zh,en)=>{const before=settings.events.map(signal=>signal[key]);
+      return plannedText(controls,event,key,zh,en,'events.0.'+key,()=>{
+       settings.events.forEach((signal,i)=>{if(i&&before[i]===before[0])signal[key]=event[key];});
+      });};
      const start=shared('startS','首点前等待 (s)','Wait before first reading (s)');
      const interval=shared('intervalS','读数后等待 (s)','Wait after each reading (s)');
      const phaseRead=(zh,en)=>({label:tr(zh,en),read:true,detail:()=>tr('积分＋读出','Integration + readout')});
@@ -2700,6 +2726,11 @@
       plannedText(row,event,'startS','起始时间 (s)','Start Time (s)',path('startS'));
       plannedText(row,event,'intervalS','事件间隔 (s)','Interval Time (s)',path('intervalS'));
       plannedText(row,event,'averageS','平均窗口 (s)','Average Time (s)',path('averageS'));
+      plannedText(row,event,'points','点数','Points',path('points'));
+     }else if(native&&!list){
+      // P1-04: each signal is an independent event on the instrument clock.
+      plannedText(row,event,'startS','起始时间 (s)','Start Time (s)',path('startS'));
+      plannedText(row,event,'intervalS','事件间隔 (s)','Interval Time (s)',path('intervalS'));
       plannedText(row,event,'points','点数','Points',path('points'));
      }
      action(row,'remove-time-event-'+index,'−',bySignal?tr('删除采集信号','Remove measured signal'):tr('删除测量事件','Remove measure event'),settings.events.length>1,
@@ -3086,11 +3117,12 @@
    for(const group of groups.values()){
    if(grouped)units.note.create(rows,{variant:'meta',className:'dkts-history-group',text:group.name+' · '+group.entries.length});
    const list=units.list.create(rows,{variant:'compact'});
-   for(const {ref,meta} of group.entries){
+   for(const [position,{ref,meta}] of group.entries.entries()){
     const run=acquisition(meta),stamp=run?.timestamp||meta?.createdAt;
     const time=stamp&&!Number.isNaN(Date.parse(stamp))?new Date(stamp).toLocaleString(language):'';
     const resource=meta?.metadata?.pulseResource;
-    const name=run?.pageName?[run.pageName+(run.routineCycle?' #'+run.routineCycle:''),resource].filter(Boolean).join(' · '):ref.name||ref.artifactId;
+    // Newest first, so run #n counts up from the oldest record of this test.
+    const name=run?.pageName?[run.pageName+' #'+(group.entries.length-position),run.routineCycle?tr('循环 ','Cycle ')+run.routineCycle:null,resource].filter(Boolean).join(' · '):ref.name||ref.artifactId;
     const status={completed:tr('完成','Completed'),stopped:tr('已停止','Stopped'),failed:tr('失败','Failed')}[run.runState]||'—';
     const item=list.item({title:name,selected:ref.artifactId===selected,onInvoke:()=>{
      historyChoices.set(scope,ref.artifactId);

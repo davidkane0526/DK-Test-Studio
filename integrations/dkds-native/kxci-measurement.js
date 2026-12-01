@@ -473,6 +473,30 @@ function parsePulseBlock(raw,p,offset){
  return {sequence:offset+i+1,cycle:1,point:offset+i+1,timeS:time,source:'4200A-KXCI-PMU',measurementCompleteness:'complete',measurementStatus:'unknown',pulseStatusRaw:f[3],pulseResource:p.resource,pulseMode:p.waveform?'waveform':'spot',pulseProgram:p.arb?'segment-arb':'pulse-sweep',pulseVoltageV:voltage,pulseCurrentA:current,[p.role+'VoltageV']:voltage,[p.role+'CurrentA']:current,rawKxciResponse:record,rawKxciResponses:{[p.resource]:record}};
  });
 }
+// P1-03: SMU fixed bias held while a PMU pulse task runs. Only SMUs wired
+// straight to the DUT (no RPM) qualify; the runtime checks the routing. Levels
+// follow the bench rule: KXCI user-mode DV with an explicit compliance.
+function withSmuBias(compiled,input){
+ const list=Array.isArray(input.smuBias)?input.smuBias:[];
+ if(!list.length)return compiled;
+ if(compiled.pulse?.programs)throw Error('分段脉冲暂不支持同时输出 SMU 固定偏置');
+ const seen=new Set();
+ const smuBias=list.map(b=>{
+  const channel=Number(b.channel),voltage=Number(b.voltageV),compliance=Number(b.complianceA);
+  if(!Number.isInteger(channel)||channel<1||channel>8||seen.has(channel))throw Error('SMU 固定偏置通道无效');
+  seen.add(channel);
+  if(!Number.isFinite(voltage)||Math.abs(voltage)>210)throw Error('SMU'+channel+' 固定偏置电压无效');
+  if(!Number.isFinite(compliance)||compliance<=0||compliance>0.1)throw Error('SMU'+channel+' 固定偏置限流须在 0–0.1 A');
+  return Object.freeze({channel,logical:String(b.logical||''),voltageV:voltage,complianceA:compliance,
+   on:'DV'+channel+',0,'+systemNumber(voltage)+','+systemNumber(compliance),
+   off:'DV'+channel+',0,0,'+systemNumber(compliance),release:'DV'+channel});
+ });
+ const peak=Math.max(...smuBias.map(b=>Math.abs(b.voltageV)));
+ return {...compiled,pulse:Object.freeze({...compiled.pulse,smuBias:Object.freeze(smuBias)}),
+  requiresInterlock:compiled.requiresInterlock||peak>21,canExecute:compiled.canExecute&&peak<=21,
+  smuBias:Object.freeze(smuBias)};
+}
+const USER_MODE='US';
 async function executePulseSegments(programs,io){
  let sequence=0,shutdown='not-started';
  const channelCounts=new Map();
@@ -499,7 +523,7 @@ async function executePulseTask(p,io){
  const integerReply=(s,max)=>{const raw=String(s).trim().replace(/,\s*$/,'');if(!/^\d+$/.test(raw)||Number(raw)>max)throw Error('PMU 状态或点数无效');return Number(raw)};
  const status=async()=>integerReply(await command(p.statusQuery,true),1);
  const verify=async()=>{const s=parseStatusByte(await command('SP',true));if(s.syntaxError)throw Error('仪器指令错误：'+(kxciLastError(await command(':ERROR:LAST:GET',true))||'请查看仪器 KXCI Console'));return s};
- let touched=false,started=false,acknowledged=false,state='completed',error='',shutdown='not-started',sequence=0;
+ let touched=false,started=false,acknowledged=false,state='completed',error='',shutdown='not-started',sequence=0,biasTouched=false;
  const channels=p.channels||[p],closed=new Set(),cursors=new Map(channels.map(c=>[c.pulseChannel,0])),counts=new Map();
  // TEST STATUS is the PMU task state; SP busy is the KXCI command state.
  // Neither proves physical output-off. Keep the existing commands-sent contract.
@@ -566,6 +590,13 @@ async function executePulseTask(p,io){
    if(cancelled())return {state:'stopped',shutdown,error};
    await command(':ERROR:LAST:CLEAR');touched=true;
    for(const c of p.setup){if(cancelled())break;await command(c);if(cancelled())break;if((await verify()).busy)throw Error('配置期间 Busy')}
+   if(p.smuBias?.length&&!cancelled()){
+     biasTouched=true;await command(USER_MODE);
+     for(const b of p.smuBias){await command(b.on);if((await verify()).busy)throw Error('SMU'+b.channel+' 固定偏置配置期间 Busy');
+       // Read the output back before pulsing: proof the bias is really applied.
+       const m=/([+-]?\d+(?:\.\d*)?(?:E[+-]?\d+)?)\W*$/i.exec(String(await command('TV'+b.channel,true)).trim()),got=m?Number(m[1]):NaN;
+       if(!Number.isFinite(got)||Math.abs(got-b.voltageV)>0.02+Math.abs(b.voltageV)*0.01)throw Error('SMU'+b.channel+' 固定偏置回读 '+(m?m[1]:'无效')+' V，与设定 '+b.voltageV+' V 不符');}
+   }
    if(!cancelled()){
      started=true;await command(':PMU:EXECUTE');acknowledged=true;
      while(!cancelled()){
@@ -582,6 +613,11 @@ async function executePulseTask(p,io){
      let safe=true;
      if(started){try{await command(':PMU:ABORT');let idle=false;for(let i=0;i<100;i++){if(!await status()){idle=true;break}await wait(100)}if(!idle)throw Error('中止后仍 Busy')}catch(e){safe=false;appendError(e)}}
      for(const c of channels)if(!closed.has(c.pulseChannel)){try{await disable(c)}catch(e){safe=false;appendError(e)}}
+     // Bias off right after the pulse channels, before data recovery or the
+     // SP-latch release. No DE here: a mode change clears the PMU buffer.
+     if(biasTouched){try{for(const b of p.smuBias){await command(b.off);await command(b.release);}
+       if((await verify()).syntaxError)throw Error('SMU 固定偏置关断后指令状态异常');}
+      catch(e){safe=false;appendError(Error('SMU 固定偏置关断未确认：'+(e.message||e)))}}
      shutdown=safe?'commands-sent':'unconfirmed';if(!safe)state='failed';
      io.onShutdown?.(shutdown);
      // Never retrieve a previous run's buffer following an ambiguous EXECUTE ACK.
@@ -609,6 +645,8 @@ async function executePulseTask(p,io){
      }
      // Stopped or failed runs skip the data read; still release the SP latch
      // so the next test does not see a busy instrument.
+     // Leave KXCI user mode only after the PMU buffer has been read.
+     if(biasTouched){try{await command('DE');}catch(e){shutdown='unconfirmed';io.onShutdown?.(shutdown);state='failed';appendError(e)}}
      if(latched&&shutdown==='commands-sent'){
        try{await releaseLatch('PMU 释放 SP 锁存后状态未获确认');}
        catch(e){shutdown='unconfirmed';io.onShutdown?.(shutdown);state='failed';appendError(e)}
@@ -932,8 +970,8 @@ async function executeNativeSequence(compiled,io){
       if(mode==='bias-steps')return compileSegmentArb(input,hardware);
       if(mode==='sequence'||mode===undefined&&input.settings?.arb!=null)
         return input.settings.arbPartner?compileSegmentArbPair(input,hardware):compileSegmentArb(input,hardware);
-      if(input.summary?.segments||input.settings?.xSegments?.length)return compilePulseSegments(input,hardware);
-      return input.secondary?compilePulsePair(input,hardware):compilePulse(input,hardware);
+      if(input.summary?.segments||input.settings?.xSegments?.length)return withSmuBias(compilePulseSegments(input,hardware),input);
+      return withSmuBias(input.secondary?compilePulsePair(input,hardware):compilePulse(input,hardware),input);
     }
     const planner=typeof require==='function'
       ?require('./measurement-plan.js')

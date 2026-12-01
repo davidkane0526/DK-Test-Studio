@@ -87,6 +87,31 @@
  const PLOT_KINDS=Object.freeze(['iv','transfer','it','vt','rt','raw','target','target-h']);
  const timeBiasKey=mode=>mode==='current'?'currentBias':'bias';
  const timeBias=(settings,segment,terminal)=>segment[timeBiasKey(settings.sourceModes?.[terminal])]?.[terminal];
+ // P1-04: independent measurement events on one instrument clock. The 4200A
+ // samples every requested signal at the greatest common interval from the
+ // earliest start; each event keeps its own start / interval / readings and
+ // takes exactly its own instants from that hardware-timed grid.
+ function timeEventSchedule(events){
+  const us=(value,field,label)=>{const x=atField(field,()=>numeric(value,label));const n=Math.round(x*1e6);
+   if(Math.abs(x*1e6-n)>1e-3)invalidField(field,'Use whole microseconds');return n;};
+  const rows=events.map((e,i)=>({start:us(e.startS,'events.'+i+'.startS','Native WT'),interval:us(e.intervalS,'events.'+i+'.intervalS','Native IN'),
+   points:atField('events.'+i+'.points',()=>positiveInt(e.points,4096,'Native NR'))}));
+  const shared=rows.every(r=>r.start===rows[0].start&&r.interval===rows[0].interval&&r.points===rows[0].points);
+  const window=events.map(e=>Number(e.averageS));
+  if(window.some(w=>w!==window[0]))invalidField('events.1.averageS','Events share one instrument averaging window');
+  if(shared)return {startS:rows[0].start/1e6,intervalS:rows[0].interval/1e6,count:rows[0].points,independent:false,
+   events:rows.map(()=>({offset:0,stride:1,points:rows[0].points}))};
+  if(rows.some(r=>r.interval<=0&&r.points>1))invalidField('events.0.intervalS','Independent events need a positive interval');
+  const gcd=(a,b)=>b?gcd(b,a%b):a;
+  const start=Math.min(...rows.map(r=>r.start));
+  let base=0;for(const r of rows){base=gcd(base,r.start-start);if(r.points>1)base=gcd(base,r.interval);}
+  if(!base)base=rows.find(r=>r.points>1)?.interval||1000;
+  const count=Math.max(...rows.map(r=>(r.start-start)/base+(r.points>1?(r.points-1)*r.interval/base:0)+1));
+  if(count>4096)invalidField('events.0.intervalS','Combined event grid exceeds 4096 instrument readings; align the intervals');
+  if(base/1e6<Number(events[0].averageS))invalidField('events.0.averageS','The common event interval must not be shorter than the averaging window');
+  return {startS:start/1e6,intervalS:base/1e6,count,independent:true,
+   events:rows.map(r=>({offset:(r.start-start)/base,stride:r.points>1?r.interval/base:1,points:r.points}))};
+ }
  function timeGrid(v,{allowLegacySampleGrid=false}={}){
   if(v.mode!==undefined&&!['linear-step','native-fixed','native-list'].includes(v.mode))invalidField('mode','Select a supported time sweep mode');
   if(v.mode==='native-list'){
@@ -99,10 +124,8 @@
   if(v.mode==='native-fixed'){
    if(!Array.isArray(v.segments)||v.segments.length!==1)invalidField('mode','Native fixed bias requires one bias segment');
    if(!Array.isArray(v.events)||v.events.length<1||v.events.length>6)invalidField('mode','Native fixed bias requires 1–6 measurement signals');
-   const event=v.events[0];
-   const count=atField('events.0.points',()=>positiveInt(event.points,4096,'Native NR'));
-   const start=atField('events.0.startS',()=>numeric(event.startS,'Native WT'));
-   const interval=atField('events.0.intervalS',()=>numeric(event.intervalS,'Native IN'));
+   const schedule=timeEventSchedule(v.events);
+   const count=schedule.count,start=schedule.startS,interval=schedule.intervalS;
    if(start<0||start>100)invalidField('events.0.startS','WT must be between 0 and 100 s');
    if(interval<0||interval>10)invalidField('events.0.intervalS','IN must be between 0 and 10 s');
    // This is a diagram scale only, not a claimed physical duration.
@@ -173,7 +196,7 @@
     if(!['D','G','S'].includes(e.terminal)||!['Current','Voltage'].includes(e.quantity))invalidField('events.'+i+'.terminal','Select a valid SMU measurement signal');
     const key=e.terminal+':'+e.quantity;
     if(signals.has(key))invalidField('events.'+i+'.quantity','Select each measurement signal only once');signals.add(key);
-    if(grid.nativeFixed)for(const field of ['startS','intervalS','points'])if(Number(e[field])!==Number(event[field]))invalidField('events.'+i+'.'+field,'Native fixed bias signals share start, wait and reading count');
+    if(grid.nativeList)for(const field of ['startS','intervalS','points'])if(Number(e[field])!==Number(event[field]))invalidField('events.'+i+'.'+field,'Native list signals share start, wait and reading count');
    }
    if(!Number.isSafeInteger(grid.samplePoints*cycles))invalidField('cycles','Total readings exceed safe integer');
    return {...grid,cycles,points:grid.samplePoints*cycles,signalCount:signals.size};
@@ -1769,6 +1792,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   }
   return out;
  }
- const api=Object.freeze({KINDS,PLOT_KINDS,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({KINDS,PLOT_KINDS,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

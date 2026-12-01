@@ -157,9 +157,9 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    const segmentIndices=t.segments.flatMap((s,i)=>Array.from({length:n(s.listPoints,'段点数')},()=>i+1));
    return {kind:'iv',pageKind:'time',executionMode:'system',requestedOutputs,systemIntegration:integration,timeList:{segmentIndices},sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,listFollowers:followers,loops:summary.cycles,xSweep:axis(master,segments),pSweep:disabled}};
   }
-  const e=t.events[0],count=n(e.points,'点数'),current=sourceModes.drain==='current',v=current?fixedCurrents.drain:fixedVoltages.drain;
+  const e=t.events[0],schedule=model.timeEventSchedule?model.timeEventSchedule(t.events):{startS:n(e.startS,'起点'),intervalS:n(e.intervalS,'间隔'),count:n(e.points,'点数'),independent:false},count=schedule.count,current=sourceModes.drain==='current',v=current?fixedCurrents.drain:fixedVoltages.drain;
   const xSegment=current?{startA:v,stopA:v,stepA:0,rangeA:'auto',delayMs:0}:segment(v,v,0);
-  return {kind:'iv',pageKind:'time',executionMode:'system',requestedOutputs,timeProgram:{durationS:summary.durationS,cycles:summary.cycles,startS:n(e.startS,'起点'),intervalS:n(e.intervalS,'间隔'),windowS:n(e.averageS,'窗口'),count,integration},sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,loops:summary.cycles,xSweep:axis('drain',[xSegment],count),pSweep:disabled}};
+  return {kind:'iv',pageKind:'time',executionMode:'system',requestedOutputs,timeProgram:{durationS:summary.durationS,cycles:summary.cycles,startS:schedule.startS,intervalS:schedule.intervalS,windowS:n(e.averageS,'窗口'),count,integration,...(schedule.independent?{events:t.events.map((ev,i)=>({terminal:ev.terminal,quantity:ev.quantity,signal:requestedOutputs[i],...schedule.events[i]}))}:{})},sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,loops:summary.cycles,xSweep:axis('drain',[xSegment],count),pSweep:disabled}};
  }
  throw Error('测试类型尚未接入');
 }
@@ -368,6 +368,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   const measurementScope=(page,prepared)=>({
    pageId:page.id,routineId:page.routineId,pageName:page.name,pageKind:page.kind,
    ...(['time','retention'].includes(page.kind)&&prepared.input.executionMode==='system'?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),
+   ...(prepared.input.timeProgram?.events?{timeEvents:prepared.input.timeProgram.events.map(e=>({...e})),timeEventGrid:prepared.input.timeProgram.count}:{}),
   });
   const notify=(event,details)=>{try{onChange(Object.freeze({event,...status(),...details}));}catch{}};
   function status(){
@@ -412,6 +413,20 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
      const [resource,companion]=routing.resources;
      protocol.planSmURoutes(connection.inventory,connection.identity.serial,topologyProfile,[]);
      input={executionMode:'pulse',settings:v,summary:pmuTime?null:model.timedSummary('pulse',v),resource,wiringConfirmed:true};
+     // P1-03: other terminals mapped to a directly wired SMU hold their fixed
+     // bias (non-zero only; a 0 V SMU is equivalent to idle) during the pulse.
+     if(!pmuTime){
+      const pulsed=new Set([v.terminal,v.secondary?.terminal,v.arbPartner?.terminal].filter(Boolean));
+      const bias=page.terminals.filter(t=>/^SMU[1-8]$/.test(t.resource)&&!pulsed.has(t.logical)&&Number(t.bias)!==0);
+      if(bias.some(t=>!Number.isFinite(Number(t.bias))))throw Error('SMU 固定偏置不是有效数字');
+      if(bias.some(t=>t.sourceMode==='current'))throw Error('脉冲期间的 SMU 固定偏置仅支持电压源');
+      if(bias.length){
+       const routed=protocol.planSmURoutes(connection.inventory,connection.identity.serial,topologyProfile,bias.map(t=>t.resource));
+       if(routed.length)throw Error(routed.map(r=>r.smu).join('、')+' 经 RPM 连接，PMU 脉冲期间不能同时输出 SMU 偏置；请改用直连的 SMU（如 SMU3/SMU4）');
+       input.smuBias=bias.map(t=>({channel:Number(t.resource.slice(3)),logical:t.logical,voltageV:Number(t.bias),
+        complianceA:Math.min(Math.max(Number(t.compliance)||1e-3,1e-9),0.1)}));
+      }
+     }
      if(v.testMode==='sequence'&&v.arbPartner){const settings={...v,...v.arbPartner,rateHz:v.rateHz,arbPartner:null,secondary:null};input.arbPartner={settings,resource:companion,wiringConfirmed:true};}
      if(v.secondary&&v.testMode==='sweep'){
       const settings=model.pulseSecondarySettings({...v,xSegments:[]});

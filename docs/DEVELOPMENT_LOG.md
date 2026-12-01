@@ -1394,3 +1394,12 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 7 收起导航：图标栏点测试弹出「数据图 / 参数设置 / 执行测试」菜单；收起箭头方向翻转。
 - 9 发现的 UI 问题（待后续）：DC 端子块中「模式/方法」与「Xsweep/Condition」分两行，纵向浪费约 40%；顶部 Ref (V)、Outputs 仍偏宽；历史面板默认高度只够 1～2 行；体端端口下拉「未分配」被截断（已按内容宽度修正，待复核）；状态栏「网页服务」紧贴系统手势区，点按易触发 Dock。
 - 测试：npm test 366 项 364 通过、0 失败、2 跳过。未做：网页服务修复需正式 APK 验证。
+
+## 2026-12-01 · R-20261201-013（二）· P1-03 SMU 偏置 + PMU 脉冲、P1-04 时间多端子独立事件（插件 0.8.86）
+
+- P1-03：Pulse 页中映射到直连 SMU（无 RPM，如 SMU3/SMU4）的非脉冲端子（含体端 B）可设固定偏置与限流。执行顺序：PMU 配置 → US → DV 输出 → TV 回读核验（偏差 >20 mV+1% 即中止）→ :PMU:EXECUTE → PMU 关断 → DV 归零/关断 → 回收 PMU 数据 → DE / 释放 SP 锁存。实测发现 DE 会清空 PMU 缓冲区，故 DE 放在数据回收之后。经 RPM 的 SMU1/SMU2 在脉冲期间输出偏置会被拦截并提示。0 V 偏置视为不输出。
+- P1-04：Time 仪器固定偏置模式下，每个采集信号可有各自的起始时间、间隔、点数（平均窗口须相同）。仪器按各事件间隔的公约数、从最早起点做一次硬件计时采样（≤4096 点/循环），各事件按自身时刻从仪器时间轴抽取，分别发布为独立记录（名称带端子/量，保留仪器采样序号列）。没有用主机逐点调度。
+- 台架（开路、≤1 V、限流 1 mA）：mixed-pmu-smu34-bias（SMU3 0.5 V、SMU4 0.3 V）、mixed-pmu-waveform-smu3-bias（−0.5 V，520 点）、mixed-dual-pmu-smu3-bias、time-events-independent（3 事件，8 点网格）、time-events-independent-cycles（2 循环 12 点）全部完成；mixed-pmu-rpm-smu-bias-blocked 按预期拦截；回归 pulse-pmu-spot-amplitude、dual-pmu-condition、dc-optimized-step、time-fixed-gate-bias、mixed-then-dc 完成。
+- App 内：0.8.86 运行 DC 测试，新记录只有一个 X 列、名称为本地时间；历史按测试分组、显示「DC 测试 #10」并左对齐。
+- 测试：npm test 367 项 365 通过、0 失败、2 跳过；新增时间事件拆分与列角色单元测试。
+- 未验证：Pulse 页 SMU 偏置输入行与 Time 页多事件输入行未在平板截图验收（避免改动用户工程）；精度未验证；网页服务修复需正式 APK。

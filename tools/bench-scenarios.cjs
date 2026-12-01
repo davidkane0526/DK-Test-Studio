@@ -67,6 +67,15 @@ module.exports=function scenarios(model){
   // Point-by-point through RPMs (SMU1/SMU2), stopped mid-run: RPMs must return to PMU.
   {name:'stop-pointbypoint-rpm-midrun',stopAfterMs:14000,page:dcPage(p=>{p.dc.preset='point-by-point';})},
   {name:'stop-pointbypoint-rpm-then-pmu',page:pulsePage('pulse',p=>Object.assign(p.timing,{start:'0.1',stop:'0.5',step:'0.1'}))},
+  // P1-04: independent events (own start/interval/readings) on one hardware clock.
+  {name:'time-events-independent',page:timePage(p=>{p.timing.mode='native-fixed';p.timing.segments[0].bias.D='0.1';p.timing.segments[0].bias.G='0.2';p.timing.events=[{terminal:'D',quantity:'Current',startS:'0.1',intervalS:'0.1',averageS:'0.02',points:'5'},{terminal:'G',quantity:'Current',startS:'0.2',intervalS:'0.3',averageS:'0.02',points:'3'},{terminal:'D',quantity:'Voltage',startS:'0.5',intervalS:'0.2',averageS:'0.02',points:'2'}];})},
+  {name:'time-events-independent-cycles',page:timePage(p=>{p.timing.mode='native-fixed';p.timing.cycles='2';p.timing.segments[0].bias.D='0.1';p.timing.events=[{terminal:'D',quantity:'Current',startS:'0',intervalS:'0.05',averageS:'0.02',points:'6'},{terminal:'G',quantity:'Current',startS:'0.1',intervalS:'0.1',averageS:'0.02',points:'2'}];})},
+  // P1-03: SMU3/SMU4 (no RPM) hold a fixed bias while the PMU pulses.
+  {name:'mixed-pmu-smu34-bias',page:pulsePage('pulse',p=>{((p,map)=>{for(const [k,res,v] of map){const t=p.terminals.find(t=>t.logical===k);Object.assign(t,{resource:res,bias:v,compliance:'0.001'});}})(p,[['S','SMU3','0.5'],['B','SMU4','0.3']]);Object.assign(p.timing,{start:'0.1',stop:'0.5',step:'0.2'});})},
+  {name:'mixed-pmu-waveform-smu3-bias',page:pulsePage('pulse',p=>{((p,map)=>{for(const [k,res,v] of map){const t=p.terminals.find(t=>t.logical===k);Object.assign(t,{resource:res,bias:v,compliance:'0.001'});}})(p,[['S','SMU3','-0.5']]);Object.assign(p.timing,{mode:'waveform',start:'0.5',stop:'0.5',step:'0'});})},
+  {name:'mixed-dual-pmu-smu3-bias',page:dualPage('condition',p=>{((p,map)=>{for(const [k,res,v] of map){const t=p.terminals.find(t=>t.logical===k);Object.assign(t,{resource:res,bias:v,compliance:'0.001'});}})(p,[['S','SMU3','0.5']]);})},
+  {name:'mixed-pmu-rpm-smu-bias-blocked',page:pulsePage('pulse',p=>{((p,map)=>{for(const [k,res,v] of map){const t=p.terminals.find(t=>t.logical===k);Object.assign(t,{resource:res,bias:v,compliance:'0.001'});}})(p,[['G','SMU1','0.5']]);})},
+  {name:'mixed-then-dc',page:dcPage()},
   {name:'retention',page:()=>{const state=model.add(base(),'retention'),page=state.pages.at(-1);Object.assign(page.timing,{readV:'0.1',firstS:'0.2',lastS:'2',points:'4',spacing:'log',complianceA:'0.001'});return page;}}
  ];
 };

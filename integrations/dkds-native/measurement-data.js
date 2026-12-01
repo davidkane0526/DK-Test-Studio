@@ -23,7 +23,7 @@
   ['xSegment','Xsweep 扫描段','','index'],['point','Xsweep 点序','','index'],
   ['pRepeat','Psweep 重复','','index'],['pSegment','Psweep 扫描段','','index'],
   ['pPoint','Psweep 点序','','index'],
-  ['complianceFlag','触及限流标记','','raw']
+  ['complianceFlag','触及限流标记','','raw'],['instrumentSample','仪器采样序号','','index'],['eventIndex','测量事件','','index']
  ];
  const STRINGS=[
   ['pulseResource','脉冲通道'],['pulseMode','脉冲采集方式'],['pulseProgram','脉冲任务类型'],['pulseStatusRaw','脉冲原始状态'],
@@ -141,8 +141,29 @@
   return Object.freeze({artifactId:table.id,rows:rows.length,published:result?.changed!==false,
    canonical:true,unprocessed:true});
  }
+// P1-04: one table per independent time event, holding exactly that event's
+// instants of the hardware-timed grid (values untouched; the instrument sample
+// number is kept). Every requested signal stays in each row.
+function publishTimeEvents(ctx,opts){
+ const {timeEvents:events,timeEventGrid:grid}=opts.scope;
+ if(!Number.isSafeInteger(grid)||grid<1)throw Error('Invalid time event grid');
+ const artifacts=[];
+ for(const [i,e] of events.entries()){
+  const rows=[];
+  for(const row of opts.rows){
+   const k=(row.sequence-1)%grid,d=k-e.offset;
+   if(d>=0&&d%e.stride===0&&d/e.stride<e.points)rows.push({...row,instrumentSample:row.sequence,eventIndex:i+1,sequence:rows.length+1});
+  }
+  if(!rows.length)continue;
+  const label=e.terminal+' '+(e.quantity==='Voltage'?'V':'I');
+  artifacts.push(publishRaw(ctx,{...opts,runId:opts.runId+'-e'+(i+1),rows,scope:{...opts.scope,pageName:(opts.scope.pageName||'')+' · '+label}}));
+ }
+ if(!artifacts.length)throw Error('No time event received any instrument sample');
+ return {...artifacts[0],rows:opts.rows.length,artifacts,canonical:true,unprocessed:true};
+}
 function publishRun(ctx,opts){
  const rows=opts.rows;
+ if(Array.isArray(opts.scope?.timeEvents)&&opts.scope.timeEvents.length>1)return publishTimeEvents(ctx,opts);
  if(!rows?.length||rows[0].source!=='4200A-KXCI-PMU')return publishRaw(ctx,opts);
  const groups=new Map();let sequence=0;for(const row of rows){
   if(row.sequence!==++sequence)throw Error('PMU run sequence is not contiguous');

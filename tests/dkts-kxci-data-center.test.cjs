@@ -123,3 +123,25 @@ test('R-20261201-013: one X axis per test kind, Psweep as group, FS-Pro record n
  api.publishRaw(ctx,{...input([frame(1)]),scope:{pageId:'p',pageName:'DC 测试',pageKind:'dc',routineCycle:2}});
  assert.match(record.published[0].name,/^DC 测试 #2 · \d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
 });
+
+test('P1-04: independent time events take their own instants from one instrument grid',()=>{
+ const modelSource=fs.readFileSync(path.join(root,'model.js'),'utf8');let model;
+ vm.runInNewContext(modelSource,{window:{DKDSPluginModules:{define:(id,key,value)=>{if(key==='model')model=value;}}}});
+ const events=[{terminal:'D',quantity:'Current',startS:'0.1',intervalS:'0.1',averageS:'0.02',points:'5'},
+  {terminal:'G',quantity:'Current',startS:'0.2',intervalS:'0.3',averageS:'0.02',points:'3'},
+  {terminal:'D',quantity:'Voltage',startS:'0.5',intervalS:'0.2',averageS:'0.02',points:'2'}];
+ const s=model.timeEventSchedule(events);
+ assert.equal(s.independent,true);assert.equal(s.intervalS,0.1);assert.equal(s.startS,0.1);assert.equal(s.count,8);
+ assert.deepEqual(JSON.parse(JSON.stringify(s.events)),[{offset:0,stride:1,points:5},{offset:1,stride:3,points:3},{offset:4,stride:2,points:2}]);
+ assert.equal(model.timeEventSchedule(events.map(e=>({...e,startS:'0',intervalS:'0.1',points:'4'}))).independent,false);
+ assert.throws(()=>model.timeEventSchedule([events[0],{...events[1],averageS:'0.05'}]),/averaging window/);
+ const {ctx,record}=context(),cycles=2,rows=Array.from({length:s.count*cycles},(_,i)=>frame(i+1));
+ const scope={pageId:'t',pageName:'时间扫描',pageKind:'time',timeEventGrid:s.count,timeEvents:s.events.map((e,i)=>({...e,terminal:events[i].terminal,quantity:events[i].quantity}))};
+ const result=api.publishRun(ctx,{...input(rows),scope});
+ assert.equal(result.artifacts.length,3);
+ const samples=t=>Array.from(t.columns.find(c=>c.key==='instrumentSample').values);
+ assert.deepEqual(samples(record.published[0]),[1,2,3,4,5,9,10,11,12,13]);
+ assert.deepEqual(samples(record.published[1]),[2,5,8,10,13,16]);
+ assert.deepEqual(samples(record.published[2]),[5,7,13,15]);
+ assert.match(record.published[1].name,/^时间扫描 · G I · /);
+});

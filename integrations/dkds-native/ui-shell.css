@@ -1038,3 +1038,5 @@
 #dktsKeithley4200Page .dkts-history-records{display:flex;flex-direction:column;align-items:stretch}
 #dktsKeithley4200Page .dkts-history-records>.dkds-list{display:flex;flex-direction:column;inline-size:100%}
 #dktsKeithley4200Page .dkts-history-records .dkds-list-item{inline-size:100%}
+#dktsKeithley4200Page .dkts-history-records .dkds-list-item{justify-content:flex-start;text-align:start}
+#dktsKeithley4200Page .dkts-history-records .dkds-list-item-content>*{justify-self:start;text-align:start}
