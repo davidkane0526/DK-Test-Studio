@@ -131,32 +131,55 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
      throw Error('Responsive Core screenshot width out of expected range');
     fs.writeFileSync(path.join(dir,'core-host-narrow.png'),narrow.toPNG());
      // Navigation is a permanent column; the toggle collapses it to an icon rail.
+     // Unit Action.element is a container, not necessarily the interactive button.
+     // Keep the real renderer interaction and assert both directions of the toggle.
+     const navButtonProbe=`(()=>{
+      const buttons=[...document.querySelectorAll('#dktsKeithley4200Page button[data-dkts-nav-toggle], #dktsKeithley4200Page [data-dkts-nav-toggle] button')];
+      return buttons.find(button=>{
+       const rect=button.getBoundingClientRect(),style=getComputedStyle(button);
+       return !button.disabled&&button.getAttribute('aria-disabled')!=='true'&&rect.width>0&&rect.height>0&&
+        style.display!=='none'&&style.visibility!=='hidden'&&style.visibility!=='collapse';
+      })||null;
+     })()`;
+     const clickNavToggle=async()=>{
+      const clicked=await win.webContents.executeJavaScript(`(()=>{
+       const button=${navButtonProbe};
+       if(!button)return false;
+       button.click();return true;
+      })()`,true);
+      if(!clicked)throw Error('No visible enabled Core navigation toggle button');
+     };
      const measureNav=()=>win.webContents.executeJavaScript(`(()=>{
       const nav=document.querySelector('#dktsKeithley4200Page [data-dkts-nav]');
       const shell=document.querySelector('#dktsKeithley4200Page [data-dkts-shell]');
       const work=document.querySelector('#dktsKeithley4200Page [data-dkts-work]');
-      const toggle=document.querySelector('#dktsKeithley4200Page [data-dkts-nav-toggle]');
+      const toggle=${navButtonProbe};
       if(!nav||!shell||!work)return {ready:false};
       const n=nav.getBoundingClientRect(),s=shell.getBoundingClientRect(),w=work.getBoundingClientRect();
       return {ready:true,navWidth:Math.round(n.width),navLeft:Math.round(n.left-s.left),
        workLeft:Math.round(w.left-s.left),workWidth:Math.round(w.width),shellWidth:Math.round(s.width),
-       collapsed:shell.getAttribute('data-dkts-nav-collapsed'),toggleVisible:!!toggle&&toggle.getBoundingClientRect().width>0};
+       collapsed:shell.getAttribute('data-dkts-nav-collapsed'),toggleVisible:!!toggle};
      })()`,true);
      let expanded=await measureNav();
      if(expanded.ready&&expanded.collapsed==='true'){
-      await win.webContents.executeJavaScript(`document.querySelector('#dktsKeithley4200Page [data-dkts-nav-toggle]').click()`,true);
+      await clickNavToggle();
       await new Promise(resolve=>setTimeout(resolve,250));
       expanded=await measureNav();
      }
      if(!expanded.ready||expanded.collapsed!=='false'||expanded.navWidth<120||expanded.navWidth>240||
         expanded.workLeft<expanded.navWidth||!expanded.toggleVisible)
       throw Error('Narrow Core navigation must stay a visible column beside the workbench: '+JSON.stringify(expanded));
-     await win.webContents.executeJavaScript(`document.querySelector('#dktsKeithley4200Page [data-dkts-nav-toggle]').click()`,true);
+     await clickNavToggle();
      await new Promise(resolve=>setTimeout(resolve,250));
      const rail=await measureNav();
      if(!rail.ready||rail.collapsed!=='true'||rail.navWidth>60||rail.workWidth<rail.shellWidth-70)
       throw Error('Collapsed Core navigation must shrink to an icon rail and free graph width: '+JSON.stringify(rail));
-     await win.webContents.executeJavaScript(`document.querySelector('#dktsKeithley4200Page [data-dkts-nav-toggle]').click()`,true);
+     await clickNavToggle();
+     await new Promise(resolve=>setTimeout(resolve,250));
+     const reopened=await measureNav();
+     if(!reopened.ready||reopened.collapsed!=='false'||reopened.navWidth<120||reopened.navWidth>240||
+        reopened.workLeft<reopened.navWidth||!reopened.toggleVisible)
+      throw Error('Core navigation must restore its expanded column after reopening: '+JSON.stringify(reopened));
    }finally{
     win.setSize(...oldSize);
     win.setMinimumSize(...oldMin);

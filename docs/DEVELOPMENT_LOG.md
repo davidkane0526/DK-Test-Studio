@@ -1238,3 +1238,12 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 根据用户提供的 2026-11-30 交接文件，新增 [DEVELOPMENT_PLAN_2026-11-30.md](DEVELOPMENT_PLAN_2026-11-30.md)，保留既有路线图。
 - 修订实机状态：开路 19 项中 14 完成、2 策略拦截、3 Compliance；PMU Time 后 SP 持续 16/17，暂停 PMU 实机测试；DE ACK 不等于成功。优先恢复 Windows 发布和 KXCI 安全退出，再推进数据可靠性、插件覆盖验收及基础测量补齐。
 - 本次经用户授权仅推送文档；未改业务源码、软件版本、DKDS 上游或硬件状态，未请求正式安装包构建。公开计划不含本地网络地址、个人路径或调试凭据。
+
+## 2026-11-30 · P0-01 / P0-02 · Windows 冒烟修复与 KXCI 初审（本地补丁，未推送）
+- 基线 main `1420cac720849f112e57c9df4075ceaddefcdd69`，业务源码 `5ff540a`，V0.3.61 / plugin 0.8.60；不修改 DKDS，不调整版本、不操作仪器。
+- P0-01a：读取 CI run 46416924123 / job 141842028481，下载 Windows 附件 15377002234，SHA256 `3128fd1924f9617deef2f1b5234de8bef091faa597b7c502827be39dee12d12d` 与服务端一致。Android 编译、模拟器、签名通过；Windows 宿主启动和 12 插件加载成功，导航折叠断言失败（220 px，collapsed=false），发布跳过。
+- P0-01b：修正 `tools/dkts-core-boot-smoke.cjs` 使测试点击真实可见、启用的原生 button 而非 Action 容器，保留原有宽度断言并新增恢复展开断言。新增 `tests/core-smoke-navigation.test.cjs`；基于 GitHub 精确源码片段的本地离线回归 3/3 通过。真实 Electron 回归尚未执行，未证明用户界面无缺陷。
+- P0-01c：此次失败构建的 Electron 依赖安装成功，TLS 问题未在该次重现，尚未做跨次构建复验。
+- P0-01d：AI 源码提案原测试在当前 Linux/Node 22 局部源码环境 1/1 通过。经 GitHub 原始字节核验，FS-Pro manifest 的 5 个 SHA256 全部匹配；未改锁定哈希和截图。此前失败的原环境仍需复现，全量测试未执行。
+- P0-02a/b 与 P0-03a 初审：PMU executor 将 TEST STATUS 与 SP busy 分开判断；正常完成后先尝试输出关闭和 SP 校验，再读取剩余数据；SP 不清除时 shutdown=unconfirmed 会跳过最终 drain。若 SP=16/17 并非语法错误位，当前 verify 不会查错误队列；ACK 仍不能单独证明命令执行成功。应追踪每条命令、模式、SP/错误队列与输出关断证据，明确失联恢复和再执行门禁。此轮仅审计，未改变硬件指令或恢复路径。
+- 限制：容器无法 DNS 解析 GitHub，未取得完整工作树；仅对已读源码片段生成补丁并测试，不伪称全量项目 ZIP、Windows EXE 或新 Release。正式发布和 PMU 实机仍未验收。
