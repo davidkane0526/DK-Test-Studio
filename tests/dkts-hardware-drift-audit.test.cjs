@@ -1,0 +1,4 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');const {audit}=require('../tools/audit-hardware-capability-drift.cjs');
+test('identical version numbers do not hide divergent permissions',()=>{const a={databaseVersion:'1.7.3',safetyPolicies:{kxci:{allowInstrumentOutput:false}}},b={databaseVersion:'1.7.3',safetyPolicies:{kxci:{allowInstrumentOutput:false,allowPulseModeOutput:true}}};const r=audit(a,b);assert.equal(r.policyDifferences,1);assert.equal(r.changes[0].path,'safetyPolicies.kxci.allowPulseModeOutput');assert.equal(a.safetyPolicies.kxci.allowPulseModeOutput,undefined);});
+test('audits rated values separately from output policy',()=>{const r=audit({module:{range:[10,40]}},{module:{range:[10,42]}});assert.deepEqual(r.changes,[{path:'module.range.1',shared:40,native:42}]);assert.equal(r.policyDifferences,0);});

@@ -347,8 +347,11 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   // create raw setTimeout/setInterval resources inside a plugin.
   const wait=typeof options.wait==='function'?options.wait:createHostWait(ctx.ui?.dom);
   const executionAdapterAvailable=typeof wait==='function';
+  // The host supplies the durable journal and stable project identity. The
+  // measurement loop never awaits disk I/O or depends on the visible page.
+  let activePump=null;
   const runner=measurement.createRunner({controller,execution,wait,
-   onProgress:()=>notify('measurement-progress')});
+   onProgress:()=>{activePump?.kick();notify('measurement-progress');}});
   const onChange=typeof options.onChange==='function'?options.onChange:()=>{};
   let monitorTask=null,monitorActive=false,disposed=false,closing=false,runSequence=0,runProject=null,runInfo=null,activeRunId=null,saving=false;
   let safetyMarker=options.readSafetyMarker?.()||null;
@@ -464,26 +467,40 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
     return {published,publishError:published?.errors?.join('；')||''};
    }catch(error){return {published:null,publishError:String(error?.message||error)};}
   }
+  // Publication is retried only in the originating project. Keep failures
+  // in the queue; deterministic artifact IDs allow an idempotent retry.
+  let flushingPending=false;
+  function deferResult(projectId,result){
+   const pending=pendingResults.get(projectId)||[];
+   if(!pending.some(item=>item.runId===result.runId))pendingResults.set(projectId,[...pending,result]);
+  }
   function flushPendingResults(){
+   if(flushingPending)return;
    const id=currentProject();
    const results=pendingResults.get(id);
    if(!results?.length)return;
-   pendingResults.delete(id);
-   for(const result of results){
-    if(currentProject()!==id){
-     const remaining=pendingResults.get(id)||[];
-     pendingResults.set(id,[...remaining,result]);
-     continue;
+   flushingPending=true;
+   try{
+    pendingResults.delete(id);
+    for(const result of results){
+     if(currentProject()!==id){deferResult(id,result);continue;}
+     const outcome=publishResult(result);
+     if(outcome.publishError||!outcome.published)deferResult(id,result);
+     notify('measurement-data-restored',{runId:result.runId,rows:result.rows.length,...outcome});
     }
-    notify('measurement-data-restored',{runId:result.runId,rows:result.rows.length,...publishResult(result)});
-   }
+   }finally{flushingPending=false;}
   }
-  async function monitor(runId,serial,route,scope,projectId){
+  async function monitor(runId,serial,route,scope,projectId,pump,pumpError=''){
    try{
     const current=await runner.waitForCompletion();
     if(['commands-sent','not-started'].includes(current.shutdown))setSafetyMarker(null);
-    saving=current.totalRows>0;
+    saving=current.totalRows>0||Boolean(pump);
     if(saving)notify('measurement-saving');
+    // Never turn a storage failure into a fictitious instrument failure or
+    // suppress Data Center publication of rows already held in memory.
+    let journalError=pumpError;
+    if(pump){try{await pump.finish({state:current.state,shutdown:current.shutdown,totalRows:current.totalRows,finishedAt:current.finishedAt,stageResults:current.stageResults});}catch(e){journalError=String(e?.message||e);}}
+    activePump=null;
     const rows=collectRows();
     let published=null,publishError='',publicationDeferred=false;
     if(rows.length){
@@ -493,18 +510,20 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
       source:{name:'KI4200A '+serial,model:'KI4200A',serial,
        firmware:connection.identity?.version||'',transport:'KXCI TCP',route}};
      if(projectId!==currentProject()){
-      const pending=pendingResults.get(projectId)||[];
-      pendingResults.set(projectId,[...pending,result]);
+      deferResult(projectId,result);
       publicationDeferred=true;
-     }else ({published,publishError}=publishResult(result));
+     }else{
+      ({published,publishError}=publishResult(result));
+      if(publishError||!published)deferResult(projectId,result);
+     }
     }
     const smuRows=rows.filter(row=>row.source!=='4200A-KXCI-PMU');
     const pointStatus=smuRows.length&&typeof measurementData.statusSummary==='function'?measurementData.statusSummary(smuRows):null;
     saving=false;monitorActive=false;
-    notify('measurement-finished',{rows:rows.length,published,publishError,publicationDeferred,pointStatus,commandTrace:controller.measurementTrace()});
-    return Object.freeze({run:current,rows:rows.length,published,publishError,publicationDeferred,pointStatus});
+    notify('measurement-finished',{rows:rows.length,published,publishError,publicationDeferred,pointStatus,journalError,commandTrace:controller.measurementTrace()});
+    return Object.freeze({run:current,rows:rows.length,published,publishError,publicationDeferred,pointStatus,journalError});
    }catch(error){
-    saving=false;monitorActive=false;
+    activePump=null;saving=false;monitorActive=false;
     const failure=String(error?.message||error);
     notify('measurement-finished',{rows:0,published:null,publishError:failure,commandTrace:controller.measurementTrace()});
     return Object.freeze({run:runner.status(0),rows:0,published:null,publishError:failure});
@@ -561,7 +580,19 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
     throw error;
    }
    monitorActive=true;
-   monitorTask=monitor(runId,serial,connection.route,scope,projectId);
+   let pumpError='';
+   // This opt-in seam does not change any existing host's measurement policy.
+   // The factory must synchronously return a pump; storage work is asynchronous.
+   if(typeof options.createAcquisitionPump==='function'){
+    try{
+     const durableProjectId=options.durableProjectId?.();
+     if(typeof durableProjectId!=='string'||!durableProjectId.trim())throw Error('Stable project identity unavailable');
+     activePump=options.createAcquisitionPump({projectId:durableProjectId,runId,serial,scope,startedAt:initial.startedAt,source:{name:'KI4200A '+serial,model:'KI4200A',serial,firmware:connection.identity?.version||'',transport:'KXCI TCP',route:connection.route}},cursor=>runner.status(cursor));
+     if(!activePump||typeof activePump.kick!=='function'||typeof activePump.finish!=='function')throw Error('Invalid acquisition pump');
+     activePump.kick();
+    }catch(e){activePump=null;pumpError=String(e?.message||e);}
+   }
+   monitorTask=monitor(runId,serial,connection.route,scope,projectId,activePump,pumpError);
    notify('measurement-started');
    return initial;
   }
