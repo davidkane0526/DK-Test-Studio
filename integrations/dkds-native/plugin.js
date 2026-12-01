@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.86","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.89","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -213,7 +213,8 @@
    const status=measurementRuntime.status();
    const focused=foregroundRun&&status.activeProjectRun&&status.runId===foregroundRun.id&&scopeId(state())===foregroundRun.scope;
    const data=available.map(ref=>({ref,run:acquisition(ref.meta||artifactMetadata(ref.artifactId))}));
-   const runKey=run=>String(run.runId||'').replace(/-PMU\d+-[12]$/i,'');
+   // PMU channels and P1-04 time events of one run are published separately.
+   const runKey=run=>String(run.runId||'').replace(/-(?:PMU\d+-[12]|e\d+)$/i,'');
    const matching=focused?data.filter(({run})=>run.routineRunId===foregroundRun.id||runKey(run)===foregroundRun.id):data;
    const latest=matching.filter(({run})=>run.runId).sort((a,b)=>
     (Date.parse(b.run.timestamp)||0)-(Date.parse(a.run.timestamp)||0)||
@@ -986,7 +987,7 @@
      const {band,identity,settings,modeFields,segments}=terminalInputRow(host,logical,mapping);
      band?.setAttribute?.('data-dkts-pulse-terminal',logical);band?.setAttribute?.('data-dkts-pulse-role','smu-bias');
      dcSelect(identity,tr('参考','Ref'),groundRef,[{value:groundRef,label:groundRef}],null,{key:'pulse-ref-'+logical,terminal:logical,disabled:true});
-     dcSelect(modeFields,false,'voltage',[{value:'voltage',label:'Voltage'}],null,{key:'pulse-mode-'+logical,terminal:logical,disabled:true,ariaLabel:logical+' '+tr('模式','Mode')});
+     dcSelect(modeFields,tr('模式','Mode'),'voltage',[{value:'voltage',label:'Voltage'}],null,{key:'pulse-mode-'+logical,terminal:logical,disabled:true});
      dcSelect(settings,tr('方法','Method'),'bias',[{value:'bias',label:tr('SMU 偏置','SMU bias')}],null,{key:'pulse-method-'+logical,terminal:logical,disabled:true});
      const fields=dcLayout(dcLayout(segments,'dkts-dc-primary'),'dkts-dc-segment-fields');
      const bias=validatedField(fields,tr('设定值 (V)','Value (V)'),term.bias,logical+'.bias',value=>model.edit(state(),logical,{bias:value}),{ariaLabel:logical+' '+tr('SMU 固定偏置 (V)','SMU fixed bias (V)')});
@@ -3117,12 +3118,16 @@
    for(const group of groups.values()){
    if(grouped)units.note.create(rows,{variant:'meta',className:'dkts-history-group',text:group.name+' · '+group.entries.length});
    const list=units.list.create(rows,{variant:'compact'});
-   for(const [position,{ref,meta}] of group.entries.entries()){
+   // Run #n counts acquisitions, not tables: PMU channels and time events of
+   // one run share a number (newest first, so #1 is the oldest).
+   const baseRun=meta=>{const run=acquisition(meta);return String(run?.routineRunId||run?.runId||'').replace(/-(?:PMU\d+-[12]|e\d+)$/i,'')+(run?.routineCycle?':'+run.routineCycle:'');};
+   const runOrder=[...new Set(group.entries.map(entry=>baseRun(entry.meta)))];
+   for(const {ref,meta} of group.entries){
     const run=acquisition(meta),stamp=run?.timestamp||meta?.createdAt;
     const time=stamp&&!Number.isNaN(Date.parse(stamp))?new Date(stamp).toLocaleString(language):'';
     const resource=meta?.metadata?.pulseResource;
     // Newest first, so run #n counts up from the oldest record of this test.
-    const name=run?.pageName?[run.pageName+' #'+(group.entries.length-position),run.routineCycle?tr('循环 ','Cycle ')+run.routineCycle:null,resource].filter(Boolean).join(' · '):ref.name||ref.artifactId;
+    const name=run?.pageName?[run.pageName+' #'+(runOrder.length-runOrder.indexOf(baseRun(meta))),run.routineCycle?tr('循环 ','Cycle ')+run.routineCycle:null,run.eventLabel,resource].filter(Boolean).join(' · '):ref.name||ref.artifactId;
     const status={completed:tr('完成','Completed'),stopped:tr('已停止','Stopped'),failed:tr('失败','Failed')}[run.runState]||'—';
     const item=list.item({title:name,selected:ref.artifactId===selected,onInvoke:()=>{
      historyChoices.set(scope,ref.artifactId);

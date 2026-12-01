@@ -136,7 +136,7 @@ test('P1-04: independent time events take their own instants from one instrument
  assert.equal(model.timeEventSchedule(events.map(e=>({...e,startS:'0',intervalS:'0.1',points:'4'}))).independent,false);
  assert.throws(()=>model.timeEventSchedule([events[0],{...events[1],averageS:'0.05'}]),/averaging window/);
  const {ctx,record}=context(),cycles=2,rows=Array.from({length:s.count*cycles},(_,i)=>frame(i+1));
- const scope={pageId:'t',pageName:'时间扫描',pageKind:'time',timeEventGrid:s.count,timeEvents:s.events.map((e,i)=>({...e,terminal:events[i].terminal,quantity:events[i].quantity}))};
+ const scope={pageId:'t',routineId:'r',pageName:'时间扫描',pageKind:'time',timeEventGrid:s.count,timeEvents:s.events.map((e,i)=>({...e,terminal:events[i].terminal,quantity:events[i].quantity,signal:(events[i].quantity==='Voltage'?'V':'I')+events[i].terminal.toLowerCase()}))};
  const result=api.publishRun(ctx,{...input(rows),scope});
  assert.equal(result.artifacts.length,3);
  const samples=t=>Array.from(t.columns.find(c=>c.key==='instrumentSample').values);
@@ -144,4 +144,5 @@ test('P1-04: independent time events take their own instants from one instrument
  assert.deepEqual(samples(record.published[1]),[2,5,8,10,13,16]);
  assert.deepEqual(samples(record.published[2]),[5,7,13,15]);
  assert.match(record.published[1].name,/^时间扫描 · G I · /);
+ assert.deepEqual(Array.from(record.published[2].metadata.dktsScope.timeSignals),['Vd']);
 });

@@ -121,7 +121,7 @@
   }
   const table=ctx.data.model.createTable({
    id:'dkts:kxci:'+id,
-   name:scope?.pageName?[scope.pageName+(scope.routineCycle?' #'+scope.routineCycle:''),
+   name:scope?.pageName?[scope.pageName+(scope.routineCycle?' #'+scope.routineCycle:''),scope.eventLabel,
     pulseRun?rows[0].pulseResource:null,localStamp(startedAt)||startedAt].filter(Boolean).join(' · '):'4200A '+id,
    semanticType:'science.transport.iv',
    transient:false,
@@ -156,7 +156,7 @@ function publishTimeEvents(ctx,opts){
   }
   if(!rows.length)continue;
   const label=e.terminal+' '+(e.quantity==='Voltage'?'V':'I');
-  artifacts.push(publishRaw(ctx,{...opts,runId:opts.runId+'-e'+(i+1),rows,scope:{...opts.scope,pageName:(opts.scope.pageName||'')+' · '+label}}));
+  artifacts.push(publishRaw(ctx,{...opts,runId:opts.runId+'-e'+(i+1),rows,scope:{...opts.scope,eventLabel:label,...(e.signal?{timeSignals:[e.signal]}:{})}}));
  }
  if(!artifacts.length)throw Error('No time event received any instrument sample');
  return {...artifacts[0],rows:opts.rows.length,artifacts,canonical:true,unprocessed:true};
