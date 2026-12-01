@@ -49,7 +49,7 @@ function adbPath(){
 }
 function makeAdb(opts){
  const bin=adbPath(),serial=opts.serial||opts.adb;
- const run=(args,{binary=false}={})=>execFileSync(bin,serial?['-s',serial,...args]:args,{encoding:binary?'buffer':'utf8',maxBuffer:64<<20});
+ const run=(args,{binary=false}={})=>execFileSync(bin,serial?['-s',serial,...args]:args,{encoding:binary?'buffer':'utf8',maxBuffer:64<<20,stdio:['ignore','pipe','pipe']});
  return {
   connect(){if(opts.adb){const out=execFileSync(bin,['connect',opts.adb],{encoding:'utf8'}).trim();log('adb connect:',out);if(!/connected/.test(out))throw Error(out);}},
   shell:(...args)=>run(['shell',...args]),

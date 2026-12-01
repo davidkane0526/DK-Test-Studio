@@ -1263,3 +1263,5 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - `tools/dev-plugin-install.cjs`：经 MCP 推送本地 `dist` 插件包，ADB 重启 `studio.dk.test` 并核对激活版本；运行中插件没有该工具时可用 `--bootstrap` 经应用内更新对话框（uiautomator 定位并点击「安装更新」）完成首次引导。
 - 测试：新增 `tests/dkts-plugin-install-tool.test.cjs` 5 项通过（含 SHA-256 兜底与 Node crypto 逐长度对照）；Windows / Node 24 全量 `npm test` 356 项：342 通过、12 失败、2 跳过，12 项失败在未修改的 main 上同样失败（采集日志 10 项 fsync EPERM、P0-01d 两项）；`test-dkds-native-plugin.cjs` 在 main 上同样因 identity-core 计时器断言失败（CRLF 检出）。
 - 实机：平板 MCP 在线，插件 0.8.61、共 12 个插件；ADB 无线调试端口尚未取得，安装工具尚未在平板执行。
+- 实机（2026-12-01，推送 `4db57af` 后）：Pages 通道发布 0.8.62（commit `4db57af`，776143 B；本地 Windows 构建因 CRLF 为 789329 B，SHA 不同属预期）。ADB 10.87.75.106:26461 连接 OPD2515，`dev-plugin-install.cjs --bootstrap` 自动点击「安装更新」与「关闭」并重启 `studio.dk.test`，激活版本 0.8.62；12 个插件全部启用，MCP 工具 82 个，含 `dkts_plugin_install`。实机调用：同版本包被拒（「不高于当前」），错误哈希被拒（SHA-256 校验失败）。尚未用更高版本包走完整 MCP 安装路径，未操作 4200A。
+- 补充：脚本静默 adb 子进程的 stderr。
