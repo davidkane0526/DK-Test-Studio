@@ -3,6 +3,7 @@
  // Converts only real, completed/stopped KXCI TI responses into a canonical
  // DKDS DataTable. No planned/simulated values can cross this write boundary.
  const OWNER='com.dkts.keithley-4200';
+ const ALWAYS_KEPT=new Set(['sequence','timeS','complianceFlag','drainVoltageV','drainCurrentA']);
  const FIELDS=[
   ['sequence','序号','','index'],['routineSequence','流程接收顺序','','index'],['routineCycle','流程循环','','index'],['stageIndex','流程阶段','','index'],['timeSegment','时间偏置段','','index'],['timeS','测量时间','s','x'],
   ['plannedTimeS','计划采样时间','s','raw'],
@@ -79,8 +80,11 @@
   // are NaN in the numeric DataTable; their null/status/response information
   // remains preserved verbatim in the raw metadata/text columns.
   const retention=rows[0].timeOrigin==='host-receipt';
+  // Optional provenance columns that are empty for this run (routine indices of
+  // a single test, unused planned levels …) are omitted instead of being stored
+  // as all-NaN columns; core acquisition columns are always kept.
   const columns=FIELDS.filter(([key])=>!key.startsWith('retention')||retention).filter(([key])=>pulseRun?key!=='complianceFlag'&&rows.some(row=>row[key]!=null):
-   !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)).map(([key,name,unit,role])=>({
+   !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)&&(ALWAYS_KEPT.has(key)||rows.some(row=>row[key]!=null))).map(([key,name,unit,role])=>({
    key,name,unit,role,dtype:'float64',
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
   }));

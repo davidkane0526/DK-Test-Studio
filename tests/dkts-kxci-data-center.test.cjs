@@ -49,7 +49,8 @@ test('actual KXCI TI rows publish canonical full-resolution DataTable with raw s
  assert.equal(c('rawKxciResponse').values[1],'N2.0E-9');
  assert.equal(JSON.parse(c('rawKxciResponses').values[0]).drain,'N1.0E-9');
  assert.equal(c('measurementStatus').values[1],'C');
- assert.ok(Number.isNaN(c('gateCurrentA').values[0]),'missing channel is not manufactured');
+ // An all-empty channel is omitted since R-20261201-007; it is never manufactured.
+ {const gate=c('gateCurrentA');assert.ok(!gate||Number.isNaN(gate.values[0]),'missing channel is not manufactured');}
  assert.equal(record.captures,1);
 });
 test('no synthetic/planned/malformed/unfinished rows cross canonical store boundary',()=>{

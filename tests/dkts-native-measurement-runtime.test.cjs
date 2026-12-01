@@ -15,6 +15,14 @@ function loadModules(protocolVerified=false){
  for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.js',
   'measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','measurement-runtime.js','ai-workflow.js'])
   vm.runInNewContext(fs.readFileSync(path.join(dir,file),'utf8'),sandbox,{filename:file});
+ if(!protocolVerified){
+  // User mode is enabled by policy since R-20261201-007; disable its scoped
+  // permission here to keep exercising the gate itself.
+  const original=modules.get('dkts-capabilities'),database=JSON.parse(JSON.stringify(original.DATABASE));
+  database.safetyPolicies.kxci.smuUserModeManualVerified=false;
+  database.safetyPolicies.kxci.allowUserModeOutput=false;
+  modules.set('dkts-capabilities',{...original,DATABASE:database});
+ }
  if(protocolVerified){
   const original=modules.get('dkts-capabilities'),database=JSON.parse(JSON.stringify(original.DATABASE));
   database.safetyPolicies.kxci.latestOfficialContentVerified=true;

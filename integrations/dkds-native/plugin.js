@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.73","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.76","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -401,7 +401,23 @@
    catch(error){ctx.status.set(String(error.message||error));}
    finally{instrumentBusy=false;render();}
   }
-  async function handleMeasurementAction(page,prepared){
+  // R-20261201-007: the run button asks only for the number of runs; no wiring
+  // confirmation or execution narrative. Preflight and parameter checks remain.
+  async function askRunCount(title,value=1){
+   let message=title;
+   for(;;){
+    const result=await ctx.ui.dialogs.show({title:tr('测试次数','Number of runs'),message,
+     defaultAction:'dkts-execute',cancelAction:'cancel',
+     input:{type:'number',label:tr('测试次数','Number of runs'),value:String(value)},
+     actions:[{id:'cancel',label:t('取消'),kind:'secondary'},
+      {id:'dkts-execute',label:tr('执行','Run'),kind:'danger',autofocus:true}]});
+    if(result?.action!=='dkts-execute')return null;
+    value=String(result.value??'').trim();
+    if(/^[1-9][0-9]*$/.test(value)&&Number(value)<=10000)return Number(value);
+    message=tr('测试次数须为 1–10000 的整数。','Enter a whole number from 1 to 10000.');
+   }
+  }
+  async function handleMeasurementAction(page,prepared,count=1){
    const current=measurementRuntime.status();
    if(current.run.running){
     measurementRuntime.stop();
@@ -410,30 +426,12 @@
    if(!page||!prepared?.canExecute||runConfirmationPending)return;
    runConfirmationPending=true;
    try{
-   const {pulse,smuPulse}=prepared.compiled;
-   const pulseSettings=prepared.input?.settings;
-   const timing=smuPulse?' SMU 导通 '+pulseSettings.onMs+' ms，关断等待 '+pulseSettings.offMs+' ms。':
-    pulse&&!pulse.arb?' PMU 平顶 '+pulseSettings.widthUs+' µs，周期 '+pulseSettings.periodUs+' µs。'+
-     (pulse.programs?'共 '+pulse.programs.length+' 次仪器采集，每次结束后关闭输出。':''):'';
-   const plan=prepared.compiled.plan;
-   const channels=Object.entries(prepared.channels).map(([role,channel])=>role+'=SMU'+channel).join('，');
-   const voltageSegments=plan.xSweep?[...plan.xSweep.segments,...(plan.pSweep?.segments||[])]:[];
-   const maxVoltage=Math.max(0,...voltageSegments.filter(row=>Number.isFinite(row.startV)).flatMap(row=>[Math.abs(row.startV),Math.abs(row.stopV)]),
-    ...Object.values(plan.fixedVoltages||{}).map(value=>Math.abs(value)),...Object.values(plan.generators||{}).flatMap(g=>g.segments.flatMap(s=>[Math.abs(s.startV),Math.abs(s.stopV)])),...Object.values(plan.listFollowers||{}).flatMap(g=>g.segments.filter(s=>Number.isFinite(s.startV)).map(s=>Math.abs(s.startV))),...Object.values(plan.portSettings||{}).map(row=>row.complianceV||0),pulse?.peak||smuPulse?.peak||0);
-   const currentPeak=Math.max(0,...voltageSegments.filter(row=>Number.isFinite(row.startA)).flatMap(row=>[Math.abs(row.startA),Math.abs(row.stopA)]),...Object.values(plan.fixedCurrents||{}).map(Math.abs),...Object.values(plan.listFollowers||{}).flatMap(g=>g.segments.filter(s=>Number.isFinite(s.startA)).map(s=>Math.abs(s.startA))));
-   const confirmed=await ctx.ui.dialogs.confirm({
-    title:'确认 Keithley 4200A 实际输出',tone:'warning',destructive:true,
-    message:'仪器 '+current.connection.identity.serial+' 将执行“'+page.name+'”，预计 '+
-     prepared.pointCount.toLocaleString()+' 个测量点。',
-    detail:'活动端口：'+(pulse?(pulse.resources||[pulse.resource]).join(' / '):smuPulse?smuPulse.resources.join(' / '):channels)+'。最大设定电压或限压：'+maxVoltage+' V。'+(pulse?'仅所选脉冲通道输出，其他 SMU 输出关闭。':smuPulse?'由 4200A 的 KULT 用户模块执行。最大限流：'+smuPulse.currentPeak.toExponential(3)+' A。':'')+timing+(Object.values(plan.sourceModes||{}).includes('current')?'最大设定电流：'+currentPeak.toExponential(3)+' A。':'')+(prepared.compiled.system?.rpmRoutes?.length?'本次自动切换：'+prepared.compiled.system.rpmRoutes.map(r=>r.pmu+' → '+r.smu).join('，')+'。请确认接线未变化、所有相连输出均已关闭且无其他测试。':'')+(page.kind==='time'?'读数后等待和采样点数按测试设置执行；实际时长以仪器记录为准。':'')+'请确认实际接线、探针接触、各端口限流及现场安全条件。测量结束、停止或异常时，软件会尝试关闭活动输出。',
-    confirmLabel:'确认接线并开始输出'
-   });
-   if(!confirmed)return;
    const latest=state().pages.find(item=>item.id===page.id);
    if(!latest||pageParameterIssue(latest)||JSON.stringify({...latest,sweep:{...latest.sweep,loops:page.sweep.loops}})!==JSON.stringify(page)){
     ctx.status.set(tr('参数已变化，请重新检查后执行。','The parameters changed. Review them and run again.'));
     return;
    }
+   const {pulse,smuPulse}=prepared.compiled;
    if(pulse||smuPulse){
     const latestPrepared=measurementRuntime.prepare(page);
     if(!latestPrepared.canExecute||JSON.stringify(latestPrepared.input)!==JSON.stringify(prepared.input)){
@@ -442,10 +440,20 @@
     }
    }
    try{
-    runPageId=page.id;
-    measurementRuntime.start(page,true);
-
-    ctx.status.set('4200A 测量已启动：'+prepared.pointCount.toLocaleString()+' 点');
+    if(count>1){
+     // Repeated runs use the native routine executor: one record per run.
+     const repeated=measurementRuntime.prepareRoutine([page],String(count));
+     if(!repeated.canExecute){
+      await ctx.ui.dialogs.alert({title:tr('执行前检查','Execution preflight'),message:repeated.reason||tr('此测试暂不支持多次执行。','This test cannot run repeatedly.')});
+      return;
+     }
+     runPageId=page.id;
+     measurementRuntime.startRoutine([page],String(count),true,page.name);
+    }else{
+     runPageId=page.id;
+     measurementRuntime.start(page,true);
+    }
+    ctx.status.set('4200A 测量已启动：'+(count>1?count+' × ':'')+prepared.pointCount.toLocaleString()+' 点');
    }catch(error){
     runPageId=null;
     ctx.status.set(tr('测量启动失败：','Unable to start: ')+String(error.message||error));
@@ -469,7 +477,11 @@
      await ctx.ui.dialogs.alert({title:tr('执行前检查','Execution preflight'),message:prepared.reason||'执行前检查未通过'});
      return;
     }
-    await handleMeasurementAction(page,prepared);
+    if(executionDialogOpen||runConfirmationPending)return;
+    executionDialogOpen=true;
+    let count=null;
+    try{count=await askRunCount(page.name);}finally{executionDialogOpen=false;}
+    if(count)await handleMeasurementAction(page,prepared,count);
     return;
    }
    if(page.timing){
@@ -1272,7 +1284,7 @@
     placements:['home','left','right','bottom','float','global'],stateVersion:'dkts-plan-v1',
     fileStem:'DKTS_plan_'+page.id,images:true,copy:true,csv:false
    });
-   const plot=units.scientificPlot.create(plotHost,{variant:'curve',source:'dkts-plan-'+page.id,xTitle,yTitle,xTickFormat:axisSiFormat,yTickFormat:axisSiFormat,
+   const plot=units.scientificPlot.create(plotHost,{variant:'curve',source:'dkts-plan-'+page.id,xTitle,yTitle,xTickFormat:axisSiFormat,yTickFormat:yAxisSiFormat,
     getCurves:()=>getData().curves,getMarkers:()=>getData().markers,
     ...(renderControls?{legend:{interaction:'none'}}:{}),
     emptyText:()=>tr('无有效方案','No valid plan')});
@@ -1338,6 +1350,16 @@
    const prefixes=[[1e9,'G'],[1e6,'M'],[1e3,'k'],[1e-3,'m'],[1e-6,'µ'],[1e-9,'n'],[1e-12,'p'],[1e-15,'f']];
    const [scale,prefix]=prefixes.find(([k])=>max>=k*0.9995)||prefixes.at(-1);
    return String(Number((v/scale).toPrecision(4)))+prefix;
+  }
+  // Core plots use d3's ~10 default ticks; on a tablet frame the Y labels
+  // overlap. Beyond 7 ticks label every second one, keeping 0 labelled.
+  function yAxisSiFormat(value,index,nodes){
+   const count=Array.isArray(nodes)?nodes.length:0;
+   if(count>7&&Number.isInteger(index)){
+    const zero=nodes.findIndex(node=>Number(node?.__data__)===0),anchor=zero>=0?zero:0;
+    if(Math.abs(index-anchor)%2===1)return '';
+   }
+   return axisSiFormat(value,index,nodes);
   }
   // Engineering notation for option labels: 1e-5 → "10 µA", 1000000 → "1 MΩ".
   function formatSi(value,unit=''){
@@ -2844,10 +2866,11 @@
    let target=null;if(isTargetPlot(kind)){try{target=model.targetForAxis(model.dcTargetColumns(active()),kind);}catch{}}
    const title=isTargetPlot(kind)?(target?target.x.signal+(target.x.unit?' ('+target.x.unit+')':''):'X'):['it','vt','rt'].includes(kind)?tr('时间 (s)','Time (s)'):kind==='transfer'?tr('栅极电压 (V)','Gate voltage (V)'):tr('漏极电压 (V)','Drain voltage (V)');
    const instance=units.scientificPlot.create(host,{variant:'curve',
-    source:'dkts-native-frame-'+(index+1),xTickFormat:axisSiFormat,yTickFormat:axisSiFormat,
+    source:'dkts-native-frame-'+(index+1),xTickFormat:axisSiFormat,yTickFormat:yAxisSiFormat,
     xTitle:title,yTitle:isTargetPlot(kind)?(target?target.y.signal+(target.y.unit?' ('+target.y.unit+')':''):'Y'):kind==='vt'?tr('电压 (V)','Voltage (V)'):kind==='rt'?tr('电阻 (Ω)','Resistance (Ω)'):tr('电流 (A)','Current (A)'),
     emptyText:()=>tr('暂无可显示的数据','No data to display'),
-    getCurves:()=>frameCurves(index),getMarkers:()=>[]});
+    getCurves:()=>frameCurves(index),getMarkers:()=>frameMarkers(index)
+    });
    plots[index]=instance;
    targetPlotKeys[index]=isTargetPlot(kind)?JSON.stringify(target):null;
    return instance;
@@ -2857,12 +2880,48 @@
   // series drew in one colour that matched no legend entry (bench 2026-12-01).
   // Give each curve an explicit palette colour; legend and line both use it.
   const SERIES_FALLBACK=['#3366cc','#dc3912','#109618','#ff9900','#0099c6','#990099','#66aa00','#dd4477','#22aa99','#994499','#316395','#b82e2e'];
+  // R-20261201-007: legends drop the ISO timestamp (local HH:MM:SS instead)
+  // and, inside a single test's plots, the repeated test name.
+  const ISO_STAMP=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+  function compactCurveLabel(label){
+   const parts=String(label??'').split(' · '),iso=parts.find(part=>ISO_STAMP.test(part));
+   if(!iso)return label;
+   const stamp=new Date(iso),time=Number.isFinite(stamp.getTime())?stamp.toLocaleTimeString('zh-CN',{hour12:false}):'';
+   let rest=parts.filter(part=>part!==iso);
+   if(plotScope==='page'&&rest[0]===active()?.name)rest=rest.slice(1);
+   return [...rest,time].filter(Boolean).join(' · ');
+  }
   function withSeriesColors(list){
    const themed=globalThis.DKDSTheme?.scientific?.()?.seriesPalette;
    const palette=Array.isArray(themed)&&themed.length>=2?themed:SERIES_FALLBACK;
-   return list.map((curve,i)=>curve?.color?curve:{...curve,color:palette[i%palette.length]});
+   return list.map((curve,i)=>({...curve,label:compactCurveLabel(curve?.label),color:curve?.color||palette[i%palette.length]}));
   }
   function frameCurves(index){return withSeriesColors(frameCurvesRaw(index));}
+  // Point-and-line plots: Core curves draw lines only, so data points are
+  // locked, series-coloured markers while a frame holds at most 600 points.
+  // Frame 「复制数据」/「导出 CSV」 (Core plot view): the curves are DKTS data, so
+  // supply them as long-format rows (series, X, Y) of the points in the frame,
+  // and report the copy outcome in the status bar.
+  function frameCsv(index){
+   const cell=value=>{const text=String(value??'');return /[",\n]/.test(text)?'"'+text.replaceAll('"','""')+'"':text;};
+   const rows=frameCurves(index).flatMap(curve=>(curve.points||[]).filter(point=>Number.isFinite(point?.x)&&Number.isFinite(point?.y))
+    .map(point=>[curve.label,point.x,point.y].map(cell).join(',')));
+   return rows.length?[[tr('曲线','Series'),'X','Y'].join(','),...rows].join('\n'):'';
+  }
+  async function copyFrameText(text){
+   const write=ctx.io?.clipboard?.writeText||window.DKDSIO?.clipboard?.writeText;
+   try{
+    if(typeof write!=='function')throw Error(tr('当前环境不支持复制。','Copy is not supported here.'));
+    await write(text);
+    ctx.status.set(tr('已复制 ','Copied ')+Math.max(0,String(text).trim().split('\n').length-1)+tr(' 行数据到剪贴板。',' data rows to the clipboard.'));
+   }catch(error){ctx.status.set(tr('复制失败：','Copy failed: ')+String(error?.message||error));throw error;}
+  }
+  function frameMarkers(index){
+   const list=frameCurves(index),total=list.reduce((n,curve)=>n+(curve.points?.length||0),0);
+   if(!total||total>600)return [];
+   return list.flatMap(curve=>(curve.points||[]).filter(point=>Number.isFinite(point?.x)&&Number.isFinite(point?.y))
+    .map((point,i)=>({id:curve.id+'#'+i,curveId:curve.id,x:point.x,y:point.y,color:curve.color,locked:true,shape:'circle'})));
+  }
   function frameCurvesRaw(index){
    const kind=frameKinds[index]||'iv',selected=frameSelections[index],available=sources();
    if(kind==='raw'||selected&&!available.some(row=>row.artifactId===selected))return [];
@@ -3334,10 +3393,16 @@
    if(runConfirmationPending)return;runConfirmationPending=true;
    try{const snapshot=state(),pages=snapshot.pages.filter(p=>p.routineId===routine.id),current=snapshot.routines.find(r=>r.id===routine.id);
     const issue=pages.find(page=>pageParameterIssue(page));if(issue)throw Error(issue.name+'：'+pageParameterIssue(issue).message);
-    const prepared=measurementRuntime.prepareRoutine(pages,current.loops);if(!prepared.canExecute)throw Error(prepared.reason);
-    const accepted=await ctx.ui.dialogs.confirm({title:tr('执行测试流程','Run routine'),tone:'warning',destructive:true,message:current.name+' · '+pages.length+' × '+current.loops,detail:pages.map((p,i)=>(i+1)+'. '+p.name).join('\n')+'\n'+tr('按顺序执行。每阶段关闭输出后再进入下一阶段，不保证跨阶段偏置连续或硬件同步。请确认所有接线与保护条件。','Stages run sequentially with outputs closed between stages; no continuous bias or hardware synchronization is implied. Verify all wiring and protection.'),confirmLabel:tr('确认接线并开始输出','Confirm wiring and run')});if(!accepted)return;
-    const latest=state();if(JSON.stringify(latest.pages.filter(p=>p.routineId===routine.id))!==JSON.stringify(pages)||latest.routines.find(r=>r.id===routine.id)?.loops!==current.loops||pages.some(p=>pageParameterIssue(p)))throw Error('流程参数已变化，请重新确认');
-    runPageId=pages[0].id;measurementRuntime.startRoutine(pages,current.loops,true,current.name);render();
+    // R-20261201-007: only the run count is asked; it is the routine loop count.
+    runConfirmationPending=false;
+    const count=await askRunCount(current.name+' · '+pages.length,Number(current.loops)||1);
+    runConfirmationPending=true;
+    if(!count)return;
+    if(String(count)!==String(current.loops)){patchStore(model.setRoutineLoops(state(),routine.id,String(count)));ctx.project.capture?.();}
+    const loops=String(count);
+    const prepared=measurementRuntime.prepareRoutine(pages,loops);if(!prepared.canExecute)throw Error(prepared.reason);
+    const latest=state();if(JSON.stringify(latest.pages.filter(p=>p.routineId===routine.id))!==JSON.stringify(pages)||pages.some(p=>pageParameterIssue(p)))throw Error('流程参数已变化，请重新检查后执行。');
+    runPageId=pages[0].id;measurementRuntime.startRoutine(pages,loops,true,current.name);render();
    }catch(e){if(!measurementRuntime.status().run.running)runPageId=null;await ctx.ui.dialogs.alert({title:tr('流程执行检查','Routine preflight'),message:String(e.message||e)});}
    finally{runConfirmationPending=false;}
   }
@@ -3977,7 +4042,7 @@
    const view=frameGroup.adoptPlot('dkts-4200a-frame-'+(index+1),graphic.element,{
     variant:'complete',title:frameTitles[index],plot:plotHost,
     header:graphicHeader.element,actionsHost:graphicHeader.actions,
-    fileStem:'DKTS_4200A_frame_'+(index+1),images:true,copy:true,csv:false,
+    fileStem:'DKTS_4200A_frame_'+(index+1),images:true,copy:true,csv:()=>frameCsv(index),copyText:text=>copyFrameText(text),
     // Home plots use Core-owned available height, not a fixed 2.25:1 aspect
     // ratio that left a second empty-looking band below each plot on tablet.
     placements:['home','left','right','bottom','float','global'],stateVersion:'dkts-native-v5'});

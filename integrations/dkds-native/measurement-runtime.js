@@ -420,14 +420,14 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
     }else{
      input=pageToSweepProgram(page,model,options.getSmuIntegration?.());
      const routes=protocol.planSmURoutes(connection.inventory,connection.identity.serial,topologyProfile,Object.values(input.sweepProgram.terminals));
-     if(routes.length&&input.executionMode!=='system')throw Error('所用 SMU 经 RPM 接入，RPM 自动切换只支持仪器原生执行；请在 DC 策略中选择 Optimized');
+     if(routes.length&&input.executionMode!=='system')throw Error('逐点模式不能经 RPM 输出（RPM 切换只在仪器原生执行中进行）：'+routes.map(r=>r.smu||r.pmu).join('、')+' 接有 RPM。请改用未接 RPM 的 SMU，或在 DC 策略中选择 Optimized');
      input.rpmRoutes=routes;
     }
     const compiled=measurement.compileSweep(input,{
      inventory:connection.inventory,capabilities:hardwareCapabilities
     });
     const protocolPolicy=hardwareCapabilities.DATABASE?.safetyPolicies?.kxci||{};
-    const protocolVerified=compiled.smuPulse?protocolPolicy.smuPulseKultManualVerified===true&&protocolPolicy.allowSmuPulseOutput===true:compiled.pulse?protocolPolicy.pmuModeManualVerified===true&&protocolPolicy.allowPulseModeOutput===true&&(!compiled.pulse.arb||protocolPolicy.segmentArbManualVerified===true&&protocolPolicy.allowSegmentArbOutput===true):compiled.system?protocolPolicy.smuSystemModeManualVerified===true&&protocolPolicy.allowSystemModeOutput===true&&(!(compiled.system.timeList?.multiChannel||compiled.system.dcList?.multiChannel)||protocolPolicy.allowMultiChannelListOutput===true):protocolPolicy.latestOfficialContentVerified===true&&protocolPolicy.allowInstrumentOutput===true;
+    const protocolVerified=compiled.smuPulse?protocolPolicy.smuPulseKultManualVerified===true&&protocolPolicy.allowSmuPulseOutput===true:compiled.pulse?protocolPolicy.pmuModeManualVerified===true&&protocolPolicy.allowPulseModeOutput===true&&(!compiled.pulse.arb||protocolPolicy.segmentArbManualVerified===true&&protocolPolicy.allowSegmentArbOutput===true):compiled.system?protocolPolicy.smuSystemModeManualVerified===true&&protocolPolicy.allowSystemModeOutput===true&&(!(compiled.system.timeList?.multiChannel||compiled.system.dcList?.multiChannel)||protocolPolicy.allowMultiChannelListOutput===true):protocolPolicy.smuUserModeManualVerified===true&&protocolPolicy.allowUserModeOutput===true;
     let reason='';
     if(!protocolVerified)reason=compiled.smuPulse?'当前策略未开放 KULT SMU 脉冲输出':compiled.pulse?
      '当前策略未开放此 PMU 模式的实机输出':compiled.system?'当前策略未开放此仪器原生模式的实机输出':'逐点模式（KXCI 用户模式）尚未开放实机输出，请在 DC 策略中选择 Optimized（仪器原生）';

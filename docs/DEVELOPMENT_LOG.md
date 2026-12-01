@@ -1331,3 +1331,12 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 实机（平板，开路）：新增转移特性页 + DC 11 行 → 强制结束重启，3 个测试页与 DC 数据恢复（ID、11 行原始值、序列号、runState 一致）；跑流程（DC/时间/转移，31 行）→ 再次强制重启，4 条数据（11/9/11/11 行）与测试页全部恢复；新建空工程标签后强制重启，仍恢复原工程与 4 条数据。
 - 测试：新增 `tests/dkts-workspace-recovery.test.cjs` 4 项；全量 363 项，349 通过、2 跳过，12 项为既有 Windows 环境失败。`test-dkds-native-host.cjs` 在 main 上同样停在既有的「负载」断言。
 - 未覆盖：测量进行中应用被结束时，该次运行尚未发布的原始行不会恢复（采集分块日志 P0-04b 仍未接入）；多个未保存工程同时打开时只恢复最后活动的一个；恢复后工程仍为未保存，需要用户另存为工程文件。
+
+## 2026-12-01 · R-20261201-007 · 测试次数面板、点线图、数据中心空列、逐点模式、低电流档、测试 0 失败（插件 0.8.74–0.8.76）
+- 本机测试（`1c27a45`）：Windows `npm test` 363 项 361 通过、0 失败、2 跳过；`test-dkds-native-plugin.cjs`、`test-dkds-native-host.cjs` 恢复通过。修正项均为环境依赖或过期断言：目录 fsync 仅 Windows EPERM 跳过；FS-Pro 基线文件 `.gitattributes -text`；stage-ai-patch 在目标目录内解包并对 archive/apply 关闭 autocrlf；identity-core 不再回退原生 setTimeout；过期断言（参考链中文提示、PMU 负载默认 1 MΩ、fetch 仅限更新通道）。
+- 测试次数面板：▶ 只弹「测试次数」（默认 1，危险样式执行），不再弹接线确认与执行说明；执行前检查与参数检查保留。多次执行走原生流程循环，每次一条「循环 n」记录。流程「执行流程」同样只问次数并写回循环数。平板实测：DC ×2 → `dkts-routine-1796114204081-1` 22 行完成。
+- 绘图：每帧 ≤600 点时用锁定 marker 画数据点（点线图）；图例去掉 ISO 时间戳改为本地 HH:MM:SS，单测试视图去掉重复的测试名；Y 轴超过 7 个刻度时隔一标注（0 必标）。图窗「复制数据」此前对 DKTS 曲线一直报「没有可复制的数据」，现由 DKTS 向 `adoptPlot` 提供 `csv`（曲线,X,Y 长格式）与 `copyText`（状态栏提示行数），并新增「数据 CSV」导出；平板实测「已复制 55 行数据到剪贴板」。
+- 数据中心空列：发布时省略全空的数值列（流程索引、时间段、计划时间等），仅序号/时间/Compliance/漏极 V、I 始终保留；平板新数据不再含 NaN 空列。已保存的旧数据不变。
+- P1-01：原生模式仅支持自动与限制最低档自动（`RG`），固定量程在原生 ME 扫描中被明确拦截（原厂 Rev F 不保证 RI 全程锁档）。台架：SMU1（带 PA）最低档 1 pA / 10 pA / 1 µA 均完成，`RG 1,1E-12` 被接受，开路首点 733 fA（1 µA 下限时 47 pA），1 pA 档 17.8 s 对 9.6 s。
+- 逐点模式（KXCI 用户模式）：新增专用策略 `smuUserModeManualVerified`/`allowUserModeOutput` 并开放。台架 SMU3/SMU4（无 RPM）：单扫描 11 点、Psweep 33 点、固定 1 µA 档（每点 DV 后 RI 3,1E-6）均完成并以 DV3/DV4 关断。经 RPM 的 SMU1/SMU2 仍被拦截，提示改为说明原因并建议改用未接 RPM 的 SMU 或 Optimized。
+- 未做：P1-03（SMU/PMU 混合同步）与 P1-04（时间扫描多端子独立事件）需新执行器，本轮只做评估；逐点模式经 RPM 的切换未实现；Core 的「复制数据」与刻度修正均在 DKTS 侧完成，Core 未改。

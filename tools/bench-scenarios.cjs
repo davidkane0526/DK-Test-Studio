@@ -56,6 +56,14 @@ module.exports=function scenarios(model){
   {name:'template-output',page:()=>model.add(base(),'output').pages.at(-1)},
   {name:'template-time-default',page:()=>model.add(base(),'time').pages.at(-1)},
   {name:'template-retention-default',page:()=>model.add(base(),'retention').pages.at(-1)},
+  // P1-01: preamp SMU1 (drain) limited auto down to the lowest documented ranges.
+  {name:'dc-limited-auto-1pA',page:dcPage(p=>{p.dc.terminals.D.minimumRangeA='1e-12';})},
+  {name:'dc-limited-auto-10pA',page:dcPage(p=>{p.dc.terminals.D.minimumRangeA='1e-11';})},
+  {name:'dc-limited-auto-1uA',page:dcPage(p=>{p.dc.terminals.D.minimumRangeA='1e-6';})},
+  // Point-by-point (KXCI user mode) on SMU3/SMU4, which have no RPM.
+  {name:'dc-pointbypoint-smu34',page:dcPage(p=>{p.dc.preset='point-by-point';p.terminals.find(t=>t.logical==='D').resource='SMU3';p.terminals.find(t=>t.logical==='G').resource='SMU4';})},
+  {name:'dc-pointbypoint-smu34-psweep',page:dcPage(p=>{p.dc.preset='point-by-point';p.terminals.find(t=>t.logical==='D').resource='SMU3';p.terminals.find(t=>t.logical==='G').resource='SMU4';p.dc.terminals.G.role='P';Object.assign(seg(p,'G'),{method:'step',start:'0',stop:'1',step:'0.5'});})},
+  {name:'dc-pointbypoint-smu34-fixed-1uA',page:dcPage(p=>{p.dc.preset='point-by-point';p.terminals.find(t=>t.logical==='D').resource='SMU3';p.terminals.find(t=>t.logical==='G').resource='SMU4';seg(p,'D').range='1e-6';p.dc.terminals.D.limitI='1e-6';})},
   {name:'retention',page:()=>{const state=model.add(base(),'retention'),page=state.pages.at(-1);Object.assign(page.timing,{readV:'0.1',firstS:'0.2',lastS:'2',points:'4',spacing:'log',complianceA:'0.001'});return page;}}
  ];
 };
