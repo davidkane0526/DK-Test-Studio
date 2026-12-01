@@ -86,7 +86,7 @@ async function main(){
   }catch(e){row.state='exception';row.error=String(e.message||e);}
   finally{try{await runtime.dispose();}catch(e){row.disposeError=String(e.message||e);}}
   row.seconds=((Date.now()-t0)/1000).toFixed(1);
-  row.errors=log.filter(x=>x.error||/ERROR|-9\d\d/i.test(x.response||'')).slice(0,6);
+  row.errors=log.filter(x=>x.error||/ERROR|\(-\d{3}\)/i.test(x.response||'')).slice(0,6);
   row.tail=log.slice(-4);
   results.push(row);
   console.log(JSON.stringify(row));

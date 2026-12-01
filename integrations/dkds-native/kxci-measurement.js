@@ -486,22 +486,45 @@ async function executePulseTask(p,io){
  const channels=p.channels||[p],closed=new Set(),cursors=new Map(channels.map(c=>[c.pulseChannel,0])),counts=new Map();
  // TEST STATUS is the PMU task state; SP busy is the KXCI command state.
  // Neither proves physical output-off. Keep the existing commands-sent contract.
- const verifyQuiescent=async label=>{
+ // Verified on 4200A 1498377 (2026-12-01): after :PMU:EXECUTE the SP busy bit
+ // latches while TEST STATUS already reads 0. Reading data, BC, DE, UL,
+ // :PMU:INIT and :PMU:ABORT do not clear it; the next KXCI task that runs to
+ // completion does. With allowLatch an idle task plus a latched SP is reported
+ // as 'latched' so the buffer can be read before the latch is released.
+ let latched=false;
+ const verifyQuiescent=async(label,{allowLatch=false}={})=>{
+   let latchPolls=0;
    for(let i=0;i<30;i++){
      const taskBusy=await status(),flags=await verify();
-     if(!taskBusy&&!flags.busy){
+     if(!taskBusy&&(!flags.busy||(allowLatch&&++latchPolls>=3))){
        const last=kxciLastError(await command(':ERROR:LAST:GET',true));
        if(last)throw Error(label+'：'+last);
-       return;
+       if(flags.busy)latched=true;
+       return flags.busy?'latched':'idle';
      }
+     if(taskBusy)latchPolls=0;
      if(i<29)await wait(100);
    }
    throw Error(label+'：PMU TEST STATUS 或 KXCI SP 持续 Busy');
  };
+ // Release the latch with a no-output SystemUtil task. Its completion is the
+ // positive evidence that KXCI is idle; then require SP=0 and no last error.
+ const releaseLatch=async label=>{
+   await command('UL');
+   try{
+     await command('EX SystemUtil systeminfo(,2048,)');
+     let done=false;
+     for(let i=0;i<50;i++){const s=await verify();if(!s.busy){done=true;break}await wait(100)}
+     if(!done)throw Error('SystemUtil 未完成');
+     await command('GN result',true);
+   }finally{await command('DE');}
+   latched=false;
+   if(await verifyQuiescent(label)!=='idle')throw Error(label+'：SP 仍 Busy');
+ };
  const disable=async c=>{
    await command(c.offCommand);
    // ACK is transport acceptance, not confirmation of an idle, error-free KXCI.
-   await verifyQuiescent(c.resource+' 关闭输出后状态未获确认');
+   await verifyQuiescent(c.resource+' 关闭输出后状态未获确认',{allowLatch:true});
    closed.add(c.pulseChannel);
  };
  const appendError=e=>{error+=(error?'；':'')+String(e.message||e)};
@@ -550,7 +573,10 @@ async function executePulseTask(p,io){
          let readError=null;
          try{for(const c of channels)await drain(c,false);}catch(e){readError=e;}
          // Check final KXCI state even if a data read failed.
-         try{await verifyQuiescent('PMU 数据回收后状态未获确认');}
+         try{
+           if(latched||await verifyQuiescent('PMU 数据回收后状态未获确认',{allowLatch:true})==='latched')
+             await releaseLatch('PMU 释放 SP 锁存后状态未获确认');
+         }
          catch(e){
            shutdown='unconfirmed';io.onShutdown?.(shutdown);
            if(readError)appendError(readError);
@@ -563,6 +589,12 @@ async function executePulseTask(p,io){
            if(warnings.length)throw Error(warnings.join('；'));
          }
        }catch(e){state='failed';appendError(e)}
+     }
+     // Stopped or failed runs skip the data read; still release the SP latch
+     // so the next test does not see a busy instrument.
+     if(latched&&shutdown==='commands-sent'){
+       try{await releaseLatch('PMU 释放 SP 锁存后状态未获确认');}
+       catch(e){shutdown='unconfirmed';io.onShutdown?.(shutdown);state='failed';appendError(e)}
      }
    }
  }

@@ -1275,3 +1275,12 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
   - P0-03a（SMU 路径）：ACK 后逐条以 SP 错误位核验、读数后查错误队列，实机通过。PMU 路径（P0-02b/c、DE 后检查）未在实机执行。
 - 发现（P0-04 实机复现）：未保存工程中两次测量的 Data Center artifact 在应用被结束（ADB force-stop 重启）后全部丢失，测试页恢复而原始数据未恢复，工程 tab ID 也随重启变化。采集日志/分块模块（`c3c1c20`）尚未接入，需要稳定的工程标识和启动时恢复发布。
 - 副作用：调试中误点模板在工程 1 新增一个「DC 测试」页（page-3），未找到删除入口，待用户处理或后续清理。
+
+## 2026-12-01 · R-20261201-003 · P0-02c PMU 退出后 SP 锁存：根因与修复（插件 0.8.64）
+- 台架：平板 root 中继 + `tools/bench-kxci.cjs`（插件 measurement-runtime 原样运行于 Node vm），开路，PMU1-1 经 RPM，最大 1 V。
+- 复现：`time-pmu-bias-steps-D`（SARB）在 `:PMU:EXECUTE` ACK 后首个轮询即 TEST STATUS=0、SP=17，并一直保持；关输出后同样。0.8.63 正确判为 shutdown=unconfirmed。
+- 定位（原始 KXCI 逐条探测，均无输出）：`:PMU:DATA:COUNT? 1`=1，`DATA:GET` 读得 1.00008 V / 470.6 nA，读后仍 17；`BC` 只清数据就绪位（17→16）；`:PMU:INIT 0`、`:PMU:ABORT`（64 ms ACK）、`DE`、`UL`+`DE` 都不能清 busy；`UL` → `EX SystemUtil systeminfo(,2048,)` 执行完成后 SP 回 1，`GN result`、`DE` 后 SP=0、错误队列 ACK。结论：`:PMU:EXECUTE` 使 SP busy 位锁存，只有下一个 KXCI 任务正常完成才释放。此前「只能重启 KXCI」即因退出逻辑永远等不到 SP 空闲。
+- 修复 `kxci-measurement.js`：关输出后只要求 TEST STATUS=0 与错误队列为空，SP busy 持续 3 次且任务空闲时记为锁存；先回收缓冲区数据，再执行无输出 SystemUtil 任务释放锁存，并以 SP=0、错误队列 ACK 作为关断确认；停止/失败路径同样释放。仍保留：TEST STATUS 不为 0、释放后 SP 仍 busy、错误队列非空均判 unconfirmed 并禁止再次输出。`identity-core.js` 测量白名单精确加入 `UL`、`EX SystemUtil systeminfo(,2048,)`、`GN result`。
+- 测试：`dkts-pmu-shutdown-regression` 改写永久卡死用例（仍 unconfirmed，但保留数据）并新增锁存释放用例（数据读取在 UL 之前，末尾 SP/错误队列检查）；PMU/脉冲/SARB/KXCI/安全相关 120 项通过。`bench-kxci.cjs` 错误识别改为只匹配 `(-9xx)`，避免把 -922E-12 读数当错误。
+- 实机：PMU → PMU → DC 连续三次全部 completed / commands-sent，无需重启 KXCI；完整台架 20 项：15 完成、2 策略拦截（逐点 SMU）、3 开路电流源 Compliance（预期）。此前 19 项中 14 完成，PMU 时间扫描首次完成。
+- 未完成：0.8.64 尚未安装到平板（平板锁屏，MCP 不可达）；标准 Pulse I–V 与双通道 PMU 尚无台架场景；实际输出关断仍以命令确认为准，未做仪器端物理测量。
