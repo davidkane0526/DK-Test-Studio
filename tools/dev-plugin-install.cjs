@@ -151,6 +151,7 @@ async function main(){
  let mcp=await connectMcp(opts,15000);
  const before=await activeVersion(mcp);
  log('active plugin before:',before);
+ if(target&&before===target){log('already active: v'+target);return;}
  if((await mcp.tools()).includes('dkts_plugin_install')){
   const result=await mcp.call('dkts_plugin_install',args);
   log('installed:',JSON.stringify(result));
