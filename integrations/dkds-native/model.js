@@ -1230,6 +1230,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const preset=DC_TEMPLATE_PRESETS[kind];
   s.sequence++;s.pages.push(page(preset?'dc':kind,id,target));
   if(preset)s.pages.at(-1).name=KINDS.find(x=>x.id===kind).label;
+  // R-20261201-015: a new page never repeats an existing name in its routine.
+  {const created=s.pages.at(-1),taken=new Set(s.pages.filter(p=>p!==created&&p.routineId===target).map(p=>p.name));
+   if(taken.has(created.name)){let n=2;while(taken.has(created.name+' '+n))n++;created.name=created.name+' '+n;}}
   s.activeId=id;s.activeRoutineId=target;s=validate(s);
   if(preset){
    preset(s.pages.find(x=>x.id===id).dc);

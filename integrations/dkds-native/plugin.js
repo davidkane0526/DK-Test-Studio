@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.89","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.95","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -220,7 +220,9 @@
     (Date.parse(b.run.timestamp)||0)-(Date.parse(a.run.timestamp)||0)||
     (b.run.routineCycle||0)-(a.run.routineCycle||0)||(b.run.stageIndex||0)-(a.run.stageIndex||0))[0];
    if(!latest)return focused?[]:available.length===1?available:[];
-   return matching.filter(({run})=>runKey(run)===runKey(latest.run)).map(({ref})=>ref);
+   // R-20261201-015: all cycles of one multi-count run stay together.
+   const groupKey=run=>run.routineRunId||runKey(run);
+   return matching.filter(({run})=>groupKey(run)===groupKey(latest.run)).map(({ref})=>ref);
   }
   function openRunResults(page,runId,routine=false){
    editorOpen=false;
@@ -244,7 +246,11 @@
    const available=target?.needsVector?rows.filter(row=>{const state=acquisition(row.meta||artifactMetadata(row.artifactId)).runState;return !state||state==='completed';}):rows;
    const refs=['it','vt'].includes(axis)?available.map(row=>({...row,
     timeSignals:acquisition(row.meta||artifactMetadata(row.artifactId)).timeSignals})):available;
-   const next=model.curvesFromArtifacts(refs,ctx.data.artifacts,{axis:isTargetPlot(axis)?'target':axis,target});
+   let next=model.curvesFromArtifacts(refs,ctx.data.artifacts,{axis:isTargetPlot(axis)?'target':axis,target});
+   // Curves of several routine cycles are told apart by their cycle number.
+   const cycleOf=new Map(rows.map(row=>[row.artifactId,acquisition(row.meta||artifactMetadata(row.artifactId)).routineCycle]));
+   if(new Set([...cycleOf.values()].filter(Boolean)).size>1)
+    next=next.map(curve=>{const cycle=cycleOf.get(curve.artifactId);return cycle?{...curve,seriesCycle:cycle,label:curve.label+' · '+tr('循环 ','Cycle ')+cycle}:curve;});
    plotCache.set(key,next);
    return next;
   }
@@ -442,6 +448,20 @@
     message=tr('测试次数须为 1–10000 的整数。','Enter a whole number from 1 to 10000.');
    }
   }
+  // R-20261201-015 item 10: one-line preflight notices use a compact centred
+  // popover instead of the full-width modal dialog.
+  function compactAlert({title,message}){
+   return new Promise(resolve=>{
+    let done=false;const finish=()=>{if(!done){done=true;resolve(true);}};
+    const pop=units.popover.create(null,{variant:'picker',title,role:'alertdialog',className:'dkts-compact-alert',
+     dismissOnOutside:true,onClose:finish});
+    units.note.create(pop.body,{variant:'meta',className:'dkts-compact-alert-text',text:String(message||'')});
+    const row=units.layout.create(pop.body,{variant:'identity',className:'dkts-compact-alert-actions'});
+    units.action.create(row,{id:'dkts-compact-alert-ok',label:tr('知道了','OK'),variant:'primary',direct:true,onInvoke:()=>{pop.close();finish();}});
+    const box=pop.element?.getBoundingClientRect?.();
+    if(box)pop.reposition({point:{clientX:Math.max(8,(innerWidth-box.width)/2),clientY:Math.max(8,(innerHeight-box.height)/2-40)}});
+   });
+  }
   async function handleMeasurementAction(page,prepared,count=1){
    const current=measurementRuntime.status();
    if(current.run.running){
@@ -470,7 +490,7 @@
      // Repeated runs use the native routine executor: one record per run.
      const repeated=measurementRuntime.prepareRoutine([page],String(count));
      if(!repeated.canExecute){
-      await ctx.ui.dialogs.alert({title:tr('执行前检查','Execution preflight'),message:repeated.reason||tr('此测试暂不支持多次执行。','This test cannot run repeatedly.')});
+      await compactAlert({title:tr('执行前检查','Execution preflight'),message:repeated.reason||tr('此测试暂不支持多次执行。','This test cannot run repeatedly.')});
       return;
      }
      runPageId=page.id;
@@ -501,7 +521,7 @@
    if(['dc','time','pulse','retention'].includes(page.kind)){
     const prepared=measurementRuntime.prepare(page);
     if(!prepared.canExecute){
-     await ctx.ui.dialogs.alert({title:tr('执行前检查','Execution preflight'),message:prepared.reason||'执行前检查未通过'});
+     await compactAlert({title:tr('执行前检查','Execution preflight'),message:prepared.reason||'执行前检查未通过'});
      return;
     }
     if(executionDialogOpen||runConfirmationPending)return;
@@ -551,7 +571,7 @@
      }
      const prepared=measurementRuntime.prepare(planned);
      if(!prepared.canExecute){
-      await ctx.ui.dialogs.alert({title:tr('执行前检查','Execution preflight'),
+      await compactAlert({title:tr('执行前检查','Execution preflight'),
        message:prepared.reason||tr('执行前检查未通过。','Execution preflight failed.')});
       return;
      }
@@ -559,7 +579,7 @@
      return;
     }
    }catch(error){
-    await ctx.ui.dialogs.alert({title:tr('执行前检查','Execution preflight'),message:String(error?.message||error)});
+    await compactAlert({title:tr('执行前检查','Execution preflight'),message:String(error?.message||error)});
    }finally{executionDialogOpen=false;}
   }
   function revealSweepIssue(pageId,axis,index,key,message){
@@ -2731,8 +2751,9 @@
      }else if(native&&!list){
       // P1-04: each signal is an independent event on the instrument clock.
       plannedText(row,event,'startS','起始时间 (s)','Start Time (s)',path('startS'));
-      plannedText(row,event,'intervalS','事件间隔 (s)','Interval Time (s)',path('intervalS'));
+      const nativeInterval=plannedText(row,event,'intervalS','事件间隔 (s)','Interval Time (s)',path('intervalS'));
       plannedText(row,event,'points','点数','Points',path('points'));
+      if(index===0&&nativeInterval)timeWaitHelp(nativeInterval,tr('仪器读数节拍','Instrument reading cadence'),tr('各信号的起点与间隔按仪器读数节拍对齐：仪器每次读数后等待公共间隔，读数本身还需积分与自动量程时间（本机 4 路信号约 0.28 s），首点另有量程稳定时间。实际时刻以记录中的仪器时间戳为准。','The start and interval of each signal are aligned to the instrument reading cadence: the instrument waits the common interval after each reading, and each reading also takes integration and auto-range time. The recorded instrument timestamps are the actual times.'));
      }
      action(row,'remove-time-event-'+index,'−',bySignal?tr('删除采集信号','Remove measured signal'):tr('删除测量事件','Remove measure event'),settings.events.length>1,
       ()=>{settings.events.splice(index,1);redrawDc();});
@@ -2975,19 +2996,76 @@
    return rows.length===1?rows[0]:null;
   }
   function targetPlotKey(page,kind){try{return JSON.stringify(model.targetForAxis(model.dcTargetColumns(page),kind));}catch{return 'null';}}
+  // R-20261201-015: axis titles carry one SI prefix ("电流 (fA)") so ticks are
+  // plain numbers; the view gets 5 % margin around the data; two-finger pinch
+  // zooms (Core only offers box/wheel zoom). Display only — data untouched.
+  const SI_PREFIXES=[[1e9,'G'],[1e6,'M'],[1e3,'k'],[1,''],[1e-3,'m'],[1e-6,'µ'],[1e-9,'n'],[1e-12,'p'],[1e-15,'f'],[1e-18,'a']];
+  function siScale(values){
+   const max=Math.max(0,...values.filter(Number.isFinite).map(Math.abs));
+   if(!max)return [1,''];
+   return SI_PREFIXES.find(([k])=>max>=k*0.9995)||SI_PREFIXES.at(-1);
+  }
+  function prefixedTitle(title,prefix){
+   return String(title).replace(/\((A|V|s|Ω)\)$/,(all,unit)=>'('+prefix+unit+')');
+  }
+  function scaledTickFormat(state,axis){
+   return (value,index,nodes)=>{const v=Number(value);if(!Number.isFinite(v))return String(value);
+    // Dense axes label every other tick, anchored at zero.
+    if(Array.isArray(nodes)&&nodes.length>7&&Number.isInteger(index)){const zero=nodes.findIndex(node=>Number(node?.__data__)===0),anchor=zero>=0?zero:0;if(Math.abs(index-anchor)%2===1)return '';}
+    if(v===0)return '0';
+    return String(Number((v/state[axis]).toPrecision(4)));};
+  }
+  function paddedDomain(values){
+   const v=values.filter(Number.isFinite);if(!v.length)return null;
+   let lo=Math.min(...v),hi=Math.max(...v);const span=hi-lo||Math.abs(hi)||1;
+   return [lo-span*0.05,hi+span*0.05];
+  }
+  function attachPinchZoom(host,instance){
+   if(!host?.addEventListener||!instance?.zoomBy)return;
+   host.style.touchAction='pan-x pan-y';
+   let last=0;
+   const distance=touches=>Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY);
+   host.addEventListener('touchstart',event=>{if(event.touches.length===2){last=distance(event.touches);event.preventDefault();}},{passive:false});
+   host.addEventListener('touchmove',event=>{
+    if(event.touches.length!==2||!last)return;
+    event.preventDefault();
+    const now=distance(event.touches);if(!now)return;
+    const factor=last/now;
+    if(Math.abs(factor-1)>0.02){instance.zoomBy(factor,{reason:'dkts-pinch'});last=now;}
+   },{passive:false});
+   host.addEventListener('touchend',event=>{if(event.touches.length<2)last=0;});
+  }
   function createFramePlot(index){
    const host=framePlotHosts[index];if(!host)return null;
    plots[index]?.dispose?.();
    const kind=frameKinds[index]||'iv';
    let target=null;if(isTargetPlot(kind)){try{target=model.targetForAxis(model.dcTargetColumns(active()),kind);}catch{}}
    const title=isTargetPlot(kind)?(target?target.x.signal+(target.x.unit?' ('+target.x.unit+')':''):'X'):['it','vt','rt'].includes(kind)?tr('时间 (s)','Time (s)'):kind==='transfer'?tr('栅极电压 (V)','Gate voltage (V)'):tr('漏极电压 (V)','Drain voltage (V)');
-   const instance=units.scientificPlot.create(host,{variant:'curve',minHeight:120,margin:{left:62,bottom:46},
+   // Core keeps no view state of its own: getView/setView make zoom, pinch
+   // and the toolbar +/−/home work; the default view is the padded data range.
+   const scale={x:1,y:1};let instance=null,padded={},userView=null;
+   const baseTitles={};
+   const curvesWithAxes=()=>{
+    const list=frameCurves(index)||[];
+    const xs=list.flatMap(curve=>(curve.points||[]).map(p=>p.x)),ys=list.flatMap(curve=>(curve.points||[]).map(p=>p.y));
+    const [sx,px]=siScale(xs),[sy,py]=siScale(ys);scale.x=sx;scale.y=sy;
+    if(instance?.spec){instance.spec.xTitle=prefixedTitle(baseTitles.x,px);instance.spec.yTitle=prefixedTitle(baseTitles.y,py);}
+    const xd=paddedDomain(xs),yd=paddedDomain(ys);padded=xd&&yd?{xDomain:xd,yDomain:yd}:{};
+    return list;
+   };
+   const yTitleText=isTargetPlot(kind)?(target?target.y.signal+(target.y.unit?' ('+target.y.unit+')':''):'Y'):kind==='vt'?tr('电压 (V)','Voltage (V)'):kind==='rt'?tr('电阻 (Ω)','Resistance (Ω)'):tr('电流 (A)','Current (A)');
+   baseTitles.x=title;baseTitles.y=yTitleText;
+   instance=units.scientificPlot.create(host,{variant:'curve',minHeight:120,margin:{left:62,bottom:46},
     legend:{placement:'top',maxRows:1},
-    source:'dkts-native-frame-'+(index+1),xTickFormat:axisSiFormat,yTickFormat:yAxisSiFormat,
+    source:'dkts-native-frame-'+(index+1),xTickFormat:scaledTickFormat(scale,'x'),yTickFormat:scaledTickFormat(scale,'y'),
     xTitle:title,yTitle:isTargetPlot(kind)?(target?target.y.signal+(target.y.unit?' ('+target.y.unit+')':''):'Y'):kind==='vt'?tr('电压 (V)','Voltage (V)'):kind==='rt'?tr('电阻 (Ω)','Resistance (Ω)'):tr('电流 (A)','Current (A)'),
     emptyText:()=>index===0&&measurementRuntime.status().activeProjectRun&&measurementRuntime.status().run.running?tr('等待本轮数据','Waiting for this run'):tr('暂无可显示的数据','No data to display'),
-    getCurves:()=>frameCurves(index),getMarkers:()=>frameMarkers(index)
+    getCurves:curvesWithAxes,getMarkers:()=>frameMarkers(index),
+    getView:()=>({...padded,...Object.fromEntries(Object.entries(userView||{}).filter(([,value])=>Array.isArray(value)))}),
+    setView:next=>{const merged={...(userView||{}),...(next||{})};userView=Object.values(merged).some(Array.isArray)?merged:null;
+     (instance?.requestRender||instance?.render)?.call(instance,'dkts-view');}
     });
+   attachPinchZoom(host,instance);
    plots[index]=instance;
    targetPlotKeys[index]=isTargetPlot(kind)?JSON.stringify(target):null;
    return instance;
@@ -3006,7 +3084,7 @@
     if(['pRepeat','xRepeat','xSegment'].includes(name)&&value!=='1')return [name+' '+value];
     return [];
    })||[];
-   return [curve.seriesSignal,curve.seriesResource,...condition].filter(Boolean).join(' · ');
+   return [curve.seriesSignal,curve.seriesResource,curve.seriesCycle?tr('循环 ','Cycle ')+curve.seriesCycle:null,...condition].filter(Boolean).join(' · ');
   }
   function withSeriesColors(list){
    const themed=globalThis.DKDSTheme?.scientific?.()?.seriesPalette;
@@ -3117,25 +3195,44 @@
    const grouped=groups.size>1;
    for(const group of groups.values()){
    if(grouped)units.note.create(rows,{variant:'meta',className:'dkts-history-group',text:group.name+' · '+group.entries.length});
-   const list=units.list.create(rows,{variant:'compact'});
    // Run #n counts acquisitions, not tables: PMU channels and time events of
    // one run share a number (newest first, so #1 is the oldest).
-   const baseRun=meta=>{const run=acquisition(meta);return String(run?.routineRunId||run?.runId||'').replace(/-(?:PMU\d+-[12]|e\d+)$/i,'')+(run?.routineCycle?':'+run.routineCycle:'');};
-   const runOrder=[...new Set(group.entries.map(entry=>baseRun(entry.meta)))];
-   for(const {ref,meta} of group.entries){
-    const run=acquisition(meta),stamp=run?.timestamp||meta?.createdAt;
-    const time=stamp&&!Number.isNaN(Date.parse(stamp))?new Date(stamp).toLocaleString(language):'';
-    const resource=meta?.metadata?.pulseResource;
-    // Newest first, so run #n counts up from the oldest record of this test.
-    const name=run?.pageName?[run.pageName+' #'+(runOrder.length-runOrder.indexOf(baseRun(meta))),run.routineCycle?tr('循环 ','Cycle ')+run.routineCycle:null,run.eventLabel,resource].filter(Boolean).join(' · '):ref.name||ref.artifactId;
-    const status={completed:tr('完成','Completed'),stopped:tr('已停止','Stopped'),failed:tr('失败','Failed')}[run.runState]||'—';
-    const item=list.item({title:name,selected:ref.artifactId===selected,onInvoke:()=>{
+   // R-20261201-015: one row per acquisition run; the cycles of a multi-count
+   // run are indented beneath it (FS-Pro style).
+   const baseRun=meta=>{const run=acquisition(meta);return String(run?.routineRunId||run?.runId||'').replace(/-(?:PMU\d+-[12]|e\d+)$/i,'');};
+   const runs=new Map();for(const entry of group.entries){const key=baseRun(entry.meta);if(!runs.has(key))runs.set(key,[]);runs.get(key).push(entry);}
+   const runKeys=[...runs.keys()];
+   const statusText=run=>({completed:tr('完成','Completed'),stopped:tr('已停止','Stopped'),failed:tr('失败','Failed')}[run?.runState]||'—');
+   const timeText=(run,meta)=>{const stamp=run?.timestamp||meta?.createdAt;return stamp&&!Number.isNaN(Date.parse(stamp))?new Date(stamp).toLocaleString(language):'—';};
+   const addItem=(target,title,ref,meta,child)=>{
+    const run=acquisition(meta);
+    const item=target.item({title,selected:ref.artifactId===selected,onInvoke:()=>{
      historyChoices.set(scope,ref.artifactId);
      renderHistory(state());
      historyHost.querySelector?.('.dkds-list-item.selected')?.focus?.({preventScroll:true});
     }});
+    if(child)item?.setAttribute?.('data-dkts-history-child','true');
     const row=item?.querySelector?.('.dkds-list-item-content');
-    if(row)for(const value of [time||'—',status,String(meta?.rowCount??'—')])units.note.create(row,{variant:'meta',text:value});
+    if(row)for(const value of [timeText(run,meta),statusText(run),String(meta?.rowCount??'—')])units.note.create(row,{variant:'meta',text:value});
+   };
+   for(const [position,key] of runKeys.entries()){
+    const entries=runs.get(key),first=acquisition(entries[0].meta);
+    // Newest first, so run #n counts up from the oldest run of this test.
+    const runName=first?.pageName?first.pageName+' #'+(runKeys.length-position):entries[0].ref.name||entries[0].ref.artifactId;
+    const cycles=new Set(entries.map(entry=>acquisition(entry.meta)?.routineCycle).filter(Boolean));
+    if(cycles.size<=1){
+     for(const {ref,meta} of entries){const run=acquisition(meta);
+      addItem(units.list.create(rows,{variant:'compact'}),[runName,run.eventLabel,meta?.metadata?.pulseResource].filter(Boolean).join(' · '),ref,meta,false);}
+     continue;
+    }
+    const head=units.layout.create(rows,{variant:'identity',className:'dkts-history-run-head dkds-list-item-content'});
+    for(const value of [runName+' · '+cycles.size+tr(' 个循环',' cycles'),timeText(first,entries.at(-1).meta),statusText(first),String(entries.reduce((sum,entry)=>sum+(Number(entry.meta?.rowCount)||0),0))])
+     units.note.create(head,{variant:'meta',text:value});
+    const children=units.list.create(rows,{variant:'compact'});
+    children?.element?.classList?.add?.('dkts-history-children');
+    const ordered=entries.slice().sort((a,b)=>(acquisition(a.meta)?.routineCycle||0)-(acquisition(b.meta)?.routineCycle||0));
+    for(const {ref,meta} of ordered){const run=acquisition(meta);
+     addItem(children,[tr('循环 ','Cycle ')+run.routineCycle,run.eventLabel,meta?.metadata?.pulseResource].filter(Boolean).join(' · '),ref,meta,true);}
    }
    }
   }
@@ -3538,7 +3635,7 @@
     runPageId=pages[0].id;
     const started=measurementRuntime.startRoutine(pages,loops,true,current.name);
     openRunResults(pages[0],started.runId,true);
-   }catch(e){if(!measurementRuntime.status().run.running)runPageId=null;await ctx.ui.dialogs.alert({title:tr('流程执行检查','Routine preflight'),message:String(e.message||e)});}
+   }catch(e){if(!measurementRuntime.status().run.running)runPageId=null;await compactAlert({title:tr('流程执行检查','Routine preflight'),message:String(e.message||e)});}
    finally{runConfirmationPending=false;}
   }
   function renderRoutine(treeHost,routine,s){
@@ -3622,7 +3719,8 @@
    const running=measurementRuntime.status().run.running;
    const stopping=running&&runPageId===page.id&&measurementRuntime.status().activeProjectRun;
    const issue=pageParameterIssue(page);
-   const pop=units.popover.create(editorRegion?.closest?.('#'+PAGE)||null,{variant:'picker',title:page.name,
+   // Mounted at document level: plot frames form their own stacking layers.
+   const pop=units.popover.create(null,{variant:'picker',title:page.name,
     role:'menu',className:'dkts-rail-menu',anchor,placement:'right-start',offset:6,dismissOnOutside:true,
     onClose:()=>{if(railMenu===pop)railMenu=null;}});
    railMenu=pop;
