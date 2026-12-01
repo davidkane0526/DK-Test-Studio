@@ -79,7 +79,10 @@ assert.ok(!/ctx\.data\.artifacts\.get\(/.test(plotReadSection));
 assert.match(js,/ctx\.data\.artifacts\.get\(ref\.artifactId\)/);
 assert.match(js,/ctx\.io\.saveCsv\(csv,/);
 assert.ok(manifest.requiresCore.includes('io')&&manifest.requiresCore.includes('data.model'));
-assert.ok(!/\biframe\b|createElement\(\s*['"]iframe|window\.electronAPI|\bfetch\s*\(/.test(js));
+assert.ok(!/\biframe\b|createElement\(\s*['"]iframe|window\.electronAPI/.test(js));
+// Network access is limited to the fixed GitHub Pages plugin update channel.
+{const all=js.match(/\bfetch\s*\(/g)||[],channel=js.match(/\bfetch\s*\(PLUGIN_CHANNEL\+/g)||[];assert.ok(all.length>0&&all.length===channel.length);}
+assert.match(js,/const PLUGIN_CHANNEL='https:\/\/davidkane0526\.github\.io\/DK-Test-Studio\/plugin\/'/);
 assert.ok(!/\bME1\b|\bDV\b|\bUS\b|\bRV\b/.test(js),'no output instructions in workbench');
 let api;
 vm.runInNewContext(model,{window:{DKDSPluginModules:{define:(id,name,instance)=>{
@@ -464,7 +467,7 @@ assert.equal(JSON.stringify(dcSaved.pages[0]),JSON.stringify(dcProject.pages[0])
 const bad=JSON.parse(JSON.stringify(settings));
 bad.terminals.D.ref='G';
 bad.terminals.G.ref='D';
-assert.throws(()=>api.editDc(dcProject,bad),/without a cycle/);
+assert.throws(()=>api.editDc(dcProject,bad),/不能循环引用/);
 bad.terminals.G.role='X';
 assert.throws(()=>api.editDc(dcProject,bad),/exactly one Xsweep/);
 const dcWithSpecs=api.addSpec(api.addSpec(dcSaved));

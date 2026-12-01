@@ -18,11 +18,13 @@ function stageProposal(repo,proposal,outRoot=path.join(repo,'dist')){
  fs.mkdirSync(outRoot,{recursive:true});
  const target=fs.mkdtempSync(path.join(outRoot,'ai-source-'));
  try{
-  const tar=git(['archive','--format=tar',base],{maxBuffer:64*1024*1024});
-  execFileSync('tar',['-xf','-','-C',target],{input:tar});
+  const tar=git(['-c','core.autocrlf=false','archive','--format=tar',base],{maxBuffer:64*1024*1024});
+  // Extract inside the target: GNU tar reads "C:\..." in -C as a remote host on Windows.
+  execFileSync('tar',['-xf','-'],{input:tar,cwd:target});
   const env={...process.env,GIT_CEILING_DIRECTORIES:path.dirname(target)};
   delete env.GIT_DIR;delete env.GIT_WORK_TREE;delete env.GIT_INDEX_FILE;
-  const apply=flags=>execFileSync('git',['apply',...flags,'-'],{cwd:target,env,input:patch,stdio:['pipe','pipe','pipe']});
+  // Apply byte-exact: a global core.autocrlf must not rewrite staged sources.
+  const apply=flags=>execFileSync('git',['-c','core.autocrlf=false','apply',...flags,'-'],{cwd:target,env,input:patch,stdio:['pipe','pipe','pipe']});
   apply(['--check']);
   apply([]);
   fs.writeFileSync(path.join(target,'DKTS-AI-PROPOSAL.json'),JSON.stringify(proposal,null,2)+'\n',{flag:'wx'});

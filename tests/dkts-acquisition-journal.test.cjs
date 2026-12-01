@@ -8,7 +8,7 @@ function backend(dir){
  const file=id=>path.join(dir,Buffer.from(id).toString('hex')+'.json');
  const read=async id=>fs.existsSync(file(id))?JSON.parse(fs.readFileSync(file(id),'utf8')):null;
  return {read,list:async()=>fs.readdirSync(dir).filter(x=>x.endsWith('.json')).map(x=>JSON.parse(fs.readFileSync(path.join(dir,x),'utf8'))),transact(id,update){
-  const job=queue.then(async()=>{const value=update(await read(id));const tmp=file(id)+'.tmp';const fd=fs.openSync(tmp,'w');try{fs.writeFileSync(fd,JSON.stringify(value));fs.fsyncSync(fd);}finally{fs.closeSync(fd);}fs.renameSync(tmp,file(id));const d=fs.openSync(dir,'r');try{fs.fsyncSync(d);}finally{fs.closeSync(d);}return JSON.parse(JSON.stringify(value));});queue=job.catch(()=>{});return job;
+  const job=queue.then(async()=>{const value=update(await read(id));const tmp=file(id)+'.tmp';const fd=fs.openSync(tmp,'w');try{fs.writeFileSync(fd,JSON.stringify(value));fs.fsyncSync(fd);}finally{fs.closeSync(fd);}fs.renameSync(tmp,file(id));const d=fs.openSync(dir,'r');try{try{fs.fsyncSync(d);}catch(e){if(process.platform!=='win32'||e.code!=='EPERM')throw e;}}finally{fs.closeSync(d);}return JSON.parse(JSON.stringify(value));});queue=job.catch(()=>{});return job;
  }};
 }
 const row=n=>({sequence:n,timeS:n/1000,source:'4200A-KXCI-PMU',measurementCompleteness:'complete',rawKxciResponse:'1.0007,4.74E-7,0,0',pulseVoltageV:1.0007,pulseCurrentA:4.74e-7});

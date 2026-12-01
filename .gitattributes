@@ -1,0 +1,4 @@
+# Locked FS-Pro visual baseline (tests/fspro-visual-baseline-lock.test.cjs hashes
+# these byte-for-byte): never convert line endings on checkout.
+web/fspro-workbench/** -text
+docs/reference/fspro-accepted-20261116/** -text

@@ -86,7 +86,9 @@
             throw error;
           }
         };
-        const pause=delay||(ms=>new Promise(resolve=>setTimeout(resolve,ms)));
+        // The runtime always injects the host (Core DOM) wait. Without one (unit
+        // fixtures) polling continues immediately; plugins never own raw timers.
+        const pause=delay||(()=>Promise.resolve());
         // Over Ethernet, the EX status (ACK/0) only means the module was accepted.
         // The module keeps running (instrumentinfo takes ~1 s on a real 4200A), and
         // GN/GP/DE sent meanwhile are rejected with -980 "Command not valid during

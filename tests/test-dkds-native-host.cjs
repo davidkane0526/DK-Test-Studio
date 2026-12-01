@@ -375,7 +375,8 @@ const ctx={
  assert.equal(pulseType().control.value,'pulse');
  assert.equal(arbitraryField('start').control.value,'0.2');
  assert.equal(arbitraryField('secondary.conditionV').control.value,'1.4');
- assert.match(run().title,/负载/);
+ // Since a1c83fb the PMU load is a dropdown defaulting to 1 MΩ, so no missing-load block remains.
+ assert.equal(run().title,'执行测试');
  const segmentAction=id=>record.actions.findLast(row=>row.id===id);
  segmentAction('pulse-segment-add').onInvoke();
  arbitraryField('xSegments.0.start').spec.onInput({target:{value:'0.3'}});
