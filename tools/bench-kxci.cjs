@@ -80,7 +80,10 @@ async function main(){
    if(!prep.canExecute){row.state='blocked';}
    else{
     runtime.start(page,true);
+    // Optional mid-run stop exercises the abort and shutdown path.
+    const stopTimer=scenario.stopAfterMs?setTimeout(()=>{row.stopRequestedAt=((Date.now()-t0)/1000).toFixed(1);runtime.stop();},scenario.stopAfterMs):null;
     const done=await runtime.waitForCompletion();
+    clearTimeout(stopTimer);
     row.state=done.run.state;row.shutdown=done.run.shutdown;row.rows=done.rows??done.run.totalRows;row.points=done.run.totalPoints;row.error=done.run.error||'';
    }
   }catch(e){row.state='exception';row.error=String(e.message||e);}
@@ -93,7 +96,8 @@ async function main(){
   fs.mkdirSync(path.resolve(__dirname,'../dist/bench'),{recursive:true});
   fs.writeFileSync(path.resolve(__dirname,'../dist/bench',scenario.name.replace(/[^\w.-]+/g,'_')+'.json'),JSON.stringify({row,log},null,1));
  }
- const bad=results.filter(r=>!['completed','blocked'].includes(r.state));
+ // A requested mid-run stop is expected to end in 'stopped'.
+ const bad=results.filter(r=>!['completed','blocked'].includes(r.state)&&!(r.stopRequestedAt&&r.state==='stopped'));
  console.log(`SUMMARY ${results.length} run, ${results.filter(r=>r.state==='completed').length} completed, ${results.filter(r=>r.state==='blocked').length} blocked, ${bad.length} failed`);
 }
 main().catch(e=>{console.error(e);process.exit(1);});

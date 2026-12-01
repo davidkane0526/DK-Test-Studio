@@ -546,7 +546,7 @@ function segmentArbTimeline(settings,blockIndex=null){
     }
     if (minimumRequiredRateHz > hardwareMaxRateHz) throw Error('PMU 最短测量窗口与总测量窗口累计时长超过硬件采样容量可同时满足的采样率范围');
     const selectedRateHz = requestedRateHz === undefined || requestedRateHz === null ? hardwareMaxRateHz : Number(requestedRateHz);
-    if (!Number.isFinite(selectedRateHz) || selectedRateHz < minimumRequiredRateHz || selectedRateHz > hardwareMaxRateHz) throw Error('PMU 采样率必须在 ' + minimumRequiredRateHz + ' 至 ' + hardwareMaxRateHz + ' Sa/s 之间');
+    if (!Number.isFinite(selectedRateHz) || selectedRateHz < minimumRequiredRateHz || selectedRateHz > hardwareMaxRateHz) throw Error('PMU 采样率必须在 ' + Math.ceil(minimumRequiredRateHz - 1e-6) + ' 至 ' + Math.floor(hardwareMaxRateHz + 1e-6) + ' Sa/s 之间');
     const sampleCountAtSelectedRate = Math.ceil(selectedRateHz * totalDuration - 1e-9);
     const kxciCompatible = selectedRateHz <= kxciMaxRateHz + 1e-6 && sampleCountAtSelectedRate <= interfaceMaxPoints;
     return Object.freeze({

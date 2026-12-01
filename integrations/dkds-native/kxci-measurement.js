@@ -422,9 +422,11 @@ function compilePulse(input,hardware){
  const timing=h.getPulseTimingRecommendation(range,null,true,'pmu',rpm,peak),t=timing.kxciInterfaceTiming;
  check(period>=Math.max(t.periodMinS,timing.periodMinS)&&period<=t.periodMaxS&&width>=Math.max(t.pulseWidthMinS,timing.pulseWidthMinS)&&width<=period-1e-8&&width>(rise+fall)/2&&rise<=width&&flat>0,'脉冲宽度或周期无效');
  check(rise>=Math.max(t.transitionMinS,timing.transitionMinS||0)&&fall>=Math.max(t.transitionMinS,timing.transitionMinS||0)&&rise<=t.transitionMaxS&&fall<=t.transitionMaxS&&delay>=0&&(delay===0||delay>=t.delayStepS)&&period-delay-duration>t.minOffTimeS,'边沿、延迟或关断时间无效');
- const begin=v.windowStartUs===''?0:sec('windowStartUs'),window=v.windowTimeUs===''?flat-begin:sec('windowTimeUs'),waveform=v.mode==='waveform';
+ // Waveform capture records the whole pulse (plus pre/post), so the spot
+ // measurement window does not apply and must not block the run.
+ const waveform=v.mode==='waveform';
+ const begin=waveform||v.windowStartUs===''?0:sec('windowStartUs'),window=waveform||v.windowTimeUs===''?flat-begin:sec('windowTimeUs');
  check(begin>=0&&window>0&&begin+window<=flat+1e-15,'测量窗口无效');
- check(!waveform||(begin===0&&Math.abs(window-flat)<1e-15),'波形采集需选择完整脉冲窗口');
  const multiplier=input.pointMultiplier??1;
  check(Number.isSafeInteger(multiplier)&&multiplier>=1&&multiplier<=4096,'外层点数无效');
  const totalSweep=points*multiplier;

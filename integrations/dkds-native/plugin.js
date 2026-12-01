@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.64","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.65","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -1706,6 +1706,37 @@
    if(message.includes('Ref must lead'))return '参考链须经已映射的电压端子接地，且不能形成循环。';
    if(message.includes('requires a positive'))return '请填写正数的保护限值。';
    if(message.includes('requires a single method'))return '此端子的所有扫描段须使用同一方法。';
+   // Pulse, time and retention plan checks (model.js) that users can reach from the editor.
+   for(const [prefix,zh] of [
+    ['Enter the fixed absolute peak voltage','多点基线扫描须填写固定的绝对峰值电压。'],
+    ['Pulse base or top exceeds','脉冲基线或峰值超出所选电压量程。'],
+    ['Load must be between','估计负载须在 1 Ω 至 1 MΩ 之间。'],
+    ['Hold Time and Base Delay','保持时间和基线延迟不能为负。'],
+    ['Fit the rise, flat top and fall','上升、平顶和下降须在周期内，测量窗口须在平顶内。'],
+    ['Sample rate is below','采样率不能低于 1 kSa/s。'],
+    ['Current range must be positive','电流档须为正数。'],
+    ['Waveform pre/post fraction','波形前后采集比例须在 0 至 1 之间。'],
+    ['Waveform pre/post capture exceeds','波形前后采集超出可用的基线时间。'],
+    ['Dual waveform requires','双通道波形须为等长同步扫描，或伴随通道为固定脉冲。'],
+    ['Psweep requires a multi-point Xsweep','Psweep 需要多点 Xsweep。'],
+    ['SWEEP_STEP','起止值相同时步进须为 0。'],
+    ['SWEEP_DIRECTION','步进方向须指向终止值。'],
+    ['SWEEP_ENDPOINT','步进须能整数步到达终止值。'],
+    ['SWEEP_POINTS','每段最多 4096 点。'],
+    ['Select a distinct second pulse terminal','请为第二路脉冲选择另一个端子。'],
+    ['Missing custom sequence','请先编辑自定义序列。'],
+    ['Use 1–64 bias segments','偏置段须为 1–64 段。'],
+    ['Use 1–64 time segments','时间段须为 1–64 段。'],
+    ['Use 1–16 measurement events','测量事件须为 1–16 个。'],
+    ['Native fixed bias requires one bias segment','仪器固定偏置只能有一个偏置段。'],
+    ['Native fixed bias requires 1–6','仪器固定偏置须选择 1–6 个测量信号。'],
+    ['Select a ground reference','请选择接地参考。'],
+    ['Logarithmic retention requires','对数读出计划的首次时间须为正数。'],
+    ['Enter a valid retention schedule','请填写有效的读出计划；单点时首末时间相同。'],
+    ['Retention read voltage','读出电压须非零且在 ±21 V 以内。'],
+    ['Retention bias or compliance','保持偏置或限流超出 SMU 规划范围。'],
+    ['Retention times must be distinct','读出时间须互不相同。']
+   ])if(message.startsWith(prefix))return zh;
    return ({
     'Outputs must be distinct measured signals on mapped SMUs':'请选择已映射 SMU 的测量信号，各信号只能出现一次。',
     'Ref Node must be GND or a mapped voltage Condition with Ref set to GND':'请选择地，或参考设为 GND 的已映射电压恒定端子。',

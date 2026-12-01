@@ -6,6 +6,11 @@ module.exports=function scenarios(model){
  const dcPage=edit=>()=>{const state=base(),page=state.pages.find(p=>p.kind==='dc');page.dc.terminals.D.limitI='0.001';page.dc.terminals.G.limitI='0.001';edit?.(page);return page;};
  const timePage=edit=>()=>{const state=model.add(base(),'time'),page=state.pages.at(-1);page.timing.reference='GND';edit?.(page);return page;};
  const seg=(page,key)=>page.dc.terminals[key].segments[0];
+ // PMU Pulse I–V on D through RPM PMU1-1 (open fixture, 1 MΩ load estimate, fixed 10 µA).
+ const pulsePage=(type,edit)=>()=>{let state=model.add(base(),'pulse');const page=state.pages.at(-1);state.activeId=page.id;
+  if(type!=='pulse')state=model.setIvType(state,type);
+  const p=state.pages.find(x=>x.id===page.id);p.terminals.find(t=>t.logical==='D').resource='PMU1-1';
+  Object.assign(p.timing,{loadOhms:'1000000',currentRangeA:'1e-5',rangePolicy:'fixed'});edit?.(p);return p;};
  return [
   {name:'dc-optimized-step',page:dcPage()},
   {name:'dc-pointbypoint-step',page:dcPage(p=>{p.dc.preset='point-by-point';})},
@@ -27,6 +32,15 @@ module.exports=function scenarios(model){
   {name:'dc-optimized-current-source-refgnd',page:dcPage(p=>{p.dc.terminals.D.mode='current';p.dc.terminals.D.ref='GND';p.dc.terminals.D.limitV='1';Object.assign(seg(p,'D'),{method:'step',start:'0',stop:'1e-9',step:'2e-10'});})},
   {name:'time-fixed-current-zero',page:timePage(p=>{p.timing.mode='native-fixed';p.timing.sourceModes.D='current';p.timing.voltageLimitsV.D='1';p.timing.segments[0].currentBias.D='0';Object.assign(p.timing.events[0],{quantity:'Voltage',points:'5'});})},
   {name:'time-pmu-bias-steps-D',page:timePage(p=>{p.terminals.find(t=>t.logical==='D').resource='PMU1-1';p.timing.mode=model.TIME_PMU_MODE;p.timing.pmu=p.timing.pmu||model.defaultPmuTimeSettings?.()||null;p.timing.pmu.loadOhms='1e6';p.timing.pmu.currentRangeA='1e-5';})},
+  {name:'pulse-pmu-spot-amplitude',page:pulsePage('pulse',p=>Object.assign(p.timing,{start:'0.1',stop:'0.5',step:'0.1'}))},
+  {name:'pulse-pmu-spot-base',page:pulsePage('pulse',p=>Object.assign(p.timing,{sweep:'base',basePeakV:'0.5',start:'0',stop:'0.2',step:'0.1'}))},
+  {name:'pulse-pmu-waveform-single',page:pulsePage('pulse',p=>Object.assign(p.timing,{mode:'waveform',start:'0.5',stop:'0.5',step:'0'}))},
+  {name:'pulse-pmu-sequence',page:pulsePage('pulse-sequence')},
+  {name:'stop-pmu-spot-midrun',stopAfterMs:6000,page:pulsePage('pulse',p=>Object.assign(p.timing,{start:'0.1',stop:'0.5',step:'0.1',pulseCount:'200',rateHz:'200000',periodUs:'10000'}))},
+  {name:'stop-pmu-then-dc',page:dcPage()},
+  {name:'stop-time-fixed-midrun',stopAfterMs:7000,page:timePage(p=>{p.timing.mode='native-fixed';p.timing.segments[0].durationS='6';p.timing.segments[0].bias.D='0.1';Object.assign(p.timing.events[0],{startS:'0.1',intervalS:'0.1',averageS:'0.02',points:'50'});})},
+  {name:'stop-time-then-dc',page:dcPage()},
+  {name:'pulse-smu-sweep-D',page:()=>{let state=model.add(base(),'pulse');const page=state.pages.at(-1);state.activeId=page.id;state=model.setIvType(state,'pulse-smu');const p=state.pages.find(x=>x.id===page.id);p.timing.smu={...(p.timing.smu||model.SMU_PULSE_DEFAULTS),start:'0.1',stop:'0.5',step:'0.1',drainLimitA:'0.001'};return p;}},
   {name:'retention',page:()=>{const state=model.add(base(),'retention'),page=state.pages.at(-1);Object.assign(page.timing,{readV:'0.1',firstS:'0.2',lastS:'2',points:'4',spacing:'log',complianceA:'0.001'});return page;}}
  ];
 };

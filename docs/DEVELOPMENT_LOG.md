@@ -1285,3 +1285,15 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 实机：PMU → PMU → DC 连续三次全部 completed / commands-sent，无需重启 KXCI；完整台架 20 项：15 完成、2 策略拦截（逐点 SMU）、3 开路电流源 Compliance（预期）。此前 19 项中 14 完成，PMU 时间扫描首次完成。
 - 未完成：0.8.64 尚未安装到平板（平板锁屏，MCP 不可达）；标准 Pulse I–V 与双通道 PMU 尚无台架场景；实际输出关断仍以命令确认为准，未做仪器端物理测量。
 - 应用内复验（插件 0.8.64 经 MCP 安装，ADB 重启后核对）：时间扫描切换为「分段脉冲 · PMU」、端子 栅极·PMU1-1（RPM）、固定 10 µA、0→1 V→0 各 10 µs，▶ 运行 `dkts-kxci-1796105972303-1`：completed / commands-sent，1/1，读数 0.999045 V / 468.2 nA；指令记录显示 OFF → 错误队列 ACK → DATA:GET → UL/EX SystemUtil/GN/DE → TEST STATUS 0、SP 0、错误队列 ACK。紧接着 DC 11/11 completed，未重启 KXCI。测试后时间扫描页恢复为「时间偏置 · SMU」。
+
+## 2026-12-01 · R-20261201-003 · PMU 脉冲、波形、序列与中途停止台架覆盖（插件 0.8.65）
+- 用户要求：「重启丢数据最后改，现在集中在测试」。本轮只做测试与测试中发现的问题。
+- 新增台架场景（`tools/bench-scenarios.cjs`，D 经 RPM 接 PMU1-1，开路，≤1 V，1 MΩ 估计负载，固定 10 µA）：`pulse-pmu-spot-amplitude`（0.1–0.5 V 5 点，读数 0.098–0.498 V）、`pulse-pmu-spot-base`（基线 0–0.2 V，峰值 0.5 V）、`pulse-pmu-waveform-single`（0.5 V 单脉冲 520 个采样，平顶均值 0.4988 V）、`pulse-pmu-sequence`（默认任意序列）、`stop-pmu-spot-midrun` / `stop-time-fixed-midrun`（运行中 `runtime.stop()`，各后接 DC）、`pulse-smu-sweep-D`（SMU 脉冲 KULT）。`bench-kxci.cjs` 支持 `stopAfterMs`，并把预期的 stopped 计为通过。
+- 结果：完整台架 29 项——21 完成；2 项中途停止均 stopped / commands-sent，PMU 保留 527/1000、时间保留 13/50 行，随后 DC 正常；2 项策略拦截（逐点 SMU）；3 项开路电流源 Compliance（预期）；SMU 脉冲在任何输出前被拦：4200A 上未安装 `DKTSsmu/Smupulse`（GD 无法打开 DKTSsmu.dll）。
+- PMU 停止：`:PMU:ABORT` 立即 ACK，关输出后先读完缓冲区再释放 SP 锁存，最终 SP=0、错误队列 ACK。运行中 `:PMU:DATA:COUNT?` 始终为 0，PMU spot 无实时数据，结束后一次取回。
+- 修复：
+  - 波形采集不再因测量窗口（默认 100/300 µs）被拦下「需选择完整脉冲窗口」；波形模式按整个脉冲采集，窗口字段不参与（`kxci-measurement.js`）。
+  - Pulse/时间/保持方案校验的 28 条英文提示补中文（`plugin.js` planMessage），例如基线扫描缺峰值、步进方向、负载范围。
+  - PMU 采样率范围提示取整，不再显示 `333333.00000000006`。
+- 测试：PMU/脉冲/SARB/KXCI/插件/预览相关 141 项中 139 通过、2 跳过。
+- 未完成：0.8.65 未安装到平板（平板锁屏休眠，MCP 不可达）；SMU 脉冲需用户在 4200A 上用 KULT 安装 DKTSsmu；双通道 PMU 需要第二路 PMU 接线；DE 失败场景未构造。
