@@ -99,7 +99,8 @@ function compileSystemPlan(compiled,input,inventory){
  assert(!p||p.repeats===1,'System Mode 暂不支持 Psweep 重复嵌套');
  const current=r=>plan.sourceModes?.[r]==='current';
  const levels=(axis,s)=>current(axis.terminal)?[s.startA,s.stopA,s.stepA]:[s.startV,s.stopV,s.stepV];
- const axisValues=axis=>axis.segments.flatMap(s=>{const [a,b,c]=levels(axis,s);return Array.from({length:s.points},(_,i)=>i===s.points-1?b:a+i*c);});
+ // Round step products to 12 significant digits: 0.1*3 must record 0.3, not 0.30000000000000004.
+ const axisValues=axis=>axis.segments.flatMap(s=>{const [a,b,c]=levels(axis,s);return Array.from({length:s.points},(_,i)=>i===s.points-1?b:Number((a+i*c).toPrecision(12)));});
  const compliance=r=>current(r)?plan.portSettings[r].complianceV:plan.portSettings[r].complianceA;
  const axisCount=axis=>axis.segments.reduce((sum,s)=>sum+s.points,0);
  const count=timing?timing.count:axisCount(x)*(p?axisCount(p):1);
