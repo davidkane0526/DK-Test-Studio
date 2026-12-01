@@ -13,7 +13,7 @@ const sandbox={
 };
 for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.js',
  'measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js',
- 'measurement-runtime.js','ai-workflow.js','ui-shell.js','plugin.js'])
+ 'measurement-runtime.js','ai-workflow.js','workspace-recovery.js','ui-shell.js','plugin.js'])
  vm.runInNewContext(fs.readFileSync(dir+'/'+file,'utf8'),sandbox,{filename:file});
 assert.equal(definitions.length,1);
 const record={actions:[],fields:[],panels:[],plots:[],plotViews:[],headers:[],layoutSpecs:[],dividers:[],summaries:[],metrics:[],

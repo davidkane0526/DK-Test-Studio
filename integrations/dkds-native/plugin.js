@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.71","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.73","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -45,6 +45,8 @@
 
 
   const store=ctx.state.create(model.initial(),{projectSlice:'settings'});
+  // Assigned with the recovery block below; declared early because store patches may run first.
+  let recovery=null,recoveryReady=false,cancelRecoverySave=null;
   const targetPlotKeys=[];
   let wb=null,plot=null,plotView=null,plots=[],plotViews=[],frameCards=[],frameSelections=['','','',''],frameKinds=['iv','transfer','it','raw'],frameGroup=null,frameTableHosts=[],framePlotHosts=[],frameTables=[],frameTableEmpty=[],frameLayout='4',nav=null,parameters=null,dataNote=null,pad=null,portPopover=null,editorTabs=null,editorHeading=null,terminalRegion=null;
   let editorSection='sweep',editorOpen=false,plotScope='project',workRegion=null,editorRegion=null,plotRegion=null,projectSurface=null;
@@ -83,6 +85,7 @@
   const outputSafety=ctx.ui.settings.define('instrument-output-state',{defaults:{pending:null}});
   const shutdownWarning=()=>tr('关断未确认，请在 4200A 现场检查输出。','Shutdown unconfirmed. Check outputs at the 4200A.');
   const measurementRuntime=measurementRuntimeModule.createRuntime(ctx,{
+   onPublished:entry=>recordPublication(entry),
    getSmuIntegration:()=>state().smuIntegration,
    readSafetyMarker:()=>outputSafety.get('pending'),
    writeSafetyMarker:pending=>outputSafety.set({pending}),
@@ -186,7 +189,7 @@
     return result==='authorize';
    }});
   const active=()=>{const s=state();return s.pages.find(x=>x.id===s.activeId);};
-  const saveProject=value=>{store.patch(value);ctx.project.capture?.();};
+  const saveProject=value=>{patchStore(value);ctx.project.capture?.();};
   const persist=value=>{saveProject(model.validate(value));render();};
   const artifactMetadata=id=>ctx.data.artifacts.listMetadata?.({id})?.[0]||null;
   const acquisition=meta=>({...meta?.acquisition,...meta?.metadata?.acquisition,...meta?.metadata?.dktsRun,...meta?.metadata?.dktsScope});
@@ -239,7 +242,7 @@
    else settings.sources[index]=String(value);
    if(scope)s.ui.scopedGraphs[scope]=settings;
    const next=model.validate(s);
-   store.patch(next);
+   patchStore(next);
    ctx.project.capture?.();
    syncGraphSettings();
    applyFrameLayout();
@@ -3037,7 +3040,7 @@
   function showPageGraphs(id,keepNavigation=false){
    projectSurface?.close();editorOpen=false;plotScope='page';
    if(!keepNavigation){persist(model.select(state(),id));return;}
-   store.patch(model.select(state(),id));
+   patchStore(model.select(state(),id));
    ctx.project.capture?.();
    render(true);
   }
@@ -3258,7 +3261,7 @@
     const deviceButton=units.list.create(deviceRow,{variant:'compact'}).item({leading:ICON_SPACER,title:item.name,
      attributes:{'data-dkts-test-icon':'device','data-dkts-device-item':item.id,title:item.name+' · '+tr('双击重命名器件','Double-click to rename device')},
      onInvoke:()=>{projectSurface?.close();editorOpen=false;plotScope='project';
-      store.patch(model.selectDevice(state(),item.id));ctx.project.capture?.();render(true);}});
+      patchStore(model.selectDevice(state(),item.id));ctx.project.capture?.();render(true);}});
     deviceButton?.addEventListener?.('dblclick',()=>renameDevice(item));
     addTreeMenu(deviceRow,()=>[{id:'rename-device',label:tr('重命名器件','Rename device'),onInvoke:()=>renameDevice(item)}]);
     const routines=units.layout.create(branch,{variant:'stack-compact',className:'dkts-device-routines'});
@@ -4028,7 +4031,61 @@
   window.addEventListener?.('dkds:project-changed',restoreProjectResults);
   window.addEventListener?.('resize',updateEditorLayout);
   window.addEventListener?.('resize',applyFrameLayout);
+  // Workspace recovery (R-20261201-006): an unsaved DKDS project lives only in
+  // memory, so keep the DKTS state and the raw input of each publication in
+  // IndexedDB and restore them when the app starts on a fresh project.
+  const recoveryModule=ctx.modules.require('workspaceRecovery');
+  const recoveryStorage=recoveryModule?.indexedDbStorage?.(globalThis.indexedDB);
+  recovery=recoveryStorage?recoveryModule.create(recoveryStorage):null;
+  const recoveryLog=error=>console.warn('DKTS recovery',error);
+  const dktsArtifactIds=()=>(ctx.data.artifacts.listMetadata?.()||[]).map(row=>String(row?.id||'')).filter(id=>id.startsWith('dkts:kxci:'));
+  const freshWorkspace=()=>JSON.stringify(state())===JSON.stringify(model.validate(model.initial()))&&!dktsArtifactIds().length;
+  function saveRecoverySnapshot(){
+   if(!recovery||!recoveryReady)return;
+   // An empty new project (fresh launch, "+" tab) must not replace the last
+   // unsaved work in the snapshot.
+   if(freshWorkspace())return;
+   recovery.saveSnapshot({state:state(),artifactIds:dktsArtifactIds()}).then(()=>recovery.prune()).catch(recoveryLog);
+  }
+  function scheduleRecoverySave(){
+   if(!recovery||!recoveryReady)return;
+   cancelRecoverySave?.();
+   cancelRecoverySave=ctx.ui.dom?.timeout?.(()=>{cancelRecoverySave=null;saveRecoverySnapshot();},800)||null;
+   if(!cancelRecoverySave)saveRecoverySnapshot();
+  }
+  function recordPublication({result,published,kind}){
+   if(!recovery)return;
+   const artifactIds=(published?.artifacts||[published]).map(item=>item?.artifactId).filter(Boolean);
+   recovery.savePublication({runId:String(result?.runId||''),kind,artifactIds,result}).then(saveRecoverySnapshot).catch(recoveryLog);
+  }
+  async function restoreWorkspace(){
+   if(!recovery)return;
+   try{
+    const fresh=freshWorkspace();
+    const saved=fresh?await recovery.load():null;
+    if(saved){
+     let runs=0;
+     for(const run of saved.runs){
+      try{(run.kind==='sequence'?measurementData.publishSequence:measurementData.publishRun)(ctx,run.result);runs++;}
+      catch(error){recoveryLog(error);}
+     }
+     const restored=model.validate(saved.state);
+     store.patch(restored);ctx.project.capture?.();
+     render();refreshData();
+     ctx.status.set(tr('已恢复上次未保存的工程：','Restored the last unsaved project: ')+restored.pages.length+
+      tr(' 个测试页，',' tests, ')+runs+tr(' 条测量记录。',' measurement records.'));
+    }
+    recoveryReady=true;
+   }catch(error){
+    // Leave recoveryReady false: never overwrite a snapshot we could not read.
+    recoveryLog(error);
+    ctx.status.set(tr('工程恢复数据读取失败，本次不会覆盖：','Recovery data unreadable; it will not be overwritten: ')+String(error?.message||error));
+   }
+  }
+  function patchStore(value){store.patch(value);scheduleRecoverySave();}
+  window.addEventListener?.('dkds:project-changed',()=>scheduleRecoverySave());
   render();refreshData();
+  void restoreWorkspace();
   function showOfflineStatus(){ctx.status.set(tr('DK Test Studio · 4200A 离线','DK Test Studio · 4200A offline'));}
   const isInstrumentSession=(session,saved)=>session&&!session.owner&&
    (Number(session.settings.port)===1225||

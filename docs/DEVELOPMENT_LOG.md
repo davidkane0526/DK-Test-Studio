@@ -1321,3 +1321,13 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
   - 历史数据区「数据中心」在平板上打开为空白页：DKTS 从自身活动调用数据中心页面，工作区尺寸为 0。改为激活 `data-center` 活动；Android 先用 `activateEmbedded`（与移动端宿主和 MCP 相同），桌面先用插件 API。应用内复验数据中心正常显示，状态栏无失败提示。
 - 发现未修：数据中心表格仍以 NaN 显示 DKTS 写入的空 float64 列（存储格式，未改）；平板 Wi‑Fi 曾短暂离线后恢复，地址不变。
 - 测试：全量 359 项，345 通过、2 跳过，12 项为既有 Windows 环境失败。
+
+## 2026-12-01 · R-20261201-006 · 修复重启丢数据（插件 0.8.72–0.8.73）
+- 根因：DKDS 未保存工程只在内存中，没有会话恢复；DKTS 状态挂在工程切片上，重启后是新工程，显示的两个测试页只是 `model.initial()` 默认值；所有测量 artifact 丢失。Core 不向插件开放「从对象载入工程」，本轮不改 Core/宿主。
+- 方案（仅插件）：新模块 `workspace-recovery.js`，IndexedDB `dkts-workspace-recovery-v1` 保存：
+  - `snapshot`：DKTS 工程状态 + 当前工程内 `dkts:kxci:*` artifact ID；所有状态变更经 `patchStore` 后 800 ms 防抖写入，每次发布后立即写入；空的新工程（默认状态且无数据）不写，避免覆盖上一个未保存工程。
+  - `run:<runId>`：每次发布的原始输入（仪器原始行与运行元数据），由 runtime 新增的 `onPublished` 回调写入。
+  - 启动时若当前为全新空工程，写回状态并按快照引用的运行，用同一 `publishRun/publishSequence` 重新发布，得到相同 ID、相同原始行的 DataTable；读取失败时本次会话不写快照。未被引用的运行保留 7 天、总数上限 200。
+- 实机（平板，开路）：新增转移特性页 + DC 11 行 → 强制结束重启，3 个测试页与 DC 数据恢复（ID、11 行原始值、序列号、runState 一致）；跑流程（DC/时间/转移，31 行）→ 再次强制重启，4 条数据（11/9/11/11 行）与测试页全部恢复；新建空工程标签后强制重启，仍恢复原工程与 4 条数据。
+- 测试：新增 `tests/dkts-workspace-recovery.test.cjs` 4 项；全量 363 项，349 通过、2 跳过，12 项为既有 Windows 环境失败。`test-dkds-native-host.cjs` 在 main 上同样停在既有的「负载」断言。
+- 未覆盖：测量进行中应用被结束时，该次运行尚未发布的原始行不会恢复（采集分块日志 P0-04b 仍未接入）；多个未保存工程同时打开时只恢复最后活动的一个；恢复后工程仍为未保存，需要用户另存为工程文件。

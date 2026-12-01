@@ -463,7 +463,10 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   function publishResult(result){
    const {scope}=result;
    try{
-    const published=(scope?.routineSequence?measurementData.publishSequence:measurementData.publishRun)(ctx,result);
+    const sequence=Boolean(scope?.routineSequence);
+    const published=(sequence?measurementData.publishSequence:measurementData.publishRun)(ctx,result);
+    // Workspace recovery keeps the exact publication input outside the project.
+    try{options.onPublished?.({result,published,kind:sequence?'sequence':'run'});}catch(error){console.warn('DKTS recovery',error);}
     return {published,publishError:published?.errors?.join('；')||''};
    }catch(error){return {published:null,publishError:String(error?.message||error)};}
   }
