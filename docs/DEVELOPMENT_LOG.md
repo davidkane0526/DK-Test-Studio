@@ -1265,3 +1265,13 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 实机：平板 MCP 在线，插件 0.8.61、共 12 个插件；ADB 无线调试端口尚未取得，安装工具尚未在平板执行。
 - 实机（2026-12-01，推送 `4db57af` 后）：Pages 通道发布 0.8.62（commit `4db57af`，776143 B；本地 Windows 构建因 CRLF 为 789329 B，SHA 不同属预期）。ADB 10.87.75.106:26461 连接 OPD2515，`dev-plugin-install.cjs --bootstrap` 自动点击「安装更新」与「关闭」并重启 `studio.dk.test`，激活版本 0.8.62；12 个插件全部启用，MCP 工具 82 个，含 `dkts_plugin_install`。实机调用：同版本包被拒（「不高于当前」），错误哈希被拒（SHA-256 校验失败）。尚未用更高版本包走完整 MCP 安装路径，未操作 4200A。
 - 补充：脚本静默 adb 子进程的 stderr。
+
+## 2026-12-01 · R-20261201-003 · 删除「AI 测量」按钮；开路 DC/时间复验；重启丢数据
+- 插件 0.8.63：移除项目工具栏「AI 测量」按钮及其菜单函数（授权确认回调仍保留在 aiWorkflow 中，MCP 测量工具不变；无按钮时 `dkts_start` 无法取得本机授权）。受影响测试 48 项通过。
+- 安装：`dev-plugin-install.cjs` 首次走完整 MCP 路径，0.8.62 → 0.8.63（override），ADB 重启后核对激活版本 0.8.63；截图确认按钮消失。
+- 实机（平板 ADB 点击 ▶ 运行，开路）：
+  - DC `dkts-kxci-1796102746015-1`：D 0→1 V/0.1 V，G 0 V，限流 10 mA；11/11 入库。每条指令后 SP=0；测量中 SP=16 时以 RD 增量读取；DO 后 `:ERROR:LAST:GET`=ACK；关断 SS→ZE→RP 恢复→DE→CH2/CH1，SP 未见错误位；shutdown=commands-sent。
+  - 时间偏置·SMU `dkts-kxci-1796102825570-2`：D 0.5 V、G 0 V、9 点、WT/IN 0.1 s；9/9 入库，V1=0.50010 V，I1 1e-12 A 量级，CH1T 间隔约 0.376 s；错误队列 ACK，关断同上。
+  - P0-03a（SMU 路径）：ACK 后逐条以 SP 错误位核验、读数后查错误队列，实机通过。PMU 路径（P0-02b/c、DE 后检查）未在实机执行。
+- 发现（P0-04 实机复现）：未保存工程中两次测量的 Data Center artifact 在应用被结束（ADB force-stop 重启）后全部丢失，测试页恢复而原始数据未恢复，工程 tab ID 也随重启变化。采集日志/分块模块（`c3c1c20`）尚未接入，需要稳定的工程标识和启动时恢复发布。
+- 副作用：调试中误点模板在工程 1 新增一个「DC 测试」页（page-3），未找到删除入口，待用户处理或后续清理。
