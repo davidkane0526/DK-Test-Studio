@@ -1254,3 +1254,4 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 评审修正：`tests/dkts-pmu-native-review.test.cjs` 双 PMU 夹具对 `:ERROR:LAST:GET` 回 `0`，与实机回 `ACK` 不符，新逻辑据此判定关断未确认，夹具改为回 `ACK`（补丁已对 SARB 夹具做同样修改，但漏了这一处）。`tests/dkts-acquisition-chunks-browser.py` 初始化脚本以函数表达式结尾，被 Playwright 当作函数调用而报错，末尾补 `;true`。
 - 证据：Linux / Node 22 全量 `npm test`：main 基线 317 通过、0 失败、2 跳过；合并后 350 通过、0 失败、2 跳过。真实 Chromium IndexedDB 回归两轮（含浏览器重启后恢复）共 10 项通过。均为夹具和本地证据，未操作仪器。
 - 插件改动后升为 0.8.61；应用保持未发布的 V0.3.61，a 由 CI 分配，以 [DKTS-FINAL-BUILD] 正式编译。未修改 DKDS 上游，未调整额定值或输出策略。
+- 编译结果：run 46576496299 全部作业成功（含 Windows 真实 Electron 冒烟、Android 构建与签名），发布 [V0.3.61 a260](https://github.com/davidkane0526/DK-Test-Studio/releases/tag/dkts-v0.3.61-a260)。5 个资产 SHA256 校验通过，插件包与本地同源构建逐字节一致。计划勾选 P0-01a/b/e/f、P0-02a，其余 P0 项只记录进展。
