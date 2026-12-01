@@ -7,6 +7,13 @@ module.exports=function scenarios(model){
  const timePage=edit=>()=>{const state=model.add(base(),'time'),page=state.pages.at(-1);page.timing.reference='GND';edit?.(page);return page;};
  const seg=(page,key)=>page.dc.terminals[key].segments[0];
  // PMU Pulse I–V on D through RPM PMU1-1 (open fixture, 1 MΩ load estimate, fixed 10 µA).
+ // Dual PMU: D on PMU1-2 (RPM1-2 on SMU1), G on PMU1-1 (RPM1-1 on SMU2).
+ const dualPage=(role,edit)=>()=>{const state=model.add(base(),'pulse'),p=state.pages.at(-1);
+  p.terminals.find(t=>t.logical==='D').resource='PMU1-2';p.terminals.find(t=>t.logical==='G').resource='PMU1-1';
+  Object.assign(p.timing,{channel:'2',loadOhms:'1000000',currentRangeA:'1e-5',rangePolicy:'fixed',start:'0.1',stop:'0.5',step:'0.2'});
+  const g=model.pulseCompanion(p.timing,'G',role);Object.assign(g,{channel:'1',currentRangeA:'1e-5'});
+  if(role==='condition')g.conditionV='0.5';else Object.assign(g,{start:'0',stop:'0.5',step:'0.5'});
+  p.timing.secondary=g;edit?.(p);return p;};
  const pulsePage=(type,edit)=>()=>{let state=model.add(base(),'pulse');const page=state.pages.at(-1);state.activeId=page.id;
   if(type!=='pulse')state=model.setIvType(state,type);
   const p=state.pages.find(x=>x.id===page.id);p.terminals.find(t=>t.logical==='D').resource='PMU1-1';
@@ -41,6 +48,9 @@ module.exports=function scenarios(model){
   {name:'stop-time-fixed-midrun',stopAfterMs:7000,page:timePage(p=>{p.timing.mode='native-fixed';p.timing.segments[0].durationS='6';p.timing.segments[0].bias.D='0.1';Object.assign(p.timing.events[0],{startS:'0.1',intervalS:'0.1',averageS:'0.02',points:'50'});})},
   {name:'stop-time-then-dc',page:dcPage()},
   {name:'pulse-smu-sweep-D',page:()=>{let state=model.add(base(),'pulse');const page=state.pages.at(-1);state.activeId=page.id;state=model.setIvType(state,'pulse-smu');const p=state.pages.find(x=>x.id===page.id);p.timing.smu={...(p.timing.smu||model.SMU_PULSE_DEFAULTS),start:'0.1',stop:'0.5',step:'0.1',drainLimitA:'0.001'};return p;}},
+  {name:'dual-pmu-condition',page:dualPage('condition')},
+  {name:'dual-pmu-psweep',page:dualPage('psweep')},
+  {name:'dual-pmu-waveform-condition',page:dualPage('condition',p=>{Object.assign(p.timing,{mode:'waveform',start:'0.5',stop:'0.5',step:'0'});Object.assign(p.timing.secondary,{start:'0.5',stop:'0.5'});})},
   {name:'retention',page:()=>{const state=model.add(base(),'retention'),page=state.pages.at(-1);Object.assign(page.timing,{readV:'0.1',firstS:'0.2',lastS:'2',points:'4',spacing:'log',complianceA:'0.001'});return page;}}
  ];
 };

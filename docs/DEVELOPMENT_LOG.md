@@ -1297,3 +1297,8 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
   - PMU 采样率范围提示取整，不再显示 `333333.00000000006`。
 - 测试：PMU/脉冲/SARB/KXCI/插件/预览相关 141 项中 139 通过、2 跳过。
 - 未完成：0.8.65 未安装到平板（平板锁屏休眠，MCP 不可达）；SMU 脉冲需用户在 4200A 上用 KULT 安装 DKTSsmu；双通道 PMU 需要第二路 PMU 接线；DE 失败场景未构造。
+
+## 2026-12-01 · R-20261201-004 · 双通道 PMU 实机跑通；RPM1-2 接线更正
+- 仪器清单：PMU1 带 RPM1-1、RPM1-2；KXCI 不报告 RPM 与 SMU 的线缆对应。用户确认 RPM1-2 接 SMU1。应用内原记录 PMU1-2↔SMU3 与实际不符，经「端口 → RPM 接线」更正为 PMU1-1↔SMU2、PMU1-2↔SMU1 并保存。`bench-kxci.cjs` 默认接线同步更正。
+- 新增台架场景（D=PMU1-2，G=PMU1-1，开路，≤0.5 V）：`dual-pmu-condition`（漏极 0.1/0.3/0.5 V，栅极固定 0.5 V，3 点：0.100/0.300/0.4996 V）、`dual-pmu-psweep`（栅极 0/0.5 V 两档 × 漏极 3 点，两通道各 6 点，栅极读数约 0 与 0.4988 V）、`dual-pmu-waveform-condition`（520 采样）。均 completed / commands-sent，两路 RPM 均切换到 PMU，退出后 SP=0、错误队列 ACK。
+- 4200A 端口探测（经平板）：445/139/3389/5985/22 均不可达，仅 KXCI 1225；DKTS 无法远程安装 KULT 用户库。本机 Clarius 1.13，仪器 1.14。已生成本机专用 SSH 密钥与 4200A 开启 OpenSSH 的脚本（未入库，含公钥），等待用户在仪器上运行。

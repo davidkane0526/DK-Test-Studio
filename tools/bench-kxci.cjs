@@ -11,7 +11,7 @@ const dir=path.resolve(__dirname,'../integrations/dkds-native');
 const OWNER='com.dkts.keithley-4200';
 const HOST=process.env.BENCH_HOST||'127.0.0.1',PORT=Number(process.env.BENCH_PORT||11225);
 const SERIAL=process.env.BENCH_SERIAL||'1498377';
-const RPM_LINKS=JSON.parse(process.env.BENCH_RPM_LINKS||'{"PMU1-1":"SMU2"}');
+const RPM_LINKS=JSON.parse(process.env.BENCH_RPM_LINKS||'{"PMU1-1":"SMU2","PMU1-2":"SMU1"}');
 
 function loadModules(){
  const modules=new Map(),window={DKTSHardwareCapabilities:null};
