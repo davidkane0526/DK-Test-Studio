@@ -144,6 +144,14 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
    'const preservationPriority = (row: StatusRow) => {',
    "const preservationPriority = (row: StatusRow) => {\n  if (row.id === 'dkts-run-status') return 1000;");
  }
+ // R-20261201-013: the native status bar only read the LAN web state at mount
+ // and on resume, so stopping the service from the WebView panel left it
+ // showing 「已开启」. Poll the cheap native status while the app is open.
+ if(fs.existsSync(path.join(tmp,'mobile/src/services/useWebServiceController.ts'))){
+  replaceExact('mobile/src/services/useWebServiceController.ts',
+   '  useEffect(() => { void refresh(); }, [refresh]);',
+   '  useEffect(() => { void refresh(); const timer = setInterval(() => { void refresh(); }, 2000); return () => clearInterval(timer); }, [refresh]);');
+ }
  replaceExact('desktop/main.js',"const APP_NAME = 'DK Data Studio';",
   "const APP_NAME = 'DK Test Studio';");
  replaceExact('desktop/main.js',"const APP_ID = 'com.dk.datastudio';",

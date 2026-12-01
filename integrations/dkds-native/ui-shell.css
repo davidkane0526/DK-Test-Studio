@@ -988,6 +988,53 @@
 
 
 /* Keep scientific input beside its field and within the tablet viewport. */
-.dkts-numeric-pad{inline-size:min(280px,calc(100vw - 16px));max-block-size:calc(100dvh - 24px);overflow:auto}
-.dkts-numeric-pad>[data-dkds-unit-popover-body]{display:grid;gap:6px;padding:8px}
-.dkts-numeric-pad .dkts-numeric-keys button{width:100%;min-width:0}
+
+
+
+/* R-20261201-013: restored v0.3.10 nine-key pad (drag bar, function row, 3x4 digits, cursor/done row). */
+.dkts-numeric-pad{inline-size:min(272px,calc(100vw - 16px));max-block-size:calc(100dvh - 24px);overflow:auto;border-radius:13px}
+.dkts-numeric-pad .dkts-keypad-handle{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;min-block-size:30px;padding-block:2px}
+.dkts-numeric-pad .dkts-keypad-handle::before{content:"";inline-size:10px;block-size:16px;margin-inline-end:6px;flex:none;opacity:.55;background:radial-gradient(circle,currentColor 1.3px,transparent 1.6px) 0 0/5px 5.3px}
+.dkts-numeric-pad>[data-dkds-unit-popover-body]{display:grid;gap:5px;padding:8px}
+.dkts-numeric-pad .dkts-numeric-display input{text-align:right;font-size:16px;font-weight:650;font-variant-numeric:tabular-nums;caret-color:var(--accent-primary,#6997d5)}
+.dkts-numeric-pad .dkts-keypad-row{display:grid;gap:5px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.dkts-numeric-pad .dkts-keypad-row button{inline-size:100%;min-inline-size:0;justify-content:center;border-radius:7px;padding:0;font-variant-numeric:tabular-nums;touch-action:manipulation}
+.dkts-numeric-pad .dkts-keypad-row button:not(.dkts-key-done){border:1px solid var(--divider-subtle,rgba(127,140,170,.28));background:var(--surface-secondary,rgba(127,140,170,.08))}
+.dkts-numeric-pad .dkts-keypad-grid button{min-block-size:36px;font-size:18px;font-weight:550}
+.dkts-numeric-pad .dkts-keypad-functions button{min-block-size:28px;font-size:12px;font-weight:600}
+.dkts-numeric-pad .dkts-keypad-foot button{min-block-size:32px;font-size:20px}
+.dkts-numeric-pad .dkts-keypad-foot .dkts-key-done{font-size:13px;font-weight:650}
+#dktsKeithley4200Page input.dkts-numeric-active{outline:2px solid color-mix(in srgb,var(--accent-primary,#6997d5) 45%,transparent);outline-offset:0}
+@media (max-height:520px){.dkts-numeric-pad .dkts-keypad-grid button{min-block-size:30px}.dkts-numeric-pad .dkts-keypad-functions button,.dkts-numeric-pad .dkts-keypad-foot button{min-block-size:26px}}
+/* R-20261201-013: the four plot-header menus share one 16 px, 1.8-stroke icon set
+   (Core draws placement as a text glyph and export as a 12 px 1.1-stroke SVG). */
+#dktsKeithley4200Page [data-dkts-plot-header] .dkds-portable-location-icon{
+ display:inline-block;flex:0 0 16px;width:16px;height:16px;min-width:16px;font-size:0;line-height:0;vertical-align:middle;
+ background-color:currentColor;-webkit-mask:var(--dkts-icon) center/16px 16px no-repeat;mask:var(--dkts-icon) center/16px 16px no-repeat;
+ --dkts-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='5' width='16' height='14' rx='1.5'/%3E%3Cpath d='M12 5v14'/%3E%3C/svg%3E")
+}
+#dktsKeithley4200Page [data-dkts-plot-header] .dkds-plot-view-menu-icon{
+ --dkts-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h8l4 4v14H6z'/%3E%3Cpath d='M14 3v4h4'/%3E%3C/svg%3E")
+}
+#dktsKeithley4200Page [data-dkts-plot-header] .dkds-portable-location-icon>svg{display:none}
+#dktsKeithley4200Page [data-dkts-plot-header] :is(.dkds-portable-caret,.dkds-action-caret){font-size:9px;line-height:1;opacity:.8}
+.dkts-rail-menu{min-inline-size:150px;max-inline-size:240px}
+.dkts-rail-menu .dkts-rail-menu-actions{display:grid;gap:4px;padding:6px}
+.dkts-rail-menu .dkts-rail-menu-actions button{inline-size:100%;justify-content:flex-start}
+#dktsKeithley4200Page[data-dkts-nav-collapsed="true"] [data-dkts-nav-toggle][data-action-id="close-project-drawer"],#dktsKeithley4200Page [data-dkts-nav-collapsed="true"] [data-action-id="close-project-drawer"]{transform:scaleX(-1)}
+/* R-20261201-013: controls only as wide as their content needs. Numeric inputs and
+   short selects are capped instead of stretching across the remaining grid track. */
+#dktsKeithley4200Page .dkts-native-field :is(input:not([type]),input[type=text],input[type=number]){max-inline-size:118px}
+#dktsKeithley4200Page .dkts-native-field select{max-inline-size:168px}
+#dktsKeithley4200Page .dkts-dc-segment-fields{grid-auto-columns:minmax(0,104px);justify-content:start}
+#dktsKeithley4200Page .dkts-dc-limit-row,#dktsKeithley4200Page .dkts-dc-limit-with-range .dkts-dc-limit-row{grid-template-columns:30px repeat(2,minmax(0,96px)) minmax(0,132px);justify-content:start;column-gap:10px}
+#dktsKeithley4200Page .dkts-dc-limit-single .dkts-dc-limit-row{grid-template-columns:30px minmax(0,96px)}
+#dktsKeithley4200Page [data-dkts-project-ports] select.dkts-terminal-field{field-sizing:content;inline-size:auto;flex-basis:auto;min-inline-size:72px;max-inline-size:124px}
+/* Tree rows: give the test name the width; settings/run stay 24 px touch targets. */
+#dktsKeithley4200Page :is(.dkts-tree-run,.dkts-tree-page-view,.dkts-tree-more){inline-size:24px;min-inline-size:24px;padding:0}
+#dktsKeithley4200Page .dkts-tree-pages{margin-inline-start:6px;padding-inline-start:6px}
+#dktsKeithley4200Page .dkts-tree-pages .dkts-project-page{column-gap:1px}
+#dktsKeithley4200Page .dkts-history-group{padding:6px 10px 2px;font-weight:600;color:var(--text-secondary)}
+#dktsKeithley4200Page .dkts-history-records{display:flex;flex-direction:column;align-items:stretch}
+#dktsKeithley4200Page .dkts-history-records>.dkds-list{display:flex;flex-direction:column;inline-size:100%}
+#dktsKeithley4200Page .dkts-history-records .dkds-list-item{inline-size:100%}

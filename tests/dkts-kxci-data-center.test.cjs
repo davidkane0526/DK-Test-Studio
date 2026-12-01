@@ -108,3 +108,18 @@ test('Rev F 5-2 per-point status letters become flat per-port columns, a complia
  assert.deepEqual(JSON.parse(JSON.stringify(t.metadata.pointStatus)),{compliancePoints:1,unknownPoints:1,complianceByRole:{gate:1},firstComplianceSequence:2});
  assert.deepEqual(JSON.parse(JSON.stringify(api.statusSummary(rows))),JSON.parse(JSON.stringify(t.metadata.pointStatus)));
 });
+
+test('R-20261201-013: one X axis per test kind, Psweep as group, FS-Pro record name',()=>{
+ const col=(key,values,role='raw')=>({key,dtype:'float64',role,values});
+ const dc=api.assignAxes([col('timeS',[0,1],'x'),col('drainVoltageV',[0,1],'x'),col('xVoltageV',[0,1],'x'),
+  col('pVoltageV',[0,1],'group'),col('gateVoltageV',[0,0],'group'),col('drainCurrentA',[1e-9,2e-9],'y'),col('gateCurrentA',[NaN,NaN],'y')],{kind:'dc'});
+ const role=(cols,key)=>cols.find(c=>c.key===key).role;
+ assert.deepEqual(dc.filter(c=>c.role==='x').map(c=>c.key),['xVoltageV']);
+ assert.equal(role(dc,'pVoltageV'),'group');assert.equal(role(dc,'gateVoltageV'),'raw');
+ assert.equal(role(dc,'drainCurrentA'),'y');assert.equal(role(dc,'gateCurrentA'),'raw');
+ const time=api.assignAxes([col('timeS',[0,1],'x'),col('xVoltageV',[0,1],'x'),col('drainCurrentA',[1,2],'y')],{kind:'time'});
+ assert.deepEqual(time.filter(c=>c.role==='x').map(c=>c.key),['timeS']);
+ const {ctx,record}=context();
+ api.publishRaw(ctx,{...input([frame(1)]),scope:{pageId:'p',pageName:'DC 测试',pageKind:'dc',routineCycle:2}});
+ assert.match(record.published[0].name,/^DC 测试 #2 · \d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+});

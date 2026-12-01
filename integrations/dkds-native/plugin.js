@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.82","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.84","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -572,18 +572,45 @@
    ctx.status.set(message);
   }
 
+  // R-20261201-013: the v0.3.10 draggable nine-key pad the user preferred —
+  // drag bar, ± / ×10ⁿ / 清空, 3×4 digits with backspace, ‹ › and 完成. Its
+  // position is remembered across fields until the app restarts.
+  function numericKeyEdit(value,start,end,key){
+   const original=String(value??'');
+   const left=Math.max(0,Math.min(original.length,Number(start)||0));
+   const right=Math.max(left,Math.min(original.length,Number(end)||0));
+   const replace=(insert,a=left,b=right)=>{const next=original.slice(0,a)+insert+original.slice(b);
+    return {value:next,start:a+insert.length,end:a+insert.length};};
+   const keep={value:original,start:left,end:right};
+   if(key==='left'||key==='right'){const p=key==='left'?Math.max(0,left-1):Math.min(original.length,right+1);return {value:original,start:p,end:p};}
+   if(key==='clear')return replace('',0,original.length);
+   if(key==='backspace'){if(left!==right)return replace('');return left?replace('',left-1,left):keep;}
+   if(key==='sign'){
+    const exp=original.toLowerCase().indexOf('e');
+    if(exp>=0&&left>exp)return original[exp+1]==='-'?replace('',exp+1,exp+2):replace('-',exp+1,exp+1);
+    return original.startsWith('-')?replace('',0,1):replace('-',0,0);
+   }
+   const base=original.slice(0,left)+original.slice(right);
+   if(key==='exp')return /e/i.test(base)||!/\d/.test(base)?keep:replace('e');
+   if(key==='dot')return /e/i.test(base)||base.split(/e/i)[0].includes('.')?keep:replace('.');
+   if(!/^[0-9]$/.test(key)||original.length>=48)return keep;
+   return replace(key);
+  }
+  let padPosition=null;
   function openNumericPad(input,title,commit){
    if(!touchNumeric||!input)return;
    pad?.close?.();pad=null;
    const host=editorRegion?.closest?.('#'+PAGE)||null;
    const pop=units.popover.create(host,{
-    variant:'picker',title,role:'dialog',className:'dkts-numeric-pad',
-    ariaLabel:'科学计数法数字键盘',anchor:input,placement:'bottom-start',
+    variant:'picker',title:title||tr('数值','Value'),role:'dialog',className:'dkts-numeric-pad',
+    ariaLabel:'科学计数法数字键盘',anchor:padPosition?null:input,placement:'bottom-start',
     dismissOnOutside:true,offset:4,
-    onClose:()=>{if(pad===pop)pad=null;}
+    onClose:()=>{if(pad===pop)pad=null;input.classList?.remove?.('dkts-numeric-active');}
    });
    pad=pop;
-   const display=fsproField(pop.body,{kind:'input',controlOnly:true,attributes:{'aria-label':title},value:input.value,inputMode:'none'});
+   input.classList?.add?.('dkts-numeric-active');
+   const display=fsproField(pop.body,{kind:'input',controlOnly:true,className:'dkts-numeric-display',
+    attributes:{'aria-label':title},value:input.value,inputMode:'none'});
    const value=display.control;
    const issue=units.note.create(pop.body,{variant:'warning',text:tr('请输入有效数字，例如 -1e-6','Enter a valid number, such as -1e-6')});
    issue.hidden=true;
@@ -598,31 +625,60 @@
    value.addEventListener('input',()=>{issue.hidden=true;});
    value.addEventListener('keydown',event=>{
     if(event.key==='Enter'){event.preventDefault();accept();}
+    else if(event.key==='Escape'){event.preventDefault();pop.close();}
    });
-   const keys=units.layout.create(pop.body,{variant:'identity',className:'dkts-numeric-keys',
-    geometry:{display:'grid',gridTemplateColumns:'repeat(4,minmax(0,1fr))',gap:'4px'}});
-   for(const label of ['7','8','9','⌫','4','5','6',tr('清除','Clear'),'1','2','3','−','0','.','E',tr('确认','Done')]){
-    units.action.create(keys,{id:'numeric-'+label,label,direct:true,variant:label===tr('确认','Done')?'primary':'quiet',
-     onInvoke:()=>{
-      if(label===tr('确认','Done')){accept();return;}
-      const start=value.selectionStart??value.value.length,end=value.selectionEnd??start;
-      if(label===tr('清除','Clear'))value.value='';
-      else if(label==='⌫')value.setRangeText('',start===end?Math.max(0,start-1):start,end,'end');
-      else value.setRangeText(label==='−'?'-':label==='E'?'e':label,start,end,'end');
-      issue.hidden=true;
-      value.focus();
-     }});
-   }
+   const press=key=>{
+    if(key==='done'){accept();return;}
+    const next=numericKeyEdit(value.value,value.selectionStart??value.value.length,value.selectionEnd??value.value.length,key);
+    value.value=next.value;value.focus();value.setSelectionRange?.(next.start,next.end);
+    issue.hidden=true;
+   };
+   const row=(className,keys)=>{
+    const group=units.layout.create(pop.body,{variant:'identity',className:'dkts-keypad-row '+className});
+    for(const [key,label,aria] of keys)units.action.create(group,{id:'numeric-'+key,label,direct:true,
+     variant:key==='done'?'primary':'quiet',title:aria||label,
+     className:'dkts-key-'+key,onInvoke:()=>press(key)});
+   };
+   row('dkts-keypad-functions',[['sign','±','切换正负号'],['exp','×10ⁿ','科学计数法指数'],['clear',tr('清空','Clear'),'清空数值']]);
+   row('dkts-keypad-grid',[['7','7'],['8','8'],['9','9'],['4','4'],['5','5'],['6','6'],['1','1'],['2','2'],['3','3'],
+    ['dot','.','小数点'],['0','0'],['backspace','⌫','退格']]);
+   row('dkts-keypad-foot',[['left','‹','光标左移'],['right','›','光标右移'],['done',tr('完成','Done')]]);
    value.focus();
-   value.select();
-   if(host&&pop.element){
+   value.setSelectionRange?.(0,value.value.length);
+   const place=(x,y)=>{padPosition={x,y};pop.reposition({anchor:null,point:{clientX:x,clientY:y}});};
+   if(padPosition)place(padPosition.x,padPosition.y);
+   else if(host&&pop.element){
     const field=input.getBoundingClientRect(),area=host.getBoundingClientRect();
     const footer=host.ownerDocument.getElementById('statusBar')?.getBoundingClientRect();
-    const height=pop.element.getBoundingClientRect().height;
+    const box=pop.element.getBoundingClientRect(),height=box.height,width=box.width;
     const bottom=Math.min(area.bottom,footer?.top||area.bottom)-8;
     const below=field.bottom+4,above=field.top-height-4;
-    const top=below+height<=bottom?below:Math.min(above,bottom-height);
-    pop.reposition({point:{clientX:field.left,clientY:Math.max(area.top+8,top)}});
+    // Never cover the field being edited: below, else above, else beside it.
+    let x=field.left,y=below;
+    if(below+height>bottom){
+     if(above>=area.top+8)y=above;
+     else{y=Math.max(area.top+8,Math.min(field.top,bottom-height));
+      x=field.right+8+width<=area.right?field.right+8:Math.max(area.left+8,field.left-width-8);}
+    }
+    pop.reposition({anchor:null,point:{clientX:x,clientY:y}});
+   }
+   // Drag from the title bar (not the close button).
+   const handle=pop.header?.element;
+   if(handle){
+    handle.classList?.add?.('dkts-keypad-handle');
+    let drag=null;
+    handle.addEventListener('pointerdown',event=>{
+     if(event.target?.closest?.('[data-dkds-unit-close],button'))return;
+     const rect=pop.element.getBoundingClientRect();
+     drag={id:event.pointerId,dx:event.clientX-rect.left,dy:event.clientY-rect.top};
+     handle.setPointerCapture?.(event.pointerId);event.preventDefault();
+    });
+    handle.addEventListener('pointermove',event=>{
+     if(!drag||event.pointerId!==drag.id)return;
+     event.preventDefault();place(event.clientX-drag.dx,event.clientY-drag.dy);
+    });
+    const end=event=>{if(drag&&event.pointerId===drag.id)drag=null;};
+    handle.addEventListener('pointerup',end);handle.addEventListener('pointercancel',end);
    }
   }
   function scalarField(host,label,value,commit,disabled=false,attributes={},readOnly=false,live=false){
@@ -3020,11 +3076,21 @@
     return;
    }
    const rows=units.layout.create(panel.body,{variant:'stack-compact',className:'dkts-history-records'});
+   // R-20261201-013 (FS-Pro): records are grouped under their test, each run
+   // named "test #cycle" with the local acquisition time in its own column.
+   const groups=new Map();
+   for(const entry of data){const run=acquisition(entry.meta),key=run?.pageId||run?.pageName||'';
+    if(!groups.has(key))groups.set(key,{name:run?.pageName||entry.ref.name||entry.ref.artifactId,entries:[]});
+    groups.get(key).entries.push(entry);}
+   const grouped=groups.size>1;
+   for(const group of groups.values()){
+   if(grouped)units.note.create(rows,{variant:'meta',className:'dkts-history-group',text:group.name+' · '+group.entries.length});
    const list=units.list.create(rows,{variant:'compact'});
-   for(const {ref,meta} of data){
+   for(const {ref,meta} of group.entries){
     const run=acquisition(meta),stamp=run?.timestamp||meta?.createdAt;
     const time=stamp&&!Number.isNaN(Date.parse(stamp))?new Date(stamp).toLocaleString(language):'';
-    const name=ref.name||run?.pageName||ref.artifactId;
+    const resource=meta?.metadata?.pulseResource;
+    const name=run?.pageName?[run.pageName+(run.routineCycle?' #'+run.routineCycle:''),resource].filter(Boolean).join(' · '):ref.name||ref.artifactId;
     const status={completed:tr('完成','Completed'),stopped:tr('已停止','Stopped'),failed:tr('失败','Failed')}[run.runState]||'—';
     const item=list.item({title:name,selected:ref.artifactId===selected,onInvoke:()=>{
      historyChoices.set(scope,ref.artifactId);
@@ -3033,6 +3099,7 @@
     }});
     const row=item?.querySelector?.('.dkds-list-item-content');
     if(row)for(const value of [time||'—',status,String(meta?.rowCount??'—')])units.note.create(row,{variant:'meta',text:value});
+   }
    }
   }
   function frameDataMenu(index){
@@ -3467,7 +3534,7 @@
     pageHost?.setAttribute?.('data-dkts-page-select',page.id);
     const pageItem=units.list.create(pageHost,{variant:'compact'}).item({leading:ICON_SPACER,title:page.name,attributes:{title:page.name,'data-dkts-test-kind':page.kind,'data-dkts-test-icon':testIconKey(page)},
      selected:plotScope==='page'&&page.id===s.activeId,
-     onInvoke:()=>showPageGraphs(page.id,true)});
+     onInvoke:()=>projectSurface?.isCollapsed?.()?openRailMenu(page,pageItem):showPageGraphs(page.id,true)});
     pageItem?.setAttribute?.('data-dkts-page-item','true');
     pageItem?.addEventListener?.('dblclick',()=>showEditor(page.id,'sweep'));
     const settingsOpen=editorOpen&&page.id===s.activeId;
@@ -3508,6 +3575,29 @@
       }}
     ]);
    }
+  }
+  // R-20261201-013: with the navigation collapsed to its icon rail, tapping a
+  // test icon offers its plots, parameters and run without reopening the panel.
+  let railMenu=null;
+  function openRailMenu(page,anchor){
+   railMenu?.close?.();
+   showPageGraphs(page.id,true);
+   const running=measurementRuntime.status().run.running;
+   const stopping=running&&runPageId===page.id&&measurementRuntime.status().activeProjectRun;
+   const issue=pageParameterIssue(page);
+   const pop=units.popover.create(editorRegion?.closest?.('#'+PAGE)||null,{variant:'picker',title:page.name,
+    role:'menu',className:'dkts-rail-menu',anchor,placement:'right-start',offset:6,dismissOnOutside:true,
+    onClose:()=>{if(railMenu===pop)railMenu=null;}});
+   railMenu=pop;
+   const close=()=>{pop.close();if(railMenu===pop)railMenu=null;};
+   const list=units.layout.create(pop.body,{variant:'stack-compact',className:'dkts-rail-menu-actions'});
+   units.action.create(list,{id:'rail-plots-'+page.id,label:tr('数据图','Data plots'),variant:'quiet',direct:true,
+    onInvoke:()=>{close();showPageGraphs(page.id,true);}});
+   units.action.create(list,{id:'rail-settings-'+page.id,label:tr('参数设置','Parameters'),variant:'quiet',direct:true,
+    onInvoke:()=>{close();showEditor(page.id,'sweep');}});
+   units.action.create(list,{id:'rail-run-'+page.id,label:stopping?tr('■ 停止测试','■ Stop test'):tr('▶ 执行测试','▶ Run test'),
+    variant:'primary',direct:true,enabled:Boolean(stopping||(!running&&!issue)),title:issue||'',
+    onInvoke:()=>{close();openExecution(page);}});
   }
   function renderSharedPorts(project){
    const inventory=measurementRuntime.status().connection.inventory;

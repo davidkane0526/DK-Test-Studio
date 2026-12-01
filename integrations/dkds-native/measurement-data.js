@@ -50,6 +50,29 @@
   return Object.freeze({compliancePoints,unknownPoints,complianceByRole:Object.freeze(byRole),firstComplianceSequence:first<0?null:rows[first].sequence});
  }
  const safeId=value=>String(value||'').trim();
+ // R-20261201-013 (FS-Pro organisation): one test = one X axis. DC tables use the
+ // Xsweep terminal's voltage, time tests use the measurement time; a Psweep is
+ // the curve group; measured currents are Y. Every other numeric channel stays
+ // in the table as 'raw' so nothing is lost, but plots never guess the axis.
+ function assignAxes(columns,{kind,retention,pulseRun}={}){
+  if(pulseRun)return columns;
+  const has=key=>columns.some(c=>c.key===key&&c.values.some(Number.isFinite));
+  const timeKind=retention||['time','retention'].includes(kind);
+  const x=timeKind?'timeS':has('xVoltageV')?'xVoltageV':'drainVoltageV';
+  const varies=key=>{const c=columns.find(c=>c.key===key);if(!c)return false;const v=c.values.filter(Number.isFinite);return v.length>1&&v.some(n=>n!==v[0]);};
+  const group=!timeKind&&varies('pVoltageV')?'pVoltageV':null;
+  for(const c of columns){
+   if(c.dtype!=='float64')continue;
+   if(c.key===x)c.role='x';
+   else if(c.key===group)c.role='group';
+   else if(/CurrentA$/.test(c.key)&&!/^(planned|x|p)/.test(c.key))c.role=c.values.some(Number.isFinite)?'y':'raw';
+   else if(c.role==='x'||c.role==='group')c.role='raw';
+  }
+  return columns;
+ }
+ // FS-Pro style record name: test name #n (routine cycle), local wall time.
+ function localStamp(value){const d=new Date(value);if(Number.isNaN(d.getTime()))return '';
+  const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());}
  function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope}={}){
   if(!ctx?.data?.model?.createTable||!ctx?.data?.artifacts?.publish)
    throw Error('DKDS Data Center model/Artifact publication is unavailable');
@@ -88,6 +111,7 @@
    key,name,unit,role,dtype:'float64',
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
   }));
+  assignAxes(columns,{kind:scope?.pageKind,retention,pulseRun});
   for(const [key,name] of STRINGS.filter(([key])=>(pulseRun||!key.startsWith('pulse'))&&!(pulseRun&&STATUS_ROLES[key]))){
    if(STATUS_ROLES[key]){columns.push({key,name,unit:'',role:'raw',dtype:'string',values:rows.map(row=>pointStatus(row,STATUS_ROLES[key]))});continue;}
    columns.push({key,name,unit:'',role:'raw',dtype:'string',
@@ -97,8 +121,8 @@
   }
   const table=ctx.data.model.createTable({
    id:'dkts:kxci:'+id,
-   name:scope?.pageName?[scope.pageName,scope.routineCycle?('循环 '+scope.routineCycle):null,
-    pulseRun?rows[0].pulseResource:null,startedAt].filter(Boolean).join(' · '):'4200A '+id,
+   name:scope?.pageName?[scope.pageName+(scope.routineCycle?' #'+scope.routineCycle:''),
+    pulseRun?rows[0].pulseResource:null,localStamp(startedAt)||startedAt].filter(Boolean).join(' · '):'4200A '+id,
    semanticType:'science.transport.iv',
    transient:false,
    source:source||{name:'KI4200A '+instrument},
@@ -145,12 +169,12 @@ function publishSequence(ctx,opts){
  for(const [key,rows] of groups){
   const stage=stageResults.find(s=>s.routineCycle===rows[0].routineCycle&&s.stageIndex===rows[0].stageIndex);
   if(!stage||stage.pageId!==rows[0].pageId){errors.push('Stage '+key+' status missing');continue;}
-  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{})};
+  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,pageKind:stage.pageKind,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{})};
   try{const p=publishRun(ctx,{...opts,scope,runId:opts.runId+'-c'+stage.routineCycle+'-s'+stage.stageIndex,runState:stage.state,rows});artifacts.push(...(p.artifacts||[p]));}
   catch(e){errors.push('Stage '+key+': '+String(e.message||e));}
  }
  return {rows:opts.rows.length,artifacts,errors,canonical:true,unprocessed:true};
 }
- const api=Object.freeze({publishRaw,publishRun,publishSequence,statusSummary,owner:OWNER,fields:FIELDS.map(x=>x[0])});
+ const api=Object.freeze({publishRaw,publishRun,publishSequence,statusSummary,assignAxes,localStamp,owner:OWNER,fields:FIELDS.map(x=>x[0])});
  window.DKDSPluginModules.define(OWNER,'measurementData',api,{replace:true});
 })();

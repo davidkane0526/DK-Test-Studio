@@ -366,7 +366,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    return project?.history??project?.id??null;
   };
   const measurementScope=(page,prepared)=>({
-   pageId:page.id,routineId:page.routineId,pageName:page.name,
+   pageId:page.id,routineId:page.routineId,pageName:page.name,pageKind:page.kind,
    ...(['time','retention'].includes(page.kind)&&prepared.input.executionMode==='system'?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),
   });
   const notify=(event,details)=>{try{onChange(Object.freeze({event,...status(),...details}));}catch{}};
