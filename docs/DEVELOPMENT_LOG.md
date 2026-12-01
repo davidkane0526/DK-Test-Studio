@@ -1284,3 +1284,4 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 测试：`dkts-pmu-shutdown-regression` 改写永久卡死用例（仍 unconfirmed，但保留数据）并新增锁存释放用例（数据读取在 UL 之前，末尾 SP/错误队列检查）；PMU/脉冲/SARB/KXCI/安全相关 120 项通过。`bench-kxci.cjs` 错误识别改为只匹配 `(-9xx)`，避免把 -922E-12 读数当错误。
 - 实机：PMU → PMU → DC 连续三次全部 completed / commands-sent，无需重启 KXCI；完整台架 20 项：15 完成、2 策略拦截（逐点 SMU）、3 开路电流源 Compliance（预期）。此前 19 项中 14 完成，PMU 时间扫描首次完成。
 - 未完成：0.8.64 尚未安装到平板（平板锁屏，MCP 不可达）；标准 Pulse I–V 与双通道 PMU 尚无台架场景；实际输出关断仍以命令确认为准，未做仪器端物理测量。
+- 应用内复验（插件 0.8.64 经 MCP 安装，ADB 重启后核对）：时间扫描切换为「分段脉冲 · PMU」、端子 栅极·PMU1-1（RPM）、固定 10 µA、0→1 V→0 各 10 µs，▶ 运行 `dkts-kxci-1796105972303-1`：completed / commands-sent，1/1，读数 0.999045 V / 468.2 nA；指令记录显示 OFF → 错误队列 ACK → DATA:GET → UL/EX SystemUtil/GN/DE → TEST STATUS 0、SP 0、错误队列 ACK。紧接着 DC 11/11 completed，未重启 KXCI。测试后时间扫描页恢复为「时间偏置 · SMU」。
