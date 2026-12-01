@@ -23,7 +23,7 @@ test('the app checks the CORS-enabled Pages channel and confirms before installi
  const js=fs.readFileSync(path.join(__dirname,'../integrations/dkds-native/plugin.js'),'utf8');
  assert.match(js,/PLUGIN_CHANNEL='https:\/\/davidkane0526\.github\.io\/DK-Test-Studio\/plugin\/'/);
  assert.match(js,/crypto\.subtle\.digest\('SHA-256'/);
- assert.match(js,/if\(!instrumentIdle\(\)\)throw Error/);
+ assert.match(js,/if\(!instrumentIdle\(\)\|\|measurementRuntime\.status\(\)\.shutdownUnknown\)/);
  assert.match(js,/id:'install',label:tr\('安装更新'/);
  assert.match(fs.readFileSync(path.join(__dirname,'../.github/workflows/core-pages.yml'),'utf8'),/publish-plugin-channel\.cjs dist dist\/web-ui-demo\/plugin/);
 });

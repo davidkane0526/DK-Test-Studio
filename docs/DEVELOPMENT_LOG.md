@@ -1255,3 +1255,11 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 证据：Linux / Node 22 全量 `npm test`：main 基线 317 通过、0 失败、2 跳过；合并后 350 通过、0 失败、2 跳过。真实 Chromium IndexedDB 回归两轮（含浏览器重启后恢复）共 10 项通过。均为夹具和本地证据，未操作仪器。
 - 插件改动后升为 0.8.61；应用保持未发布的 V0.3.61，a 由 CI 分配，以 [DKTS-FINAL-BUILD] 正式编译。未修改 DKDS 上游，未调整额定值或输出策略。
 - 编译结果：run 46576496299 全部作业成功（含 Windows 真实 Electron 冒烟、Android 构建与签名），发布 [V0.3.61 a260](https://github.com/davidkane0526/DK-Test-Studio/releases/tag/dkts-v0.3.61-a260)。5 个资产 SHA256 校验通过，插件包与本地同源构建逐字节一致。计划勾选 P0-01a/b/e/f、P0-02a，其余 P0 项只记录进展。
+
+## 2026-12-01 · R-20261201-002 · MCP 插件安装工具与 ADB 自动安装脚本
+- 基线 main `86da22b`。插件 0.8.61 → 0.8.62，应用版本不变，未改 DKDS 上游和 DKTS 宿主补丁。
+- `ai-workflow.js` 新增 `dkts.plugin_install`（MCP 名 `dkts_plugin_install`）：接收 `.dkplugin` 原文 `packageText` + `sha256`，或 `channel=true` 从 Pages 更新通道安装。只接受 `com.dkts.keithley-4200`，默认拒绝不高于当前的版本（`allowDowngrade` 显式放开），测量中或关断未确认时拒绝。宿主的 `plugin.package.install`、`plugin.enable`、`plugin.uninstall` 和通用能力调用仍对自动化关闭。
+- `plugin.js` 把更新通道的读取、下载、校验抽成共享函数，应用内更新与 MCP 安装走同一校验；新增纯 JS SHA-256 兜底（WebView 无 `crypto.subtle` 时，旧代码会静默跳过哈希校验）。
+- `tools/dev-plugin-install.cjs`：经 MCP 推送本地 `dist` 插件包，ADB 重启 `studio.dk.test` 并核对激活版本；运行中插件没有该工具时可用 `--bootstrap` 经应用内更新对话框（uiautomator 定位并点击「安装更新」）完成首次引导。
+- 测试：新增 `tests/dkts-plugin-install-tool.test.cjs` 5 项通过（含 SHA-256 兜底与 Node crypto 逐长度对照）；Windows / Node 24 全量 `npm test` 356 项：342 通过、12 失败、2 跳过，12 项失败在未修改的 main 上同样失败（采集日志 10 项 fsync EPERM、P0-01d 两项）；`test-dkds-native-plugin.cjs` 在 main 上同样因 identity-core 计时器断言失败（CRLF 检出）。
+- 实机：平板 MCP 在线，插件 0.8.61、共 12 个插件；ADB 无线调试端口尚未取得，安装工具尚未在平板执行。
