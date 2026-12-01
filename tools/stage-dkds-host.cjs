@@ -138,6 +138,9 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  if(fs.existsSync(path.join(tmp,'src/core/plugins/kernel/modules/package-runtime.js')))patchOverrideReconcile(replaceExact);
  if(fs.existsSync(path.join(tmp,'mobile/src/components/NativeStatusBar.tsx'))){
   replaceExact('mobile/src/components/NativeStatusBar.tsx',
+   '.map(item => ({ ...item, key: `${item.pluginId}:${item.id}` }));',
+   ".map(item => ({ ...item, key: `${item.pluginId}:${item.id}`, label: item.pluginId === 'builtin.connectivity-center' && item.id === 'ai-agent' ? 'AI' : item.label }));");
+  replaceExact('mobile/src/components/NativeStatusBar.tsx',
    'const preservationPriority = (row: StatusRow) => {',
    "const preservationPriority = (row: StatusRow) => {\n  if (row.id === 'dkts-run-status') return 1000;");
  }

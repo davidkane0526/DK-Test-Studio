@@ -128,7 +128,7 @@ const artifacts=[{artifactId:'a1',name:'Raw IV'}];
 const rawId='dkts:kxci:native',isTableId=id=>id==='a1'||id===rawId;
 let showNative=false;
 const nativeMeta={id:rawId,name:'原生采集',rowCount:3,metadata:{rawInstrumentResponse:true,
- dktsScope:{pageId:'page-1',routineId:'routine-1'},dktsRun:{runState:'completed'}}};
+ dktsScope:{pageId:'page-1',routineId:'routine-1'},acquisition:{runId:'native',timestamp:'2026-12-01T11:10:00Z'},dktsRun:{runState:'completed'}}};
 const table={kind:'data.table',rowCount:3,name:'Raw IV',columns:[
  {id:'v',key:'VdSet',role:'x',values:[0,0.1,0.2]},
  {id:'i',key:'Id',role:'y',values:[1e-9,2e-9,3e-9]}
@@ -297,7 +297,9 @@ const ctx={
  record.listItems.find(row=>row.title==='I–V 扫描').onInvoke();
  assert.equal(record.plots[0].getCurves().length,1,'test scope exposes its own run');
  showNative=true;
- assert.deepEqual(Array.from(record.plots[0].getCurves(),curve=>curve.artifactId),['a1',rawId]);
+ assert.deepEqual(Array.from(record.plots[0].getCurves(),curve=>curve.artifactId),[rawId]);
+ assert.equal(record.plots[1].getCurves().length,0,'other frames require an explicitly selected result');
+ assert.ok(record.listItems.findLast(row=>row.title==='Raw IV'),'prior data remains in history');
  nativeMeta.metadata.excluded=true;
  assert.deepEqual(Array.from(record.plots[0].getCurves(),curve=>curve.artifactId),['a1']);
  showNative=false;

@@ -32,7 +32,7 @@ test('DKTS project navigation is a permanent column that collapses to an icon ra
  shell.collapse();assert.equal(shell.isCollapsed(),true);
  shell.expand();assert.equal(shell.isCollapsed(),false);
  const shellCss=fs.readFileSync(path.join(root,'ui-shell.css'),'utf8');
- assert.match(shellCss,/\.dkts-main-grid\[data-dkts-nav-collapsed="true"\]\{--dkts-nav-width:48px\}/);
+ assert.match(shellCss,/\.dkts-main-grid\[data-dkts-nav-collapsed="true"\]\{--dkts-nav-width:48px;grid-template-columns:var\(--dkts-nav-width\) 0 minmax\(0,1fr\)\}/);
  assert.doesNotMatch(shellCss,/translateX\(-105%\)/,'the overlay drawer is gone');
  const manifest=JSON.parse(fs.readFileSync(path.join(root,'plugin.json'),'utf8'));
  assert.deepEqual(manifest.styles,['ui-shell.css']);
@@ -43,8 +43,10 @@ test('DKTS project navigation is a permanent column that collapses to an icon ra
  assert.match(css,/grid-template-columns:var\(--dkts-nav-width\) 5px minmax\(0,1fr\)/);
  const priorityRules=[...css.matchAll(/#[^{]+\{[^{}]*!important[^{}]*\}/g)].map(x=>x[0]);
  assert(priorityRules.length>=3,'explicit overrides are required for Core inline display attributes');
- assert(priorityRules.every(rule=>/(?:\[data-dkts-(?:nav-toggle|port-desktop|port-mobile)\]|\[data-dkts-nav-collapsed="true"\]|\.dkts-sweep-segment \.dkds-field-label-row|\.dkts-(?:page-editor|project-plot-area)\[hidden\])/.test(rule)),
-  'important is only permitted for DKTS-owned semantic responsive visibility');
+ assert(priorityRules.every(rule=>/(?:\[data-dkts-(?:nav-toggle|port-desktop|port-mobile)\]|\[data-dkts-nav-collapsed="true"\]|\.dkts-sweep-segment \.dkds-field-label-row|\.dkts-(?:page-editor|project-plot-area)\[hidden\])/.test(rule)||
+  /\[data-dkts-plot-host\] \.dkds-plot-legend-row/.test(rule)&&
+  [...rule.matchAll(/([\w-]+):[^;{}]*!important/g)].every(([,property])=>['justify-content','overflow-x'].includes(property))),
+  'important is limited to the named visibility and legend-scroll overrides');
  assert.match(css,/\[data-dkts-port-mobile\]\{display:none!important\}/);
  assert.match(css,/@media\(max-width:990px\)[\s\S]*\[data-dkts-port-desktop\]\{display:none!important\}/);
 
@@ -52,7 +54,7 @@ test('DKTS project navigation is a permanent column that collapses to an icon ra
  assert(css.includes('data-dkts-nav-toggle'));
  assert(css.includes('data-dkts-plot-group'));
  assert(css.includes('data-dkts-port-mobile'));
- assert(css.includes('--dkds-grid-auto-rows:minmax(164px,1fr)'));
+ assert(css.includes('--dkds-grid-auto-rows:minmax(var(--dkts-plot-row-min,158px),1fr)'));
  const smoke=fs.readFileSync(path.join(__dirname,'../tools/dkts-core-boot-smoke.cjs'),'utf8');
  assert(smoke.includes('core-host-phone-page.png'));
  assert(smoke.includes('core-host-phone-port-popover.png'));

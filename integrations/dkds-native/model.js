@@ -1690,7 +1690,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     choose(['draincurrenta','id','current','ids','i','draincurrent','y'],'y',axis!=='it');
       if(!x||!y||(axis!=='target'&&x===y))continue;
    const total=Math.min(...(targetCols?Object.values(targetCols):[x,y]).map(c=>Number(c.length)||0));
-   const groupCols=Object.fromEntries((target?.needsVector?[...TARGET_GROUP_KEYS,'sequence']:['cycle','pPoint','pRepeat','xRepeat',...(pulse?['xSegment']:[])]).map(k=>[k,cols.find(c=>norm(c)===k.toLowerCase()&&Number(c.length)>=total)]).filter(([,c])=>c));
+   const groupCols=Object.fromEntries((target?.needsVector?[...TARGET_GROUP_KEYS,'sequence']:['cycle','pPoint','pVoltageV','pRepeat','xRepeat',...(pulse?['xSegment']:[])]).map(k=>[k,cols.find(c=>norm(c)===k.toLowerCase()&&Number(c.length)>=total)]).filter(([,c])=>c));
    if(!Number.isSafeInteger(total)||total<=0)continue;
    // Span the entire raw table, not just the first 65536 rows. All accesses
    // use the DKDS Data Center bounded column-read interface; no artifacts.get().
@@ -1758,7 +1758,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    chosen.sort((a,b)=>a.index-b.index);
    const partial=readRows<total;
    const signal=ref.plotSignal?.signal,curveId=signal?id+':'+signal:id;
-   out.push({id:partitions.size>1?curveId+':'+group:curveId,artifactId:id,label:String(ref.name||id)+(signal?' · '+signal:'')+(partitions.size>1?' · '+group:'')+
+   out.push({id:partitions.size>1?curveId+':'+group:curveId,artifactId:id,seriesGroup:partitions.size>1?group:'',seriesSignal:signal,seriesResource:ref.meta?.metadata?.pulseResource,label:String(ref.name||id)+(signal?' · '+signal:'')+(partitions.size>1?' · '+group:'')+
      (partial?' (preview '+readRows+'/'+total+')':''),
     points:chosen.map(x=>x.point),...(axis==='target'?{target:{x:target.x,y:target.y}}:{}),
     source:{artifactId:id,kind:'dkds-artifact-bounded-preview',

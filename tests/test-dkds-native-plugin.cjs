@@ -4,7 +4,7 @@ const root=require('node:path').resolve(__dirname,'../integrations/dkds-native')
 const manifest=JSON.parse(fs.readFileSync(root+'/plugin.json','utf8'));
 const js=fs.readFileSync(root+'/plugin.js','utf8'),model=fs.readFileSync(root+'/model.js','utf8'),shell=fs.readFileSync(root+'/ui-shell.js','utf8'),css=fs.readFileSync(root+'/ui-shell.css','utf8');
 assert.equal(manifest.id,'com.dkts.keithley-4200');
-assert.equal(manifest.version,'0.8.77');
+assert.equal(manifest.version,'0.8.82');
 assert.ok(manifest.requiresCore.includes('ui.dom'),'native timing uses DKDS-owned lifecycle-managed timers');
 assert.equal(manifest.apiVersion,'1.19.0');
 assert.equal(manifest.pluginType,'workbench');
@@ -36,7 +36,7 @@ assert.match(js,/data-dkts-raw-host/);
 assert.doesNotMatch(js,/contentAspectRatio:2\.25/);
 assert.match(css,/data-dkts-port-mobile/);
 assert.match(css,/max-width:990px[\s\S]*data-dkts-port-mobile/);
-assert.match(css,/--dkds-grid-auto-rows:minmax\(164px,1fr\)/);
+assert.match(css,/--dkds-grid-auto-rows:minmax\(var\(--dkts-plot-row-min,158px\),1fr\)/);
 assert.ok(!/\bfetch\s*\(/.test(shell));
 assert.ok(/ctx\.ui\.topWorkspace\.register/.test(js));
 assert.doesNotMatch(js,/units\.prime\.build|portPrime|portFields/);
@@ -481,7 +481,9 @@ assert.doesNotMatch(css,/body\s*\{|\.dkds-plugin-workspace/);
 assert.match(css,/container-type:inline-size/,'scan rows adapt to their actual content width');
 const importantRules=[...css.matchAll(/#[^{]+\{[^{}]*!important[^{}]*\}/g)].map(x=>x[0]);
 assert(importantRules.length>0&&importantRules.every(rule=>
- /\[data-dkts-(?:nav-toggle|port-desktop|port-mobile)\]|\[data-dkts-nav-collapsed="true"\]|\.dkts-sweep-segment \.dkds-field-label-row|\.dkts-(?:page-editor|project-plot-area)\[hidden\]/.test(rule)),
- 'responsive visibility may override Unit inline display, never its geometry or paint');
+ /\[data-dkts-(?:nav-toggle|port-desktop|port-mobile)\]|\[data-dkts-nav-collapsed="true"\]|\.dkts-sweep-segment \.dkds-field-label-row|\.dkts-(?:page-editor|project-plot-area)\[hidden\]/.test(rule)||
+ /\[data-dkts-plot-host\] \.dkds-plot-legend-row/.test(rule)&&
+ [...rule.matchAll(/([\w-]+):[^;{}]*!important/g)].every(([,property])=>['justify-content','overflow-x'].includes(property))),
+ 'only scoped visibility and legend scrolling override Core rules');
 assert.doesNotMatch(css,/grid-template-columns:240px/);
 assert.match(js,/variant:'identity',className:'dkts-main-grid'/);
