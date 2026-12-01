@@ -153,7 +153,12 @@ async function main(){
  log('active plugin before:',before);
  if(target&&before===target){log('already active: v'+target);return;}
  if((await mcp.tools()).includes('dkts_plugin_install')){
-  const result=await mcp.call('dkts_plugin_install',args);
+  // Right after app start the port scan keeps the instrument "busy"; retry briefly.
+  let result;
+  for(let attempt=1;;attempt++){
+   try{result=await mcp.call('dkts_plugin_install',args);break;}
+   catch(error){if(attempt>=6||!/测量进行中/.test(error.message))throw error;log('instrument busy, retrying in 5 s');await sleep(5000);}
+  }
   log('installed:',JSON.stringify(result));
   target=target||result.installedVersion;
  }else{

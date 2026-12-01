@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.65","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.68","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -273,9 +273,15 @@
     showTable(true);
     const slices=cols.map(col=>ctx.data.artifacts.readColumnRange(ref.artifactId,
      col.id||col.key,{start:0,limit:count}));
-    const rows=Array.from({length:count},(_,i)=>Object.fromEntries(cols.map((col,c)=>
-     [col.key||col.id,slices[c]?.values?.[i]??null])));
-    frameTables[index].setData(cols.map(col=>({key:col.key||col.id,
+    // Display only: columns that are empty in every shown row (e.g. routine
+    // indices of a single test, stored as NaN in float64 buffers) are hidden,
+    // and stray NaN cells show blank. The stored DataTable is unchanged.
+    const blank=v=>v==null||v===''||(typeof v==='number'&&!Number.isFinite(v));
+    const shown=cols.map((col,c)=>({col,values:slices[c]?.values})).filter(({values})=>
+     Array.from({length:count},(_,i)=>values?.[i]).some(v=>!blank(v)));
+    const rows=Array.from({length:count},(_,i)=>Object.fromEntries(shown.map(({col,values})=>
+     [col.key||col.id,blank(values?.[i])?null:values[i]])));
+    frameTables[index].setData(shown.map(({col})=>({key:col.key||col.id,
      label:col.name||col.key||col.id})),rows);
    }
   }
@@ -1226,7 +1232,9 @@
       reason=tr('请选择与该 PMU 通道及 RPM 配置匹配的电流档。','Select a current range for this PMU channel and RPM configuration.');
     }else if(slot?.family!=='SMU')reason=tr('该逻辑端子需映射到实装 SMU。','Map this terminal to an installed SMU.');
     else{
-     const limits=hardware.getSmuLimits(slot,result.peakV,result.complianceA);
+     // Retention summaries carry readV (plus legacy condition/hold levels), not peakV.
+     const peakV=result.peakV??Math.max(...['readV','conditionV','holdV'].map(key=>Math.abs(Number(result[key]??values[key]))||0));
+     const limits=hardware.getSmuLimits(slot,peakV,result.complianceA);
      if(!limits.known||limits.requiresInterlock)reason=tr('SMU 额定值或现场互锁待核验。','Verify the SMU rating or physical interlock.');
     }
     if(reason)units.note.create(summary,{variant:'warning',text:reason});
@@ -2841,7 +2849,18 @@
    targetPlotKeys[index]=isTargetPlot(kind)?JSON.stringify(target):null;
    return instance;
   }
-  function frameCurves(index){
+  // DKDS ScientificPlot colours the legend from the categorical series palette
+  // but strokes uncoloured curves with its continuous colour scale, so every
+  // series drew in one colour that matched no legend entry (bench 2026-12-01).
+  // Give each curve an explicit palette colour; legend and line both use it.
+  const SERIES_FALLBACK=['#3366cc','#dc3912','#109618','#ff9900','#0099c6','#990099','#66aa00','#dd4477','#22aa99','#994499','#316395','#b82e2e'];
+  function withSeriesColors(list){
+   const themed=globalThis.DKDSTheme?.scientific?.()?.seriesPalette;
+   const palette=Array.isArray(themed)&&themed.length>=2?themed:SERIES_FALLBACK;
+   return list.map((curve,i)=>curve?.color?curve:{...curve,color:palette[i%palette.length]});
+  }
+  function frameCurves(index){return withSeriesColors(frameCurvesRaw(index));}
+  function frameCurvesRaw(index){
    const kind=frameKinds[index]||'iv',selected=frameSelections[index],available=sources();
    if(kind==='raw'||selected&&!available.some(row=>row.artifactId===selected))return [];
    const list=curves(kind,available).slice();

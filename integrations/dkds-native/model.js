@@ -1186,12 +1186,35 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   state.activeDeviceId=routineOwners.get(state.activeRoutineId);
   return state;
  }
+ // The legacy transfer/output sweep pages only run through KXCI user mode,
+ // which is closed for output and unavailable behind RPMs. The library
+ // entries therefore create native (Optimized) DC tests preset as transfer or
+ // output characteristics; low default levels stay within 1 V.
+ const DC_TEMPLATE_PRESETS=Object.freeze({
+  transfer:dc=>{
+   Object.assign(dc.terminals.G,{role:'X'});Object.assign(dc.terminals.G.segments[0],{method:'step',start:'0',stop:'1',step:'0.1'});
+   Object.assign(dc.terminals.D,{role:'CONDITION'});Object.assign(dc.terminals.D.segments[0],{method:'constant',value:'0.1'});
+  },
+  output:dc=>{
+   Object.assign(dc.terminals.D,{role:'X'});Object.assign(dc.terminals.D.segments[0],{method:'step',start:'0',stop:'1',step:'0.1'});
+   Object.assign(dc.terminals.G,{role:'P'});Object.assign(dc.terminals.G.segments[0],{method:'step',start:'0',stop:'1',step:'0.5'});
+  }
+ });
  function add(s,kind,routineId){
   s=validate(s);const id='page-'+(s.sequence+1);
   const target=routineId||s.activeRoutineId;
   if(!s.routines.some(r=>r.id===target))throw Error('Unknown Routine');
-  s.sequence++;s.pages.push(page(kind,id,target));
-  s.activeId=id;s.activeRoutineId=target;return validate(s);
+  const preset=DC_TEMPLATE_PRESETS[kind];
+  s.sequence++;s.pages.push(page(preset?'dc':kind,id,target));
+  if(preset)s.pages.at(-1).name=KINDS.find(x=>x.id===kind).label;
+  s.activeId=id;s.activeRoutineId=target;s=validate(s);
+  if(preset){
+   preset(s.pages.find(x=>x.id===id).dc);
+   // A transfer test reads against gate voltage: open on the transfer view.
+   if(kind==='transfer')s.ui.scopedGraphs={...s.ui.scopedGraphs,[id]:{count:4,kinds:['transfer','iv','it','raw'],sources:['','','','']}};
+   s=validate(s);
+  }
+  return s;
  }
  function templateSnapshot(state,kind,id){
   const s=validate(state);

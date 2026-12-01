@@ -51,6 +51,11 @@ module.exports=function scenarios(model){
   {name:'dual-pmu-condition',page:dualPage('condition')},
   {name:'dual-pmu-psweep',page:dualPage('psweep')},
   {name:'dual-pmu-waveform-condition',page:dualPage('condition',p=>{Object.assign(p.timing,{mode:'waveform',start:'0.5',stop:'0.5',step:'0'});Object.assign(p.timing.secondary,{start:'0.5',stop:'0.5'});})},
+  // Built-in templates exactly as created from the navigation library.
+  {name:'template-transfer',page:()=>model.add(base(),'transfer').pages.at(-1)},
+  {name:'template-output',page:()=>model.add(base(),'output').pages.at(-1)},
+  {name:'template-time-default',page:()=>model.add(base(),'time').pages.at(-1)},
+  {name:'template-retention-default',page:()=>model.add(base(),'retention').pages.at(-1)},
   {name:'retention',page:()=>{const state=model.add(base(),'retention'),page=state.pages.at(-1);Object.assign(page.timing,{readV:'0.1',firstS:'0.2',lastS:'2',points:'4',spacing:'log',complianceA:'0.001'});return page;}}
  ];
 };
