@@ -1247,3 +1247,10 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - P0-01d：AI 源码提案原测试在当前 Linux/Node 22 局部源码环境 1/1 通过。经 GitHub 原始字节核验，FS-Pro manifest 的 5 个 SHA256 全部匹配；未改锁定哈希和截图。此前失败的原环境仍需复现，全量测试未执行。
 - P0-02a/b 与 P0-03a 初审：PMU executor 将 TEST STATUS 与 SP busy 分开判断；正常完成后先尝试输出关闭和 SP 校验，再读取剩余数据；SP 不清除时 shutdown=unconfirmed 会跳过最终 drain。若 SP=16/17 并非语法错误位，当前 verify 不会查错误队列；ACK 仍不能单独证明命令执行成功。应追踪每条命令、模式、SP/错误队列与输出关断证据，明确失联恢复和再执行门禁。此轮仅审计，未改变硬件指令或恢复路径。
 - 限制：容器无法 DNS 解析 GitHub，未取得完整工作树；仅对已读源码片段生成补丁并测试，不伪称全量项目 ZIP、Windows EXE 或新 Release。正式发布和 PMU 实机仍未验收。
+
+## 2026-12-01 · R-20261201-001 · P0 补丁评审、合并与 V0.3.61 正式编译
+- 基线 main `1420cac`。按顺序应用 P0-01 导航、P0-02 运行时、P0-03/04、P0-04/05、P0-04b 五个补丁，全部可干净应用；分三次提交（`99c9141`、`2d6f0e4`、`c3c1c20`）。
+- 评审结论：P0-01b 根因成立——DKDS Core `createAction` 对非 direct Action 返回包装 span，旧冒烟点击 span 不触发收起；补丁改为点击可见、启用的真实 button。PMU 关断与 DE 改为同时要求 TEST STATUS 空闲、SP 空闲、错误队列为空，否则判定未确认并阻止再次输出，符合“ACK 不等于成功”。数据日志与 IndexedDB 分块存储仅为候选模块，未进入插件 manifest，运行时注入口默认不启用，不改变现有行为。Release 能力 JSON 改由原生插件数据库导出，与实际运行权限一致；Shared 与 Native 仍有 15 处差异（12 处安全策略），未自动同步。
+- 评审修正：`tests/dkts-pmu-native-review.test.cjs` 双 PMU 夹具对 `:ERROR:LAST:GET` 回 `0`，与实机回 `ACK` 不符，新逻辑据此判定关断未确认，夹具改为回 `ACK`（补丁已对 SARB 夹具做同样修改，但漏了这一处）。`tests/dkts-acquisition-chunks-browser.py` 初始化脚本以函数表达式结尾，被 Playwright 当作函数调用而报错，末尾补 `;true`。
+- 证据：Linux / Node 22 全量 `npm test`：main 基线 317 通过、0 失败、2 跳过；合并后 350 通过、0 失败、2 跳过。真实 Chromium IndexedDB 回归两轮（含浏览器重启后恢复）共 10 项通过。均为夹具和本地证据，未操作仪器。
+- 插件改动后升为 0.8.61；应用保持未发布的 V0.3.61，a 由 CI 分配，以 [DKTS-FINAL-BUILD] 正式编译。未修改 DKDS 上游，未调整额定值或输出策略。
