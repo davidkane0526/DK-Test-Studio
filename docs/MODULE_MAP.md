@@ -43,6 +43,7 @@
 - 插件专项：`node tests/test-dkds-native-plugin.cjs`、`node tests/test-dkds-native-host.cjs`
 - 构建原生插件：`npm run plugin:native`
 - 平板热装（日常迭代，不编译 APK）：`node tools/dev-plugin-install.cjs --adb <地址>`，流程与台架约束见 HANDOFF.md「平板与 4200A 台架调试流程」
+- 本地自动刷新预览：`node tools/dev-preview.cjs`；两端截图（预览运行时）：`node tools/dev-preview-shots.cjs <标签> [页面名]`，输出 `dist/dev-shots/`
 - 同源预览：`node tools/build-same-source-preview.cjs`（需只读 DKDS 同 SHA 目录，见 HANDOFF.md 第 4 条）
 - EXE/APK：仅最终签收，由 `[DKTS-FINAL-BUILD]` 提交触发 Actions，**不在本地编译**
 

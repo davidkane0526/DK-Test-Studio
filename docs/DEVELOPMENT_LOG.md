@@ -1456,3 +1456,10 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 基线 `f424768`，DKTS 原生插件 0.8.98。更新 `integrations/dkds-native/plugin.js` 与 `ui-shell.css`。Pulse I–V 每端子一行。时间偏置的量程和输出同排，计划时间扫描的五个字段同排。PMU 循环次数移入独立的重复卡片，工作区够宽时表与预览并排。
 - 端子映射按三列两行排四组端子和两个操作。图窗标题栏四个图标统一细线。导航收起后，菜单从原测试图标位置向右展开，保留数据图、参数设置、执行测试三个现有入口。
 - 同源 Chromium 在 390、620、972、1025、1052 px 检查布局、截图与展开动画。全量测试 365 通过、2 跳过，独立插件检查通过。独立宿主检查仍有此前记录的历史断言失败。本轮未操作 4200A、重装 Android 或制作 EXE/APK。
+
+## 2026-12-02 · R-20261202-005 · 本地自动刷新预览与两端截图
+
+- 基线 main `a67fc3e`（插件 0.8.98，本轮不变）。新增 `tools/dev-preview.cjs`、`tools/dev-preview-shots.cjs`、`tests/dev-preview.test.cjs`、`.claude/launch.json`；`MODULE_MAP.md` 增加两条命令。固定 DKDS `20f0568` 只读存放于 `.dkts-cache/`（已忽略）。
+- 预览：`node tools/dev-preview.cjs`，桌面 `http://127.0.0.1:4173/src/index.html`，平板加 `?reactNative=1`。`ui-shell.css` 保存后原地替换、页面不重载；插件 JS 和派生主题保存后整页刷新。实测插件同步与目录重建 117～178 ms，三类文件均在浏览器确认生效，试验改动已还原。
+- 截图：`node tools/dev-preview-shots.cjs <标签> [页面名]`，首页加 9 个测试页，桌面 1440×900、平板 960×640（真机 2520×1680、420 dpi 换算），20 张约 74 s，存 `dist/dev-shots/<标签>`，已目视核对页面对应正确。只截各页「扫描」首屏。
+- 限制：网页平板模式没有安卓原生顶栏和系统键盘，不代替真机验收；派生主题在 App 内仍须重新编译才生效。修改 `tools/stage-dkds-host.cjs` 等构建脚本后须重启预览。本轮只用 ADB 读取平板屏幕参数和版本，未操作 4200A、安装插件或编译 EXE/APK。
