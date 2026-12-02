@@ -1407,13 +1407,13 @@
 }
 /* Drawer: frosted and see-through; brighter on dark themes. */
 .dkts-rail-menu.dkts-rail-menu.dkds-fixed-popover{
- background:color-mix(in srgb,color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 21%,var(--surface-primary,white)) 62%,transparent)!important;
- -webkit-backdrop-filter:blur(12px) saturate(1.25)!important;backdrop-filter:blur(12px) saturate(1.25)!important
+ background:color-mix(in srgb,color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 34%,var(--surface-primary,white)) 34%,transparent)!important;
+ -webkit-backdrop-filter:blur(5px) saturate(1.5)!important;backdrop-filter:blur(5px) saturate(1.5)!important
 }
 @supports (color:light-dark(white,black)){
  .dkts-rail-menu.dkts-rail-menu.dkds-fixed-popover{
-  background:light-dark(color-mix(in srgb,color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 21%,var(--surface-primary,white)) 62%,transparent),
-   color-mix(in srgb,color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 42%,rgb(96 108 150)) 66%,transparent))!important
+  background:light-dark(color-mix(in srgb,color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 34%,var(--surface-primary,white)) 34%,transparent),
+   color-mix(in srgb,color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 42%,rgb(116 128 172)) 42%,transparent))!important
  }
  .dkts-rail-menu .dkts-rail-menu-actions button.dkts-rail-anchor{
   background:light-dark(color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 36%,var(--surface-primary,white)),
@@ -1459,8 +1459,16 @@
 [data-dkts-plot-header]>:last-child{flex:none!important;flex-wrap:nowrap!important;inline-size:auto!important;max-inline-size:100%;margin-inline-start:auto}
 /* PMU settings: fields with a help mark get the width that plain ones can spare. */
 .dkts-pmu-setup .dkds-field-label-row>*{flex:none}
-@container dkts-dc-page (min-width:780px){
+@container dkts-dc-page (min-width:890px){
  .dkts-pmu-setup .dkts-pmu-time-settings.dkts-pmu-time-settings:has(> :nth-child(8):last-child){
   grid-template-columns:minmax(128px,1.45fr) minmax(104px,1.15fr) .72fr .78fr .92fr minmax(100px,1.05fr) .78fr minmax(98px,1fr)!important;gap:5px!important
  }
+}
+
+/* R-20261202-012 */
+/* Grid fields fill their column, so text boxes and menus line up between rows. */
+.dkts-page-editor .dkts-timing-fields>.dkts-native-field :is(input,select){max-inline-size:none!important;inline-size:100%!important}
+/* Drawer glass: a bright top and end edge over the blurred page. */
+.dkts-rail-menu.dkts-rail-menu.dkds-fixed-popover{
+ box-shadow:inset 0 1px rgb(255 255 255/.45),inset -1px 0 rgb(255 255 255/.4),inset 0 -1px rgb(255 255 255/.18)!important
 }
