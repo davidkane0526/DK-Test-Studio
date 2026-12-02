@@ -6,12 +6,11 @@
   const {tr,instrumentIdle}=late;
   const {measurementRuntime}=app;
   Object.assign(app,{checkPluginUpdate,installPluginForAutomation});
+  const {newerVersion,sha256Hex}=ctx.modules.require('frameworkUpdate');
   const PLUGIN_CHANNEL='https://davidkane0526.github.io/DK-Test-Studio/plugin/';
   const pluginUpdatePrefs=ctx.ui.settings.define('plugin-update',{defaults:{dismissed:''}});
   const pluginInstaller=()=>window.DKDSPlugins?.external?.installPackage;
   let pluginUpdateBusy=false;
-  const versionParts=v=>String(v||'0').split(/[.+-]/).slice(0,3).map(x=>Number.parseInt(x,10)||0);
-  const newerVersion=(a,b)=>{const x=versionParts(a),y=versionParts(b);for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]>y[i];return false;};
   async function checkPluginUpdate({manual=false}={}){
    if(pluginUpdateBusy)return;
    pluginUpdateBusy=true;
@@ -39,26 +38,6 @@
    catch(error){ctx.status.set(tr('插件更新失败：','Plugin update failed: ')+String(error.message||error));
     await ctx.ui.dialogs.alert({title:tr('插件更新失败','Plugin update failed'),message:String(error.message||error)});}
   }
-  // Fallback for WebViews without crypto.subtle (insecure origin).
-  function sha256Bytes(bytes){
-   const K=[],H=[];let n=2;
-   for(let found=0;found<64;n++){let prime=true;for(let d=2;d*d<=n;d++)if(n%d===0){prime=false;break;}
-    if(prime){if(found<8)H[found]=(Math.pow(n,1/2)%1)*2**32|0;K[found++]=(Math.pow(n,1/3)%1)*2**32|0;}}
-   const len=bytes.length,total=((len+9+63)>>6)<<6,m=new Uint8Array(total);m.set(bytes);m[len]=0x80;
-   const view=new DataView(m.buffer);view.setUint32(total-8,Math.floor(len/2**29));view.setUint32(total-4,(len<<3)>>>0);
-   const w=new Int32Array(64),r=(x,k)=>(x>>>k)|(x<<(32-k));
-   for(let o=0;o<total;o+=64){
-    for(let i=0;i<16;i++)w[i]=view.getInt32(o+i*4);
-    for(let i=16;i<64;i++)w[i]=(r(w[i-2],17)^r(w[i-2],19)^(w[i-2]>>>10))+w[i-7]+(r(w[i-15],7)^r(w[i-15],18)^(w[i-15]>>>3))+w[i-16]|0;
-    let [a,b,c,d,e,f,g,h]=H;
-    for(let i=0;i<64;i++){
-     const t1=h+(r(e,6)^r(e,11)^r(e,25))+((e&f)^(~e&g))+K[i]+w[i]|0,t2=(r(a,2)^r(a,13)^r(a,22))+((a&b)^(a&c)^(b&c))|0;
-     h=g;g=f;f=e;e=d+t1|0;d=c;c=b;b=a;a=t1+t2|0;
-    }
-    [a,b,c,d,e,f,g,h].forEach((v,i)=>{H[i]=H[i]+v|0;});
-   }
-   const out=new Uint8Array(32),dv=new DataView(out.buffer);H.forEach((v,i)=>dv.setUint32(i*4,v>>>0));return out;
-  }
   function assertPluginInstallAllowed(){
    if(!instrumentIdle()||measurementRuntime.status().shutdownUnknown)
     throw Error(tr('测量进行中或关断未确认，结束后再安装插件更新','Finish the measurement before installing the update'));
@@ -68,8 +47,7 @@
   }
   async function verifiedPluginPackage(bytes,{sha256,version}){
    if(!/^[0-9a-f]{64}$/.test(String(sha256||'')))throw Error(tr('缺少插件包 SHA-256','Package SHA-256 is required'));
-   const digest=globalThis.crypto?.subtle?new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes)):sha256Bytes(bytes);
-   if(Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')!==sha256)throw Error(tr('插件包 SHA-256 校验失败','Package SHA-256 mismatch'));
+   if(await sha256Hex(bytes)!==sha256)throw Error(tr('插件包 SHA-256 校验失败','Package SHA-256 mismatch'));
    const pkg=JSON.parse(new TextDecoder().decode(bytes));
    if(pkg?.manifest?.id!==manifest.id)throw Error(tr('只能安装 DKTS 插件 ','Only the DKTS plugin can be installed: ')+manifest.id);
    if(version&&pkg.manifest.version!==version)throw Error(tr('插件包与更新通道不一致','Package does not match the channel'));

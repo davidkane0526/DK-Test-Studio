@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path');
 const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
 
 test('Windows and Android share one stable DKTS application identity',()=>{
- const stage=read('tools/stage-dkds-host.cjs');
+ const stage=['tools/stage-dkds-host.cjs','tools/dkts-product.cjs','framework/update.cjs'].map(read).join('\n');
  const flow=read('.github/workflows/dkts-framework-contract.yml');
  assert.ok(stage.includes("const appId='studio.dk.test'"));
  assert.ok(stage.includes('pkg.build.appId=appId'));

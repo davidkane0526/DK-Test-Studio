@@ -7,6 +7,7 @@
    exportFrameImage}=late;
   const {units,ICON_SPACER,historyChoices,historyFilters}=app;
   Object.assign(app,{renderHistory,exportOriginalCsv});
+  const {attachBandSelect}=ctx.modules.require('frameworkUnit');
   // After a reload the check boxes follow what plot window 1 still shows.
   const historyChoice=scope=>historyChoices.get(scope)||new Set(selectedIds(0));
   function chooseHistory(ids){
@@ -101,62 +102,6 @@
      {id:'history-export-both',label:tr('导出数据和数据图','Export data and plot'),onInvoke:run(true),enabled:ws.frameKinds[0]!=='raw'}]});
    });
   }
-  // Mouse: drag a box. Touch: long press, then drag a box (a plain swipe scrolls).
-  function attachHistoryBand(body,rows){
-   if(!body?.addEventListener||!rows?.querySelectorAll)return;
-   let start=null,armed=false,banding=false,box=null,hits=new Set(),suppressUntil=0;
-   const leaves=()=>[...rows.querySelectorAll('[data-dkts-history-id]')];
-   const reset=()=>{box?.remove();box=null;start=null;armed=banding=false;hits=new Set();
-    for(const item of leaves())item.removeAttribute('data-dkts-history-band');};
-   // A finger held still for 380 ms selects; moving earlier scrolls as usual.
-   const arm=()=>{
-    armed=true;globalThis.navigator?.vibrate?.(15);
-    const item=document.elementFromPoint(start.x,start.y)?.closest?.('[data-dkts-history-id]');
-    if(item){hits=new Set([item.getAttribute('data-dkts-history-id')]);item.setAttribute('data-dkts-history-band','true');}
-   };
-   const held=event=>event.timeStamp-start.time>=380;
-   body.addEventListener('pointerdown',event=>{
-    if(event.button!==0||!rows.contains(event.target))return;
-    reset();suppressUntil=0;
-    start={x:event.clientX,y:event.clientY,top:body.scrollTop,touch:event.pointerType!=='mouse',id:event.pointerId,time:event.timeStamp};
-    if(!start.touch)armed=true;
-   });
-   body.addEventListener('pointermove',event=>{
-    if(!start||event.pointerId!==start.id)return;
-    const far=Math.hypot(event.clientX-start.x,event.clientY-start.y)>6;
-    if(!armed){if(held(event))arm();else{if(far)reset();return;}}
-    if(!banding&&!far)return;
-    if(!banding){banding=true;try{body.setPointerCapture(event.pointerId);}catch{}
-     box=document.createElement('div');box.className='dkts-history-band';document.body.appendChild(box);}
-    const area=body.getBoundingClientRect();
-    if(event.clientY>area.bottom-14)body.scrollTop+=10;else if(event.clientY<area.top+14)body.scrollTop-=10;
-    const originY=start.y+start.top-body.scrollTop;
-    const left=Math.max(area.left,Math.min(start.x,event.clientX)),right=Math.min(area.right,Math.max(start.x,event.clientX));
-    const top=Math.min(originY,event.clientY),bottom=Math.max(originY,event.clientY);
-    Object.assign(box.style,{left:left+'px',top:Math.max(area.top,top)+'px',width:Math.max(0,right-left)+'px',height:Math.max(0,Math.min(area.bottom,bottom)-Math.max(area.top,top))+'px'});
-    hits=new Set();
-    for(const item of leaves()){
-     const rect=item.getBoundingClientRect(),hit=rect.bottom>=top&&rect.top<=bottom&&rect.right>=left&&rect.left<=right;
-     if(hit){hits.add(item.getAttribute('data-dkts-history-id'));item.setAttribute('data-dkts-history-band','true');}
-     else item.removeAttribute('data-dkts-history-band');
-    }
-   });
-   body.addEventListener('pointerup',event=>{
-    if(!start||event.pointerId!==start.id)return;
-    if(start.touch&&!armed&&held(event))arm();
-    const picked=[...hits],drag=banding,press=start.touch&&armed&&!banding,additive=event.ctrlKey||event.metaKey||event.shiftKey;
-    reset();
-    if(!drag&&!press)return;
-    suppressUntil=event.timeStamp+400;
-    const now=historyChoice(scopeId(state())||'project');
-    if(press&&picked.length)chooseHistory(now.has(picked[0])?[...now].filter(id=>id!==picked[0]):[...now,...picked]);
-    else if(drag&&picked.length)chooseHistory(additive?[...now,...picked]:picked);
-   });
-   body.addEventListener('pointercancel',reset);
-   body.addEventListener('touchmove',event=>{if(armed&&start?.touch)event.preventDefault();},{passive:false});
-   body.addEventListener('contextmenu',event=>{if(!start?.touch)return;if(!armed)arm();event.preventDefault();});
-   body.addEventListener('click',event=>{if(event.timeStamp<suppressUntil){event.preventDefault();event.stopPropagation();suppressUntil=0;}},true);
-  }
   function renderHistory(s){
    const oldTop=ws.historyHost.querySelector?.('.dkts-history-panel>[data-dkds-unit-panel-body=true]')?.scrollTop||0;
    document.querySelector?.('.dkts-history-band')?.remove?.();
@@ -241,7 +186,8 @@
        [entry.ref.artifactId],values(entry),{child:true,last:i===entries.length-1});
     }
    }
-   attachHistoryBand(panel.body,rows);
+   attachBandSelect(panel.body,rows,{itemAttribute:'data-dkts-history-id',markAttribute:'data-dkts-history-band',
+    boxClass:'dkts-history-band',selection:()=>historyChoice(scopeId(state())||'project'),select:chooseHistory});
    attachHistoryMenu(panel.body,rows);
    if(oldTop&&panel.body)panel.body.scrollTop=oldTop;
   }

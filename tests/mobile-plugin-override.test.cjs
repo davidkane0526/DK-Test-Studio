@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm');
-const {patchMobilePluginOverrides}=require('../tools/dkts-mobile-plugin-override.cjs');
+const {hookMobilePluginOverrides}=require('../framework/mobile-plugin-override.cjs');
 
 // Minimal bridge carrying the exact pinned DKDS 20f0568 anchors.
 const FIXTURE=`(()=>{
@@ -45,7 +45,7 @@ const FIXTURE=`(()=>{
 
 function patched(){
  let value=FIXTURE;
- patchMobilePluginOverrides((file,search,replace)=>{
+ hookMobilePluginOverrides((file,search,replace)=>{
   assert.equal(file,'src/web-bridge.js');
   assert.equal(value.split(search).length,2,'anchor must match once: '+search.slice(0,60));
   value=value.replace(search,replace);
@@ -104,7 +104,7 @@ test('in-app plugin updates (generated install path) also become overrides on An
 });
 
 test('an override-loaded built-in is not re-queued by the deferred reconcile and reloads are no-ops',async()=>{
- const {patchOverrideReconcile}=require('../tools/dkts-mobile-plugin-override.cjs');
+ const {hookOverrideReconcile}=require('../framework/mobile-plugin-override.cjs');
  // Pinned DKDS 20f0568 package-runtime anchors, reduced to the failing path.
  let value=`(()=>{
   const definitions=[],loads=[];
@@ -126,7 +126,7 @@ test('an override-loaded built-in is not re-queued by the deferred reconcile and
   }
   window.rt={definitions,loads,missingBuiltinCatalogRows,loadBuiltinRow};
  })();`;
- patchOverrideReconcile((file,search,replace)=>{
+ hookOverrideReconcile((file,search,replace)=>{
   assert.equal(file,'src/core/plugins/kernel/modules/package-runtime.js');
   assert.equal(value.split(search).length,2,'anchor must match once: '+search.slice(0,60));
   value=value.replace(search,replace);

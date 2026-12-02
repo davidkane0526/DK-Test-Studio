@@ -1,0 +1,184 @@
+(()=>{
+ 'use strict';
+ // Interface parts on their way to DKDS Unit. They know no instrument and no test page.
+ function createNumericPad({units,tr,field,prefix}){
+  // The draggable number pad: drag bar, sign, exponent, digits, cursor keys. It stays where
+  // it was dragged until the application restarts.
+  function numericKeyEdit(value,start,end,key){
+   const original=String(value??'');
+   const left=Math.max(0,Math.min(original.length,Number(start)||0));
+   const right=Math.max(left,Math.min(original.length,Number(end)||0));
+   const replace=(insert,a=left,b=right)=>{const next=original.slice(0,a)+insert+original.slice(b);
+    return {value:next,start:a+insert.length,end:a+insert.length};};
+   const keep={value:original,start:left,end:right};
+   if(key==='left'||key==='right'){const p=key==='left'?Math.max(0,left-1):Math.min(original.length,right+1);return {value:original,start:p,end:p};}
+   if(key==='clear')return replace('',0,original.length);
+   if(key==='backspace'){if(left!==right)return replace('');return left?replace('',left-1,left):keep;}
+   if(key==='sign'){
+    const exp=original.toLowerCase().indexOf('e');
+    if(exp>=0&&left>exp)return original[exp+1]==='-'?replace('',exp+1,exp+2):replace('-',exp+1,exp+1);
+    return original.startsWith('-')?replace('',0,1):replace('-',0,0);
+   }
+   const base=original.slice(0,left)+original.slice(right);
+   if(key==='exp')return /e/i.test(base)||!/\d/.test(base)?keep:replace('e');
+   if(key==='dot')return /e/i.test(base)||base.split(/e/i)[0].includes('.')?keep:replace('.');
+   if(!/^[0-9]$/.test(key)||original.length>=48)return keep;
+   return replace(key);
+  }
+  let padPosition=null;
+  function open(input,title,commit,{host=null,opened,closed}={}){
+   const pop=units.popover.create(host,{
+    variant:'picker',title:title||tr('数值','Value'),role:'dialog',className:prefix+'-numeric-pad',
+    ariaLabel:'科学计数法数字键盘',anchor:padPosition?null:input,placement:'bottom-start',
+    dismissOnOutside:true,offset:4,
+    onClose:()=>{closed?.(pop);input.classList?.remove?.(prefix+'-numeric-active');}
+   });
+   opened?.(pop);
+   input.classList?.add?.(prefix+'-numeric-active');
+   const display=field(pop.body,{kind:'input',controlOnly:true,className:prefix+'-numeric-display',
+    attributes:{'aria-label':title},value:input.value,inputMode:'none'});
+   const value=display.control;
+   const issue=units.note.create(pop.body,{variant:'warning',text:tr('请输入有效数字，例如 -1e-6','Enter a valid number, such as -1e-6')});
+   issue.hidden=true;
+   const accept=()=>{
+    const draft=value.value.trim();
+    if(draft&&(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(draft)||!Number.isFinite(Number(draft)))){
+     issue.hidden=false;value.focus();return;
+    }
+    commit(draft);
+    pop.close();closed?.(pop);
+   };
+   value.addEventListener('input',()=>{issue.hidden=true;});
+   value.addEventListener('keydown',event=>{
+    if(event.key==='Enter'){event.preventDefault();accept();}
+    else if(event.key==='Escape'){event.preventDefault();pop.close();}
+   });
+   const press=key=>{
+    if(key==='done'){accept();return;}
+    const next=numericKeyEdit(value.value,value.selectionStart??value.value.length,value.selectionEnd??value.value.length,key);
+    value.value=next.value;value.focus();value.setSelectionRange?.(next.start,next.end);
+    issue.hidden=true;
+   };
+   const row=(className,keys)=>{
+    const group=units.layout.create(pop.body,{variant:'identity',className:prefix+'-keypad-row '+className});
+    for(const [key,label,aria] of keys)units.action.create(group,{id:'numeric-'+key,label,direct:true,
+     variant:key==='done'?'primary':'quiet',title:aria||label,
+     className:prefix+'-key-'+key,onInvoke:()=>press(key)});
+   };
+   row(prefix+'-keypad-functions',[['sign','±','切换正负号'],['exp','×10ⁿ','科学计数法指数'],['clear',tr('清空','Clear'),'清空数值']]);
+   row(prefix+'-keypad-grid',[['7','7'],['8','8'],['9','9'],['4','4'],['5','5'],['6','6'],['1','1'],['2','2'],['3','3'],
+    ['dot','.','小数点'],['0','0'],['backspace','⌫','退格']]);
+   row(prefix+'-keypad-foot',[['left','‹','光标左移'],['right','›','光标右移'],['done',tr('完成','Done')]]);
+   value.focus();
+   value.setSelectionRange?.(0,value.value.length);
+   const place=(x,y)=>{padPosition={x,y};pop.reposition({anchor:null,point:{clientX:x,clientY:y}});};
+   if(padPosition)place(padPosition.x,padPosition.y);
+   else if(host&&pop.element){
+    const edited=input.getBoundingClientRect(),area=host.getBoundingClientRect();
+    const footer=host.ownerDocument.getElementById('statusBar')?.getBoundingClientRect();
+    const box=pop.element.getBoundingClientRect(),height=box.height,width=box.width;
+    const bottom=Math.min(area.bottom,footer?.top||area.bottom)-8;
+    const below=edited.bottom+4,above=edited.top-height-4;
+    // Never cover the field being edited: below, else above, else beside it.
+    let x=edited.left,y=below;
+    if(below+height>bottom){
+     if(above>=area.top+8)y=above;
+     else{y=Math.max(area.top+8,Math.min(edited.top,bottom-height));
+      x=edited.right+8+width<=area.right?edited.right+8:Math.max(area.left+8,edited.left-width-8);}
+    }
+    pop.reposition({anchor:null,point:{clientX:x,clientY:y}});
+   }
+   // Drag from the title bar (not the close button).
+   const handle=pop.header?.element;
+   if(handle){
+    handle.classList?.add?.(prefix+'-keypad-handle');
+    let drag=null;
+    handle.addEventListener('pointerdown',event=>{
+     if(event.target?.closest?.('[data-dkds-unit-close],button'))return;
+     const rect=pop.element.getBoundingClientRect();
+     drag={id:event.pointerId,dx:event.clientX-rect.left,dy:event.clientY-rect.top};
+     handle.setPointerCapture?.(event.pointerId);event.preventDefault();
+    });
+    handle.addEventListener('pointermove',event=>{
+     if(!drag||event.pointerId!==drag.id)return;
+     event.preventDefault();place(event.clientX-drag.dx,event.clientY-drag.dy);
+    });
+    const end=event=>{if(drag&&event.pointerId===drag.id)drag=null;};
+    handle.addEventListener('pointerup',end);handle.addEventListener('pointercancel',end);
+   }
+  }
+  return Object.freeze({open,edit:numericKeyEdit});
+ }
+ // Anchored popovers toggle: tapping their button again closes them. With
+ // dismissOnOutside the press on the button closes the popover first, so a
+ // click that immediately follows that dismissal must not reopen it.
+ function createPopoverToggle(){
+  const rows=new Map();
+  function shouldSkip(key,anchor,current){
+   const row=rows.get(key);
+   if(current){if(row?.anchor===anchor){current.close?.();return true;}return false;}
+   return Boolean(row&&row.anchor===anchor&&row.closedAt&&Date.now()-row.closedAt<450);
+  }
+  const opened=(key,anchor)=>rows.set(key,{anchor,closedAt:0});
+  const closed=key=>{const row=rows.get(key);if(row)row.closedAt=Date.now();};
+  return Object.freeze({shouldSkip,opened,closed});
+ }
+ // Mouse: drag a box. Touch: long press, then drag a box (a plain swipe scrolls).
+ function attachBandSelect(body,rows,{itemAttribute,markAttribute,boxClass,selection,select}){
+  if(!body?.addEventListener||!rows?.querySelectorAll)return;
+  let start=null,armed=false,banding=false,box=null,hits=new Set(),suppressUntil=0;
+  const leaves=()=>[...rows.querySelectorAll('['+itemAttribute+']')];
+  const reset=()=>{box?.remove();box=null;start=null;armed=banding=false;hits=new Set();
+   for(const item of leaves())item.removeAttribute(markAttribute);};
+  // A finger held still for 380 ms selects; moving earlier scrolls as usual.
+  const arm=()=>{
+   armed=true;globalThis.navigator?.vibrate?.(15);
+   const item=document.elementFromPoint(start.x,start.y)?.closest?.('['+itemAttribute+']');
+   if(item){hits=new Set([item.getAttribute(itemAttribute)]);item.setAttribute(markAttribute,'true');}
+  };
+  const held=event=>event.timeStamp-start.time>=380;
+  body.addEventListener('pointerdown',event=>{
+   if(event.button!==0||!rows.contains(event.target))return;
+   reset();suppressUntil=0;
+   start={x:event.clientX,y:event.clientY,top:body.scrollTop,touch:event.pointerType!=='mouse',id:event.pointerId,time:event.timeStamp};
+   if(!start.touch)armed=true;
+  });
+  body.addEventListener('pointermove',event=>{
+   if(!start||event.pointerId!==start.id)return;
+   const far=Math.hypot(event.clientX-start.x,event.clientY-start.y)>6;
+   if(!armed){if(held(event))arm();else{if(far)reset();return;}}
+   if(!banding&&!far)return;
+   if(!banding){banding=true;try{body.setPointerCapture(event.pointerId);}catch{}
+    box=document.createElement('div');box.className=boxClass;document.body.appendChild(box);}
+   const area=body.getBoundingClientRect();
+   if(event.clientY>area.bottom-14)body.scrollTop+=10;else if(event.clientY<area.top+14)body.scrollTop-=10;
+   const originY=start.y+start.top-body.scrollTop;
+   const left=Math.max(area.left,Math.min(start.x,event.clientX)),right=Math.min(area.right,Math.max(start.x,event.clientX));
+   const top=Math.min(originY,event.clientY),bottom=Math.max(originY,event.clientY);
+   Object.assign(box.style,{left:left+'px',top:Math.max(area.top,top)+'px',width:Math.max(0,right-left)+'px',height:Math.max(0,Math.min(area.bottom,bottom)-Math.max(area.top,top))+'px'});
+   hits=new Set();
+   for(const item of leaves()){
+    const rect=item.getBoundingClientRect(),hit=rect.bottom>=top&&rect.top<=bottom&&rect.right>=left&&rect.left<=right;
+    if(hit){hits.add(item.getAttribute(itemAttribute));item.setAttribute(markAttribute,'true');}
+    else item.removeAttribute(markAttribute);
+   }
+  });
+  body.addEventListener('pointerup',event=>{
+   if(!start||event.pointerId!==start.id)return;
+   if(start.touch&&!armed&&held(event))arm();
+   const picked=[...hits],drag=banding,press=start.touch&&armed&&!banding,additive=event.ctrlKey||event.metaKey||event.shiftKey;
+   reset();
+   if(!drag&&!press)return;
+   suppressUntil=event.timeStamp+400;
+   const now=selection();
+   if(press&&picked.length)select(now.has(picked[0])?[...now].filter(id=>id!==picked[0]):[...now,...picked]);
+   else if(drag&&picked.length)select(additive?[...now,...picked]:picked);
+  });
+  body.addEventListener('pointercancel',reset);
+  body.addEventListener('touchmove',event=>{if(armed&&start?.touch)event.preventDefault();},{passive:false});
+  body.addEventListener('contextmenu',event=>{if(!start?.touch)return;if(!armed)arm();event.preventDefault();});
+  body.addEventListener('click',event=>{if(event.timeStamp<suppressUntil){event.preventDefault();event.stopPropagation();suppressUntil=0;}},true);
+ }
+ const api=Object.freeze({createNumericPad,createPopoverToggle,attachBandSelect});
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','frameworkUnit',api,{replace:true});
+})();

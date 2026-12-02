@@ -2,8 +2,9 @@
 // R-20261201-002: MCP/AI plugin install tool (dkts.plugin_install).
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const {newerVersion,sha256Hex}=require('../integrations/dkds-native/framework-update.js');
 const js=require('./workbench-source.cjs').workbenchSource();
-const block=js.slice(js.indexOf('  // Fallback for WebViews'),js.indexOf('  async function installPluginUpdate'));
+const block=js.slice(js.indexOf('  function assertPluginInstallAllowed'),js.indexOf('  async function installPluginUpdate'));
 
 function harness({idle=true,shutdownUnknown=false,version='0.8.61',channel=null,subtle=true}={}){
  const installs=[],statuses=[];
@@ -11,15 +12,14 @@ function harness({idle=true,shutdownUnknown=false,version='0.8.61',channel=null,
   manifest:{id:'com.dkts.keithley-4200',version},tr:(zh)=>zh,instrumentIdle:()=>idle,
   measurementRuntime:{status:()=>({shutdownUnknown})},
   pluginInstaller:()=>async(pkg,options)=>{installs.push({pkg,options});return {requiresRestart:true,installationKind:'override'};},
-  newerVersion:(a,b)=>{const p=v=>v.split('.').map(Number);const x=p(a),y=p(b);for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]>y[i];return false;},
+  newerVersion,sha256Hex:bytes=>sha256Hex(bytes,subtle?globalThis.crypto:{}),
   ctx:{status:{set:s=>statuses.push(s)}},PLUGIN_CHANNEL:'https://example.invalid/plugin/',
   pluginUpdatePrefs:{set(){}},
   fetch:async url=>{
    if(!channel)throw Error('offline');
    if(url.includes('latest.json'))return {ok:true,json:async()=>channel.info};
    return {ok:true,arrayBuffer:async()=>channel.bytes.buffer.slice(channel.bytes.byteOffset,channel.bytes.byteOffset+channel.bytes.length)};
-  },
-  globalThis:{crypto:subtle?globalThis.crypto:{}}
+  }
  };
  const names=Object.keys(env);
  const factory=new Function(...names,'let pluginUpdate=null;'+block+';return installPluginForAutomation;');

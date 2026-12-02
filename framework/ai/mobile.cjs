@@ -1,20 +1,20 @@
 'use strict';
 // R-20261202-021: draw the AI light over the whole Android screen, not only the web area.
-// Applied to the staged DKTS copy only. DKDS itself is never changed.
+// Applied to a staged copy only. DKDS itself is never changed.
 const fs=require('node:fs'),path=require('node:path');
 
 function stageHtml(){
  const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8').replace(/\r\n?/g,'\n');
  return '<!doctype html><html><head><meta charset="utf-8">'+
   '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">'+
-  '<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}\n'+read('dkts-ai-presence.css')+'</style></head>'+
-  '<body><script>window.DKTSAiStageMode=true;</script><script>'+read('dkts-ai-presence.js')+'</script></body></html>';
+  '<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}\n'+read('presence.css')+'</style></head>'+
+  '<body><script>window.DKTSAiStageMode=true;</script><script>'+read('presence.js')+'</script></body></html>';
 }
 
-function patchMobileAi(root,replaceExact){
+function hookMobileAi(root,replaceExact){
  const folder=path.join(root,'mobile/src/dkts');
  fs.mkdirSync(folder,{recursive:true});
- fs.copyFileSync(path.join(__dirname,'dkts-ai-stage.tsx'),path.join(folder,'AiStage.tsx'));
+ fs.copyFileSync(path.join(__dirname,'AiStage.tsx'),path.join(folder,'AiStage.tsx'));
  fs.writeFileSync(path.join(folder,'aiStageHtml.ts'),'export const AI_STAGE_HTML = '+JSON.stringify(stageHtml())+';\n','utf8');
 
  const app='mobile/App.tsx';
@@ -59,4 +59,4 @@ function patchMobileAi(root,replaceExact){
  for(const file of [sheet,dialog])
   replaceExact(file,"import type { Palette }","import { AiStage } from '../dkts/AiStage';\nimport type { Palette }");
 }
-module.exports={patchMobileAi,stageHtml};
+module.exports={hookMobileAi,stageHtml};

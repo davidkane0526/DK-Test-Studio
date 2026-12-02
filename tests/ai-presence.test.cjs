@@ -1,7 +1,8 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const {patchKernel}=require('../tools/dkts-ai-host.cjs');
-const source=fs.readFileSync(path.resolve(__dirname,'../tools/dkts-ai-presence.js'),'utf8');
+const {hookKernel}=require('../framework/ai/kernel.cjs');
+const product=require('../tools/dkts-product.cjs');
+const source=fs.readFileSync(path.resolve(__dirname,'../framework/ai/presence.js'),'utf8');
 const kernel=`(()=>{
   const text=v=>String(v||''),clone=v=>v&&JSON.parse(JSON.stringify(v)),tools=new Map();
   function list(query={}){
@@ -17,7 +18,7 @@ const kernel=`(()=>{
 function load(){
  const seen=[],window={matchMedia:()=>({matches:false})};
  const context={window,document:{addEventListener(){},visibilityState:'hidden'},setTimeout,clearTimeout,console};
- vm.runInNewContext(patchKernel(kernel),context);
+ vm.runInNewContext(hookKernel(kernel,product),context);
  const real=window.DKTSAiPresence;
  window.DKTSAiPresence={run:(id,args,readOnly,work)=>{seen.push([id,readOnly]);return real.run(id,args,readOnly,work);}};
  window.K.tools.set('ui.action.invoke',{id:'ui.action.invoke',handler:args=>'did '+args.id});
@@ -39,7 +40,7 @@ test('user calls show nothing and access checks still apply',async()=>{
  await assert.rejects(K.call('nope',{}, {source:'mcp'}),/missing/);
 });
 test('the overlay cannot take input or hold back a stop',()=>{
- const css=fs.readFileSync(path.resolve(__dirname,'../tools/dkts-ai-presence.css'),'utf8');
+ const css=fs.readFileSync(path.resolve(__dirname,'../framework/ai/presence.css'),'utf8');
  assert.match(css,/\.dkts-ai-presence\{[^}]*pointer-events:none/);
  assert.match(css,/prefers-reduced-motion:reduce/);
  assert.match(source,/STOP\.test/);
@@ -70,8 +71,8 @@ test('in the Android app a stop does not wait for the touch point',async()=>{
  await call;
 });
 test('the Android layer covers the whole screen and never takes touches',()=>{
- const {stageHtml}=require('../tools/dkts-ai-mobile.cjs');
- const stage=fs.readFileSync(path.resolve(__dirname,'../tools/dkts-ai-stage.tsx'),'utf8');
+ const {stageHtml}=require('../framework/ai/mobile.cjs');
+ const stage=fs.readFileSync(path.resolve(__dirname,'../framework/ai/AiStage.tsx'),'utf8');
  assert.match(stage,/pointerEvents="none"/);
  assert.match(stage,/\.\.\.StyleSheet\.absoluteFill/);
  const html=stageHtml();

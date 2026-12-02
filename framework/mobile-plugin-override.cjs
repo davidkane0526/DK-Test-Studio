@@ -11,7 +11,7 @@ const HELPERS=`
   const dktsNewer=(a,b)=>{const x=dktsVersionParts(a),y=dktsVersionParts(b);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]>y[i];}return false;};
   const dktsEffectiveVersion=(row,previous)=>{const bundled=String(row?.manifest?.version||'0.0.0'),installed=String(previous?.manifest?.version||'');return installed&&dktsNewer(installed,bundled)?installed:bundled;};`;
 
-function patchMobilePluginOverrides(replaceExact){
+function hookMobilePluginOverrides(replaceExact){
  const file='src/web-bridge.js';
  const deleteHelper="  const mobilePluginDelete=id=>mobilePluginStore('readwrite',store=>store.delete(String(id||'')));";
  replaceExact(file,deleteHelper,deleteHelper+HELPERS);
@@ -58,7 +58,7 @@ function patchMobilePluginOverrides(replaceExact){
 // "Plugin id already loaded" and its definition was removed (seen on Android
 // with com.dkts.keithley-4200 0.8.59). Count overrides as registered and make
 // the override branch idempotent.
-function patchOverrideReconcile(replaceExact){
+function hookOverrideReconcile(replaceExact){
  const file='src/core/plugins/kernel/modules/package-runtime.js';
  replaceExact(file,
   "    const registered=new Set(definitions.filter(def=>String(def?.packageSource||'builtin')==='builtin').map(def=>String(def?.manifest?.id||'')).filter(Boolean));",
@@ -67,4 +67,4 @@ function patchOverrideReconcile(replaceExact){
   "    if(override){\n      try{await loadOverridePackage(override);return;}",
   "    if(override){\n      if(String(definitionById(id)?.packageSource||'')==='override')return;\n      try{await loadOverridePackage(override);return;}");
 }
-module.exports={patchMobilePluginOverrides,patchOverrideReconcile};
+module.exports={hookMobilePluginOverrides,hookOverrideReconcile};

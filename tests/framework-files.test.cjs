@@ -16,6 +16,22 @@ test('framework files are copied as they are and never replace a file of the hos
  }finally{fs.rmSync(host,{recursive:true,force:true});}
 });
 
+test('plugin parts on their way to DKDS hold no 4200A code',()=>{
+ const dir=path.resolve(__dirname,'../integrations/dkds-native');
+ const parts=fs.readdirSync(dir).filter(name=>name.startsWith('framework-'));
+ assert.equal(parts.length,3);
+ for(const name of parts)assert.doesNotMatch(read(path.join(dir,name)).replaceAll("'com.dkts.keithley-4200'",''),/4200|dkts|fspro|\bws\./i,name);
+});
+
+test('every setting the update hooks need is given by the product file',()=>{
+ const {hookUpdates}=require('../framework/update.cjs'),product=require('../tools/dkts-product.cjs');
+ const values=[];
+ hookUpdates((file,search,value)=>values.push(value),product.update);
+ assert.ok(values.length>70);
+ for(const value of values)assert.doesNotMatch(value,/\{\{/);
+ assert.throws(()=>hookUpdates(()=>{},{...product.update,channel:''}),/channel/);
+});
+
 test('framework files hold no 4200A measurement code',()=>{
  for(const file of list(FILES))assert.doesNotMatch(read(file),/4200|dkts-keithley|measurementRuntime/i,file);
 });
