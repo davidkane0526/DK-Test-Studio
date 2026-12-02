@@ -1,6 +1,8 @@
 // Shows when the built-in AI or an MCP client is operating this window:
 // light along the screen edges, and a glowing touch point that leaves a trail.
 // It only draws. It never takes clicks, and a failure here never blocks a call.
+// In the Android app the page does not draw: it reports to the native shell, which
+// plays this same file in a layer over the whole screen (R-20261202-021).
 (()=>{
  'use strict';
  if(window.DKTSAiPresence)return;
@@ -9,6 +11,10 @@
  const reduced=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;
  let root=null,point=null,canvas=null,pen=null,frame=0,idleTimer=0,hideTimer=0,active=0,uiCalls=0;
  let at=null,travel=null,trail=[],legs=0;
+ let lit=false,sequence=0;
+ const waiting=new Map(),stage=window.DKTSAiStageMode===true;
+ const send=data=>window.ReactNativeWebView.postMessage(JSON.stringify({type:'dktsAi',...data}));
+ const shell=()=>!stage&&window.DKTSAiNative===true&&!!window.ReactNativeWebView;
 
  function build(){
   if(root?.isConnected)return;
@@ -23,19 +29,26 @@
   root.append(canvas,point);document.body.appendChild(root);
  }
  function show(){
+  lit=true;
+  if(shell()){clearTimeout(idleTimer);send({kind:'on'});return;}
   build();clearTimeout(idleTimer);clearTimeout(hideTimer);
   root.hidden=false;void root.offsetWidth;root.dataset.on='true';
+ }
+ function fade(){
+  if(!root)return;
+  root.dataset.on='false';
+  hideTimer=setTimeout(()=>{
+   if(active)return;
+   root.hidden=true;point.hidden=true;at=null;travel=null;trail=[];
+   cancelAnimationFrame(frame);frame=0;
+  },HIDE_MS);
  }
  function idle(){
   clearTimeout(idleTimer);clearTimeout(hideTimer);
   idleTimer=setTimeout(()=>{
-   if(active||!root)return;
-   root.dataset.on='false';
-   hideTimer=setTimeout(()=>{
-    if(active)return;
-    root.hidden=true;point.hidden=true;at=null;travel=null;trail=[];
-    cancelAnimationFrame(frame);frame=0;
-   },HIDE_MS);
+   if(active||!lit)return;
+   lit=false;
+   if(shell())send({kind:'off'});else fade();
   },IDLE_MS);
  }
 
@@ -62,6 +75,14 @@
   if(id==='ui.surface.invoke')return find(['data-surface-id','data-action-id','data-workspace-action-id','id'],[args.id]);
   const input=id==='commands.run'?args.payload||{}:args,page=input.pageId||input.testId||'';
   return page?find(['data-action-id'],['dkts-run-'+page])||find(['data-dkts-page-select'],[page]):null;
+ }
+
+ // Names the native shell uses for its own buttons in the header and status bar.
+ function nativeKey(id,args){
+  if(id==='ui.activity.activate')return 'activity:'+args.id;
+  if(id==='ui.action.invoke')return 'action:'+args.id;
+  if(id==='ui.surface.invoke')return 'surface:'+args.id;
+  return 'tool:'+(id==='commands.run'?args.id:id);
  }
 
  // --- Touch point and trail ---
@@ -149,10 +170,19 @@
   });
  }
 
+ function reachShell(spot,key){
+  return new Promise(resolve=>{
+   const n=++sequence,done=()=>{clearTimeout(limit);waiting.delete(n);resolve();};
+   const limit=setTimeout(done,MAX_TRAVEL_MS+PAUSE_MS+250);
+   waiting.set(n,done);
+   send({kind:'move',n,key,x:spot?.x,y:spot?.y,width:innerWidth});
+  });
+ }
+
  async function run(id,args,readOnly,work){
   // Reading data is not operating the interface: it keeps a running glow alive, nothing more.
   if(readOnly){
-   if(root&&root.dataset.on==='true'&&!active){clearTimeout(hideTimer);idle();}
+   if(lit&&!active)idle();
    return work();
   }
   const ui=UI_TOOLS.has(id);
@@ -164,19 +194,29 @@
      const spot=target(id,args||{});
      // Stops and measurement commands are never held back by the animation.
      const name=[id,args?.id,args?.itemId].map(value=>String(value||'')).join(' ');
-     if(spot){const arrived=reach(spot);if(ui&&!name.split(' ').some(part=>STOP.test(part)))await arrived;}
+     if(spot||shell()){const arrived=shell()?reachShell(spot,nativeKey(id,args||{})):reach(spot);if(ui&&!name.split(' ').some(part=>STOP.test(part)))await arrived;}
     }
    }catch(error){console.warn('[DKTS] AI presence',error);}
    return await work();
-  }finally{active--;if(ui)uiCalls--;if(root&&!active)idle();}
+  }finally{active--;if(ui)uiCalls--;if(lit&&!active)idle();}
  }
  // Clicks a UI command makes itself are shown too. Real user input is trusted and ignored.
  document.addEventListener('click',event=>{
-  if(event.isTrusted||!uiCalls||!root||root.hidden)return;
+  if(event.isTrusted||!uiCalls||!lit)return;
   const spot=centre(event.target);
+  if(shell()){if(spot)void reachShell(spot,'');return;}
   if(spot&&!(at&&Math.hypot(at.x-spot.x,at.y-spot.y)<6))moveTo(spot,()=>tap(spot));
  },true);
- window.DKTSAiPresence=Object.freeze({run});
+ if(stage){
+  window.DKTSAiStage=Object.freeze({
+   on(from){show();if(from&&!at){at=from;point.hidden=false;place();}},
+   off(){lit=false;clearTimeout(hideTimer);fade();},
+   move(spot,n){show();moveTo(spot,()=>{tap(spot);setTimeout(()=>send({kind:'arrived',n}),PAUSE_MS);});}
+  });
+  send({kind:'stage'});
+  return;
+ }
+ window.DKTSAiPresence=Object.freeze({run,arrived:n=>waiting.get(n)?.()});
  // ?ai-demo=1 plays the effect for review. It moves over visible controls and runs none of them.
  async function demo(){
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
