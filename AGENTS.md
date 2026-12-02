@@ -30,3 +30,6 @@ A progress report must state an actual GitHub SHA, what changed, validation outc
 
 ## 2026-12-02 多工具入口与索引
 16. 本文件是 Codex、Claude Code 等所有 AI 工具共用的唯一规则来源；`CLAUDE.md` 只引用本文件，不另写规则。模块、入口、测试与构建命令的索引见 [docs/MODULE_MAP.md](docs/MODULE_MAP.md)。会话交接沿用 [docs/HANDOFF.md](docs/HANDOFF.md) 与 `docs/DEVELOPMENT_LOG.md`，不另建状态文件。模块索引的「最后检查提交」落后于 `main` 时，先用 `git diff --stat <该提交>..HEAD` 核对再使用。
+
+## 2026-12-02 本地 UI 预览工具
+17. 改 UI 时先用本地预览，不要为了看效果反复推送。启动：`node tools/dev-preview.cjs`；预览开着时截图：`node tools/dev-preview-shots.cjs <标签> [页面名]`。具体用法和限制见 [docs/HANDOFF.md](docs/HANDOFF.md)「本地 UI 预览与截图」。一批改完并通过测试后才推送 `main`，再核对网页预览。

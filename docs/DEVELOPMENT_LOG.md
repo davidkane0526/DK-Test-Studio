@@ -1463,3 +1463,9 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 预览：`node tools/dev-preview.cjs`，桌面 `http://127.0.0.1:4173/src/index.html`，平板加 `?reactNative=1`。`ui-shell.css` 保存后原地替换、页面不重载；插件 JS 和派生主题保存后整页刷新。实测插件同步与目录重建 117～178 ms，三类文件均在浏览器确认生效，试验改动已还原。
 - 截图：`node tools/dev-preview-shots.cjs <标签> [页面名]`，首页加 9 个测试页，桌面 1440×900、平板 960×640（真机 2520×1680、420 dpi 换算），20 张约 74 s，存 `dist/dev-shots/<标签>`，已目视核对页面对应正确。只截各页「扫描」首屏。
 - 限制：网页平板模式没有安卓原生顶栏和系统键盘，不代替真机验收；派生主题在 App 内仍须重新编译才生效。修改 `tools/stage-dkds-host.cjs` 等构建脚本后须重启预览。本轮只用 ADB 读取平板屏幕参数和版本，未操作 4200A、安装插件或编译 EXE/APK。
+
+## 2026-12-02 · R-20261202-006 · 工具说明与桌面更新报错诊断
+
+- 基线 `d2546c4`。`AGENTS.md` 追加第 17 条，`HANDOFF.md` 追加「本地 UI 预览与截图」。工具代码与插件 0.8.98 不变。
+- 诊断：仓库为 PRIVATE，桌面更新器匿名读取 Releases 返回 404（当时匿名额度仍有余量）。上游 `desktop/native-update.js` 的 `githubHttpError` 会把任何错误响应的 `x-ratelimit-reset` 记为 `retryAt`；`readJson` 随后按此时间缓存失败，重试时误报「GitHub API 暂时限流」。本机已用派生更新代码复现。
+- 未修改更新代码，待用户选择更新来源。未操作仪器或编译 EXE/APK。

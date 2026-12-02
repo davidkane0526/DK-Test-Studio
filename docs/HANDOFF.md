@@ -58,3 +58,17 @@ SMU Pulse I–V 的「限值」沿用 DC 的端子表，D 与启用的固定偏�
 - 台架直连：停止平板应用后，在平板上用 root busybox nc 把本地端口转发到 4200A KXCI 1225，再 `adb forward`，用 `node tools/bench-kxci.cjs <场景过滤>` 运行 `tools/bench-scenarios.cjs` 中的场景；结束后停止转发再启动应用。地址、端口和令牌不写入仓库。
 - 已验证的 KXCI 要点：SP 位 1=就绪、2=语法错误、16=忙；`:PMU:EXECUTE` 会锁存忙位，需用一次无输出 UL/EX/GN/DE 任务释放；系统模式只支持自动/有限自动量程，固定量程须用户模式；用户模式在 SMU1/SMU2 前先 `RP PMU1-x, 2`，结束恢复 `, 0`。接线 RPM1-1→SMU2、RPM1-2→SMU1，无 CVU，SMU1 带前置放大器。
 - 测试条件：开路、≤1 V；读数精度未验证。下一步见 [开发计划](DEVELOPMENT_PLAN_2026-11-30.md) 末节。
+
+## 本地 UI 预览与截图
+
+离线预览真实 DKDS Core 和当前插件源码，不连接仪器，也不编译 EXE/APK。
+
+1. **准备**：需要 Node.js 22 或更新版本、Git，以及 Chrome 或 Edge（截图用）。缺依赖时运行 `npm install --omit=dev --ignore-scripts --no-package-lock`。首次启动会自动下载固定版本的 DKDS 到 `.dkts-cache/`，只读，不得修改或提交。
+2. **启动**：`node tools/dev-preview.cjs [端口]`，默认 4173，保持运行。Claude Code 桌面版用 `.claude/launch.json` 中的 `dkts-dev-preview`。
+3. **查看**：桌面 `http://127.0.0.1:4173/src/index.html`，建议 1440×900；平板 `http://127.0.0.1:4173/src/index.html?reactNative=1`，用 960×640。
+4. **编辑**：保存 `integrations/dkds-native/ui-shell.css` 会原地更新；保存插件 JS、JSON 或 `tools/dkts-fspro-unit-theme.css` 会整页刷新。修改 `tools/stage-dkds-host.cjs` 等构建脚本后须重启预览。
+5. **截图**：另开终端运行 `node tools/dev-preview-shots.cjs <标签> [页面名...]`。标签只用字母、数字、点、横线、下划线。例如 `node tools/dev-preview-shots.cjs before "DC 测试" 首页`。不写页面名则截全部 20 张，约 74 秒。输出在 `dist/dev-shots/<标签>/`，不提交。
+6. **可用页面名**：首页、DC 测试、转移特性、输出特性、PUND、耐久性、保持特性、时间扫描、Pulse I–V、C–V 扫描；支持只写一部分，如 `Pulse`。
+7. **省额度**：只截改到的页面，只看需要核对的图；先用 DOM 尺寸检查，最后才看图。不要每次小改都截全部页面。
+8. **限制**：只截「扫描」首屏；其他标签、弹窗和滚动后的内容在浏览器中手动检查。没有安卓原生顶栏和系统键盘，不代替真机验收。派生主题在 App 内须重新编译才生效。
+9. **其他**：端口被占用时先停旧预览。截图服务地址用 `DKTS_PREVIEW_URL` 指定，浏览器路径用 `CHROME_PATH` 指定。
