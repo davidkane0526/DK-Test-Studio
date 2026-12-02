@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const {createInteractiveTcp}=require('../tools/dkds-tcp-interactive.cjs');
+const {createInteractiveTcp}=require('../framework/files/src/plugins/connectivity-center/interactive-tcp.js');
 const dir=path.resolve(__dirname,'../integrations/dkds-native');
 const OWNER='com.dkts.keithley-4200';
 function loadModules(protocolVerified=false){

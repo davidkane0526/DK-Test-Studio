@@ -10,6 +10,7 @@
 |---|---|---|
 | 插件入口 | `integrations/dkds-native/plugin.js`（约 580 行）、`plugin.json` | 建立工作区、共享状态、启动与退出；按顺序装载下列界面文件 |
 | 界面文件 | `panel-*.js`、`plugin-update.js` | 每个文件一项职责，见文件第 3 行说明。借用别的文件的函数写在开头 `late`／`app`，会变化的共享状态写作 `ws.名字`，说明在 `panel-context.js` |
+| 框架代码 | `framework/` | 准备移到 DKDS 的通用代码：`files/` 原样复制，`hooks.cjs` 为接线。说明见 `framework/README.md` |
 | 界面接线检查 | `tests/workbench-wiring.test.cjs`、`tests/workbench-source.cjs` | 检查借用的名字都有来源；文字类测试一次读取全部界面文件 |
 | 工程与测试模型 | `integrations/dkds-native/model.js`（约 1800 行） | 工程/测试/端口映射；时间扫描摘要 `timeSummary` |
 | 硬件能力库 | `integrations/dkds-native/hardware-capabilities.js`；共享源 `src/shared/hardware-capabilities.js` | 端口识别、量程、能力门禁；导出与漂移审计见 `tools/export-hardware-capabilities.cjs`、`tools/audit-hardware-capability-drift.cjs` |

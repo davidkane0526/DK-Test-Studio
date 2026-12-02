@@ -8,9 +8,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {verify}=require('./dkds-host-profile.cjs');
 const {verifyUpdaterParity}=require('./verify-dkds-updater-parity.cjs');
 const {buildIdentity}=require('./core-build-identity.cjs');
-const {patchInteractiveTcp}=require('./dkds-tcp-interactive.cjs');
-const {patchDesktopKxci,patchAndroidKxci}=require('./dkts-kxci-framing.cjs');
-const {patchDesktopQuit,patchDesktopMain}=require('./dkts-measurement-exit.cjs');
+const framework=require('../framework/hooks.cjs');
 const {patchKernel,patchAgent,patchMcp,patchConnectivity}=require('./dkts-ai-host.cjs');
 const {patchMobileAi}=require('./dkts-ai-mobile.cjs');
 const {patchMobilePluginOverrides,patchOverrideReconcile}=require('./dkts-mobile-plugin-override.cjs');
@@ -87,15 +85,15 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  // Never reuse a generated catalog with removed analysis plugins.
  const generated=path.join(tmp,'src/generated/plugin-index.js');
  fs.rmSync(generated,{force:true});
+ // Generic code on its way to DKDS: new files first, then the hooks that use them.
+ framework.copyFiles(tmp);
  // Share the derived host's interactive TCP session through a generic capability.
  const tcpConsole=path.join(tmp,'src/plugins/connectivity-center/plugin.js');
  if(fs.existsSync(tcpConsole)){
   const source=fs.readFileSync(tcpConsole,'utf8').replace(/\r\n?/g,'\n');
-  fs.writeFileSync(tcpConsole,patchInteractiveTcp(source),'utf8');
+  fs.writeFileSync(tcpConsole,framework.hookTcpPanel(source),'utf8');
   const file=path.join(path.dirname(tcpConsole),'plugin.json');
-  const connectivity=JSON.parse(fs.readFileSync(file,'utf8'));
-  connectivity.requiresCore.push('events');
-  connectivity.capabilities.push('network.tcp.interactive');
+  const connectivity=framework.hookTcpPanelManifest(JSON.parse(fs.readFileSync(file,'utf8')));
   fs.writeFileSync(file,JSON.stringify(connectivity,null,2)+'\n','utf8');
  }
  for(const [relative,patch] of [
@@ -108,7 +106,7 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
   if(fs.existsSync(target))fs.writeFileSync(target,patch(fs.readFileSync(target,'utf8').replace(/\r\n?/g,'\n')),'utf8');
  }
  // The protocol framing patch is confined to the DKTS staged host.
- for(const [relative,patch] of [['desktop/main-modules/tcp-runtime.js',patchDesktopKxci],['mobile/plugins/DkdsLanTcp.template',patchAndroidKxci]]){
+ for(const [relative,patch] of [['desktop/main-modules/tcp-runtime.js',framework.hookDesktopTcp],['mobile/plugins/DkdsLanTcp.template',framework.hookAndroidTcp]]){
   const target=path.join(tmp,relative);
   if(fs.existsSync(target))fs.writeFileSync(target,patch(fs.readFileSync(target,'utf8')),'utf8');
  }
@@ -161,9 +159,8 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  const quitScript=path.join(tmp,'desktop/main-modules/shutdown-runtime.js');
  const mainScript=path.join(tmp,'desktop/main.js');
  if(fs.existsSync(quitScript)&&fs.existsSync(mainScript)){
-  fs.writeFileSync(quitScript,patchDesktopQuit(fs.readFileSync(quitScript,'utf8')),'utf8');
-  fs.writeFileSync(mainScript,patchDesktopMain(fs.readFileSync(mainScript,'utf8')),'utf8');
-  fs.copyFileSync(path.join(dktsRoot,'tools/dkts-measurement-exit.cjs'),path.join(tmp,'desktop/dkts-measurement-exit.cjs'));
+  fs.writeFileSync(quitScript,framework.hookDesktopQuit(fs.readFileSync(quitScript,'utf8')),'utf8');
+  fs.writeFileSync(mainScript,framework.hookDesktopMain(fs.readFileSync(mainScript,'utf8')),'utf8');
  }
 
  // On first launch, DKTS should open its 4200A testing workspace, not Data

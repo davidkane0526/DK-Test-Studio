@@ -556,11 +556,13 @@
    event.preventDefault();
    event.returnValue='';
   }
+  const EXIT_EVENTS=['dkds:prepare-to-close','dkts:prepare-to-close'];
   function prepareToExit(event){
    event.detail?.waitUntil?.(measurementRuntime.prepareToClose());
   }
   window.addEventListener?.('beforeunload',beforeUnload);
-  window.addEventListener?.('dkts:prepare-to-close',prepareToExit);
+  // Hosts up to V0.3.65 send the second name; a host sends only one that is answered.
+  for(const name of EXIT_EVENTS)window.addEventListener?.(name,prepareToExit);
   if(measurementRuntime.status().shutdownUnknown)ctx.status.set(shutdownWarning());
   else void restoreInstrument();
   return {async deactivate(){
@@ -568,7 +570,7 @@
    const safe=await measurementRuntime.dispose().catch(()=>false);
    if(!safe)ctx.status.set(shutdownWarning());
    window.removeEventListener?.('beforeunload',beforeUnload);
-   window.removeEventListener?.('dkts:prepare-to-close',prepareToExit);
+   for(const name of EXIT_EVENTS)window.removeEventListener?.(name,prepareToExit);
 ws.routineSettings?.close();closeTimeTimingTip();ws.treeMenu?.dispose?.();ws.projectSurface?.dispose();ws.disposeTimePreview?.();window.removeEventListener?.('resize',updateEditorLayout);window.removeEventListener?.('resize',applyFrameLayout);
    ws.pad?.close?.();ws.portPopover?.close?.();ws.portScanPopover?.close();ws.smuIntegrationPopover?.close?.();off?.();offProjectRestore?.();offTcp?.();stopConnectionCheck?.();cancelFirstPluginCheck?.();stopPluginUpdateCheck?.();
    window.removeEventListener?.('dkds:project-changed',restoreProjectResults);

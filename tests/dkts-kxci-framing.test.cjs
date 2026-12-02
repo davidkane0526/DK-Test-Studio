@@ -1,11 +1,11 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),net=require('node:net'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const {patchDesktopKxci,patchAndroidKxci}=require('../tools/dkts-kxci-framing.cjs');
+const {FILES,hookDesktopTcp,hookAndroidTcp}=require('../framework/hooks.cjs');
 const pinned=process.env.DKTS_DKDS_SOURCE;
 test('derived Desktop TCP completes a split NUL frame without idle wait and rejects malformed replies',{skip:!pinned},async()=>{
  const src=fs.readFileSync(path.join(pinned,'desktop/main-modules/tcp-runtime.js'),'utf8');
  const module={exports:{}};
- vm.runInNewContext(patchDesktopKxci(src),{require,module,exports:module.exports,Buffer,setTimeout,clearTimeout});
+ vm.runInNewContext(hookDesktopTcp(src),{require:name=>require(name==='./tcp-frame'?path.join(FILES,'desktop/main-modules/tcp-frame.js'):name),module,exports:module.exports,Buffer,setTimeout,clearTimeout});
  const tcp=module.exports.createTcpRuntime();
  const peers=new Set();
  const server=net.createServer(socket=>{peers.add(socket);socket.on('close',()=>peers.delete(socket));socket.on('error',()=>{});socket.on('data',data=>{
@@ -29,6 +29,6 @@ test('derived Desktop TCP completes a split NUL frame without idle wait and reje
 });
 test('Android template includes deadline and complete-frame handling',{skip:!pinned},()=>{
  const src=fs.readFileSync(path.join(pinned,'mobile/plugins/DkdsLanTcp.template'),'utf8');
- const result=patchAndroidKxci(src);
+ const result=hookAndroidTcp(src);
  assert.match(result,/frameComplete=true/);assert.match(result,/System.nanoTime\(\)/);assert.match(result,/if\(framed && !frameComplete\)/);
 });
