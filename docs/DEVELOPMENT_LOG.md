@@ -1440,3 +1440,8 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 未改源码、DKDS、工作流、版本号，不含 `[DKTS-FINAL-BUILD]`；无硬件影响。
 - 测试：运行 `requirements-governance.test.cjs` 与 `final-only-build-policy.test.cjs`（结果见提交说明）。未运行全量 `npm test`（仅文档改动）。
 - 未验证：`MODULE_MAP.md` 中各文件职责取自文件头、README、manifest 与 HANDOFF，未逐函数核对。
+
+## 2026-12-02 · R-20261202-002 · 网页批注与弹层
+
+- 基线 main `9aef48a`。插件 0.8.96 更新扫描字段伸缩、时间纵向设置与段卡片、SMU Pulse 单列分区、同排按钮高度与图标中心、端口文本宽度、折叠树支线、横向快捷图标和端口映射间距。
+- 同源浏览器在 1387、1155、985、620、390 px 验证 DC、Pulse、时间、分段脉冲无横向溢出，并检查无标题的单行快捷菜单和端口映射。全量 365 通过、2 跳过；独立插件测试通过。独立宿主测试的历史记录断言在本次改动及原样导出的 main 均失败。未操作仪器或编译 EXE/APK。
