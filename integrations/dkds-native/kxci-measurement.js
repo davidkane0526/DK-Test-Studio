@@ -1097,7 +1097,7 @@ function parseStatusByte(raw){
       const running=!j.finishedAt;
       return {runId:j.id,state:running&&j.state==='failed'?'stopping':j.state,running,
         totalPoints:j.compiled.totalPoints,totalRows:j.rows.length,
-        nextCursor:from+rows.length,rows,liveRows:j.state==='running'?[...j.rows.slice(-4096).filter(r=>!j.currentStage||(r.stageIndex===j.currentStage.stageIndex&&r.routineCycle===j.currentStage.routineCycle)),...(j.previewRows||[])].slice(-4096):[],currentStage:j.currentStage||null,
+        nextCursor:from+rows.length,rows,liveRows:j.state==='running'?[...j.rows.slice(-4096).filter(r=>!j.currentStage||r.stageIndex===j.currentStage.stageIndex),...(j.previewRows||[])].slice(-4096):[],currentStage:j.currentStage||null,
         timeSignals:j.currentStage?.timeSignals||(j.compiled.system?.timing||j.compiled.system?.timeList?j.compiled.system.requestedOutputs:null),
         stageResults:j.stageResults?.slice()||[],error:j.error,
         shutdown:j.shutdown,startedAt:j.startedAt,finishedAt:j.finishedAt};

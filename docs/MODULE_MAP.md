@@ -55,3 +55,4 @@
 
 - `plugin.js`、`model.js` 内部的函数级调用关系未逐个核对；改动前用 `rg` 定位符号。
 - 各 `.github/workflows` 的完整触发条件只核对了 `dkts-framework-contract.yml`。
+- 用户界面偏好：改 UI 前读 [UI_PREFERENCES.md](UI_PREFERENCES.md)

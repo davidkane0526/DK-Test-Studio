@@ -85,6 +85,19 @@
   return timing.reference||nodes[1]||'GND';
  }
  const PLOT_KINDS=Object.freeze(['iv','transfer','it','vt','rt','raw','target','target-h']);
+ // R-20261202-008: a plot window may name its own columns: xy|x|y,y.
+ const XY_SIGNALS=Object.freeze({timeS:['t','s'],drainVoltageV:['Vds','V'],gateVoltageV:['Vg','V'],sourceVoltageV:['Vs','V'],bodyVoltageV:['Vb','V'],
+  drainCurrentA:['Ids','A'],gateCurrentA:['Ig','A'],sourceCurrentA:['Is','A'],bodyCurrentA:['Ib','A'],
+  pulseVoltageV:['Vpulse','V'],pulseCurrentA:['Ipulse','A'],retentionResistanceOhm:['R','Ω']});
+ const isXySignal=key=>Object.prototype.hasOwnProperty.call(XY_SIGNALS,key);
+ function parseXyKind(kind){
+  const [tag,x,ys,...rest]=String(kind).split('|');
+  if(tag!=='xy'||rest.length||!isXySignal(x))return null;
+  const y=String(ys||'').split(',');
+  return y.length<=8&&new Set(y).size===y.length&&y.every(key=>isXySignal(key)&&key!==x)?{x,y}:null;
+ }
+ const isPlotKind=kind=>PLOT_KINDS.includes(kind)||parseXyKind(kind)!==null;
+ const MAX_PLOT_SOURCE=20000;
  const timeBiasKey=mode=>mode==='current'?'currentBias':'bias';
  const timeBias=(settings,segment,terminal)=>segment[timeBiasKey(settings.sourceModes?.[terminal])]?.[terminal];
  // P1-04: independent measurement events on one instrument clock. The 4200A
@@ -1187,8 +1200,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   if(![1,2,4].includes(Number(graphs.count))||!Array.isArray(graphs.kinds)||
      graphs.kinds.length!==4||!Array.isArray(graphs.sources)||graphs.sources.length!==4)
    throw Error('Invalid persisted plot window state');
-  if(graphs.kinds.some(kind=>!PLOT_KINDS.includes(kind))||
-     graphs.sources.some(id=>typeof id!=='string'||id.length>160))
+  if(graphs.kinds.some(kind=>!isPlotKind(kind))||
+     graphs.sources.some(id=>typeof id!=='string'||id.length>MAX_PLOT_SOURCE))
    throw Error('Invalid plot selection');
   if(!ids.has(state.activeId))throw Error('Active Page missing');
   if(legacyMapping){
@@ -1203,8 +1216,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const scoped=state.ui.scopedGraphs||{};
   state.ui.scopedGraphs=Object.fromEntries(Object.entries(scoped).filter(([id,graph])=>
    (ids.has(id)||routineIds.has(id))&&graph&&[1,2,4].includes(Number(graph.count))&&
-   Array.isArray(graph.kinds)&&graph.kinds.length===4&&graph.kinds.every(kind=>PLOT_KINDS.includes(kind))&&
-   Array.isArray(graph.sources)&&graph.sources.length===4&&graph.sources.every(id=>typeof id==='string'&&id.length<=160)));
+   Array.isArray(graph.kinds)&&graph.kinds.length===4&&graph.kinds.every(isPlotKind)&&
+   Array.isArray(graph.sources)&&graph.sources.length===4&&graph.sources.every(id=>typeof id==='string'&&id.length<=MAX_PLOT_SOURCE)));
   state.activeRoutineId=state.pages.find(p=>p.id===state.activeId).routineId;
   state.activeDeviceId=routineOwners.get(state.activeRoutineId);
   return state;
@@ -1689,8 +1702,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   if(!Array.isArray(refs)||!store?.columnMetadata||!store?.readColumnRange)return out;
   const budget=Math.max(1,Math.min(65536,Math.floor(Number(maxRead)||65536)));
   const display=Math.max(4,Math.min(16384,Math.floor(Number(maxDisplay)||8192)));
+  const xy=parseXyKind(axis);
   const plotRefs=refs.flatMap(ref=>{
-   const signals=timePlotSignals(ref?.timeSignals,axis);
+   const signals=xy?xy.y.map(key=>({signal:XY_SIGNALS[key][0],key})):timePlotSignals(ref?.timeSignals,axis);
    return signals?signals.map(plotSignal=>({...ref,plotSignal})): [ref];
   });
   for(const ref of plotRefs){
@@ -1706,12 +1720,12 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     it:['times','time','elapsedseconds','seconds','t'],
     vt:['times','time','elapsedseconds','seconds','t'],rt:['times','time','elapsedseconds','seconds','t'],target:[]
    };
-   if(!Object.prototype.hasOwnProperty.call(xkeys,axis))throw Error('Unknown graph axis');
+   if(!xy&&!Object.prototype.hasOwnProperty.call(xkeys,axis))throw Error('Unknown graph axis');
    const pulse=cols.some(c=>norm(c)==='pulsevoltagev')&&cols.some(c=>norm(c)==='pulsecurrenta');
    if(pulse&&axis==='transfer')continue;
    const targetCols=axis==='target'&&target?Object.fromEntries([...new Set([...Object.values(target.inputs).map(v=>v.key),...(target.pFilter?[target.pFilter.key]:[])])].map(key=>[key,cols.find(c=>norm(c)===key.toLowerCase())])):null;
    if(axis==='target'&&(!targetCols||Object.values(targetCols).some(c=>!c)))continue;
-   const x=axis==='target'?Object.values(targetCols)[0]:pulse?choose(axis==='iv'?['pulsevoltagev']:xkeys[axis],'x',false):choose(xkeys[axis],'x',axis==='iv');
+   const x=xy?choose([xy.x.toLowerCase()],null,false):axis==='target'?Object.values(targetCols)[0]:pulse?choose(axis==='iv'?['pulsevoltagev']:xkeys[axis],'x',false):choose(xkeys[axis],'x',axis==='iv');
    const y=axis==='target'?x:axis==='rt'?choose(['retentionresistanceohm'],'y',false):ref.plotSignal?choose([ref.plotSignal.key.toLowerCase()],'y',false):pulse?choose(axis==='vt'?['pulsevoltagev']:['pulsecurrenta'],'y',false):axis==='vt'?choose(['drainvoltagev','measuredvoltagev','measuredvoltage','voltagev','voltage','vd'],'y',false):
     choose(['draincurrenta','id','current','ids','i','draincurrent','y'],'y',axis!=='it');
       if(!x||!y||(axis!=='target'&&x===y))continue;
@@ -1795,6 +1809,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   }
   return out;
  }
- const api=Object.freeze({KINDS,PLOT_KINDS,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({KINDS,PLOT_KINDS,XY_SIGNALS,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

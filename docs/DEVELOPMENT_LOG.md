@@ -1475,3 +1475,13 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 基线 `72cbbcc`。新增 `tools/publish-app-channel.cjs` 与 `tests/app-update-channel.test.cjs`；`core-pages.yml` 每次部署都带上最新正式版 EXE／APK，正式构建成功后自动再部署。`tools/stage-dkds-host.cjs` 让派生的桌面端、平板端（含 CSS 热更新）只读固定网页，并修正 404 误报限流。DKDS 上游未改。
 - 测试：全量 370 通过、0 失败、2 跳过；派生更新器专项通过。本机实际下载 V0.3.63 a282 的 EXE（105419894 字节）和 APK（49413653 字节），与 Release 的 SHA-256 一致。
 - 未验证：未编译新的 EXE／APK，平板 Java 改动只做了源码检查，未编译；未在两端实际走完下载安装。下次正式构建须升级到 V0.3.64。未操作仪器。
+
+## 2026-12-02 · R-20261202-008 · 第一批界面修改（16 条）
+
+- 基线 main `64b421d`，DKTS 原生插件 0.8.99，程序版本不变。改动：`integrations/dkds-native/` 的 `plugin.js`、`ui-shell.css`、`model.js`、`kxci-measurement.js`；`tools/dev-preview.cjs`、新增 `tools/dev-preview-demo.js`；新增 `tests/first-ui-batch.test.cjs`、`docs/UI_PREFERENCES.md`。
+- 完成：图窗四图标统一画法；导航底色层级与矩形选中；收起菜单从原图标展开并去掉数据图按钮；图窗与历史按测试／流程／器件限定；历史勾选、父行、连线、框选；X／Y 自选与预设；下拉文字完整；DC 逐点和 Pulse 端子行；时间、脉冲、PMU 页并排；新一轮清除显示、同轮循环叠加（历史数据不删）。
+- 实时显示：`liveRows` 保留同一阶段的较早循环，只影响显示，不改采集、保存和仪器输出。
+- 预览检查：1280×860 与 960×640（平板模式），用 `?demo=1`。检查了 DC 逐点、Pulse、任意波形 PMU、时间偏置、PMU 分段、线性步进、历史、收起菜单，并用脚本查过编辑区下拉没有截断。
+- 测试：全量 `npm test` 374 通过、0 失败、2 跳过；`tests/test-dkds-native-plugin.cjs` 通过。脚本模拟触摸：长按勾选、提前移动不选、长按拖动框选均符合预期。
+- 未验证：真实平板的长按框选与原生下拉；4200A 实测时的清除与叠加；深色主题。未编译 EXE／APK，未操作仪器。
+- 原有问题：`tests/test-dkds-native-host.cjs` 在基线就有历史断言失败，不在 `npm test` 中，本轮未处理。

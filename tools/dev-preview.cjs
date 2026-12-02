@@ -10,7 +10,9 @@ const PIN='20f056851a61d2144e9524c3ed568628d4b8557c';
 const UPSTREAM_URL='https://github.com/davidkane0526/DK-Data-Studio.git';
 const PLUGIN=path.join(ROOT,'integrations/dkds-native');
 const THEME=path.join(ROOT,'tools/dkts-fspro-unit-theme.css');
-const OUT=path.join(ROOT,'dist/dev-preview'),HOST=path.join(OUT,'host');
+// Two previews (two AI chats) must not share an output folder.
+const PORT=Number(process.env.PORT||process.argv[2]||4173)||4173;
+const OUT=path.join(ROOT,'dist','dev-preview'+(PORT===4173?'':'-'+PORT)),HOST=path.join(OUT,'host');
 const APPEARANCE='src/styles/theme/component-appearance.css';
 const CLIENT=`(()=>{
  const layoutStyle=css=>[...document.querySelectorAll('style')].find(n=>n.textContent.includes(css));
@@ -60,7 +62,7 @@ function syncPlugin(files){
 }
 function injectClient(html){
  if(!html.includes('</body>'))throw Error('Preview page has no body end');
- return html.replace('</body>',' <script src="/__dev/client.js"></script>\n</body>');
+ return html.replace('</body>',' <script src="/__dev/client.js"></script>\n <script src="/__dev/demo-data.js"></script>\n</body>');
 }
 function createDevServer(hostRoot,{baseAppearance,pluginDir=PLUGIN,themeFile=THEME}){
  const inner=createServer(hostRoot,{}),clients=new Set();
@@ -72,6 +74,7 @@ function createDevServer(hostRoot,{baseAppearance,pluginDir=PLUGIN,themeFile=THE
    res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});res.write(': ok\n\n');
    clients.add(res);req.on('close',()=>clients.delete(res));return;
   }
+  if(pathname==='/__dev/demo-data.js')return send(res,'text/javascript',fs.readFileSync(path.join(__dirname,'dev-preview-demo.js'),'utf8'));
   if(pathname==='/__dev/client.js')return send(res,'text/javascript',CLIENT);
   if(pathname==='/__dev/ui-shell.css')return send(res,'text/css',fs.readFileSync(path.join(pluginDir,'ui-shell.css'),'utf8'));
   if(pathname==='/src/index.html')return send(res,'text/html',injectClient(fs.readFileSync(path.join(hostRoot,'src/index.html'),'utf8')));
@@ -89,7 +92,7 @@ function watch(onFiles){
  fs.watch(path.dirname(THEME),(_,name)=>{if(name===path.basename(THEME))queue('@theme');});
 }
 async function main(){
- const port=Number(process.env.PORT||process.argv[2]||4173);
+ const port=PORT;
  const source=ensureSource();
  console.log('Building the same-source preview…');
  const built=await new Promise((resolve,reject)=>{
@@ -103,6 +106,7 @@ async function main(){
  dev.server.listen(port,'127.0.0.1',()=>{
   console.log(`Desktop: http://127.0.0.1:${port}/src/index.html`);
   console.log(`Tablet:  http://127.0.0.1:${port}/src/index.html?reactNative=1`);
+  console.log('Demo data: add ?demo=1 (or &demo=1). Local preview only.');
   console.log('Instrument output: disabled.');
  });
  watch(files=>{

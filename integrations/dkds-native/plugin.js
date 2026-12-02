@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.98","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.99","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -149,13 +149,22 @@
    }
   });
   const PAGE_TABS=[['sweep','Sweep'],['target','Target'],['strategy','Strategy']];
-  const pagePlots={dc:['iv','transfer','target','target-h'],iv:['iv','it'],transfer:['transfer','iv'],output:['iv','transfer'],
+  const IG_VG='xy|gateVoltageV|gateCurrentA';
+  const pagePlots={dc:['iv','transfer',IG_VG,'target','target-h'],iv:['iv','it'],transfer:['transfer',IG_VG,'iv'],output:['iv','transfer',IG_VG],
    pulse:['iv','it','vt'],retention:['rt','it','vt'],time:['it','vt'],pund:['it','vt'],
    arb:['vt','it'],endurance:['it','iv'],cv:[]};
-  const plotLabel=kind=>({iv:'I–V',transfer:t('转移特性'),it:'I–t',vt:'V–t',rt:'R–t',target:tr('自定义目标','Target'),'target-h':tr('目标 H','Target H'),raw:t('数据表')})[kind];
+  const pulseView=()=>{const page=plotScope==='page'?active():null;
+   return Boolean(page&&(['pulse','pund','arb','endurance'].includes(page.kind)||page.kind==='time'&&page.timing?.mode===model.TIME_PMU_MODE));};
+  const xyName=key=>model.XY_SIGNALS[key][0];
+  const xyTitle=key=>xyName(key)+' ('+model.XY_SIGNALS[key][1]+')';
+  const plotLabel=kind=>{
+   const xy=model.parseXyKind(kind);
+   return xy?xy.y.map(xyName).join(', ')+'–'+xyName(xy.x):basicPlotLabel(kind);
+  };
+  const basicPlotLabel=kind=>({iv:pulseView()?'I–V':'Ids–Vds',transfer:'Ids–Vg',it:'I–t',vt:'V–t',rt:'R–t',target:tr('自定义目标','Target'),'target-h':tr('目标 H','Target H'),raw:t('数据表')})[kind];
   const isTargetPlot=kind=>kind==='target'||kind==='target-h';
   function frameOptions(s){
-   if(plotScope==='project')return model.PLOT_KINDS.filter(k=>!isTargetPlot(k));
+   if(plotScope==='project')return ['iv','transfer',IG_VG,...model.PLOT_KINDS.filter(k=>!['iv','transfer'].includes(k)&&!isTargetPlot(k))];
    const kinds=s.pages.filter(page=>plotScope==='page'?page.id===s.activeId:page.routineId===s.activeRoutineId)
     .flatMap(page=>page.kind==='time'&&page.timing.mode===model.TIME_PMU_MODE?pagePlots.pulse:pagePlots[page.kind]||[]);
    return [...new Set([...kinds,'raw'])].filter(k=>!isTargetPlot(k)||plotScope==='page'&&(k!=='target-h'||Boolean(s.pages.find(p=>p.id===s.activeId)?.dc?.target?.h?.trim())));
@@ -203,15 +212,56 @@
     if(meta.metadata?.rawInstrumentResponse!==true||!String(meta.id).startsWith('dkts:kxci:'))continue;
     rows.set(meta.id,{artifactId:meta.id,name:meta.name,excluded:meta.metadata.excluded===true,meta});
    }
-   const scope=scopeId(s),scopeKey=plotScope==='page'?'pageId':'routineId';
-   return [...rows.values()].filter(row=>row.excluded!==true&&(!scope||
-    acquisition(row.meta||artifactMetadata(row.artifactId))[scopeKey]===scope));
+   // R-20261202-008: a test shows its own type only, a routine its own tests,
+   // a device its own routines (records without a known owner stay with devices).
+   const known=new Set(s.routines.map(routine=>routine.id));
+   const owned=new Set(s.routines.filter(routine=>routine.deviceId===s.activeDeviceId).map(routine=>routine.id));
+   const page=s.pages.find(item=>item.id===s.activeId);
+   const family=kind=>['iv','transfer','output','dc'].includes(kind)?'dc':kind;
+   const inScope=run=>plotScope==='page'?run.pageId===s.activeId&&(!run.pageKind||family(run.pageKind)===family(page?.kind)):
+    plotScope==='routine'?run.routineId===s.activeRoutineId:!known.has(run.routineId)||owned.has(run.routineId);
+   return [...rows.values()].filter(row=>row.excluded!==true&&
+    inScope(acquisition(row.meta||artifactMetadata(row.artifactId))));
+  }
+  // Frame sources: '' = automatic (frame 1 current run, others empty), 'latest'
+  // = current run in any frame, otherwise newline-separated Artifact ids.
+  const LATEST='latest';
+  const selectedIds=index=>{const value=frameSelections[index]||'';return value&&value!==LATEST?value.split('\n'):[];};
+  const followsRun=index=>frameSelections[index]===LATEST||!frameSelections[index]&&index===0;
+  function runInScope(s=state()){
+   if(!runPageId)return false;
+   if(plotScope==='page')return s.activeId===runPageId;
+   const page=s.pages.find(item=>item.id===runPageId);
+   return plotScope==='routine'?page?.routineId===s.activeRoutineId:
+    s.routines.find(routine=>routine.id===page?.routineId)?.deviceId===s.activeDeviceId;
+  }
+  // PMU channels and time events of one run are published separately.
+  const baseRunId=run=>String(run?.routineRunId||run?.runId||'').replace(/-(?:PMU\d+-[12]|e\d+)$/i,'');
+  // Runs of every test, newest first; run #n counts up from the oldest.
+  function historyRuns(available=sources()){
+   const entries=available.map(ref=>{const meta=ref.meta||artifactMetadata(ref.artifactId);return {ref,meta,run:acquisition(meta)};})
+    .sort((a,b)=>String(b.run.timestamp||b.meta?.createdAt||'').localeCompare(String(a.run.timestamp||a.meta?.createdAt||'')));
+   const groups=new Map();
+   for(const entry of entries){
+    const key=entry.run.pageId||entry.run.pageName||'';
+    if(!groups.has(key))groups.set(key,{name:entry.run.pageName||entry.ref.name||entry.ref.artifactId,count:0,runs:new Map()});
+    const group=groups.get(key),id=baseRunId(entry.run)||entry.ref.artifactId;group.count++;
+    if(!group.runs.has(id))group.runs.set(id,[]);
+    group.runs.get(id).push(entry);
+   }
+   return [...groups.values()].map(group=>({name:group.name,count:group.count,runs:[...group.runs.values()].map((items,position)=>({
+    name:items[0].run.pageName?items[0].run.pageName+' #'+(group.runs.size-position):items[0].ref.name||items[0].ref.artifactId,
+    cycles:new Set(items.map(entry=>entry.run.routineCycle).filter(Boolean)).size,
+    entries:items.slice().sort((a,b)=>(a.run.routineCycle||0)-(b.run.routineCycle||0))}))}));
   }
   function frameSources(index,available=sources()){
-   if(frameSelections[index])return available.filter(ref=>ref.artifactId===frameSelections[index]);
-   if(index!==0)return [];
+   const ids=selectedIds(index);
+   if(ids.length)return available.filter(ref=>ids.includes(ref.artifactId));
+   if(!followsRun(index))return [];
    const status=measurementRuntime.status();
-   const focused=foregroundRun&&status.activeProjectRun&&status.runId===foregroundRun.id&&scopeId(state())===foregroundRun.scope;
+   // A new round hides the previous one as soon as it starts.
+   const focused=foregroundRun&&status.activeProjectRun&&status.runId===foregroundRun.id&&
+    (scopeId(state())===foregroundRun.scope||status.run.running&&runInScope());
    const data=available.map(ref=>({ref,run:acquisition(ref.meta||artifactMetadata(ref.artifactId))}));
    // PMU channels and P1-04 time events of one run are published separately.
    const runKey=run=>String(run.runId||'').replace(/-(?:PMU\d+-[12]|e\d+)$/i,'');
@@ -229,10 +279,13 @@
    plotScope=routine?'routine':'page';
    foregroundRun={id:runId,scope:routine?page.routineId:page.id};
    const s=model.select(state(),page.id),settings=graphSettings(s);
+   const savedView=s.ui.scopedGraphs[foregroundRun.scope];
    const preferred=page.kind==='dc'&&page.dc?.terminals?.G?.role==='X'?'transfer':
     page.kind==='time'&&page.timing?.mode===model.TIME_PMU_MODE?'iv':pagePlots[page.kind]?.[0]||'raw';
-   settings.kinds[0]=preferred;
-   settings.sources[0]='';
+   // Keep axes the user chose for this view; drop every previous-round curve.
+   if(!savedView||!frameOptions(s).includes(settings.kinds[0])&&!model.parseXyKind(settings.kinds[0]))settings.kinds[0]=preferred;
+   settings.sources=settings.sources.map((source,index)=>index&&source?LATEST:'');
+   historyChoices.delete(foregroundRun.scope);
    s.ui.scopedGraphs[foregroundRun.scope]=settings;
    persist(s);
   }
@@ -251,6 +304,12 @@
    const cycleOf=new Map(rows.map(row=>[row.artifactId,acquisition(row.meta||artifactMetadata(row.artifactId)).routineCycle]));
    if(new Set([...cycleOf.values()].filter(Boolean)).size>1)
     next=next.map(curve=>{const cycle=cycleOf.get(curve.artifactId);return cycle?{...curve,seriesCycle:cycle,label:curve.label+' · '+tr('循环 ','Cycle ')+cycle}:curve;});
+   if(rows.length>1){
+    const names=new Map();
+    for(const group of historyRuns())for(const run of group.runs)for(const entry of run.entries)names.set(entry.ref.artifactId,run.name);
+    if(new Set(rows.map(row=>names.get(row.artifactId))).size>1)
+     next=next.map(curve=>names.has(curve.artifactId)?{...curve,seriesRun:plotScope==='page'?names.get(curve.artifactId).match(/#d+$/)?.[0]||names.get(curve.artifactId):names.get(curve.artifactId)}:curve);
+   }
    plotCache.set(key,next);
    return next;
   }
@@ -263,7 +322,7 @@
    frameLayout=String(settings.count);
    const allowed=frameOptions(s);
    const fallback=allowed.filter(kind=>!settings.kinds.includes(kind));
-   frameKinds=settings.kinds.map((kind,index)=>allowed.includes(kind)?kind:fallback.shift()||allowed[index%allowed.length]);
+   frameKinds=settings.kinds.map((kind,index)=>allowed.includes(kind)||model.parseXyKind(kind)?kind:fallback.shift()||allowed[index%allowed.length]);
    frameSelections=[...settings.sources];
    if(layoutField?.control)layoutField.control.value=frameLayout;
   }
@@ -271,7 +330,11 @@
    const s=state(),settings=graphSettings(s),scope=scopeId(s);
    settings.kinds=[...frameKinds];
    if(index<0)settings.count=Number(value);
-   else if(field==='kind')settings.kinds[index]=String(value);
+   else if(field==='kind'){
+    settings.kinds[index]=String(value);
+    // Choosing axes on an empty window shows the current run there.
+    if(index&&!settings.sources[index]&&value!=='raw')settings.sources[index]=LATEST;
+   }
    else settings.sources[index]=String(value);
    if(scope)s.ui.scopedGraphs[scope]=settings;
    const next=model.validate(s);
@@ -984,7 +1047,7 @@
   function sweepSegmentActions(line,{removeId,addId,index,rows,allowAdd=true,editable=true,blockedTitle,remove,add}){
    const actions=dcLayout(line,'dkts-dc-segment-actions');
    const button=(id,icon,label,title,enabled,onInvoke)=>{
-    const control=units.action.create(actions,{id,label:'',title,variant:'quiet',direct:true,enabled,onInvoke}).element;
+    const control=units.action.create(actions,{id,label:'',title,variant:'secondary',direct:true,enabled,onInvoke}).element;
     control?.setAttribute?.('data-dkts-segment-icon',icon);
     control?.setAttribute?.('aria-label',label);
    };
@@ -1391,8 +1454,9 @@
    if(card.body)units.layout.apply(card.body,{variant:'identity',geometry:{display:'flex',flexDirection:'column',flex:'1 1 auto',minHeight:'0'}});
    const header=units.header.create(card.body,{kind:'plot',variant:'plot',title,actionHost:true});
    const actions=dcLayout(header.actions,'dkts-frame-actions');
-   units.action.create(actions,{id:'dkts-plan-display',label:tr('显示','View'),menu:true,variant:'quiet',items:displayItems});
-   units.action.create(actions,{id:'dkts-plan-data',label:t('数据'),menu:true,variant:'quiet',items:()=>{
+   const viewAction=units.action.create(actions,{id:'dkts-plan-display',label:()=>ICON_SPACER,title:tr('显示','View'),menu:true,variant:'quiet',items:displayItems});
+   viewAction?.element?.setAttribute?.('data-dkts-icon-action','view');
+   const dataAction=units.action.create(actions,{id:'dkts-plan-data',label:()=>ICON_SPACER,title:t('数据'),menu:true,variant:'quiet',items:()=>{
     const rows=getData().rows;
     return [
      {id:'dkts-plan-csv',label:tr('导出计划 CSV','Export plan CSV'),enabled:rows.length>0,
@@ -1403,6 +1467,7 @@
      {id:'dkts-plan-measured',label:tr('打开实测图窗','Open measured plots'),onInvoke:()=>showPageGraphs(page.id)}
     ];
    }});
+   dataAction?.element?.setAttribute?.('data-dkts-icon-action','data');
    renderControls?.(card.body);
    const plotHost=dcLayout(card.body,'dkts-plan-plot');
    const view=units.plotView.adopt('dkts-plan-'+page.id,card.element,{
@@ -3044,7 +3109,8 @@
    plots[index]?.dispose?.();
    const kind=frameKinds[index]||'iv';
    let target=null;if(isTargetPlot(kind)){try{target=model.targetForAxis(model.dcTargetColumns(active()),kind);}catch{}}
-   const title=isTargetPlot(kind)?(target?target.x.signal+(target.x.unit?' ('+target.x.unit+')':''):'X'):['it','vt','rt'].includes(kind)?tr('时间 (s)','Time (s)'):kind==='transfer'?tr('栅极电压 (V)','Gate voltage (V)'):tr('漏极电压 (V)','Drain voltage (V)');
+   const xy=model.parseXyKind(kind);
+   const title=xy?xyTitle(xy.x):isTargetPlot(kind)?(target?target.x.signal+(target.x.unit?' ('+target.x.unit+')':''):'X'):['it','vt','rt'].includes(kind)?tr('时间 (s)','Time (s)'):kind==='transfer'?tr('栅极电压 (V)','Gate voltage (V)'):tr('漏极电压 (V)','Drain voltage (V)');
    // Core keeps no view state of its own: getView/setView make zoom, pinch
    // and the toolbar +/−/home work; the default view is the padded data range.
    const scale={x:1,y:1};let instance=null,padded={},userView=null;
@@ -3052,17 +3118,18 @@
    const curvesWithAxes=()=>{
     const list=frameCurves(index)||[];
     const xs=list.flatMap(curve=>(curve.points||[]).map(p=>p.x)),ys=list.flatMap(curve=>(curve.points||[]).map(p=>p.y));
-    const [sx,px]=siScale(xs),[sy,py]=siScale(ys);scale.x=sx;scale.y=sy;
+    const [sx,px]=siScale(xs),[sy,py]=xyUnits.length>1?[1,'']:siScale(ys);scale.x=sx;scale.y=sy;
     if(instance?.spec){instance.spec.xTitle=prefixedTitle(baseTitles.x,px);instance.spec.yTitle=prefixedTitle(baseTitles.y,py);}
     const xd=paddedDomain(xs),yd=paddedDomain(ys);padded=xd&&yd?{xDomain:xd,yDomain:yd}:{};
     return list;
    };
-   const yTitleText=isTargetPlot(kind)?(target?target.y.signal+(target.y.unit?' ('+target.y.unit+')':''):'Y'):kind==='vt'?tr('电压 (V)','Voltage (V)'):kind==='rt'?tr('电阻 (Ω)','Resistance (Ω)'):tr('电流 (A)','Current (A)');
+   const xyUnits=xy?[...new Set(xy.y.map(key=>model.XY_SIGNALS[key][1]))]:[];
+   const yTitleText=xy?xy.y.map(xyName).join(', ')+(xyUnits.length===1?' ('+xyUnits[0]+')':''):isTargetPlot(kind)?(target?target.y.signal+(target.y.unit?' ('+target.y.unit+')':''):'Y'):kind==='vt'?tr('电压 (V)','Voltage (V)'):kind==='rt'?tr('电阻 (Ω)','Resistance (Ω)'):tr('电流 (A)','Current (A)');
    baseTitles.x=title;baseTitles.y=yTitleText;
    instance=units.scientificPlot.create(host,{variant:'curve',minHeight:120,margin:{left:62,bottom:46},
     legend:{placement:'top',maxRows:1},
     source:'dkts-native-frame-'+(index+1),xTickFormat:scaledTickFormat(scale,'x'),yTickFormat:scaledTickFormat(scale,'y'),
-    xTitle:title,yTitle:isTargetPlot(kind)?(target?target.y.signal+(target.y.unit?' ('+target.y.unit+')':''):'Y'):kind==='vt'?tr('电压 (V)','Voltage (V)'):kind==='rt'?tr('电阻 (Ω)','Resistance (Ω)'):tr('电流 (A)','Current (A)'),
+    xTitle:title,yTitle:yTitleText,
     emptyText:()=>index===0&&measurementRuntime.status().activeProjectRun&&measurementRuntime.status().run.running?tr('等待本轮数据','Waiting for this run'):tr('暂无可显示的数据','No data to display'),
     getCurves:curvesWithAxes,getMarkers:()=>frameMarkers(index),
     getView:()=>({...padded,...Object.fromEntries(Object.entries(userView||{}).filter(([,value])=>Array.isArray(value)))}),
@@ -3088,7 +3155,7 @@
     if(['pRepeat','xRepeat','xSegment'].includes(name)&&value!=='1')return [name+' '+value];
     return [];
    })||[];
-   return [curve.seriesSignal,curve.seriesResource,curve.seriesCycle?tr('循环 ','Cycle ')+curve.seriesCycle:null,...condition].filter(Boolean).join(' · ');
+   return [curve.seriesRun,curve.seriesSignal,curve.seriesResource,curve.seriesCycle?tr('循环 ','Cycle ')+curve.seriesCycle:null,...condition].filter(Boolean).join(' · ');
   }
   function withSeriesColors(list){
    const themed=globalThis.DKDSTheme?.scientific?.()?.seriesPalette;
@@ -3122,26 +3189,27 @@
     .map((point,i)=>({id:curve.id+'#'+i,curveId:curve.id,x:point.x,y:point.y,color:curve.color,locked:true,shape:'circle'})));
   }
   function frameCurvesRaw(index){
-   const kind=frameKinds[index]||'iv',selected=frameSelections[index];
+   const kind=frameKinds[index]||'iv',xy=model.parseXyKind(kind);
    if(kind==='raw')return [];
    const refs=frameSources(index);
    const list=refs.length?curves(kind,refs).slice():[];
-   if(selected||index!==0)return list;
+   if(!followsRun(index))return list;
    const {run,activeProjectRun}=measurementRuntime.status(),s=state();
    let target=null;if(isTargetPlot(kind)){try{target=model.targetForAxis(model.dcTargetColumns(active()),kind);}catch{return list;}}
-   const scopeMatches=plotScope==='page'?s.activeId===runPageId:plotScope==='routine'?s.pages.some(p=>p.id===runPageId&&p.routineId===s.activeRoutineId):true;
+   const scopeMatches=runInScope(s);
    if(activeProjectRun&&run.running&&scopeMatches&&foregroundRun?.id===measurementRuntime.status().runId&&run.liveRows?.length&&!target?.needsVector){
-    const groups=new Map(),signals=model.timePlotSignals(run.timeSignals,kind)||[null];
+    const groups=new Map(),signals=xy?xy.y.map(key=>({signal:xyName(key),key})):model.timePlotSignals(run.timeSignals,kind)||[null];
     for(const r of run.liveRows){
      if(r.source==='4200A-KXCI-PMU'&&kind==='transfer')continue;
-     const segment=[r.cycle,r.pPoint||1,r.pRepeat||1,r.xRepeat||1,...(r.pulseResource?[r.xSegment||1]:[])].join(':');
+     const loop=r.routineCycle||run.currentStage?.routineCycle;
+     const segment=[loop,r.cycle,r.pPoint||1,r.pRepeat||1,r.xRepeat||1,...(r.pulseResource?[r.xSegment||1]:[])].join(':');
      for(const signal of signals){
       const key=[signal?.signal,r.pulseResource,segment].filter(Boolean).join(' · ');
-      const x=['it','vt','rt'].includes(kind)?r.timeS:kind==='transfer'?r.gateVoltageV:r.pulseVoltageV??r.drainVoltageV;
+      const x=xy?r[xy.x]:['it','vt','rt'].includes(kind)?r.timeS:kind==='transfer'?r.gateVoltageV:r.pulseVoltageV??r.drainVoltageV;
       const y=kind==='rt'?r.retentionResistanceOhm:signal?r[signal.key]:kind==='vt'?(r.pulseVoltageV??r.drainVoltageV):(r.pulseCurrentA??r.drainCurrentA);
       const point=isTargetPlot(kind)?model.evaluateTargetPoint(target,r):{x,y};
       if(!point||!Number.isFinite(point.x)||!Number.isFinite(point.y))continue;
-      if(!groups.has(key))groups.set(key,{points:[],seriesSignal:signal?.signal,seriesResource:r.pulseResource,seriesGroup:[r.pPoint?'pPoint='+r.pPoint:'',Number.isFinite(r.pVoltageV)?'pVoltageV='+r.pVoltageV:'',r.cycle?'cycle='+r.cycle:''].filter(Boolean).join(' / ')});
+      if(!groups.has(key))groups.set(key,{points:[],seriesSignal:signal?.signal,seriesResource:r.pulseResource,seriesCycle:loop,seriesGroup:[r.pPoint?'pPoint='+r.pPoint:'',Number.isFinite(r.pVoltageV)?'pVoltageV='+r.pVoltageV:'',r.cycle?'cycle='+r.cycle:''].filter(Boolean).join(' / ')});
       groups.get(key).points.push(point);
      }
     }
@@ -3149,17 +3217,128 @@
    }
    return list;
   }
+  // R-20261202-008 (4200A style): any recorded column as X, any others as Y.
+  let axisPicker=null;
+  function openAxisPicker(index,anchor){
+   axisPicker?.close?.();
+   const current=model.parseXyKind(frameKinds[index]);
+   const present=new Set();
+   for(const ref of sources())for(const col of ctx.data.artifacts.columnMetadata(ref.artifactId)||[])
+    if(model.XY_SIGNALS[col.key||col.id]&&Number(col.length))present.add(col.key||col.id);
+   const keys=Object.keys(model.XY_SIGNALS).filter(key=>!present.size||present.has(key)||key===current?.x||current?.y.includes(key));
+   if(keys.length<2){ctx.status.set(tr('当前范围没有可选的数据列。','No plottable columns in this view.'));return;}
+   const legacy={transfer:['gateVoltageV','drainCurrentA'],it:['timeS','drainCurrentA'],vt:['timeS','drainVoltageV'],rt:['timeS','retentionResistanceOhm']}[frameKinds[index]]||['drainVoltageV','drainCurrentA'];
+   let x=current?.x||(keys.includes(legacy[0])?legacy[0]:keys[0]);
+   const ys=new Set(current?.y||(keys.includes(legacy[1])?[legacy[1]]:[]));
+   const pop=units.popover.create(null,{variant:'picker',title:tr('图窗 ','Plot ')+(index+1)+' · X / Y',className:'dkts-axis-picker',
+    role:'dialog',ariaLabel:tr('选择 X / Y 数据','Choose X / Y data'),anchor,placement:'bottom-end',offset:4,dismissOnOutside:true,
+    onClose:()=>{if(axisPicker===pop)axisPicker=null;}});
+   axisPicker=pop;
+   const grid=units.layout.create(pop.body,{variant:'identity',className:'dkts-axis-grid'});
+   const column=(title,multiple)=>{
+    const box=units.layout.create(grid,{variant:'identity',className:'dkts-axis-column'});
+    units.note.create(box,{variant:'meta',className:'dkts-axis-title',text:title});
+    return keys.map(key=>{
+     const button=units.action.create(box,{id:'axis-'+(multiple?'y-':'x-')+index+'-'+key,label:xyTitle(key),variant:'quiet',direct:true,onInvoke:()=>{
+      if(!multiple){x=key;ys.delete(key);}
+      else if(ys.has(key))ys.delete(key);
+      else if(key!==x&&ys.size<8)ys.add(key);
+      sync();
+     }}).element;
+     return [key,button];
+    });
+   };
+   const xs=column('X',false),yList=column(tr('Y（可多选）','Y (multiple)'),true);
+   const actions=units.layout.create(pop.body,{variant:'identity',className:'dkts-axis-actions'});
+   const apply=units.action.create(actions,{id:'axis-apply-'+index,label:t('应用'),variant:'primary',direct:true,onInvoke:()=>{
+    if(!ys.size)return;
+    pop.close();saveGraphSetting(index,'kind','xy|'+x+'|'+[...ys].join(','));
+   }}).element;
+   function sync(){
+    for(const [key,button] of xs)button?.setAttribute?.('aria-pressed',String(key===x));
+    for(const [key,button] of yList){button?.setAttribute?.('aria-pressed',String(ys.has(key)));if(button)button.disabled=key===x;}
+    if(apply)apply.disabled=!ys.size;
+   }
+   sync();pop.reposition?.();
+  }
+  // After a reload the check boxes follow what plot window 1 still shows.
+  const historyChoice=scope=>historyChoices.get(scope)||new Set(selectedIds(0));
+  function chooseHistory(ids){
+   const scope=scopeId(state())||'project',list=[...new Set(ids)].slice(0,100);
+   historyChoices.set(scope,new Set(list));
+   saveGraphSetting(0,'source',list.join('\n'));
+  }
+  // Mouse: drag a box. Touch: long press, then drag a box (a plain swipe scrolls).
+  function attachHistoryBand(body,rows){
+   if(!body?.addEventListener||!rows?.querySelectorAll)return;
+   let start=null,armed=false,banding=false,box=null,hits=new Set(),suppressUntil=0;
+   const leaves=()=>[...rows.querySelectorAll('[data-dkts-history-id]')];
+   const reset=()=>{box?.remove();box=null;start=null;armed=banding=false;hits=new Set();
+    for(const item of leaves())item.removeAttribute('data-dkts-history-band');};
+   // A finger held still for 380 ms selects; moving earlier scrolls as usual.
+   const arm=()=>{
+    armed=true;globalThis.navigator?.vibrate?.(15);
+    const item=document.elementFromPoint(start.x,start.y)?.closest?.('[data-dkts-history-id]');
+    if(item){hits=new Set([item.getAttribute('data-dkts-history-id')]);item.setAttribute('data-dkts-history-band','true');}
+   };
+   const held=event=>event.timeStamp-start.time>=380;
+   body.addEventListener('pointerdown',event=>{
+    if(event.button!==0||!rows.contains(event.target))return;
+    reset();suppressUntil=0;
+    start={x:event.clientX,y:event.clientY,top:body.scrollTop,touch:event.pointerType!=='mouse',id:event.pointerId,time:event.timeStamp};
+    if(!start.touch)armed=true;
+   });
+   body.addEventListener('pointermove',event=>{
+    if(!start||event.pointerId!==start.id)return;
+    const far=Math.hypot(event.clientX-start.x,event.clientY-start.y)>6;
+    if(!armed){if(held(event))arm();else{if(far)reset();return;}}
+    if(!banding&&!far)return;
+    if(!banding){banding=true;try{body.setPointerCapture(event.pointerId);}catch{}
+     box=document.createElement('div');box.className='dkts-history-band';document.body.appendChild(box);}
+    const area=body.getBoundingClientRect();
+    if(event.clientY>area.bottom-14)body.scrollTop+=10;else if(event.clientY<area.top+14)body.scrollTop-=10;
+    const originY=start.y+start.top-body.scrollTop;
+    const left=Math.max(area.left,Math.min(start.x,event.clientX)),right=Math.min(area.right,Math.max(start.x,event.clientX));
+    const top=Math.min(originY,event.clientY),bottom=Math.max(originY,event.clientY);
+    Object.assign(box.style,{left:left+'px',top:Math.max(area.top,top)+'px',width:Math.max(0,right-left)+'px',height:Math.max(0,Math.min(area.bottom,bottom)-Math.max(area.top,top))+'px'});
+    hits=new Set();
+    for(const item of leaves()){
+     const rect=item.getBoundingClientRect(),hit=rect.bottom>=top&&rect.top<=bottom&&rect.right>=left&&rect.left<=right;
+     if(hit){hits.add(item.getAttribute('data-dkts-history-id'));item.setAttribute('data-dkts-history-band','true');}
+     else item.removeAttribute('data-dkts-history-band');
+    }
+   });
+   body.addEventListener('pointerup',event=>{
+    if(!start||event.pointerId!==start.id)return;
+    if(start.touch&&!armed&&held(event))arm();
+    const picked=[...hits],drag=banding,press=start.touch&&armed&&!banding,additive=event.ctrlKey||event.metaKey||event.shiftKey;
+    reset();
+    if(!drag&&!press)return;
+    suppressUntil=event.timeStamp+400;
+    const now=historyChoice(scopeId(state())||'project');
+    if(press&&picked.length)chooseHistory(now.has(picked[0])?[...now].filter(id=>id!==picked[0]):[...now,...picked]);
+    else if(drag&&picked.length)chooseHistory(additive?[...now,...picked]:picked);
+   });
+   body.addEventListener('pointercancel',reset);
+   body.addEventListener('touchmove',event=>{if(armed&&start?.touch)event.preventDefault();},{passive:false});
+   body.addEventListener('contextmenu',event=>{if(!start?.touch)return;if(!armed)arm();event.preventDefault();});
+   body.addEventListener('click',event=>{if(event.timeStamp<suppressUntil){event.preventDefault();event.stopPropagation();suppressUntil=0;}},true);
+  }
   function renderHistory(s){
+   const oldTop=historyHost.querySelector?.('.dkts-history-panel>[data-dkds-unit-panel-body=true]')?.scrollTop||0;
+   document.querySelector?.('.dkts-history-band')?.remove?.();
    historyHost.replaceChildren();
    const scope=scopeId(s)||'project';
-   const data=sources(s).map(ref=>({ref,meta:ref.meta||artifactMetadata(ref.artifactId)}))
-    .sort((left,right)=>String(acquisition(right.meta)?.timestamp||right.meta?.createdAt||'')
-     .localeCompare(String(acquisition(left.meta)?.timestamp||left.meta?.createdAt||'')));
+   const groups=historyRuns(sources(s)),all=groups.flatMap(group=>group.runs.flatMap(run=>run.entries));
+   const known=new Set(all.map(entry=>entry.ref.artifactId));
+   const selected=new Set([...historyChoice(scope)].filter(id=>known.has(id)));
+   historyChoices.set(scope,selected);
    const panel=units.panel.create(historyHost,{variant:'headed',title:tr('历史数据','History'),
-    meta:data.length+tr(' 条记录',' records'),sizing:'fill',actionHost:true,className:'dkts-history-panel'});
-   const selected=data.find(({ref})=>ref.artifactId===historyChoices.get(scope))?.ref.artifactId||'';
+    meta:all.length+tr(' 条记录',' records')+(selected.size?' · '+tr('已选 ','selected ')+selected.size:''),sizing:'fill',actionHost:true,className:'dkts-history-panel'});
    const actions=units.layout.create(panel.header.actionHost||panel.header.actions,
     {variant:'identity',className:'dkts-history-actions'});
+   if(selected.size)units.action.create(actions,{id:'dkts-history-clear',label:tr('取消选择','Clear selection'),variant:'quiet',direct:true,
+    onInvoke:()=>chooseHistory([])});
    if(!ctx.workspace.isAuxiliary?.())units.action.create(actions,{id:'dkts-history-data-center',
     label:tr('数据中心','Data Center'),variant:'quiet',direct:true,
     // Switch to the Data Center activity. Opening its page from this activity
@@ -3176,83 +3355,77 @@
      if(!opened)ctx.workspace.openPage('builtin-data-center-data-center-page');
     })()});
    units.action.create(actions,{id:'dkts-history-plot',label:tr('显示到图窗','Show in plot'),
-    variant:'quiet',menu:true,enabled:Boolean(selected),items:()=>frameKinds.slice(0,Number(frameLayout))
+    variant:'quiet',menu:true,enabled:selected.size>0,items:()=>frameKinds.slice(0,Number(frameLayout))
      .map((kind,index)=>({id:'history-frame-'+index,label:tr('图窗 ','Plot ')+(index+1)+' · '+plotLabel(kind),
       onInvoke:()=>{
-       saveGraphSetting(index,'source',selected);
+       saveGraphSetting(index,'source',[...selected].join('\n'));
        ctx.status.set(tr('已将历史数据放入图窗 ','History shown in plot ')+(index+1));
       }}))});
    const columns=units.layout.create(panel.body,{variant:'identity',className:'dkts-history-columns'});
    for(const label of [tr('测试／数据源','Test / data source'),tr('采集时间','Acquired'),tr('状态','Status'),tr('行数','Rows')])
     units.note.create(columns,{variant:'meta',text:label});
-   if(!data.length){
+   if(!all.length){
     units.note.create(panel.body,{variant:'meta',className:'dkts-history-empty',text:tr('当前范围暂无历史数据','No history in this view')});
     return;
    }
    const rows=units.layout.create(panel.body,{variant:'stack-compact',className:'dkts-history-records'});
-   // R-20261201-013 (FS-Pro): records are grouped under their test, each run
-   // named "test #cycle" with the local acquisition time in its own column.
-   const groups=new Map();
-   for(const entry of data){const run=acquisition(entry.meta),key=run?.pageId||run?.pageName||'';
-    if(!groups.has(key))groups.set(key,{name:run?.pageName||entry.ref.name||entry.ref.artifactId,entries:[]});
-    groups.get(key).entries.push(entry);}
-   const grouped=groups.size>1;
-   for(const group of groups.values()){
-   if(grouped)units.note.create(rows,{variant:'meta',className:'dkts-history-group',text:group.name+' · '+group.entries.length});
-   // Run #n counts acquisitions, not tables: PMU channels and time events of
-   // one run share a number (newest first, so #1 is the oldest).
-   // R-20261201-015: one row per acquisition run; the cycles of a multi-count
-   // run are indented beneath it (FS-Pro style).
-   const baseRun=meta=>{const run=acquisition(meta);return String(run?.routineRunId||run?.runId||'').replace(/-(?:PMU\d+-[12]|e\d+)$/i,'');};
-   const runs=new Map();for(const entry of group.entries){const key=baseRun(entry.meta);if(!runs.has(key))runs.set(key,[]);runs.get(key).push(entry);}
-   const runKeys=[...runs.keys()];
    const statusText=run=>({completed:tr('完成','Completed'),stopped:tr('已停止','Stopped'),failed:tr('失败','Failed')}[run?.runState]||'—');
    const timeText=(run,meta)=>{const stamp=run?.timestamp||meta?.createdAt;return stamp&&!Number.isNaN(Date.parse(stamp))?new Date(stamp).toLocaleString(language):'—';};
-   const addItem=(target,title,ref,meta,child)=>{
-    const run=acquisition(meta);
-    const item=target.item({title,selected:ref.artifactId===selected,onInvoke:()=>{
-     historyChoices.set(scope,ref.artifactId);
-     renderHistory(state());
-     historyHost.querySelector?.('.dkds-list-item.selected')?.focus?.({preventScroll:true});
-    }});
-    if(child)item?.setAttribute?.('data-dkts-history-child','true');
+   const order=all.map(entry=>entry.ref.artifactId);
+   // Row click shows the row; the check box (or Ctrl / Shift) builds a selection.
+   const addItem=(target,title,ids,values,{child=false,last=false,head=false}={})=>{
+    const chosen=ids.filter(id=>selected.has(id)).length,mark=chosen===ids.length?'true':chosen?'mixed':'false';
+    const item=target.item({leading:ICON_SPACER,leadingClassName:'dkts-history-check',title,selected:mark==='true',
+     attributes:{'aria-pressed':mark,'data-dkts-history-id':head?undefined:ids[0],
+      'data-dkts-history-child':child?'true':undefined,'data-dkts-history-last':last?'true':undefined,'data-dkts-history-run':head?'true':undefined},
+     onInvoke:info=>{
+      const event=info?.event,toggle=event?.ctrlKey||event?.metaKey||event?.target?.closest?.('.dkts-history-check');
+      let next=ids;
+      if(toggle)next=mark==='true'?[...selected].filter(id=>!ids.includes(id)):[...selected,...ids];
+      else if(event?.shiftKey&&selected.size){
+       const marks=[...selected,...ids].map(id=>order.indexOf(id));
+       next=order.slice(Math.min(...marks),Math.max(...marks)+1);
+      }
+      chooseHistory(next);
+     }});
     const row=item?.querySelector?.('.dkds-list-item-content');
-    if(row)for(const value of [timeText(run,meta),statusText(run),String(meta?.rowCount??'—')])units.note.create(row,{variant:'meta',text:value});
+    if(row)for(const value of values)units.note.create(row,{variant:'meta',text:value});
    };
-   for(const [position,key] of runKeys.entries()){
-    const entries=runs.get(key),first=acquisition(entries[0].meta);
-    // Newest first, so run #n counts up from the oldest run of this test.
-    const runName=first?.pageName?first.pageName+' #'+(runKeys.length-position):entries[0].ref.name||entries[0].ref.artifactId;
-    const cycles=new Set(entries.map(entry=>acquisition(entry.meta)?.routineCycle).filter(Boolean));
-    if(cycles.size<=1){
-     for(const {ref,meta} of entries){const run=acquisition(meta);
-      addItem(units.list.create(rows,{variant:'compact'}),[runName,run.eventLabel,meta?.metadata?.pulseResource].filter(Boolean).join(' · '),ref,meta,false);}
-     continue;
+   const values=entry=>[timeText(entry.run,entry.meta),statusText(entry.run),String(entry.meta?.rowCount??'—')];
+   for(const group of groups){
+    if(groups.length>1)units.note.create(rows,{variant:'meta',className:'dkts-history-group',text:group.name+' · '+group.count});
+    for(const {name,cycles,entries} of group.runs){
+     const list=units.list.create(rows,{variant:'compact'});
+     if(cycles<=1){
+      for(const entry of entries)addItem(list,[name,entry.run.eventLabel,entry.meta?.metadata?.pulseResource].filter(Boolean).join(' · '),[entry.ref.artifactId],values(entry));
+      continue;
+     }
+     const first=entries[0];
+     addItem(list,name+' · '+cycles+tr(' 个循环',' cycles'),entries.map(entry=>entry.ref.artifactId),
+      [timeText(first.run,first.meta),statusText(entries.at(-1).run),String(entries.reduce((sum,entry)=>sum+(Number(entry.meta?.rowCount)||0),0))],{head:true});
+     for(const [i,entry] of entries.entries())
+      addItem(list,[tr('循环 ','Cycle ')+entry.run.routineCycle,entry.run.eventLabel,entry.meta?.metadata?.pulseResource].filter(Boolean).join(' · '),
+       [entry.ref.artifactId],values(entry),{child:true,last:i===entries.length-1});
     }
-    const head=units.layout.create(rows,{variant:'identity',className:'dkts-history-run-head dkds-list-item-content'});
-    for(const value of [runName+' · '+cycles.size+tr(' 个循环',' cycles'),timeText(first,entries.at(-1).meta),statusText(first),String(entries.reduce((sum,entry)=>sum+(Number(entry.meta?.rowCount)||0),0))])
-     units.note.create(head,{variant:'meta',text:value});
-    const children=units.list.create(rows,{variant:'compact'});
-    children?.element?.classList?.add?.('dkts-history-children');
-    const ordered=entries.slice().sort((a,b)=>(acquisition(a.meta)?.routineCycle||0)-(acquisition(b.meta)?.routineCycle||0));
-    for(const {ref,meta} of ordered){const run=acquisition(meta);
-     addItem(children,[tr('循环 ','Cycle ')+run.routineCycle,run.eventLabel,meta?.metadata?.pulseResource].filter(Boolean).join(' · '),ref,meta,true);}
    }
-   }
+   attachHistoryBand(panel.body,rows);
+   if(oldTop&&panel.body)panel.body.scrollTop=oldTop;
   }
   function frameDataMenu(index){
-   const available=sources();
-   const selected=frameSelections[index]||'';
+   const runs=historyRuns().flatMap(group=>group.runs),selected=selectedIds(index);
+   const same=ids=>ids.length===selected.length&&ids.every(id=>selected.includes(id));
+   const item=(id,label,ids)=>({id,label:(same(ids)?'✓ ':'')+label,onInvoke:()=>saveGraphSetting(index,'source',ids.join('\n'))});
    // The DKDS Action Menu owns source choices and export instead of
    // squeezing two full-width fields into the mobile PlotView titlebar.
    return [
-    {id:'source-all',label:(selected===''?'✓ ':'')+(index===0?tr('当前轮结果','Current run'):tr('清空图窗','Clear plot')),
-     onInvoke:()=>saveGraphSetting(index,'source','')},
-    ...available.map((ref,i)=>({
-     id:'source-'+i,
-     label:(selected===ref.artifactId?'✓ ':'')+String(ref.name||ref.artifactId),
-     onInvoke:()=>saveGraphSetting(index,'source',String(ref.artifactId))
-    })),
+    {id:'source-all',label:(followsRun(index)?'✓ ':'')+tr('当前轮结果','Current run'),
+     onInvoke:()=>saveGraphSetting(index,'source',index?LATEST:'')},
+    ...(index?[{id:'source-none',label:tr('清空图窗','Clear plot'),onInvoke:()=>saveGraphSetting(index,'source','')}]:[]),
+    ...runs.slice(0,30).flatMap((run,r)=>{
+     const ids=run.entries.map(entry=>entry.ref.artifactId);
+     return [...(ids.length>1?[item('source-run-'+r,run.name+(run.cycles>1?' · '+run.cycles+tr(' 个循环',' cycles'):''),ids)]:[]),
+      ...run.entries.map((entry,i)=>item('source-'+r+'-'+i,(ids.length>1?'　':'')+[ids.length>1&&run.cycles>1?tr('循环 ','Cycle ')+entry.run.routineCycle:run.name,entry.run.eventLabel,entry.meta?.metadata?.pulseResource].filter(Boolean).join(' · '),[entry.ref.artifactId]))];
+    }),
     ...(isTargetPlot(frameKinds[index])?[{id:'export-target',label:tr('导出完整 Target 计算 CSV','Export full computed Target CSV'),onInvoke:()=>exportTargetCsv(index).catch(error=>ctx.status.set(String(error.message||error)))}]:[]),
     {id:'export-original',label:t('导出完整原始 CSV'),
      onInvoke:()=>exportOriginalCsv(index).catch(error=>
@@ -3718,7 +3891,7 @@
   // test icon offers its plots, parameters and run without reopening the panel.
   let railMenu=null;
   function openRailMenu(page,anchor){
-   const rect=anchor?.getBoundingClientRect?.();
+   const rect=(anchor?.closest?.('.dkts-tree-row')||anchor)?.getBoundingClientRect?.();
    if(railMenu?.element?.dataset?.dktsRailPage===page.id){railMenu.close();return;}
    railMenu?.close?.();
    showPageGraphs(page.id,true);
@@ -3732,7 +3905,9 @@
     onClose:()=>{if(railMenu===pop){railMenu=null;anchor?.setAttribute?.('aria-expanded','false');}}});
    railMenu=pop;
    if(pop.element?.dataset)pop.element.dataset.dktsRailPage=page.id;
-   if(rect)pop.element?.style?.setProperty('--dkts-rail-size',Math.round(rect.height)+'px');
+   if(rect){pop.element?.style?.setProperty('--dkts-rail-width',rect.width+'px');
+    pop.element?.style?.setProperty('--dkts-rail-height',rect.height+'px');
+    pop.element?.style?.setProperty('--dkts-rail-left',rect.left+'px');pop.element?.style?.setProperty('--dkts-rail-top',rect.top+'px');}
    anchor?.setAttribute?.('aria-expanded','true');
    const list=units.layout.create(pop.body,{variant:'identity',className:'dkts-rail-menu-actions'});
    const action=(id,icon,label,invoke,enabled=true,title=label)=>{
@@ -3746,7 +3921,6 @@
    const origin=anchor?.querySelector?.('.dkds-list-item-leading');
    if(origin&&typeof getComputedStyle==='function')
     lead?.style?.setProperty('--dkts-icon',getComputedStyle(origin).getPropertyValue('--dkts-icon'));
-   action('rail-plots','▥',tr('数据图','Data plots'),()=>showPageGraphs(page.id,true));
    action('rail-settings','⚙',tr('参数设置','Parameters'),()=>showEditor(page.id,'sweep'));
    const runLabel=stopping?tr('停止测试','Stop test'):tr('执行测试','Run test');
    action('rail-run',stopping?'■':'▶',runLabel,()=>openExecution(page),
@@ -3766,6 +3940,8 @@
      tr('未检测到','Not detected'):tr('未核验','Unverified'))}])
    ];
    const changePort=(draft,logical,value)=>logical==='B'?model.editDcBody(draft,value):model.edit(draft,logical,{resource:value});
+   // Android WebView ignores field-sizing: reserve the selected text itself.
+   const fitText=text=>'calc('+[...String(text||'')].reduce((sum,char)=>sum+(char.charCodeAt(0)>255?1.08:.68),0).toFixed(2)+'em + 36px)';
    const portLabel=logical=>t(logicalNames[logical])+' ('+logical+') '+t('端口');
    terminalRegion=units.layout.create(projectControls,{variant:'identity',className:'dkts-terminal-strip'});
    terminalRegion?.setAttribute?.('data-dkts-terminal-strip','true');
@@ -3780,7 +3956,7 @@
     renderTerminalBadge(terminal,logical);
     fsproField(terminal,{kind:'select',label:t(logicalNames[logical])+' · '+logical,
      controlOnly:true,controlClassName:'dkts-terminal-field',value:resource,
-     attributes:{'aria-label':portLabel(logical),title:tooltip},
+     attributes:{'aria-label':portLabel(logical),title:tooltip,style:'min-width:'+fitText(portOptions(resource,logical).find(option=>option.value===resource)?.label)},
      options:portOptions(resource,logical),onChange:event=>commitTransaction(()=>changePort(state(),logical,event.target.value))});
    }
    let mobilePortAction=null;
@@ -4283,16 +4459,17 @@
     variant:'identity',className:'dkts-frame-actions'});
    const frameKind=units.action.create(frameActions,{
     id:'dkts-frame-kind-'+(index+1),label:()=>ICON_SPACER,
-    title:'切换图窗 '+(index+1)+' 的图形类型',
+    title:tr('选择 X / Y 数据','Choose X / Y data'),
     menu:true,variant:'quiet',items:()=>frameOptions(state()).map(kind=>({
      id:'kind-'+kind,
      label:(frameKinds[index]===kind?'✓ ':'')+plotLabel(kind),
      onInvoke:()=>saveGraphSetting(index,'kind',kind)
-    }))
+    })).concat([{id:'kind-custom',label:(model.parseXyKind(frameKinds[index])&&!frameOptions(state()).includes(frameKinds[index])?'✓ '+plotLabel(frameKinds[index])+' · ':'')+tr('自选 X / Y…','Choose X / Y…'),
+     onInvoke:()=>openAxisPicker(index,frameKind?.element)}])
    });
    const frameData=units.action.create(frameActions,{
     id:'dkts-frame-data-'+(index+1),
-    label:()=>ICON_SPACER,title:t('选择数据中心数据源或导出原始 CSV'),
+    label:()=>ICON_SPACER,title:tr('选择测试记录或导出原始 CSV','Choose a run or export original CSV'),
     menu:true,variant:'quiet',items:()=>frameDataMenu(index)
    });
    frameKind?.element?.setAttribute?.('data-dkts-icon-action','view');
