@@ -1,0 +1,56 @@
+# DKTS 模块索引
+
+最后检查提交：`4c427d7`（V0.3.63，内置原生插件 0.8.95，2026-12-02 检查）。本表只记录已从文件内容、`package.json`、工作流和现有文档核实的事实；`main` 前进后先 `git diff --stat 4c427d7..HEAD` 再信任本表。规则以 [AGENTS.md](../AGENTS.md) 为准，交接见 [HANDOFF.md](HANDOFF.md)。
+
+## 主线：DKDS 原生外部插件（活跃开发位置）
+
+插件 ID `com.dkts.keithley-4200`，按 DKDS Plugin API 1.19 编写，不内置进 DKDS。清单与加载顺序见 `integrations/dkds-native/plugin.js` 顶部 `manifest.scripts`。
+
+| 模块 | 文件 | 职责 / 备注 |
+|---|---|---|
+| 插件入口与 UI 渲染 | `integrations/dkds-native/plugin.js`（约 4570 行）、`plugin.json` | 注册 TOP 工作区；时间扫描的 `renderTime`、`paintTimePreview` 在此 |
+| 工程与测试模型 | `integrations/dkds-native/model.js`（约 1800 行） | 工程/测试/端口映射；时间扫描摘要 `timeSummary` |
+| 硬件能力库 | `integrations/dkds-native/hardware-capabilities.js`；共享源 `src/shared/hardware-capabilities.js` | 端口识别、量程、能力门禁；导出与漂移审计见 `tools/export-hardware-capabilities.cjs`、`tools/audit-hardware-capability-drift.cjs` |
+| 测量方案 | `integrations/dkds-native/measurement-plan.js`；共享源 `src/shared/measurement-plan.js` | 扫描计划与校验 |
+| KXCI 协议与测量 | `integrations/dkds-native/kxci-protocol.js`、`kxci-measurement.js`；共享源 `src/shared/kxci-*.js` | 指令生成与响应解析，仪器安全逻辑所在 |
+| 测量运行时 | `integrations/dkds-native/measurement-runtime.js` | 执行、停止、关断确认 |
+| 数据发布 | `integrations/dkds-native/measurement-data.js`、`acquisition-journal.js`、`acquisition-chunks.js` | 原始数据发布到 DKDS 数据中心、采集日志与分块 |
+| 身份核验 | `integrations/dkds-native/identity-core.js`；共享源 `src/shared/identity-core.js` | 4200A 身份与模块核验 |
+| AI 工作流 | `integrations/dkds-native/ai-workflow.js`；宿主侧 `tools/dkts-ai-host.cjs` | 内置 AI 测量授权、MCP 工具 |
+| 工程恢复 | `integrations/dkds-native/workspace-recovery.js` | 工作区恢复 |
+| UI 外壳 | `integrations/dkds-native/ui-shell.js`、`ui-shell.css`；派生主题 `tools/dkts-fspro-unit-theme.css` | 与 DKDS Unit 主题配合；不得改变 FS-Pro 信息架构（AGENTS.md 第 13 条） |
+| 仪器端用户模块 | `integrations/4200a-kult/Smupulse.c`、`Smupulselist.c` | 4200A KULT 的 SMU 脉冲模块，安装见同目录 README |
+
+`integrations/dkds/` 是更早的 DKDS 集成（`plugin.js`、`frame-bridge.js`、`presentation.js`），非当前主线。
+
+## 其他目录
+
+| 目录 | 内容 |
+|---|---|
+| `src/` | 早期独立版运行时：`server.cjs`、`transport/tcp-runtime.cjs`、`shared/*`（插件共享源）、`controller/*.cjs`（转发到 `shared`） |
+| `web/`、`desktop/` | 独立版网页与 Electron 外壳（`npm run start:legacy` 使用）；`web/fspro-workbench/` 为 FS-Pro 网页参照 |
+| `android/` | Android 外壳（Gradle），签名证书指纹 `signing-certificate.sha256`，细节见 `android/README.md` |
+| `tools/` | 构建与台架脚本，如 `build-dkds-native-plugin.cjs`、`build-same-source-preview.cjs`、`dev-plugin-install.cjs`、`bench-kxci.cjs`、`bench-scenarios.cjs` |
+| `.github/workflows/` | `ci.yml`、`core-pages.yml`、`source-zip.yml`、`dkts-framework-contract.yml`（仅带 `[DKTS-FINAL-BUILD]` 的 main 提交才进入发布）等 |
+| `docs/` | 规则与记录：`USER_REQUIREMENTS.md`、`DEVELOPMENT_LOG.md`、`HANDOFF.md`、`RELEASE_VERSIONING.md`、`ARCHITECTURE_TARGET.md`、`reference/` |
+
+## 已核实的构建与测试命令
+
+来源：`package.json` 与 [HANDOFF.md](HANDOFF.md)，要求 Node.js 22。
+
+- 安装预览依赖：`npm install --omit=dev --ignore-scripts --no-package-lock`
+- 全量测试：`npm test`（先 `tools/build-ui-system.cjs`，再 `node --test tests/*.test.cjs`）
+- 插件专项：`node tests/test-dkds-native-plugin.cjs`、`node tests/test-dkds-native-host.cjs`
+- 构建原生插件：`npm run plugin:native`
+- 平板热装（日常迭代，不编译 APK）：`node tools/dev-plugin-install.cjs --adb <地址>`，流程与台架约束见 HANDOFF.md「平板与 4200A 台架调试流程」
+- 同源预览：`node tools/build-same-source-preview.cjs`（需只读 DKDS 同 SHA 目录，见 HANDOFF.md 第 4 条）
+- EXE/APK：仅最终签收，由 `[DKTS-FINAL-BUILD]` 提交触发 Actions，**不在本地编译**
+
+## 测试分布
+
+`tests/` 约 80 个文件：`*.test.cjs` 由 `npm test` 统一运行；`test-dkds-native-host.cjs`、`test-dkds-native-plugin.cjs`、`test-staged-core-updater.cjs` 需单独运行；另有少量 `.py`（浏览器与视觉校验）。按主题命名，如 `dkts-pmu-*`、`dkts-sarb-*`（Segment Arb）、`dkts-rpm-*`、`dkts-kxci-*`、`hardware-capabilities.test.cjs`、`requirements-governance.test.cjs`。
+
+## 未核实
+
+- `plugin.js`、`model.js` 内部的函数级调用关系未逐个核对；改动前用 `rg` 定位符号。
+- 各 `.github/workflows` 的完整触发条件只核对了 `dkts-framework-contract.yml`。

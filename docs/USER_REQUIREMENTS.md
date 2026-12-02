@@ -862,3 +862,12 @@ PR #8 旧宿主分支安全功能应与新 Core 验证一致后由归档记录�
 ## R-20261201-016 · 总结并推送完整正式编译
 
 - 2026-12-01。原话：「总结，推送到github，推送完整的最新编译」。授权以 [DKTS-FINAL-BUILD] 提交触发统一正式构建（Windows Portable、Android APK、同 SHA 源码），版本 V0.3.63，内置插件 0.8.95；更新进展总结与交接文档。
+
+## R-20261202-001 · 引入 DK Development Skills 的项目模板（模块索引与 Agent 入口）
+
+- 2026-12-02。原话：「完成之前说的模版的事」。背景：用户评估 DK-Development-Skills v2.0 后，要求把其中有价值的项目知识库模板落到 DKTS 仓库，以便多台电脑、多个 AI 工具共用；同时说明已将本仓库设为 private，不需要检查仓库历史。
+- 验收：
+  1. 不覆盖现有 `AGENTS.md`、`docs/HANDOFF.md`、`docs/DEVELOPMENT_LOG.md`，只追加；现有交接机制不重复建立（不新建 `DEVELOPMENT_STATUS.md`）。
+  2. 新增 `docs/MODULE_MAP.md`，内容仅含已从源码核实的模块、入口、测试与构建命令，并记录最后检查的提交。
+  3. 新增 `CLAUDE.md`，仅引用 `AGENTS.md`，使 Claude Code 与 Codex 共用同一份规则。
+  4. 不修改任何源码、DKDS、工作流或版本号；不触发 `[DKTS-FINAL-BUILD]`；只提交到唯一的 `main`。

@@ -27,3 +27,6 @@ A progress report must state an actual GitHub SHA, what changed, validation outc
 13. 若 DKDS Unit 组件/API 不满足 FS-Pro 的结构、控件事件或布局要求，先扩展 DKTS 自有 Unit adapter/Unit variant，必要时在 DKTS 派生 Core 构建中修补 Unit；严禁通过改变 FS-Pro 信息架构来迁就现有 Unit。DKDS 上游仓库仍保持只读。
 14. UI 采用统一共享实现，Web/Windows/Android 不得分别维护两套视觉结构。宿主适配不得改变页面层级、字段顺序、控件尺寸和交互语义。
 15. 开发按完整阶段推进：集中完成一组功能后再运行全量测试、构建一次同源预览并统一截图验收。每轮通过验证后提交至 main，由 Actions 同步网页预览和源码归档。EXE/APK 只在最终签收阶段构建。
+
+## 2026-12-02 多工具入口与索引
+16. 本文件是 Codex、Claude Code 等所有 AI 工具共用的唯一规则来源；`CLAUDE.md` 只引用本文件，不另写规则。模块、入口、测试与构建命令的索引见 [docs/MODULE_MAP.md](docs/MODULE_MAP.md)。会话交接沿用 [docs/HANDOFF.md](docs/HANDOFF.md) 与 `docs/DEVELOPMENT_LOG.md`，不另建状态文件。模块索引的「最后检查提交」落后于 `main` 时，先用 `git diff --stat <该提交>..HEAD` 核对再使用。

@@ -1432,3 +1432,11 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 
 - 用户授权「推送完整的最新编译」。应用版本 V0.3.63（Android versionCode 55），内置原生插件 0.8.95，正式 aNNN 由同提交 Actions 分配（预计 a282）。包含 R-20261201-013～015 全部改动及派生 Android 宿主网页服务状态轮询补丁。
 - 本地 npm test 365 通过、0 失败、2 跳过；独立 native plugin 测试通过。构建、签名与 Release 结果以 GitHub Actions 为准。
+
+## 2026-12-02 · R-20261202-001 · 多工具入口与模块索引（仅文档）
+
+- 新增 `docs/MODULE_MAP.md`（模块、入口、已核实的构建/测试命令，最后检查提交 `4c427d7`）与 `CLAUDE.md`（仅 `@AGENTS.md`，供 Claude Code 与 Codex 共用同一规则）；`AGENTS.md` 追加第 16 条指向索引与现有交接文件；`USER_REQUIREMENTS.md` 追加本条需求。
+- 未新建 `DEVELOPMENT_STATUS.md`：现有 `HANDOFF.md` 与本日志已承担交接，避免两份状态互相矛盾。
+- 未改源码、DKDS、工作流、版本号，不含 `[DKTS-FINAL-BUILD]`；无硬件影响。
+- 测试：运行 `requirements-governance.test.cjs` 与 `final-only-build-policy.test.cjs`（结果见提交说明）。未运行全量 `npm test`（仅文档改动）。
+- 未验证：`MODULE_MAP.md` 中各文件职责取自文件头、README、manifest 与 HANDOFF，未逐函数核对。
