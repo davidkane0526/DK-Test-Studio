@@ -1584,3 +1584,11 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - `plugin.js` 4911 行、326 KB，约占插件脚本体积 41%；`ui-shell.css` 有 101 行含 `!important`。`model`、KXCI、计划、能力库和身份核验不访问 DOM 或 `ctx`。
 - `stage-dkds-host.cjs` 有 90 余处精确文本替换，多数为品牌与更新通道。`src/shared` 与插件内 5 个同名模块均已不同。
 - 未验证：在未打补丁的 DKDS 上实际运行插件；框架化后的行为只是推断。
+
+## 2026-12-02 · R-20261202-021 · 安卓端 AI 流光与轨迹覆盖整个屏幕
+
+- 基线 main `625f085`。新增 `tools/dkts-ai-stage.tsx`、`tools/dkts-ai-mobile.cjs`；改动 `tools/dkts-ai-presence.js`、`tools/stage-dkds-host.cjs`、`tests/ai-presence.test.cjs`。DKDS 上游未改，插件版本不变。
+- 原因：安卓顶栏、底栏和弹窗是原生界面，流光画在中间的网页里，所以到不了屏幕边缘。
+- 做法：安卓网页只上报动作，最外层的透明层用同一份动画代码绘制。顶栏和底栏按钮登记位置；被收起的按钮落在「更多」上。抽屉、菜单和更新弹窗是独立窗口，各带一层，只由最上面的一层绘制。桌面版和网页版仍由网页自己绘制。
+- 验证：真实安卓依赖下 `tsc --noEmit` 通过；全量 `npm test` 389 项，387 通过、0 失败；独立插件检查和派生更新检查通过。无头浏览器中全屏层能亮起、触控点到达坐标并回报、结束后隐藏。
+- 未验证：真实平板。重点看触摸穿透、按钮坐标、弹窗内显示和流畅度。未编译安装包，未操作仪器。

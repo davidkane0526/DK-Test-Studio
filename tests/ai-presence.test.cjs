@@ -44,3 +44,37 @@ test('the overlay cannot take input or hold back a stop',()=>{
  assert.match(css,/prefers-reduced-motion:reduce/);
  assert.match(source,/STOP\.test/);
 });
+function nativePage(){
+ const posts=[],window={matchMedia:()=>({matches:false}),DKTSAiNative:true,ReactNativeWebView:{postMessage:text=>posts.push(JSON.parse(text))}};
+ const document={addEventListener(){},visibilityState:'visible',querySelectorAll:()=>[],querySelector:()=>null};
+ vm.runInNewContext(source,{window,document,setTimeout:(work,ms)=>{const t=setTimeout(work,ms);t.unref();return t;},clearTimeout,console,
+  CSS:{escape:value=>value},innerWidth:800,innerHeight:600,location:{search:''},URLSearchParams});
+ return {posts,presence:window.DKTSAiPresence};
+}
+test('in the Android app the page reports native buttons and draws nothing itself',async()=>{
+ const {posts,presence}=nativePage();
+ let ran=false;
+ const call=presence.run('ui.surface.invoke',{id:'params'},false,()=>{ran=true;return 'ok';});
+ assert.equal(posts[0].kind,'on');
+ assert.deepEqual([posts[1].kind,posts[1].key,posts[1].width],['move','surface:params',800]);
+ assert.equal(ran,false);
+ presence.arrived(posts[1].n);
+ assert.equal(await call,'ok');
+});
+test('in the Android app a stop does not wait for the touch point',async()=>{
+ const {presence}=nativePage();
+ let ran=false;
+ const call=presence.run('dkts.stop',{},false,()=>{ran=true;});
+ await Promise.resolve();
+ assert.equal(ran,true);
+ await call;
+});
+test('the Android layer covers the whole screen and never takes touches',()=>{
+ const {stageHtml}=require('../tools/dkts-ai-mobile.cjs');
+ const stage=fs.readFileSync(path.resolve(__dirname,'../tools/dkts-ai-stage.tsx'),'utf8');
+ assert.match(stage,/pointerEvents="none"/);
+ assert.match(stage,/\.\.\.StyleSheet\.absoluteFill/);
+ const html=stageHtml();
+ assert.match(html,/DKTSAiStageMode=true/);
+ assert.equal(html.match(/<\/script>/g).length,2);
+});

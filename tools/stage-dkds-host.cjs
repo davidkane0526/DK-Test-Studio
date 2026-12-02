@@ -12,6 +12,7 @@ const {patchInteractiveTcp}=require('./dkds-tcp-interactive.cjs');
 const {patchDesktopKxci,patchAndroidKxci}=require('./dkts-kxci-framing.cjs');
 const {patchDesktopQuit,patchDesktopMain}=require('./dkts-measurement-exit.cjs');
 const {patchKernel,patchAgent,patchMcp,patchConnectivity}=require('./dkts-ai-host.cjs');
+const {patchMobileAi}=require('./dkts-ai-mobile.cjs');
 const {patchMobilePluginOverrides,patchOverrideReconcile}=require('./dkts-mobile-plugin-override.cjs');
 function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpdater=verifyUpdaterParity,patchUpdaters=true}={}){
  const upstream=path.resolve(source),output=path.resolve(target);
@@ -144,6 +145,7 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
    'const preservationPriority = (row: StatusRow) => {',
    "const preservationPriority = (row: StatusRow) => {\n  if (row.id === 'dkts-run-status') return 1000;");
  }
+ if(fs.existsSync(path.join(tmp,'mobile/src/components/NativeHeader.tsx')))patchMobileAi(tmp,replaceExact);
  // R-20261201-013: the native status bar only read the LAN web state at mount
  // and on resume, so stopping the service from the WebView panel left it
  // showing 「已开启」. Poll the cheap native status while the app is open.
