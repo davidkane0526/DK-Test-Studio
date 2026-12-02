@@ -1479,3 +1479,38 @@
   box-shadow:inset 0 1px light-dark(rgb(255 255 255/.45),transparent),inset -1px 0 light-dark(rgb(255 255 255/.4),transparent),inset 0 -1px light-dark(rgb(255 255 255/.18),transparent)!important
  }
 }
+
+/* R-20261202-018 */
+/* Every minus in a time test is as tall as the fields of its row, on touch screens too. */
+.dkts-page-editor :is(.dkts-bias-step-row>button,.dkts-time-segment>button,button[data-action-id^="remove-time-event-"]){
+ block-size:28px!important;min-block-size:28px!important;max-block-size:28px!important;padding-block:0!important
+}
+/* History: the column header stays in view; rows are a little lower. */
+.dkts-history.dkts-history .dkts-history-panel>[data-dkds-unit-panel-body=true]>.dkts-history-columns{
+ position:sticky;inset-block-start:-1px;z-index:3;
+ background:linear-gradient(var(--surface-primary,white),var(--surface-primary,white)),var(--app-bg,white)!important;opacity:1!important;
+ box-shadow:0 1px color-mix(in srgb,var(--text-primary,black) 14%,var(--surface-primary,white))
+}
+.dkts-history-records.dkts-history-records .dkds-list-item{min-block-size:26px!important;block-size:auto}
+#dktsKeithley4200Page .dkts-history-records .dkds-list-item-content{padding-block:2px;line-height:1.3}
+#dktsKeithley4200Page .dkts-history-group{padding-block:4px 1px}
+/* Green buttons: a pure green edge in every state. Mixing in the surface colour looked grey on tablets. */
+[class*="dkts-"] button[data-dkds-component-variant="secondary"],
+[class*="dkts-"] button[data-dkds-component-variant="secondary"]:is(:hover,:active,:focus,:disabled){
+ border:1px solid var(--dkui-accent-alt,rgb(15 159 154))!important;background-clip:padding-box!important;
+ -webkit-tap-highlight-color:transparent
+}
+[class*="dkts-"] button[data-dkds-component-variant="secondary"]:not(:focus-visible){box-shadow:none!important;outline:none!important}
+.dkts-page-editor :is(.dkts-bias-step-row>button,.dkts-time-segment>button,button[data-action-id^="remove-time-event-"],button[data-dkts-segment-icon="minus"])[data-dkds-component-variant="secondary"][data-dkds-component-variant]{
+ border-color:color-mix(in srgb,var(--dkts-remove) 55%,var(--dkts-button-base))!important
+}
+/* The port map button sits in a group with its own grey frame. */
+.dkds-action-group:has(>button[data-action-id="mobile-port-map"]){border-color:transparent!important;background:transparent!important;box-shadow:none!important}
+/* One scrollbar for the whole history, so the header can stay fixed. */
+.dkts-history-records.dkts-history-records,
+.dkts-history-records.dkts-history-records>.dkds-list{max-block-size:none!important;overflow:visible!important}
+/* Long names wrap instead of running into the time. */
+#dktsKeithley4200Page .dkts-history-columns,
+#dktsKeithley4200Page .dkts-history-records .dkds-list-item-content{grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,.55fr) minmax(0,.4fr)}
+#dktsKeithley4200Page .dkts-history-records .dkds-list-item-title{max-inline-size:100%;min-inline-size:0;white-space:normal;overflow-wrap:anywhere}
+#dktsKeithley4200Page .dkts-history-records .dkds-list-item-content>:not(:first-child){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-inline-size:100%}

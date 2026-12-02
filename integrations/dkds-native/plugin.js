@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.105","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.106","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -237,20 +237,51 @@
   }
   // PMU channels and time events of one run are published separately.
   const baseRunId=run=>String(run?.routineRunId||run?.runId||'').replace(/-(?:PMU\d+-[12]|e\d+)$/i,'');
+  // R-20261202-018: a record names only what its view cannot tell by itself. A device with
+  // several routines names the routine; same-named tests of one routine get their tree position.
+  function historyLabeler(s){
+   const siblings=s.routines.filter(routine=>routine.deviceId===s.activeDeviceId),taken=new Set();
+   const routineLabel=id=>{
+    const at=siblings.findIndex(routine=>routine.id===id);
+    if(at<0)return tr('其他流程','Other routine');
+    const name=siblings[at].name.trim();
+    const clear=/\d$/.test(name)&&siblings.filter(routine=>routine.name.trim()===name).length===1;
+    return clear?name:tr('流程 ','Routine ')+(at+1)+' · '+name;
+   };
+   return run=>{
+    const page=s.pages.find(item=>item.id===run.pageId);
+    if(plotScope==='page')return page?.name||run.pageName;
+    let name=page?.name||run.pageName;
+    if(page){
+     const same=s.pages.filter(item=>item.routineId===page.routineId&&item.name.trim()===page.name.trim());
+     if(same.length>1)name+=' ('+(same.indexOf(page)+1)+')';
+    }
+    let label=plotScope!=='routine'&&siblings.length>1?routineLabel(run.routineId)+' › '+name:name;
+    // Tests that left the tree must not look like one that is still there.
+    for(let n=1,base=label;taken.has(label);n++)label=base+' · '+tr('其他','Other')+(n>1?' '+n:'');
+    taken.add(label);
+    return label;
+   };
+  }
   // Runs of every test, newest first; run #n counts up from the oldest.
   function historyRuns(available=sources()){
+   const labelOf=historyLabeler(state());
    const entries=available.map(ref=>{const meta=ref.meta||artifactMetadata(ref.artifactId);return {ref,meta,run:acquisition(meta)};})
     .sort((a,b)=>String(b.run.timestamp||b.meta?.createdAt||'').localeCompare(String(a.run.timestamp||a.meta?.createdAt||'')));
    const groups=new Map();
    for(const entry of entries){
-    const key=entry.run.pageId||entry.run.pageName||'';
-    if(!groups.has(key))groups.set(key,{name:entry.run.pageName||entry.ref.name||entry.ref.artifactId,count:0,runs:new Map()});
+    const test=entry.run.pageId||entry.run.pageName||'',key=(entry.run.routineId||'')+'\n'+test;
+    if(!groups.has(key))groups.set(key,{name:test?null:entry.ref.name||entry.ref.artifactId,run:entry.run,count:0,runs:new Map()});
     const group=groups.get(key),id=baseRunId(entry.run)||entry.ref.artifactId;group.count++;
     if(!group.runs.has(id))group.runs.set(id,[]);
     group.runs.get(id).push(entry);
    }
-   return [...groups.values()].map(group=>({name:group.name,count:group.count,runs:[...group.runs.values()].map((items,position)=>({
-    name:items[0].run.pageName?items[0].run.pageName+' #'+(group.runs.size-position):items[0].ref.name||items[0].ref.artifactId,
+   // Tests still in the tree take their label first; routines stay together, newest first.
+   const list=[...groups.values()],pages=new Set(state().pages.map(page=>page.id)),newest=[...new Set(list.map(group=>group.run.routineId))];
+   for(const live of [true,false])for(const group of list)if(group.name===null&&pages.has(group.run.pageId)===live)group.name=labelOf(group.run);
+   list.sort((a,b)=>newest.indexOf(a.run.routineId)-newest.indexOf(b.run.routineId));
+   return list.map(group=>({name:group.name,count:group.count,runs:[...group.runs.values()].map((items,position)=>({
+    name:items[0].run.pageName?group.name+' #'+(group.runs.size-position):items[0].ref.name||items[0].ref.artifactId,
     cycles:new Set(items.map(entry=>entry.run.routineCycle).filter(Boolean)).size,
     entries:items.slice().sort((a,b)=>(a.run.routineCycle||0)-(b.run.routineCycle||0))}))}));
   }
@@ -308,7 +339,7 @@
     const names=new Map();
     for(const group of historyRuns())for(const run of group.runs)for(const entry of run.entries)names.set(entry.ref.artifactId,run.name);
     if(new Set(rows.map(row=>names.get(row.artifactId))).size>1)
-     next=next.map(curve=>names.has(curve.artifactId)?{...curve,seriesRun:plotScope==='page'?names.get(curve.artifactId).match(/#d+$/)?.[0]||names.get(curve.artifactId):names.get(curve.artifactId)}:curve);
+     next=next.map(curve=>names.has(curve.artifactId)?{...curve,seriesRun:plotScope==='page'?names.get(curve.artifactId).match(/#\d+$/)?.[0]||names.get(curve.artifactId):names.get(curve.artifactId)}:curve);
    }
    plotCache.set(key,next);
    return next;
