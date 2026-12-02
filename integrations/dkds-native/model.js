@@ -1006,7 +1006,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   activeDeviceId:'device-1',devices:[{id:'device-1',name:'MOSFET'}],
   activeRoutineId:'routine-1',
   routines:[{id:'routine-1',deviceId:'device-1',name:'测试流程 1'}],
-  specs:[],pages:ROUTINE_DEFAULTS.map((kind,index)=>page(kind,'page-'+(index+1))),ui:{graphs:{count:4,
+  specs:[],pages:ROUTINE_DEFAULTS.map((kind,index)=>page(kind,'page-'+(index+1))),ui:{graphs:{count:2,
    kinds:['iv','transfer','it','raw'],sources:['','','','']}}});
  function validate(state){
   if(state?.schema!==1||!Array.isArray(state.pages)||!state.pages.length||
@@ -1250,7 +1250,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   if(preset){
    preset(s.pages.find(x=>x.id===id).dc);
    // A transfer test reads against gate voltage: open on the transfer view.
-   if(kind==='transfer')s.ui.scopedGraphs={...s.ui.scopedGraphs,[id]:{count:4,kinds:['transfer','iv','it','raw'],sources:['','','','']}};
+   if(kind==='transfer')s.ui.scopedGraphs={...s.ui.scopedGraphs,[id]:{count:2,kinds:['transfer','iv','it','raw'],sources:['','','','']}};
    s=validate(s);
   }
   return s;
