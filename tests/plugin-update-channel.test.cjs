@@ -20,7 +20,7 @@ test('plugin update channel publishes the built package with size and SHA-256',(
 });
 
 test('the app checks the CORS-enabled Pages channel and confirms before installing',()=>{
- const js=fs.readFileSync(path.join(__dirname,'../integrations/dkds-native/plugin.js'),'utf8');
+ const js=require('./workbench-source.cjs').workbenchSource();
  assert.match(js,/PLUGIN_CHANNEL='https:\/\/davidkane0526\.github\.io\/DK-Test-Studio\/plugin\/'/);
  assert.match(js,/crypto\.subtle\.digest\('SHA-256'/);
  assert.match(js,/if\(!instrumentIdle\(\)\|\|measurementRuntime\.status\(\)\.shutdownUnknown\)/);

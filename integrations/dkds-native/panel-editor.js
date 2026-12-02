@@ -1,0 +1,143 @@
+(()=>{
+ 'use strict';
+ // Page editor frame, tabs and port mapping.
+ // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
+ function attach({ctx,app,late,ws}){
+  const {tr,t,popoverShouldSkip,popoverOpened,popoverClosed,fsproField,state,persist,refreshData,
+   commitTransaction,renderTerminalBadge,plannedTimingDraft,renderTiming,closeTimeTimingTip,
+   refreshParameterIssue,dcDraft,renderParameterControls,renderDc,timeDraft,renderTime,renderSweep,
+   renderPageInfo,renderTargetPanel,renderStrategyPanel,render}=late;
+  const {model,units,ACTIVITY,PAGE,measurementRuntime,PAGE_TABS,logicalNames}=app;
+  Object.assign(app,{renderSharedPorts,mountParameterIssue,renderEditor});
+  function renderSharedPorts(project){
+   const inventory=measurementRuntime.status().connection.inventory;
+   const logicals=['S','D','G','B'];
+   const hardware=inventory?(inventory.ports||ctx.modules.require('dkts-kxci').portCatalog(inventory))
+    .filter(port=>['SMU','PMU'].includes(port.family)).map(port=>port.id):['SMU1','SMU2','SMU3','SMU4'];
+   const offlinePmu=inventory?[]:[1,2,3,4].flatMap(card=>[1,2].map(channel=>'PMU'+card+'-'+channel));
+   const resources=[...new Set(['None','GNDU',...hardware,...offlinePmu])];
+   const portOptions=(value,logical)=>[
+    ...resources.filter(resource=>logical!=='B'||!resource.startsWith('PMU')).map(resource=>({value:resource,
+     label:resource==='None'?t(resource):resource.replace(/^SMU(\d)$/,'SMU $1')})),
+    ...(resources.includes(value)?[]:[{value,label:value+' · '+(inventory?
+     tr('未检测到','Not detected'):tr('未核验','Unverified'))}])
+   ];
+   const changePort=(draft,logical,value)=>logical==='B'?model.editDcBody(draft,value):model.edit(draft,logical,{resource:value});
+   // Android WebView ignores field-sizing: reserve the selected text itself.
+   const fitText=text=>'calc('+[...String(text||'')].reduce((sum,char)=>sum+(char.charCodeAt(0)>255?1.08:.68),0).toFixed(2)+'em + 36px)';
+   const portLabel=logical=>t(logicalNames[logical])+' ('+logical+') '+t('端口');
+   ws.terminalRegion=units.layout.create(ws.projectControls,{variant:'identity',className:'dkts-terminal-strip'});
+   ws.terminalRegion?.setAttribute?.('data-dkts-terminal-strip','true');
+   ws.terminalRegion?.setAttribute?.('data-dkts-project-ports','true');
+   ws.terminalRegion?.setAttribute?.('aria-label',tr('工程共享端口映射','Project-wide port mapping'));
+   const terminalGroup=units.layout.create(ws.terminalRegion,{variant:'row',className:'dkts-terminal-control-group'});
+   const terminalToolbar=units.layout.create(terminalGroup,{variant:'row',className:'dkts-terminal-toolbar'});
+   terminalToolbar?.setAttribute?.('data-dkts-port-desktop','true');
+   for(const logical of logicals){
+    const resource=project.portMapping[logical],terminal=units.layout.create(terminalToolbar,{variant:'identity',className:'dkts-terminal-item'});
+    const tooltip=portLabel(logical)+(offlinePmu.includes(resource)?' · '+resource+' · '+tr('待核验','Unverified'):'');
+    renderTerminalBadge(terminal,logical);
+    fsproField(terminal,{kind:'select',label:t(logicalNames[logical])+' · '+logical,
+     controlOnly:true,controlClassName:'dkts-terminal-field',value:resource,
+     attributes:{'aria-label':portLabel(logical),title:tooltip,style:'min-width:'+fitText(portOptions(resource,logical).find(option=>option.value===resource)?.label)},
+     options:portOptions(resource,logical),onChange:event=>commitTransaction(()=>changePort(state(),logical,event.target.value))});
+   }
+   let mobilePortAction=null;
+   function openPortPopover(anchor){
+    if(popoverShouldSkip('port',anchor,ws.portPopover))return;
+    ws.portPopover?.close?.();let draft=state();
+    const leave=()=>{if(!pop.element?.contains?.(document.activeElement))pop.close();};
+    const pop=units.popover.create(ws.workspace,{variant:'picker',title:t('Terminal 端口映射'),
+     className:'dkts-dc-port-popover',role:'dialog',ariaLabel:tr('S、D、G、B 端口映射','S, D, G and B port mapping'),
+     anchor,placement:'bottom-start',dismissOnOutside:true,offset:4,onClose:()=>{globalThis.removeEventListener?.('blur',leave);popoverClosed('port');if(ws.portPopover===pop)ws.portPopover=null;}});
+    ws.portPopover=pop;popoverOpened('port',anchor);
+    // Presses outside are handled by the Unit. Focus or the window leaving closes it too,
+    // except while a native drop-down of this panel is open.
+    globalThis.addEventListener?.('blur',leave);
+    pop.element?.addEventListener?.('focusout',event=>{
+     if(event.relatedTarget&&!pop.element.contains(event.relatedTarget)&&ws.portPopover===pop)pop.close();
+    });
+    const form=units.layout.create(pop.body,{variant:'identity',className:'dkts-mobile-port-grid'});
+    for(const logical of logicals){
+     const resource=draft.portMapping[logical];
+     const pair=units.layout.create(form,{variant:'identity',className:'dkts-port-map-row'});
+     renderTerminalBadge(pair,logical);
+     fsproField(pair,{kind:'select',label:false,value:resource,options:portOptions(resource,logical),
+      attributes:{'aria-label':portLabel(logical)},onChange:event=>{try{
+       draft=changePort(draft,logical,event.target.value);
+      }catch(error){
+       event.target.value=draft.portMapping[logical];
+       ctx.status.set('端口映射无效：'+String(error.message||error));
+      }}});
+    }
+    const actions=units.layout.create(form,{variant:'identity',className:'dkts-port-map-actions'});
+    units.action.create(actions,{id:'apply-port-map',label:t('应用'),variant:'primary',onInvoke:()=>{
+     try{const next=model.validate(draft),opened=ws.portPopover;ws.portPopover=null;opened?.close?.();persist(next);}
+     catch(error){ctx.status.set('端口映射无效：'+String(error.message||error));}
+    }});
+    units.action.create(actions,{id:'cancel-port-map',label:t('取消'),variant:'quiet',
+     onInvoke:()=>{pop.close();if(ws.portPopover===pop)ws.portPopover=null;}});
+    return pop;
+   }
+   mobilePortAction=units.action.create(terminalGroup,{id:'mobile-port-map',label:tr('映射','Port map'),
+    title:tr('配置 S、D、G、B 端口','Configure S, D, G and B ports'),variant:'secondary',
+    onInvoke:()=>openPortPopover(mobilePortAction?.element)});
+   mobilePortAction?.element?.setAttribute?.('data-dkts-port-mobile','true');
+  }
+  function mountParameterIssue(host){
+   ws.parameterStatus=units.note.create(host,{variant:'warning',className:'dkts-parameter-issue',text:''});
+   ws.parameterStatus?.setAttribute?.('id','dkts-parameter-issue');
+   ws.parameterStatus?.setAttribute?.('aria-live','polite');
+  }
+  function renderEditor(p,s){
+   closeTimeTimingTip();
+   ws.disposeTimePreview?.();
+   ws.disposeTimePreview=null;
+   ws.editorPageId=p.id;
+   ws.editorPlan=p.kind==='dc'?{id:p.id,draft:dcDraft(p)}:p.kind==='time'?{id:p.id,draft:timeDraft(p)}:
+    p.timing?{id:p.id,draft:plannedTimingDraft(p)}:null;
+   ws.parameterStatus=null;
+   ws.parameterOutputs=null;
+   ws.editorHeading.replaceChildren();
+   units.header.create(ws.editorHeading,{kind:'panel',variant:'content',title:p.name,titleEmphasis:'prominent'});
+   if(ws.editorSection!=='info'&&!PAGE_TABS.some(([id])=>id===ws.editorSection))ws.editorSection='sweep';
+   ws.editorTabs.replaceChildren();
+   if(p.kind==='dc'&&ws.editorSection==='info')ws.editorSection='sweep';
+   ws.editor?.setAttribute?.('data-dkts-editor-kind',p.kind);
+   ws.editor?.setAttribute?.('data-dkts-iv-editor',String(p.kind==='dc'||p.kind==='pulse'));
+   ws.editor?.setAttribute?.('aria-label',p.name);
+   function selectTab(id){
+    if(!PAGE_TABS.some(row=>row[0]===id)||id===ws.editorSection)return;
+    const scroll=ws.parameters.scrollTop;
+    ws.editorSection=id;
+    render();
+    ws.parameters.scrollTop=0;
+    if(scroll)ws.editorTabs.scrollIntoView?.({block:'nearest'});
+    ws.editorTabs.querySelector?.('[aria-selected="true"]')?.focus?.({preventScroll:true});
+   }
+   units.tabs.create(ws.editorTabs,{variant:'compact',className:'dkts-tab-bar',value:ws.editorSection,
+    tabsClassName:'dkts-fspro-tablist',items:PAGE_TABS.map(([id,label])=>({
+     id,label:t(label),selected:id===ws.editorSection,onClick:()=>selectTab(id)
+    })),onChange:selectTab});
+   renderParameterControls(ws.editorTabs,p);
+   ws.parameters.replaceChildren();
+   if(ws.editorSection==='info'||!['time','pulse'].includes(p.kind))mountParameterIssue(ws.parameters);
+   if(p.previousPortMapping&&Object.keys(s.portMapping).some(key=>p.previousPortMapping[key]!==s.portMapping[key]))
+    units.note.create(ws.parameters,{variant:'warning',text:tr(
+     '此测试已改用工程共享端口。运行前请核对原映射与当前接线。','This test now uses the shared mapping. Check the original mapping against the wiring before running.')+
+     ' '+Object.entries(p.previousPortMapping).map(([key,value])=>key+' '+value).join(' · ')});
+   if(p.kind==='dc')renderDc(ws.parameters,p,s);
+   else if(ws.editorSection==='info')renderPageInfo(ws.parameters,p,s);
+   else if(p.kind==='time')renderTime(ws.parameters,p);
+   else if(p.timing)renderTiming(ws.parameters,p);
+   else if(ws.editorSection==='sweep')renderSweep(ws.parameters,p,s);
+   else if(ws.editorSection==='target')renderTargetPanel(ws.parameters,p);
+   else if(ws.editorSection==='strategy')renderStrategyPanel(ws.parameters,p);
+   refreshParameterIssue(p);
+  }
+  ctx.ui.activities.add({id:ACTIVITY,label:'4200A',contextLabel:'DK Test Studio',icon:'▦',
+   order:82,primary:true,openMode:'window',artifactHydration:'live',
+   onActivate:()=>{ctx.workspace.openPage(PAGE);refreshData();}});
+ }
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','editorPanel',Object.freeze({attach}),{replace:true});
+})();

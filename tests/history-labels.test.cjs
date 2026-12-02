@@ -1,7 +1,7 @@
 'use strict';
 // R-20261202-018: history names only what the current view cannot tell by itself.
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const source=fs.readFileSync(path.resolve(__dirname,'../integrations/dkds-native/plugin.js'),'utf8').replace(/\r\n/g,'\n');
+const source=require('./workbench-source.cjs').workbenchSource();
 const from=source.indexOf('  function historyLabeler(s){'),to=source.indexOf('  // Runs of every test, newest first');
 const labeler=(scope,s)=>vm.runInNewContext('(plotScope,tr)=>{'+source.slice(from,to)+'return historyLabeler;}')(scope,zh=>zh)(s);
 const base=()=>({activeDeviceId:'d1',

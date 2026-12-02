@@ -1,0 +1,338 @@
+(()=>{
+ 'use strict';
+ // DC, transfer and output parameters.
+ // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
+ function attach({ctx,app,late,ws}){
+  const {tr,t,testTypeLabel,fsproField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
+   terminalInputRow,sweepSegmentActions,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
+   render}=late;
+  const {model,units,timingDrafts,dcDrafts,hardware,measurementRuntime,touchNumeric}=app;
+  Object.assign(app,{dcInput,dcSelect,dcDraft,redrawDc,renderParameterControls,renderDcLimitTable,renderDc});
+  function dcInput(host,label,value,change,{key,terminal,path,disabled=false,kind='input',readOnly=false,help,placeholder}={}){
+   const attributes={...(key?{'data-dkts-dc-field':key}:{}),...(placeholder?{placeholder}:{}),...(terminal?{'aria-label':terminal+(label?' '+label:'')}:{}),
+    ...(path?{'data-dkts-parameter-path':path}:{}),...(help?{'data-dkds-tooltip':help}:{})};
+   const commit=change?(next,input)=>{
+    change(next);
+    if(path==='referenceV')for(const linked of ws.editorRegion?.querySelectorAll?.('[data-dkts-parameter-path="referenceV"]')||[])
+     if(linked!==input)linked.value=next;
+    if(path)updateEditorPlan(path);
+   }:undefined;
+   const numeric=['start','stop','step','points','value','referenceV','hold','delay'].includes(key)||/^(limits|strategy)\./.test(path||'');
+   return fsproField(host,{kind,label,value,disabled,readOnly,attributes,
+    ...(numeric&&commit&&!readOnly&&!disabled?{inputMode:touchNumeric?'none':'decimal',
+     onFocus:event=>{const input=event.target;openNumericPad(input,label||attributes['aria-label'],next=>{input.value=next;commit(next,input);});}}:{}),
+    onInput:commit?event=>commit(event.target.value,event.target):undefined});
+  }
+  function dcSelect(host,label,value,options,change,{key,terminal,ariaLabel,path,disabled=false,help}={}){
+   const values=options.map(option=>typeof option==='string'?{value:option,label:option}:option);
+   if(!values.some(option=>option.value===value))
+    values.push({value,label:value+' · '+tr('待调整','Review')});
+   return fsproField(host,{kind:'select',label,value,options:values,disabled,
+    attributes:{...(key?{'data-dkts-dc-field':key}:{}),...(path?{'data-dkts-parameter-path':path}:{}),
+     ...(ariaLabel||terminal?{'aria-label':ariaLabel||terminal+' '+label}:{}),
+     ...(help?{'data-dkds-tooltip':help}:{})},
+    onChange:change?event=>{
+     const form=ws.editorPlan;
+     if(path&&form)form.draft.issuePath=path;
+     change(event.target.value);
+     if(path&&form===ws.editorPlan)updateEditorPlan(path);
+    }:undefined});
+  }
+  function dcDraft(p){
+   if(!dcDrafts.has(p.id))dcDrafts.set(p.id,{settings:JSON.parse(JSON.stringify(p.dc))});
+   return dcDrafts.get(p.id);
+  }
+  function redrawDc(){
+   updateEditorPlan();
+   const offset=ws.parameters.scrollTop;
+   render();
+   ws.parameters.scrollTop=offset;
+  }
+  function renderIvType(host,p){
+   const dc=p.kind==='dc',settings=ws.editorPlan.draft.settings;
+   const value=dc?settings.preset:settings.testMode==='sequence'?'pulse-sequence':'pulse';
+   const options=[
+    {value:'optimized',label:tr('DC（优化加速）','DC Optimized Timing')},
+    {value:'point-by-point',label:tr('DC（逐点）','DC Point By Point')},
+    {value:'pulse',label:'Pulse I–V'},
+    {value:'pulse-sequence',label:tr('任意波形 · PMU','Arbitrary waveform · PMU')}
+   ];
+   dcSelect(host,tr('类型','Type'),value,options,next=>{
+    if(next===value)return;
+    commitTransaction(()=>{
+     const updated=model.setIvType(state(),next);
+     dcDrafts.delete(p.id);
+     timingDrafts.delete(p.id);
+     ws.editorSection='sweep';
+     return updated;
+    });
+   },{key:'preset'});
+  }
+  function renderIvControls(host,p){
+   const row=dcLayout(host,'dkts-dc-reference');
+   row?.setAttribute?.('data-dkts-iv-controls','true');
+   renderIvType(dcLayout(row,'dkts-dc-preset'),p);
+   const refs=dcLayout(row,'dkts-dc-reference-fields'),settings=ws.editorPlan.draft.settings;
+   if(p.kind==='pulse'){
+    const ground=p.terminals.find(term=>term.resource==='GNDU')?.logical||'GND';
+    const active=measurementRuntime.pulseSweepPlan(p,settings).settings;
+    const signal=active.testMode==='smu-sweep'?'d':active.terminal.toLowerCase();
+    dcSelect(refs,'Ref Node',ground,[ground],null,{key:'reference',help:tr('脉冲参考为仪器地。','Pulse measurements use instrument ground.')});
+    dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV'});
+    ws.parameterOutputs=dcInput(refs,'Outputs','I'+signal+', V'+signal,null,{readOnly:true,key:'outputs',
+     help:tr('显示当前仪器采集信号。','Shows the signals acquired by the instrument.')});
+    return;
+   }
+   const dc=settings,terminals=model.dcTerminals(p);
+   const isGround=key=>key==='GND'||terminals.find(term=>term.logical===key)?.resource==='GNDU';
+   const references=terminals.filter(term=>term.resource==='GNDU'||
+    (dc.terminals[term.logical].mode==='voltage'&&dc.terminals[term.logical].role==='CONDITION'));
+   dcSelect(refs,'Ref Node',dc.reference,['GND',...references.map(term=>term.logical)],value=>{
+    dc.reference=value;
+    if(value!=='GND')dc.terminals[value].ref='GND';
+    if(isGround(value))dc.referenceV='0';
+    redrawDc();
+   },{key:'reference',path:'reference'});
+   dcInput(refs,'Ref (V)',isGround(dc.reference)?'0':dc.referenceV,
+    value=>{dc.referenceV=value;},{key:'referenceV',path:'referenceV',readOnly:isGround(dc.reference)});
+   dcInput(refs,'Outputs',dc.outputs,value=>{dc.outputs=value;},{key:'outputs',path:'outputs',
+    help:tr('以逗号或空格分隔：','Separate signals with commas or spaces: ')+model.dcOutputs(p).join(', ')});
+  }
+  function renderParameterControls(host,p){
+   if(p.kind==='dc'||p.kind==='pulse'){renderIvControls(host,p);return;}
+   const row=dcLayout(host,'dkts-dc-reference dkts-page-reference');
+   row?.setAttribute?.('data-dkts-parameter-controls','true');
+   const type=dcLayout(row,'dkts-dc-preset');
+   dcInput(type,tr('类型','Type'),p.kind==='time'?tr('IVT · 时间扫描','IVT · Time sweep'):testTypeLabel(p.testType),
+    null,{readOnly:true,key:'test-type'});
+   const refs=dcLayout(row,'dkts-dc-reference-fields');
+   const ground=p.terminals.find(term=>term.resource==='GNDU');
+   const timing=ws.editorPlan?.draft.settings;
+   if(p.kind==='time'&&timing.mode!==model.TIME_PMU_MODE){
+    const options=model.timeGroundNodes(p).map(node=>({value:node,label:node==='GND'?'GND':node+' · GNDU'}));
+    dcSelect(refs,'Ref Node',model.timeReference(p,timing),options,value=>{timing.reference=value;},
+     {key:'reference',path:'reference',help:tr('时间扫描以 0 V 为参考，可选 GND 或接到 GNDU 的端子。','Time sweeps use a 0 V reference. Select GND or a terminal mapped to GNDU.')});
+   }else{
+    dcInput(refs,'Ref Node',ground?ground.logical+' · GNDU':'GND',null,{readOnly:true,key:'reference'});
+   }
+   dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV'});
+   const outputs=p.kind==='time'?timePageOutputs(timing):
+    p.kind==='retention'?'Vd, Id, R':p.targets.map(target=>target.name).join(', ');
+   ws.parameterOutputs=dcInput(refs,'Outputs',outputs,null,{readOnly:true,key:'outputs',
+    help:tr('在「目标」中设置测量输出。','Configure measurement outputs on the Target tab.')});
+  }
+  function dcMeasurementRanges(term,row,segments,terminals,variables,dc){
+   if(row.mode==='voltage'){
+    if(row.ref!=='GND'&&!terminals.some(t=>t.logical===row.ref&&t.resource==='GNDU'))return null;
+    if(segments.some(segment=>segment.method==='generator'))return null;
+    const values=segments.flatMap(segment=>segment.method==='constant'?[segment.value]:
+     segment.method==='list'?segment.list.split(/[,\n]/):[segment.start,segment.stop]);
+    try{
+     const vars=Object.fromEntries(variables.map(variable=>[variable.name,Number(variable.value)]));
+     return currentRanges(term,values.map(value=>model.dcExpression(value,vars,dc.polarity)));
+    }catch{return [];}
+   }
+   const connection=measurementRuntime.status().connection;
+   if(connection.phase!=='connected'||connection.inventoryError)return null;
+   const slot=connection.inventory?.slots?.find(item=>item.family==='SMU'&&item.channel===Number(term.resource.slice(3)));
+   if(!slot?.physicalIdentityVerified||!slot.ratingsVerified)return null;
+   return hardware.getModuleCapability(slot.physicalType)?.electrical?.voltageRanges.map(range=>range.nominalV)??null;
+  }
+  function renderDcSweep(host,p,s,dc,redraw){
+   const terminals=model.dcTerminals(p),smus=terminals.filter(term=>term.resource!=='GNDU');
+   const panel=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
+   const rangeUpdates=[];
+   const updateRanges=()=>rangeUpdates.forEach(update=>update());
+   const affected=p.terminals.filter(term=>term.logical!=='B'&&term.resource!=='None'&&!terminals.includes(term));
+   if(affected.length)units.note.create(panel,{variant:'warning',text:
+    affected.map(term=>term.logical+' · '+term.resource).join(' / ')+
+    tr('：DC 偏置需使用 SMU 或 GNDU。',': DC bias requires SMU or GNDU.')});
+   if(!terminals.length)units.emptyState.create(panel,{message:tr('请先分配 DC 端子。','Assign DC terminals first.')});
+   for(const term of terminals){
+    const key=term.logical,row=dc.terminals[key],ground=term.resource==='GNDU',root=dc.reference===key;
+    const mode=ground?'common':root?'voltage':row.mode;
+    const role=root||ground?'CONDITION':row.role;
+    const {band,identity,settings,modeFields,segments}=terminalInputRow(panel,key,term.resource);
+    band?.setAttribute?.('data-dkts-dc-terminal',key);
+    const segmentList=root||ground?[{method:'constant',value:ground?'0':dc.referenceV}]:row.segments;
+    const unit=mode==='current'?'A':'V';
+    const methods=model.dcMethods(role).map(value=>({value,label:model.DC_METHODS[value]}));
+    const availableRefs=mode==='current'||root||ground?[]:terminals.filter(other=>
+     other.logical!==key&&(other.resource==='GNDU'||dc.terminals[other.logical].mode==='voltage'));
+    dcSelect(identity,tr('参考','Ref'),ground||root?'GND':row.ref,['GND',...availableRefs.map(term=>term.logical)],
+     value=>{row.ref=value;},{key:'ref',path:key+'.ref',terminal:key,disabled:ground||root||mode==='current'});
+    dcSelect(modeFields,tr('模式','Mode'),mode,ground?[{value:'common',label:'Common'}]:
+     [{value:'voltage',label:'Voltage'},{value:'current',label:'Current'}],value=>{
+      if(row.mode!==value)for(const segment of row.segments)segment.range='auto';
+      row.mode=value;
+      if(value==='current')row.ref='GND';
+      redraw();
+     },{key:'mode',path:key+'.mode',terminal:key,disabled:ground||root});
+    const roles=[{value:'CONDITION',label:'Condition'},{value:'X',label:'Xsweep'},{value:'P',label:'Psweep'}];
+    dcSelect(modeFields,false,role,roles.filter(option=>option.value===role||
+     (option.value==='CONDITION'?row.segments.length===1:
+      !smus.some(other=>other.logical!==key&&dc.terminals[other.logical].role===option.value))),
+     value=>{
+      row.role=value;
+      for(const segment of row.segments)
+       if(!model.dcMethods(value).includes(segment.method))segment.method=value==='CONDITION'?'constant':'step';
+      redraw();
+     },{key:'role',path:key+'.role',ariaLabel:key+' '+tr('扫描角色','Scan role'),disabled:ground||root});
+    const firstMethod=segmentList[0].method;
+    const mixed=segmentList.some(segment=>segment.method!==firstMethod);
+    const sharedMethod=mixed?'mixed':firstMethod;
+    if(mixed)methods.unshift({value:'mixed',label:tr('请选择统一方法','Choose a shared method')});
+    dcSelect(settings,tr('方法','Method'),sharedMethod,methods,value=>{
+     if(value==='mixed')return;
+     for(const segment of row.segments)segment.method=value;
+     redraw();
+    },{key:'method',path:key+'.method',terminal:key,disabled:ground||root});
+    for(const [index,segment] of segmentList.entries()){
+     const line=dcLayout(segments,'dkts-dc-primary');
+     line?.setAttribute?.('data-dkts-dc-primary',String(index+1));
+     if(mixed)units.note.create(line,{variant:'warning',className:'dkts-dc-legacy-method',
+      text:tr('第 ','Segment ')+(index+1)+' · '+model.DC_METHODS[segment.method]});
+     const fields=dcLayout(line,'dkts-dc-segment-fields');
+     const field=(name,label)=>dcInput(fields,label,segment[name],value=>{
+      if(root&&name==='value')dc.referenceV=value;
+      else segment[name]=value;
+      updateRanges();
+     },{key:name,path:root&&!ground?'referenceV':key+'.segments.'+index+'.'+name,terminal:key,readOnly:ground,help:name==='formula'?
+      tr('支持页面变量、scale()、getx() 及有 Psweep 时的 getp()。',
+       'Supports Page Var, scale(), getx(), and getp() when a Psweep exists.'):undefined});
+     if(segment.method==='constant')field('value',tr('设定值','Value')+' ('+unit+')');
+     else if(segment.method==='list')field('list','List ('+unit+')');
+     else if(segment.method==='generator')field('formula',tr('表达式','Expression'));
+     else{
+      field('start','Start ('+unit+')');
+      field('stop','Stop ('+unit+')');
+      if(segment.method==='step')field('step','Step ('+unit+')');
+      else field('points','Points');
+     }
+     if(dc.preset==='point-by-point'&&role!=='CONDITION'){
+      const options=()=>rangeChoices(dcMeasurementRanges({...term,sourceMode:mode},row,[segment],terminals,p.variables,dc),segment.range);
+      const measurementUnit=mode==='voltage'?'A':'V';
+      const field=dcSelect(fields,tr('量程','Range')+' ('+measurementUnit+')',segment.range,options().choices,
+       value=>{segment.range=value;},{key:'range',path:key+'.segments.'+index+'.range',terminal:key,help:options().help});
+      rangeUpdates.push(()=>field.setOptions(options().choices,{value:segment.range}));
+     }
+     if(role!=='CONDITION')sweepSegmentActions(line,{removeId:'dc-remove-'+key+'-'+index,addId:'dc-add-'+key,index,rows:row.segments.length,editable:!mixed,
+      remove:()=>{row.segments.splice(index,1);redraw();},
+      add:()=>{row.segments.push({...segment});redraw();}});
+    }
+   }
+   const bottom=dcLayout(host,'dkts-dc-bottom');
+   const limitColumns=[['I (A)','limitI'],['V (V)','limitV']];
+   if(dc.preset==='optimized')limitColumns.push([tr('最低电流档 (A)','Min. current range (A)'),'minimumRangeA']);
+   renderDcLimitTable(bottom,terminals,limitColumns,(line,term,[label,key])=>{
+    const {logical,resource}=term,row=dc.terminals[logical],ground=resource==='GNDU';
+    if(key==='minimumRangeA'){
+     if(ground||row.mode!=='voltage'){
+      units.note.create(line,{variant:'meta',text:'—'});
+      return;
+     }
+     const settings=()=>rangeChoices(dcMeasurementRanges({...term,sourceMode:'voltage'},row,
+      row.segments,terminals,p.variables,dc),row.minimumRangeA||'auto');
+     const view=settings(),help=tr('仪器在该档及以上自动选择电流量程。','The instrument autoranges at or above this current range.');
+     const control=dcSelect(line,false,row.minimumRangeA||'auto',view.choices,value=>{row.minimumRangeA=value;},
+      {key,path:logical+'.'+key,ariaLabel:logical+' '+label,help:help+' '+view.help});
+     rangeUpdates.push(()=>control.setOptions(settings().choices,{value:row.minimumRangeA||'auto'}));
+     return;
+    }
+    dcInput(line,false,ground?'':row[key],value=>{row[key]=value;},
+     {key,path:logical+'.'+key,terminal:logical+' '+label,readOnly:ground,placeholder:ground?'—':undefined});
+   });
+   renderVariablesPanel(bottom,p,'fill');
+   renderDcSpecs(bottom,p,s.specs.filter(spec=>spec.deviceId===s.activeDeviceId));
+  }
+  function renderDcLimitTable(host,terminals,columns,renderCell){
+   const limits=dcPanel(host,t('Limits'),'dkts-dc-limits',{sizing:'fill'});
+   limits.classList?.toggle('dkts-dc-limit-single',columns.length===1);
+   limits.classList?.toggle('dkts-dc-limit-with-range',columns.length===3);
+   const head=dcLayout(limits,'dkts-dc-limit-row');
+   for(const name of ['Node',...columns.map(([label])=>label)])units.note.create(head,{variant:'meta',text:name});
+   for(const terminal of terminals){
+    const line=dcLayout(limits,'dkts-dc-limit-row');
+    units.note.create(line,{variant:'meta',text:terminal.logical});
+    for(const column of columns)renderCell(line,terminal,column);
+   }
+  }
+  function renderDcSpecs(host,p,available){
+   const panel=dcPanel(host,t('Associate Spec'),'dkts-dc-specs',{sizing:'fill',actions:[{
+    id:'dc-add-spec',label:'＋',title:t('新建并关联规格'),variant:'quiet',
+    onInvoke:()=>commitTransaction(()=>model.addSpec(state()))
+   }]});
+   const associated=p.dc.specIds;
+   const unselected=available.filter(spec=>!associated.includes(spec.id));
+   if(unselected.length)dcSelect(panel,tr('添加已有规格','Add existing spec'),'',[
+    {value:'',label:tr('选择规格','Select spec')},...unselected.map(spec=>({value:spec.id,label:spec.name}))
+   ],value=>{if(value)commitTransaction(()=>model.associateSpec(state(),value));},{key:'associateSpec'});
+   if(!associated.length)units.emptyState.create(panel,{message:tr('尚未关联规格。','No associated specs.')});
+   for(const id of associated){
+    const row=dcLayout(panel,'dkts-dc-spec-row');
+    units.note.create(row,{variant:'meta',text:available.find(spec=>spec.id===id)?.name||id});
+    units.action.create(row,{id:'dc-remove-'+id,label:'−',title:tr('解除关联','Remove association'),
+     variant:'quiet',onInvoke:()=>commitTransaction(()=>model.removeDcSpec(state(),id))});
+   }
+  }
+  function renderDcTarget(host,p,dc){
+   const formula=dcPanel(host,tr('公式','Formula'),'dkts-dc-target');
+   dcInput(formula,tr('目标公式','Target formula'),dc.target.formula,value=>{dc.target.formula=value;},
+    {key:'formula',path:'target.formula',kind:'textarea'});
+   const bottom=dcLayout(host,'dkts-dc-bottom');
+   const plot=dcPanel(bottom,tr('绘图','Plot'),'dkts-dc-plot');
+   for(const key of ['x','y'])dcInput(plot,key.toUpperCase(),dc.target[key],value=>{dc.target[key]=value;},{key:'plot-'+key,path:'target.'+key});
+   for(const key of ['h','p'])dcInput(plot,key.toUpperCase(),dc.target[key],value=>{dc.target[key]=value;},{key:'plot-'+key,path:'target.'+key,help:key==='p'?tr('Psweep 设定值，以逗号分隔','Comma-separated Psweep source levels'):tr('第二输出表达式，在独立 Target H 图窗显示','Secondary expression shown in a Target H plot frame')});
+   renderVariablesPanel(bottom,p);
+   const quoted=dcPanel(bottom,'Quote Var','dkts-dc-quote');
+   for(const signal of dc.outputs.trim().split(/[\s,]+/).filter(Boolean))
+    units.note.create(quoted,{variant:'meta',text:signal+' · '+tr('输出','Output')});
+   for(const {logical} of model.dcTerminals(p)){
+    const {role}=dc.terminals[logical];
+    units.note.create(quoted,{variant:'meta',text:logical+' · '+({X:'Xsweep',P:'Psweep',CONDITION:'Condition'}[role])});
+   }
+  }
+  function renderDcStrategy(host,dc,redraw){
+   const panel=dcPanel(host,tr('测试策略','Measurement strategy'),'dkts-dc-strategy');
+   const row=dcLayout(panel,'dkts-dc-strategy-fields'),settings=dc.strategy;
+   dcSelect(row,tr('设置','Setting'),settings.mode,[{value:'global',label:'Global Setting'},
+    {value:'local',label:'Local Setting'}],value=>{settings.mode=value;redraw();},{key:'strategy'});
+   if(settings.mode==='local'){
+    const speeds=[{value:'fast',label:tr('快速','Fast')},{value:'normal',label:tr('标准','Normal')},{value:'quiet',label:tr('低噪声','Quiet')}];
+    if(settings.integrationPreset==='legacy')speeds.push({value:'legacy',label:tr('旧积分设置 · ','Legacy integration · ')+settings.integration+' s'});
+    dcSelect(row,tr('测量速度','Measurement speed'),settings.integrationPreset||'normal',speeds,
+     value=>{settings.integrationPreset=value;if(value!=='legacy')settings.integration='';redraw();},{key:'integration',path:'integration'});
+    dcInput(row,tr('延迟时间 (s)','Delay time (s)'),settings.delay,
+     value=>{settings.delay=value;},{key:'delay',path:'delay',help:'Default: blank'});
+   }else{
+    units.note.create(panel,{variant:'meta',text:tr('全局 SMU 积分档在顶栏「端口」右侧设置。','Set the global SMU integration in the top toolbar, next to Ports.')});
+   }
+   if(dc.preset==='optimized'||dc.preset==='point-by-point'){
+    dcInput(row,tr('首点保持 (s)','Hold time (s)'),settings.hold,value=>{settings.hold=value;},
+     {key:'hold',path:'hold',help:'Default: blank'});
+   }
+   if(dc.preset==='point-by-point'){
+    dcSelect(row,tr('超限处理','On limit'),settings.onLimit,[
+     {value:'stop',label:tr('停止本测试','Stop this test')},
+     {value:'skip',label:tr('跳过该点','Skip this point')}
+    ],value=>{settings.onLimit=value;},{key:'onLimit',path:'onLimit'});
+   }
+   {
+    dcSelect(row,tr('扫描方向','Sweep direction'),settings.direction,[
+     {value:'forward',label:tr('正向','Forward')},
+     {value:'forward-reverse',label:tr('正向 / 反向','Forward / Reverse')}
+    ],value=>{settings.direction=value;},{key:'direction',path:'direction'});
+   }
+  }
+  function renderDc(host,p,s){
+   const dc=ws.editorPlan.draft.settings;
+   const surface=dcLayout(host,'dkts-dc-editor');
+   surface?.setAttribute?.('data-dkts-dc-editor',ws.editorSection);
+   if(ws.editorSection==='sweep')renderDcSweep(surface,p,s,dc,redrawDc);
+   else if(ws.editorSection==='target')renderDcTarget(surface,p,dc);
+   else renderDcStrategy(surface,dc,redrawDc);
+  }
+
+ }
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','dcPanel',Object.freeze({attach}),{replace:true});
+})();

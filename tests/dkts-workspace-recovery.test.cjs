@@ -37,7 +37,7 @@ test('prune keeps referenced runs, expires old unreferenced ones and caps the to
 });
 
 test('plugin restores only on a fresh project and never overwrites an unreadable snapshot',()=>{
- const js=fs.readFileSync(path.join(__dirname,'../integrations/dkds-native/plugin.js'),'utf8');
+ const js=require('./workbench-source.cjs').workbenchSource();
  assert.match(js,/const freshWorkspace=\(\)=>JSON\.stringify\(state\(\)\)===JSON\.stringify\(model\.validate\(model\.initial\(\)\)\)&&!dktsArtifactIds\(\)\.length/);
  assert.match(js,/const fresh=freshWorkspace\(\);/);
  // An empty new project never replaces the last unsaved work.

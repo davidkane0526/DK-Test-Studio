@@ -1,0 +1,239 @@
+(()=>{
+ 'use strict';
+ // Parameter fields and sweep rows shared by every test page.
+ // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
+ function attach({ctx,app,late,ws}){
+  const {tr,t,fsproField,state,active,saveProject,commitTransaction,changeSegment,removeSweepSegment,
+   openNumericPad,dcLayout,planMessage,refreshParameterIssue}=late;
+  const {model,units,segmentDrafts,fieldIssues,measurementRuntime,touchNumeric}=app;
+  Object.assign(app,{scalarField,numericField,validatedField,terminalPeaks,currentRanges,rangeChoices,
+   terminalChoice,renderSweepAxis,renderTerminalBadge,renderTerminalCaption,sweepSegmentActions});
+  function scalarField(host,label,value,commit,disabled=false,attributes={},readOnly=false,live=false){
+   if(readOnly)return fsproField(host,{kind:'input',label,value,attributes,readOnly});
+   let committed=String(value??'').trim();
+   const save=value=>{committed=String(value??'').trim();commit(value);};
+   const field=fsproField(host,{kind:'input',label,value,attributes,
+    inputMode:touchNumeric?'none':'decimal',disabled,
+    onFocus:event=>openNumericPad(event.target,label||attributes['aria-label'],next=>{
+     event.target.value=next;save(next);
+    }),
+    onInput:live?event=>save(event.target.value):undefined,
+    onBlur:event=>{
+     if(!touchNumeric&&String(event.target.value??'').trim()!==committed)
+      save(event.target.value);
+    }
+   });
+   return {...field,setValue:next=>{
+    committed=String(next??'').trim();
+    if(field.control)field.control.value=next;
+   }};
+  }
+  function numericField(host,logical,key,label,value,disabled=false){
+   return validatedField(host,label,value,logical+'.'+key,
+    v=>model.edit(state(),logical,{[key]:v}),{disabled,ariaLabel:logical+' '+label});
+  }
+  function saveField(pageId,path,label,value,edit){
+   const issues=fieldIssues.get(pageId)||new Map();
+   let page;
+   try{
+    const next=edit(value);
+    saveProject(next);
+    page=next.pages.find(item=>item.id===pageId);
+    issues.delete(path);
+   }catch(error){
+    issues.set(path,{path,label,message:planMessage(error),value});
+   }
+   if(issues.size)fieldIssues.set(pageId,issues);
+   else fieldIssues.delete(pageId);
+   refreshParameterIssue(page||active());
+  }
+  function validatedField(host,label,value,path,edit,{disabled=false,ariaLabel=label,text=false}={}){
+   const pageId=ws.editorPageId;
+   const change=value=>saveField(pageId,path,ariaLabel,value,edit);
+   const raw=fieldIssues.get(pageId)?.get(path)?.value??value;
+   const attributes={'aria-label':ariaLabel,'data-dkts-parameter-path':path};
+   return text?fsproField(host,{kind:'input',label,value:raw,attributes,onInput:event=>change(event.target.value)}):
+    scalarField(host,label,raw,change,disabled,attributes,false,true);
+  }
+  const logicalNames=Object.freeze({S:'Source',D:'Drain',G:'Gate',B:'Body'});
+  const peakVoltage=segment=>Math.max(Math.abs(Number(segment.start)),Math.abs(Number(segment.stop)));
+  function terminalPeaks(page,terminal){
+   if(terminal.role==='X')return page.sweep.xSegments.map(peakVoltage);
+   if(terminal.role==='P'&&page.sweep.pEnabled)return page.sweep.pSegments.map(peakVoltage);
+   return [Math.abs(Number(terminal.bias))];
+  }
+  function currentRanges(terminal,peaks){
+   if(terminal?.sourceMode!=='voltage')return null;
+   return measurementRuntime.currentRanges?.(terminal.resource,peaks)??null;
+  }
+  function rangeChoices(available,saved,{auto=true}={}){
+   const selected=available?.some(value=>value===Number(saved));
+   const choices=available?.map(value=>{
+    const formatted=value===1?'1':value.toExponential();
+    return {value:value===Number(saved)?String(saved):formatted,label:formatted};
+   })||[];
+   if(auto)choices.unshift({value:'auto',label:'Auto'});
+   const invalid=saved&&saved!=='auto'&&!selected;
+   if(invalid)choices.push({value:saved,selected:true,disabled:true,label:String(saved)+' · '+
+    (available===null?tr('待核验','Unverified'):tr('不适用','Unsupported'))});
+   const help=available===null?tr('连接仪器并核验该 SMU 后显示可用量程。','Connect and verify the mapped SMU to see its ranges.'):
+    tr('按实装 SMU、前放和所设电压筛选。','Filtered by the installed SMU, preamp and configured voltage.');
+   return {choices,invalid:Boolean(invalid),help};
+  }
+  function terminalChoice(host,spec){
+   const wrap=units.layout.create(host,{variant:'identity',className:'dkts-terminal-choice'});
+   const selected=spec.options.some(option=>option.value===spec.value)&&logicalNames[spec.value];
+   const field=fsproField(wrap,{...spec,controlDataset:{...spec.controlDataset,
+    dktsTerminalChoice:selected?spec.value:''}});
+   for(const option of field.control?.options||[]){
+    if(logicalNames[option.value])option.setAttribute('data-dkts-terminal-tone',option.value);
+   }
+   if(selected){
+    const badge=renderTerminalBadge(wrap,spec.value);
+    badge?.classList?.add('dkts-terminal-selected');
+    badge?.setAttribute?.('aria-hidden','true');
+   }
+   return field;
+  }
+  const speedOptions=()=>['Fast','Normal','Quiet'].map(value=>({value,label:t(value)}));
+  const isSmu=term=>/^SMU[1-9]$/.test(term?.resource||'');
+  const scanPortOptions=(p,axis)=>{
+   const other=axis==='X'?'P':'X';
+   return p.terminals.filter(term=>isSmu(term)&&
+    term.role!==other).map(term=>({value:term.logical,label:t(logicalNames[term.logical])}));
+  };
+  function assignSweepPort(axis,logical){
+   const term=active().terminals.find(row=>row.logical===logical);
+   if(!isSmu(term)){
+    ctx.status.set('Xsweep/Psweep 必须选择已分配的 SMU 端口');return;
+   }
+   commitTransaction(()=>{const next=model.edit(state(),logical,{role:axis});if(ws.sweepIssue?.key==='port'&&ws.sweepIssue.axis===axis)ws.sweepIssue=null;return next;});
+  }
+  function setPsweepEnabled(enabled){
+   commitTransaction(()=>{
+    let next=state(),page=next.pages.find(row=>row.id===next.activeId);
+    if(enabled&&!page.terminals.some(term=>term.role==='P'&&isSmu(term))){
+     const candidate=page.terminals.find(term=>term.logical==='G'&&
+      isSmu(term)&&term.role!=='X')||
+      page.terminals.find(term=>isSmu(term)&&term.role!=='X');
+     if(!candidate)throw Error('Psweep 已启用，请先为其分配独立 SMU');
+     next=model.edit(next,candidate.logical,{role:'P'});
+    }
+    return model.editSweep(next,{pEnabled:Boolean(enabled)});
+   });
+  }
+  function renderSweepAxis(host,p,axis){
+   const sw=p.sweep,isP=axis==='P',enabled=!isP||sw.pEnabled;
+   const current=p.terminals.find(term=>term.role===axis&&isSmu(term));
+   const fallback=p.terminals.find(term=>term.logical===(isP?'G':'D')&&isSmu(term));
+   const selected=current||(!enabled?fallback:null);
+   const available=scanPortOptions(p,axis);
+   const panel=units.panel.create(host,{variant:'headed',title:isP?'Psweep':'Xsweep',
+    meta:t(isP?'Outer Sweep':'Inner Sweep'),sizing:'content',className:'dkts-sweep-axis',actionHost:true});
+   panel.element?.setAttribute?.('data-dkts-sweep-panel',axis);
+   const missingPort=ws.sweepIssue?.pageId===p.id&&ws.sweepIssue.axis===axis&&ws.sweepIssue.key==='port';
+   panel.header?.element?.setAttribute?.('data-dkts-axis',axis);
+   panel.header?.title?.setAttribute?.('data-dkts-axis',axis);
+   const controls=units.layout.create(panel.header?.actionHost||panel.header?.actions,
+    {variant:'identity',className:'dkts-sweep-header-controls'});
+   if(isP)units.check.create(controls,{kind:'checkbox',label:t('启用'),checked:sw.pEnabled,
+    className:'dkts-psweep-enable',onChange:event=>setPsweepEnabled(event.target.checked)});
+   const portGroup=units.layout.create(controls,{variant:'identity',className:'dkts-sweep-header-field'});
+   const portField=terminalChoice(portGroup,{kind:'select',label:false,controlOnly:true,
+    value:selected?.logical||'',options:selected?available:[{value:'',label:tr('选择端子','Select terminal')},...available],
+    className:'dkts-sweep-head-port',controlClassName:'dkts-sweep-head-control',
+    controlDataset:{dktsFsproHeadControl:'port'},
+    attributes:{'aria-label':(isP?'Psweep':'Xsweep')+' '+tr('扫描端子','Sweep terminal'),'data-dkts-sweep-key':'port',...(missingPort?{'aria-invalid':'true'}:{})},
+    disabled:!available.length,onChange:event=>assignSweepPort(axis,event.target.value)});
+   // Core's header select minimum applies to general-purpose fields. Sweep
+   // selectors only show a terminal badge and arrow.
+   if(portField.control?.style)Object.assign(portField.control.style,{
+    width:'var(--dkts-sweep-terminal-width,62px)',minWidth:'0'
+   });
+   const repeatGroup=units.layout.create(controls,{variant:'identity',className:'dkts-sweep-header-field'});
+   const repeatLabel=units.note.create(repeatGroup,{variant:'meta',text:t('重复')});
+   repeatLabel?.setAttribute?.('data-dkts-sweep-control-label','true');
+   const repeatKey=isP?'pRepeats':'xRepeats',repeatName=(isP?'Psweep':'Xsweep')+' '+tr('重复次数','Repeat count');
+   fsproField(repeatGroup,{kind:'number',inputType:'number',label:false,controlOnly:true,
+    value:fieldIssues.get(p.id)?.get(repeatKey)?.value??sw[repeatKey],min:1,max:10000,step:1,
+    className:'dkts-sweep-repeat',controlClassName:'dkts-sweep-repeat-control',
+    controlDataset:{dktsFsproHeadControl:'repeat'},
+    attributes:{'aria-label':repeatName,'data-dkts-parameter-path':repeatKey},
+    disabled:!enabled,onInput:event=>saveField(p.id,repeatKey,repeatName,event.target.value,
+     value=>model.editSweep(state(),{[repeatKey]:value}))});
+   units.action.create(controls,{id:'add-segment-'+axis,label:'＋',title:tr('新增扫描段','Add sweep segment')+' · '+(isP?'Psweep':'Xsweep'),
+    variant:'quiet',enabled:enabled,onInvoke:()=>commitTransaction(()=>model.addSegment(state(),axis))});
+   if(isP&&!enabled){
+    panel.element?.setAttribute?.('data-dkts-psweep-off','true');
+    panel.header?.title?.setAttribute?.('data-dkds-tooltip',t('固定偏置 · Psweep 未启用'));
+    return;
+   }
+   if(missingPort)units.note.create(panel.body,{variant:'warning',text:ws.sweepIssue.message});
+   const segments=isP?sw.pSegments:sw.xSegments;
+   const list=units.layout.create(panel.body,{variant:'stack-compact',className:'dkts-sweep-segments'});
+   const head=units.layout.create(list,{variant:'identity',className:'dkts-sweep-segment-head'});
+   for(const label of ['#','Start (V)','Stop (V)','Step (V)','Range (A)','Speed',''])
+    units.note.create(head,{variant:'meta',text:t(label)});
+   for(const [index,saved] of segments.entries()){
+    const draft=segmentDrafts.get(p.id)?.get(axis+'-'+index);
+    const segment={...saved,...draft?.values};
+    const fieldAttributes=(key,name)=>({
+     'aria-label':name,'data-dkts-sweep-key':key,
+     'data-dkts-parameter-path':axis+'.'+index+'.'+key
+    });
+    const row=units.layout.create(list,{variant:'identity',className:'dkts-sweep-segment'});
+    row?.setAttribute?.('data-dkts-segment',String(index+1));
+    row?.setAttribute?.('data-dkts-sweep-row',axis+'-'+index);
+    const number=units.note.create(row,{variant:'meta',text:String(index+1),className:'dkts-sweep-index'});
+    number?.setAttribute?.('data-dkts-segment-index',String(index+1));
+    for(const [key,label] of [['start','Start (V)'],['stop','Stop (V)'],['step','Step (V)']]){
+     const linked=key==='start'&&index>0;
+     const attributes=fieldAttributes(key,axis+' '+label+' segment '+(index+1));
+     if(linked)attributes['data-dkds-tooltip']=tr('起始值随上一段的终止值更新。','The start follows the previous segment’s stop.');
+     scalarField(row,t(label),segment[key],value=>changeSegment(axis,index,key,value,true),false,
+      attributes,linked,true);
+    }
+    const range=rangeChoices(currentRanges(current,[peakVoltage(segment)]),segment.range);
+    fsproField(row,{kind:'select',label:t('Range (A)'),value:segment.range,
+     options:range.choices,className:'dkts-sweep-field',
+     attributes:{...fieldAttributes('range',t('Range (A)')+' '+axis+' '+(index+1)),
+      'data-dkds-tooltip':range.help+' '+tr('Auto 沿用端子量程。','Auto follows the terminal range.'),
+      ...(range.invalid?{'aria-invalid':'true'}:{})},
+     onChange:event=>changeSegment(axis,index,'range',event.target.value)});
+    fsproField(row,{kind:'select',label:t('Speed'),value:segment.speed||'Normal',
+     options:speedOptions(),className:'dkts-sweep-field',
+     attributes:fieldAttributes('speed',axis+' Speed segment '+(index+1)),
+     onChange:event=>changeSegment(axis,index,'speed',event.target.value)});
+    const removeHost=units.layout.create(row,{variant:'identity',className:'dkts-sweep-remove'});
+    units.action.create(removeHost,{id:'remove-'+axis+'-'+index,label:'×',title:t('删除此扫描段'),
+     variant:'quiet',enabled:segments.length>1,
+     onInvoke:()=>removeSweepSegment(axis,index)});
+   }
+  }
+  function renderTerminalBadge(host,logical){
+   const badge=units.note.create(host,{variant:'meta',className:'dkts-terminal-badge',text:t(logicalNames[logical])});
+   badge?.setAttribute?.('data-dkts-terminal-badge',logical);
+   badge?.setAttribute?.('data-dkts-terminal-tone',logical);
+   return badge;
+  }
+  function renderTerminalCaption(host,terminal,unit=''){
+   const caption=units.layout.create(host,{variant:'identity',className:'dkts-terminal-caption'});
+   renderTerminalBadge(caption,terminal.logical);
+   if(terminal.resource!=='None')units.note.create(caption,{variant:'meta',text:terminal.resource+unit});
+  }
+  function sweepSegmentActions(line,{removeId,addId,index,rows,allowAdd=true,editable=true,blockedTitle,remove,add}){
+   const actions=dcLayout(line,'dkts-dc-segment-actions');
+   const button=(id,icon,label,title,enabled,onInvoke)=>{
+    const control=units.action.create(actions,{id,label:'',title,variant:'secondary',direct:true,enabled,onInvoke}).element;
+    control?.setAttribute?.('data-dkts-segment-icon',icon);
+    control?.setAttribute?.('aria-label',label);
+   };
+   const removeLabel=tr('删除扫描段','Remove sweep segment');
+   const addLabel=tr('新增扫描段','Add sweep segment');
+   button(removeId,'minus',removeLabel,removeLabel,editable&&rows>1,remove);
+   if(index===rows-1)button(addId,'plus',addLabel,allowAdd?addLabel:blockedTitle,editable&&allowAdd&&rows<16,add);
+  }
+  Object.assign(app,{logicalNames,speedOptions,isSmu});
+ }
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','fieldsPanel',Object.freeze({attach}),{replace:true});
+})();

@@ -1,0 +1,460 @@
+(()=>{
+ 'use strict';
+ // Pulse I-V parameters and timing.
+ // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
+ function attach({ctx,app,late,ws}){
+  const {tr,t,fsproField,state,scalarField,validatedField,sweepSegmentActions,timeHelp,formatSi,pmuLoadChooser,
+   renderArbTiming,dcLayout,dcPanel,planMessage,updateEditorPlan,dcInput,dcSelect,redrawDc,renderDcLimitTable,
+   render,mountParameterIssue}=late;
+  const {model,units,timingDrafts,hardware,measurementRuntime,logicalNames}=app;
+  Object.assign(app,{pulsePort,pulseCaptureChecks,pulseCompatibility,plannedTimingDraft,terminalInputRow,
+   renderTiming});
+  function pulsePort(page,values){
+   const mapped=page.terminals.find(term=>term.logical===values.terminal)?.resource||'None';
+   const resource=page.kind==='pulse'||values.testMode==='bias-steps'?measurementRuntime.resolvePulsePort(mapped,values.channel):mapped;
+   const inventory=measurementRuntime.status().connection.inventory;
+   const match=/^(SMU|PMU)([1-9])(?:-([12]))?$/.exec(resource);
+   const slot=inventory?.slots?.find(row=>row.family===match?.[1]&&row.channel===Number(match?.[2]));
+   const pmuVerified=slot?.family==='PMU'&&slot.physicalIdentityVerified===true&&slot.ratingsVerified===true;
+   const withRpm=slot?.rpmChannels?.includes(Number(match?.[3]||values.channel))===true;
+   return {resource,match,slot,pmuVerified,withRpm};
+  }
+  const captureBudget=(result,rate)=>hardware.getPmuCaptureBudget((result.captureWindowS??result.windowS)*(result.totalSweepPoints||result.points)*result.pulseCount,
+   result.captureWindowS??result.windowS,rate,{pulseCount:result.pulseCount,sweepPoints:result.points,stepPoints:result.secondary?.points||1});
+  const pulseParts=result=>result.segments?.map(item=>item.summary)||[result];
+  function pulseCaptureChecks(result){
+   const x=pulseParts(result),psweep=result.secondary?.segments;
+   if(!psweep)return {x,p:x.filter(part=>part.secondary).map(part=>({...part.secondary,totalSweepPoints:part.totalSweepPoints}))};
+   const totalSweepPoints=Math.max(...x.map(part=>part.points));
+   return {x,p:psweep.map(({summary})=>({...summary,points:1,totalSweepPoints}))};
+  }
+  function pulseCompatibility(values,result,budget=captureBudget(result,result.rateHz)){
+   const measured=hardware.getPulseTimingRecommendation(result.rangeV,null,true,'pmu',false,result.peakV);
+   const timing=measured.kxciInterfaceTiming;
+   const toSeconds=key=>Number(values[key])*1e-6;
+   const period=toSeconds('periodUs'),flat=toSeconds('widthUs');
+   const rise=toSeconds('riseUs'),fall=toSeconds('fallUs'),delay=toSeconds('delayUs');
+   const width=flat+(rise+fall)/2;
+   const offTime=period-delay-flat-rise-fall;
+   const edgeMin=Math.max(timing.transitionMinS,measured.transitionMinS);
+   if(period<Math.max(timing.periodMinS,measured.periodMinS)||period>Math.min(timing.periodMaxS,measured.periodMaxS)||
+      width<Math.max(timing.pulseWidthMinS,measured.pulseWidthMinS)||rise<edgeMin||fall<edgeMin||
+      rise>timing.transitionMaxS||fall>timing.transitionMaxS||rise>width||
+      (delay>0&&delay<timing.delayStepS)||offTime<=timing.minOffTimeS+1e-15)
+    return tr('周期、平顶或边沿不满足所选 PMU 电压档的 KXCI 时序限制。',
+     'Period, flat top or transitions exceed the KXCI limits for this PMU range.');
+   if(budget.kxciBoundaryStatus!=='within-published-range')
+    return tr('采样率和测量窗口达到或超出 KXCI 每通道点数边界。','Rate and measure windows reach or exceed the KXCI per-channel point limit.');
+   return '';
+  }
+  function plannedTimingDraft(p){
+   if(!timingDrafts.has(p.id))timingDrafts.set(p.id,{settings:JSON.parse(JSON.stringify(p.timing))});
+   return timingDrafts.get(p.id);
+  }
+  function terminalInputRow(host,logical,resource){
+   const band=dcLayout(host,'dkts-dc-terminal');
+   const identity=dcLayout(band,'dkts-dc-terminal-id');
+   const labelRow=dcLayout(identity,'dkts-dc-terminal-label');
+   units.note.create(labelRow,{variant:'meta',className:'dkts-terminal-badge dkts-dc-terminal-symbol',text:logical})
+    ?.setAttribute?.('data-dkts-terminal-tone',logical);
+   const caption=dcLayout(labelRow,'dkts-dc-terminal-caption');
+   units.note.create(caption,{variant:'meta',className:'dkts-dc-terminal-name',text:t(logicalNames[logical])});
+   units.note.create(caption,{variant:'meta',className:'dkts-dc-terminal-resource',
+    text:resource==='None'?t('None'):resource.replace(/^SMU(\d)$/,'SMU $1')});
+   const settings=dcLayout(band,'dkts-dc-terminal-modes');
+   const modeFields=dcLayout(settings,'dkts-dc-mode-fields');
+   const segments=dcLayout(band,'dkts-dc-segments');
+   return {band,identity,settings,modeFields,segments};
+  }
+  function pulseSourceMode(host,logical,ground,family,key){
+   const value=ground?'common':'voltage',label=tr('模式','Mode');
+   const field=dcSelect(host,label,value,[{value,label:ground?'Common':'Voltage'}],null,
+    {key,terminal:logical,disabled:true});
+   const help=ground?tr('GNDU 是公共地。','GNDU is the common ground.'):family==='PMU'?
+    tr('4225-PMU 输出电压，可同时测量电压和电流。','The 4225-PMU sources voltage and can measure voltage and current.'):
+    tr('当前 SMU 脉冲由 mpulse 输出电压并读取 V/I。','The current SMU pulse uses mpulse to source voltage and measure V/I.');
+   timeHelp(field.label,label,help);
+  }
+  function renderPulseSweepInputs(host,hardwareFields,page,values,put,refresh){
+   const roles=[
+    {value:'off',label:tr('未启用','Off')},{value:'x',label:'Xsweep'},
+    {value:'psweep',label:'Psweep'},{value:'condition',label:'Condition'}
+   ];
+   const groundRef=page.terminals.find(term=>term.resource==='GNDU')?.logical||'GND';
+   for(const logical of ['D','G','S','B']){
+    const mapping=page.terminals.find(term=>term.logical===logical)?.resource||'None';
+    const outer=values.secondary?.terminal===logical,primary=values.terminal===logical;
+    const config=primary?values:outer?values.secondary:null,prefix=outer?'secondary.':'';
+    if(!config&&mapping==='None')continue;
+    // P1-03: a terminal on a directly wired SMU holds a fixed DC bias while the
+    // PMU pulses (KXCI user mode, read back before EXECUTE).
+    if(!config&&/^SMU[1-8]$/.test(mapping)){
+     const term=page.terminals.find(row=>row.logical===logical);
+     const {band,identity,settings,modeFields,segments}=terminalInputRow(host,logical,mapping);
+     band?.setAttribute?.('data-dkts-pulse-terminal',logical);band?.setAttribute?.('data-dkts-pulse-role','smu-bias');
+     dcSelect(identity,tr('参考','Ref'),groundRef,[{value:groundRef,label:groundRef}],null,{key:'pulse-ref-'+logical,terminal:logical,disabled:true});
+     dcSelect(modeFields,tr('模式','Mode'),'voltage',[{value:'voltage',label:'Voltage'}],null,{key:'pulse-mode-'+logical,terminal:logical,disabled:true});
+     dcSelect(settings,tr('方法','Method'),'bias',[{value:'bias',label:tr('SMU 偏置','SMU bias')}],null,{key:'pulse-method-'+logical,terminal:logical,disabled:true});
+     const fields=dcLayout(dcLayout(segments,'dkts-dc-primary'),'dkts-dc-segment-fields');
+     const bias=validatedField(fields,tr('设定值 (V)','Value (V)'),term.bias,logical+'.bias',value=>model.edit(state(),logical,{bias:value}),{ariaLabel:logical+' '+tr('SMU 固定偏置 (V)','SMU fixed bias (V)')});
+     validatedField(fields,tr('限流 (A)','Limit (A)'),term.compliance,logical+'.compliance',value=>model.edit(state(),logical,{compliance:value,complianceMode:'custom'}),{ariaLabel:logical+' '+tr('SMU 偏置限流 (A)','SMU bias limit (A)')});
+     if(bias?.label)timeHelp(bias.label,tr('SMU 固定偏置','SMU fixed bias'),tr(
+      '脉冲期间由该 SMU 保持此电压；0 V 时不输出。经 RPM 连接的 SMU（SMU1/SMU2）不能与 PMU 同时使用。',
+      'This SMU holds the voltage during the pulse; 0 V leaves it idle. RPM-attached SMUs (SMU1/SMU2) cannot be used with the PMU at the same time.'));
+     continue;
+    }
+    if(logical==='B')continue;
+    const ground=!config&&mapping==='GNDU',role=primary?'x':outer?config.role||'psweep':'off';
+    const constant=ground||role==='condition';
+    const port=pulsePort(page,{...values,...config,terminal:logical});
+    const {band,identity,settings,modeFields,segments}=terminalInputRow(host,logical,port.resource);
+    band?.setAttribute?.('data-dkts-pulse-terminal',logical);
+    band?.setAttribute?.('data-dkts-pulse-role',ground?'ground':role);
+    const reference=ground?'GND':groundRef;
+    const staticSelect=(target,label,value,display,key)=>dcSelect(target,label,value,[{value,label:display}],null,
+     {key,terminal:logical,disabled:true,ariaLabel:label?undefined:logical+' '+tr('扫描角色','Scan role')});
+    staticSelect(identity,tr('参考','Ref'),reference,reference,'pulse-ref-'+logical);
+    pulseSourceMode(modeFields,logical,ground,'PMU','pulse-mode-'+logical);
+    const modeKey='pulse-role-'+logical;
+    if(ground)staticSelect(modeFields,false,'condition','Condition',modeKey);
+    else{
+     const available=roles.filter(option=>primary?option.value==='x':
+      outer?option.value!=='x':!values.secondary||['off','x'].includes(option.value));
+     dcSelect(modeFields,false,role,available,next=>{
+      if(next===role)return;
+      if(next==='x')put('terminal',logical);
+      else if(next==='off')put('secondary',null);
+      else if(outer)put('secondary',{...values.secondary,role:next,conditionV:values.secondary.conditionV??'0'});
+      else put('secondary',model.pulseCompanion(values,logical,next));
+      redrawDc();
+     },{key:modeKey,ariaLabel:logical+' '+tr('扫描角色','Scan role'),disabled:primary,
+      help:tr('Condition 为固定偏置，Psweep 为第二扫描。','Condition applies fixed bias. Psweep adds a second sweep.')});
+    }
+    const set=(key,value)=>{
+     if(outer)put('secondary',{...values.secondary,[key]:String(value)});
+     else put(key,value);
+     refresh();
+    };
+    const select=(target,key,zh,en,options,redraw=false)=>dcSelect(target,tr(zh,en),config[key]??options[0].value,options,
+     value=>{set(key,value);if(redraw)redrawDc();},{key:'pulse-'+logical+'-'+key,path:prefix+key,terminal:logical});
+    const number=(target,key,label)=>scalarField(target,label,config[key]??'',value=>set(key,value),false,
+     {'data-dkts-timing-field':outer?undefined:key,'data-dkts-parameter-path':prefix+key,'aria-label':logical+' '+label},false,true);
+    if(constant)staticSelect(settings,tr('方法','Method'),'constant','Constant','pulse-method-'+logical);
+    else if(config)select(settings,'sweep','方法','Method',[{value:'amplitude',label:tr('幅值步进','Amplitude')},
+     {value:'base',label:tr('基线步进','Base sweep')}],true);
+    else staticSelect(settings,tr('方法','Method'),'off','—','pulse-method-'+logical);
+    if(!config&&!ground)continue;
+    const segmentLine=()=>{
+     const line=dcLayout(segments,'dkts-dc-primary');
+     return {line,fields:dcLayout(line,'dkts-dc-segment-fields')};
+    };
+    const fixedValue=tr('设定值 (V)','Value (V)');
+    if(ground){
+     dcInput(segmentLine().fields,fixedValue,'0',null,{readOnly:true,terminal:logical});
+     continue;
+    }
+    const channelFields=hardwareFields(logical,port.resource);
+    select(channelFields,'rangeV','电压档','Voltage range',[{value:'10',label:'10 V'},{value:'40',label:'40 V'}],true);
+    if(/^PMU[1-9]$/.test(mapping))select(channelFields,'channel','卡内通道','Card channel',[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],true);
+    const loadLabel=tr('估计负载','Estimated load');
+    pmuLoadChooser(channelFields,loadLabel,config.loadOhms,value=>set('loadOhms',value),redrawDc,
+     (host,label)=>number(host,'loadOhms',label),'pulse-'+logical+'-'+prefix);
+    if(constant){
+     const voltage=number(segmentLine().fields,'conditionV',fixedValue);
+     timeHelp(voltage.label,tr('固定偏置','Fixed bias'),tr(
+      '另一路 PMU 在测试中将基线、峰值设为此电平。','The companion PMU uses this value as the base and peak level during the test.'));
+     continue;
+    }
+    const baseSweep=config.sweep==='base';
+    const extras=primary?values.xSegments:config.segments??[];
+    const path=primary?'xSegments':'secondary.segments';
+    const segmentList=model.pulseSweepSegments(config,extras);
+    const writeSegments=rows=>{
+     const [first,...remaining]=rows;
+     if(primary){Object.assign(values,first);put('xSegments',remaining);}
+     else put('secondary',{...values.secondary,...first,segments:remaining});
+     redrawDc();
+    };
+    for(const [index,segment] of segmentList.entries()){
+     const {line,fields}=segmentLine();
+     line?.setAttribute?.(primary?'data-dkts-pulse-segment':'data-dkts-pulse-p-segment',String(index+1));
+     const level=(key,label)=>index?scalarField(fields,label,segment[key],value=>{
+      extras[index-1]={...extras[index-1],[key]:String(value)};
+      if(primary)put('xSegments',extras);
+      else put('secondary',{...values.secondary,segments:extras});
+      refresh();
+     },false,{'data-dkts-parameter-path':path+'.'+(index-1)+'.'+key,'aria-label':logical+' '+(index+1)+' '+label},false,true):
+      number(fields,key,label);
+     for(const [key,label] of [['start','Start (V)'],['stop','Stop (V)'],['step','Step (V)'],
+      baseSweep?['basePeakV',tr('固定峰值 (V)','Fixed peak (V)')]:['fixedV',tr('基线 (V)','Base (V)')]])level(key,label);
+     if(baseSweep&&segment.basePeakV===''){
+      const legacy=level('fixedV',tr('旧单点幅值 (V)','Legacy single-point amplitude (V)'));
+      timeHelp(legacy.label,tr('旧单点幅值','Legacy single-point amplitude'),
+       tr('仅供缺少固定峰值的旧单点基线方案使用。','Used by older single-point base plans without an explicit peak.'));
+     }
+     const actionId=primary?'pulse-segment':'pulse-p-segment';
+     sweepSegmentActions(line,{removeId:actionId+'-remove-'+index,addId:actionId+'-add',index,rows:segmentList.length,
+      allowAdd:values.mode==='spot'||!values.secondary||values.secondary.role==='condition',
+      blockedTitle:tr('双轴分段需使用点测平均','Segmented dual-axis sweeps require Spot Mean'),
+      remove:()=>writeSegments(model.pulseSweepSegments(primary?values:values.secondary,extras).filter((_,i)=>i!==index)),
+      add:()=>{const rows=model.pulseSweepSegments(primary?values:values.secondary,extras);writeSegments([...rows,{...rows.at(-1)}]);}});
+    }
+    if(outer){
+     const ranges=port.pmuVerified?hardware.getPmuCurrentRanges(Number(config.rangeV),port.withRpm):[];
+     select(channelFields,'currentRangeA','电流档','Current range',[{value:'',label:tr('自动','Auto')},
+      ...ranges.map(range=>({value:String(range),label:formatSi(range,'A')}))],true);
+     if(config.currentRangeA)select(channelFields,'rangePolicy','量程模式','Range mode',[{value:'fixed',label:tr('固定','Fixed')},
+      {value:'limited-auto',label:tr('最低自动量程','Limited auto')}]);
+     for(const [key,zh,en] of [['widthUs','平顶 (µs)','Flat top (µs)'],['riseUs','上升 (µs)','Rise (µs)'],
+      ['fallUs','下降 (µs)','Fall (µs)'],['delayUs','首脉冲延迟 (µs)','First-pulse delay (µs)'],
+      ['windowStartUs','测量延迟 (µs)','Measure delay (µs)'],['windowTimeUs','测量时间 (µs)','Measure time (µs)']])
+      number(channelFields,key,tr(zh,en));
+    }
+   }
+  }
+  function renderSmuPulseTiming(host,page,pulse,put){
+   const values=pulse.settings;
+   const settings=()=>values.smu;
+   const change=(key,value)=>put('smu',{...settings(),[key]:value},'smu.'+key);
+   const field=(target,key,zh,en,logical)=>scalarField(target,tr(zh,en),settings()[key],value=>change(key,value),false,
+    {'data-dkts-parameter-path':'smu.'+key,'aria-label':(logical?logical+' ':'')+tr(zh,en)},false,true);
+   if(ws.editorSection!=='sweep'){
+    const panel=dcPanel(host,ws.editorSection==='target'?tr('采集信号','Measured signals'):tr('仪器执行','Instrument execution'),'dkts-timing-panel');
+    mountParameterIssue(panel);
+    units.note.create(panel,{variant:'meta',text:ws.editorSection==='target'?
+     tr('每个脉冲结束前采集漏极 V/I。','Drain V/I are measured before each pulse ends.'):
+     tr('4200A 用户模块采样后记录仪器计时器。','The 4200A user module records the instrument timer after each reading.')});
+    return;
+   }
+   const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
+   mountParameterIssue(input);
+   const terminals=[];
+   for(const logical of ['D','G','S']){
+    const mapped=page.terminals.find(term=>term.logical===logical)?.resource||'None';
+    const drain=logical==='D',ground=logical==='S',role=drain?'x':ground?'condition':settings().gateRole;
+    if(logical==='G'&&mapped==='None'&&role==='off')continue;
+    terminals.push({logical,limitKey:drain?'drainLimitA':logical==='G'&&role==='condition'?'gateLimitA':null});
+    const {band,identity,settings:mode,modeFields,segments}=terminalInputRow(input,logical,mapped);
+    band?.setAttribute?.('data-dkts-smu-pulse-terminal',logical);
+    const fixed=(target,label,value)=>dcSelect(target,label,value,[value],null,{terminal:logical,disabled:true});
+    fixed(identity,tr('参考','Ref'),ground?'GND':'S');
+    pulseSourceMode(modeFields,logical,ground,'SMU','smu-pulse-mode-'+logical);
+    if(drain||ground)fixed(modeFields,false,drain?'Xsweep':'Condition');
+    else dcSelect(modeFields,false,role,[{value:'off',label:tr('未启用','Off')},{value:'condition',label:'Condition'}],value=>{
+     change('gateRole',value);redrawDc();
+    },{terminal:logical,ariaLabel:logical+' '+tr('扫描角色','Scan role'),path:'smu.gateRole'});
+    fixed(mode,tr('方法','Method'),drain?'Linear Step':role==='condition'?'Constant':'—');
+    const segmentLine=()=>{const line=dcLayout(segments,'dkts-dc-primary');return {line,fields:dcLayout(line,'dkts-dc-segment-fields')};};
+    if(ground)dcInput(segmentLine().fields,tr('设定值 (V)','Value (V)'),'0',null,{terminal:logical,readOnly:true});
+    else if(drain){
+     const keys=['start','stop','step'],rows=()=>model.pulseSweepSegments(settings(),settings().segments,keys);
+     const writeSegments=([first,...extras])=>{put('smu',{...settings(),...first,segments:extras});redrawDc();};
+     const list=rows();
+     for(const [index,segment] of list.entries()){
+      const {line,fields}=segmentLine();
+      line?.setAttribute?.('data-dkts-smu-pulse-segment',String(index+1));
+      for(const [key,label] of [['start','Start (V)'],['stop','Stop (V)'],['step','Step (V)']]){
+       if(!index)field(fields,key,label,label,logical);
+       else scalarField(fields,label,segment[key],value=>{
+        const extras=settings().segments.slice();
+        extras[index-1]={...extras[index-1],[key]:String(value)};
+        change('segments',extras);
+       },false,{'data-dkts-parameter-path':'smu.segments.'+(index-1)+'.'+key,'aria-label':logical+' '+(index+1)+' '+label},false,true);
+      }
+      sweepSegmentActions(line,{removeId:'smu-pulse-segment-remove-'+index,addId:'smu-pulse-segment-add',index,rows:list.length,
+       remove:()=>writeSegments(rows().filter((_,i)=>i!==index)),add:()=>{const current=rows();writeSegments([...current,{...current.at(-1)}]);}});
+     }
+    }else if(role==='condition'){
+     const {fields}=segmentLine();
+     field(fields,'gateV','设定值 (V)','Value (V)',logical);
+    }
+   }
+   const bottom=dcLayout(host,'dkts-dc-bottom dkts-smu-pulse-options');
+   renderDcLimitTable(bottom,terminals,[['I (A)','limitI']],(line,{logical,limitKey})=>{
+    scalarField(line,false,limitKey?settings()[limitKey]:'',limitKey?value=>change(limitKey,value):null,false,
+     {'data-dkts-dc-field':'limitI','data-dkts-parameter-path':limitKey?'smu.'+limitKey:undefined,
+      'aria-label':logical+' I (A)',placeholder:limitKey?undefined:'—'},!limitKey,true);
+   });
+   const timing=dcLayout(dcPanel(bottom,tr('SMU 脉冲设置','SMU Pulse Settings'),'dkts-timing-panel',{sizing:'fill'}),'dkts-timing-fields');
+   const on=field(timing,'onMs','导通时间 (ms)','On time (ms)');
+   timeHelp(on.label,tr('导通时间','On time'),tr(
+    '本模式设为 5–20,000 整毫秒。由 4200A 的 SMU 执行，脉冲结束前读取 V/I。',
+    'This mode accepts 5–20,000 whole milliseconds. The 4200A SMU measures V/I before the pulse ends.'));
+   const off=field(timing,'offMs','关断等待 (ms)','Off wait (ms)');
+   timeHelp(off.label,tr('关断等待','Off wait'),tr(
+    '每个脉冲结束后漏极回到 0 V，然后等待。实际点间隔还包含仪器操作时间。',
+    'The drain returns to 0 V before this wait. Spacing also includes instrument overhead.'));
+  }
+  function renderTiming(host,p){
+   const pulse=p.kind==='pulse',draft=ws.editorPlan.draft;
+   const selected=pulse?measurementRuntime.pulseSweepPlan(p,draft.settings):null;
+   const values=selected?.settings||draft.settings;
+   const put=(key,value,issuePath=key)=>{
+    values[key]=value;
+    draft.settings=values;
+    const valid=updateEditorPlan(issuePath);
+    if(valid&&selected?.requiresPmu&&measurementRuntime.pulseSweepPlan(p,values).settings.testMode!==values.testMode)render();
+   };
+   const panel=(zh,en,target=host)=>{
+    const group=units.panel.create(target,{variant:'headed',title:tr(zh,en),sizing:'content',className:'dkts-timing-panel'});
+    return units.layout.create(group.body,{variant:'identity',className:'dkts-timing-fields'});
+   };
+   const fields=(target,specs)=>{
+    for(const [key,zh,en] of specs)scalarField(target,tr(zh,en),values[key],value=>{put(key,value);refreshTimingSummary();},false,
+     {'data-dkts-timing-field':key,'data-dkts-parameter-path':key},false,true);
+   };
+   const select=(target,key,label,options)=>fsproField(target,{kind:'select',label,value:values[key],
+    options:options.map(([value,label])=>({value,label})),attributes:{'data-dkts-timing-field':key,'data-dkts-parameter-path':key},
+    onChange:event=>{put(key,event.target.value);render();}});
+   const {resource,match,slot,pmuVerified,withRpm}=pulsePort(p,values);
+   const pulseRanges=()=>{
+    const ranges=pmuVerified?hardware.getPmuCurrentRanges(values.rangeV,withRpm):[];
+    const options=[['',tr('自动','Auto')],...ranges.map(range=>[String(range),String(range)+' A'])];
+    if(values.currentRangeA&&!ranges.includes(Number(values.currentRangeA)))
+     options.push([values.currentRangeA,formatSi(values.currentRangeA,'A')+' · '+tr('待核验','Unverified')]);
+    return options;
+   };
+   if(pulse&&values.testMode==='smu-sweep'){renderSmuPulseTiming(host,p,selected,put);return;}
+   if(pulse&&values.testMode!=='sweep'){
+    renderArbTiming(host,p,values,put,panel);return;
+   }
+   if(ws.editorSection==='sweep'){
+    if(pulse){
+     const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
+     mountParameterIssue(input);
+     const channels=dcPanel(host,tr('PMU 通道设置','PMU channel settings'),'dkts-pulse-channel-panel');
+     renderPulseSweepInputs(input,(logical,resource)=>{
+      const channel=dcLayout(channels,'dkts-pulse-channel');
+      units.note.create(channel,{variant:'meta',className:'dkts-pulse-channel-label',
+       text:t(logicalNames[logical])+' · '+resource.replace(/^SMU(\d)$/,'SMU $1')});
+      return dcLayout(channel,'dkts-pulse-channel-fields');
+     },p,values,put,refreshTimingSummary);
+     const basic=panel('脉冲设置 · 基本','Pulse Settings · Basic');
+     fields(basic,[['periodUs','脉冲周期 (µs)','Pulse Period (µs)'],['widthUs','计划平顶时长 (µs)','Planned flat top (µs)']]);
+     const advanced=panel('脉冲设置 · 高级','Pulse Settings · Advanced');
+     if(['holdUs','baseDelayUs'].some(key=>Number(values[key])!==0)){
+      const label=tr('清除旧版延迟','Clear legacy delays');
+      const legacy=dcLayout(advanced,'dkts-pulse-legacy-delay');
+      units.action.create(legacy,{id:'dkts-pulse-legacy-delay-reset',label,variant:'quiet',direct:true,onInvoke:()=>{
+       put('holdUs','0');put('baseDelayUs','0');redrawDc();
+      }});
+      timeHelp(legacy,label,tr('保持和基线延迟的旧值为 '+values.holdUs+' / '+values.baseDelayUs+' µs。当前仪器指令使用首脉冲延迟。',
+       'Saved hold / baseline delays are '+values.holdUs+' / '+values.baseDelayUs+' µs. The instrument uses first-pulse delay.'));
+     }
+     for(const [key,zh,en] of [['windowStartUs','测量延迟 (µs)','Measure Delay (µs)'],
+      ['windowTimeUs','测量时间 (µs)','Measure Time (µs)']]){
+      const field=scalarField(advanced,tr(zh,en),values[key],value=>{put(key,String(value).trim());refreshTimingSummary();},false,
+       {'data-dkts-timing-field':key,'data-dkts-parameter-path':key,'placeholder':'Auto'},false,true);
+      if(key==='windowTimeUs')timeHelp(field.label,tr(zh,en),tr('留空时按可用平顶窗口估算。','If blank, sampling is estimated from the available flat-top window.'));
+     }
+     select(advanced,'currentRangeA',tr('量程选择','Range Selection'),pulseRanges());
+     if(values.currentRangeA)select(advanced,'rangePolicy',tr('量程模式','Range mode'),[['fixed',tr('固定','Fixed')],['limited-auto',tr('最低自动量程','Limited auto')]]);
+     units.action.create(advanced,{id:'dkts-pulse-auto',label:tr('自动测量设置','Auto measurement settings'),
+      variant:'quiet',direct:true,onInvoke:()=>{
+       for(const key of ['windowStartUs','windowTimeUs','currentRangeA'])values[key]='';
+       redrawDc();
+      }});
+     fields(advanced,[['riseUs','上升时间 (µs)','Rise (µs)'],['fallUs','下降时间 (µs)','Fall (µs)'],
+      ['delayUs','首脉冲延迟 (µs)','First-pulse delay (µs)'],['pulseCount','每点脉冲数','Pulses per point']]);
+    }else{
+     const input=panel('输入设置','Input settings');
+     const terminal=tr('读出端子','Read terminal');
+     fsproField(input,{kind:'input',label:terminal,value:t(logicalNames.D)+' · '+(p.terminals.find(term=>term.logical==='D')?.resource||'None'),readOnly:true});
+     const legacy=['conditionV','conditionS','holdV'];
+     if(values.terminal!=='D'||legacy.some(key=>Number(values[key])!==0)){
+      const label=tr('清除旧版保持偏置','Clear legacy retention bias');
+      units.action.create(input,{id:'dkts-retention-clear-legacy',label,variant:'quiet',direct:true,onInvoke:()=>{
+       Object.assign(values,{terminal:'D',conditionV:'0',conditionS:'0',holdV:'0'});
+       put('terminal','D');render();
+      }});
+     }
+     const schedule=panel('Time Xsweep · 保持时序','Time Xsweep · Retention schedule');
+     select(schedule,'spacing',tr('取点方式','Spacing'),[['log',tr('对数','Logarithmic')],['linear',tr('线性','Linear')]]);
+     fields(schedule,[['firstS','首次读出 (s)','First read (s)'],['lastS','末次读出 (s)','Last read (s)'],['points','读出点数','Read count']]);
+    }
+   }else if(ws.editorSection==='target'){
+    const event=panel('测量事件','Measure event');
+    if(pulse){
+     select(event,'mode',tr('采样方式','Acquisition'),[['spot',tr('窗内均值（Pulse I–V）','Spot mean (Pulse I–V)')],['waveform',tr('窗内波形','Window waveform')]]);
+     if(values.mode==='waveform')fields(event,[['prePercent','脉冲前采样比例 (0–1)','Pre-data fraction (0–1)'],['postPercent','脉冲后采样比例 (0–1)','Post-data fraction (0–1)']]);
+     const presets=['1000','10000','100000','1000000','10000000','50000000','100000000','200000000'];
+     let rates=[],rateHelp='';
+     try{
+      const {x,p}=pulseCaptureChecks(model.timedSummary('pulse',values));
+      const budgets=[...x,...p].map(part=>captureBudget(part,null));
+      rates=presets.filter(rate=>budgets.every(budget=>Number(rate)>=budget.minSampleRateHz&&Number(rate)<=budget.kxciMaxSampleRateHz&&
+       Math.ceil(Number(rate)*budget.totalMeasureDurationS-1e-9)<budget.interfaceMaxGeneratedPointsPerChannel));
+      rateHelp=tr('KXCI 采样范围 ','KXCI sample rate ') +
+       Math.ceil(Math.max(...budgets.map(budget=>budget.minSampleRateHz)))+' – '+Math.floor(Math.min(...budgets.map(budget=>budget.kxciMaxSampleRateHz)))+
+       tr(' Sa/s（上限待核验）',' Sa/s (boundary pending verification)');
+     }catch{}
+     const selected=rates.find(rate=>Number(rate)===Number(values.rateHz));
+     const customLabel=tr('自定义整数采样率','Custom integer rate');
+     const rateLabel=tr('采样率 (Sa/s)','Sample rate (Sa/s)');
+     const sampleRate=dcSelect(event,rateLabel,draft.customRate?'custom':selected||'custom',
+      [...rates.map(value=>({value,label:Number(value).toLocaleString(ws.language)})),{value:'custom',label:customLabel}],
+      value=>{
+       draft.customRate=value==='custom';
+       if(value!=='custom')put('rateHz',value);
+       render();
+      },{key:'pulse-rate-preset',path:'rateHz'});
+     if(rateHelp)timeHelp(sampleRate.label,rateLabel,rateHelp);
+     if(draft.customRate||!selected)fields(event,[['rateHz','自定义采样率 (Sa/s)','Custom rate (Sa/s)']]);
+    }else fields(event,[['readV','读出偏置 (V)','Read bias (V)'],['readSettleS','读出稳定等待 (s)','Read settling time (s)'],['complianceA','SMU 电流保护 (A)','SMU compliance (A)']]);
+   }else{
+    const strategy=panel('仪器与调度','Instrument and scheduling');
+    if(pulse){
+     const timing=dcLayout(strategy,'dkts-bias-column-caption');
+     units.note.create(timing,{variant:'meta',text:'4225-PMU'});
+     timeHelp(timing,'4225-PMU',tr('脉冲与测量窗口由仪器定时。','The instrument times the pulse and measurement window.'));
+    }else{
+     const note=units.note.create(strategy,{variant:'meta',text:tr('SMU 单点读出','SMU spot read')});
+     timeHelp(note,tr('保持计时','Retention timing'),tr(
+      '从开始测试计时。各次读出之间关闭输出。R–t 使用收到仪器读数的实际时间，原始表同时保留计划时间与仪器时间。',
+      'Timing starts with the test. Outputs are off between spot reads. R–t uses actual receipt time. The raw table preserves scheduled and instrument times.'));
+    }
+   }
+   const checks=panel('方案校验','Plan checks');
+   if(pulse&&ws.editorSection!=='sweep')mountParameterIssue(checks);
+   const summary=pulse?dcLayout(checks,'dkts-plan-summary'):checks;
+   function refreshTimingSummary(){
+    summary.replaceChildren();
+   try{
+    const result=model.timedSummary(p.kind,values);
+    units.note.create(summary,{variant:'meta',text:pulse?`${result.points}${result.secondary&&values.secondary?.role!=='condition'?' × '+result.secondary.points:''} ${tr('扫描点','sweep points')} × ${result.pulseCount} ${tr('脉冲','pulses')}`:
+     `${result.points} ${tr('次读出','reads')} · ${result.firstS}–${result.lastS} s · ${tr('稳定等待','Settle')} ${result.readSettleS} s`});
+    units.note.create(summary,{variant:'meta',text:resource+(slot?.physicalIdentityVerified===true?
+     ' · '+String(slot.physicalModel||slot.family)+(withRpm?' + RPM':''):' · '+tr('模块待核验','Module unverified'))});
+    let reason='';
+    if(pulse){
+     const parts=pulseParts(result);
+     const budgets=parts.map(part=>captureBudget(part,part.rateHz));
+     const nested=result.secondary?.segments;
+     const occurrences=nested?result.secondary.points:1;
+     units.note.create(summary,{variant:'meta',text:tr('Xsweep 通道预计采样点','Estimated samples on Xsweep channel')+' '+
+      occurrences*budgets.reduce((n,budget)=>n+budget.sampleCountAtSelectedRate,0)});
+     if(nested)units.note.create(summary,{variant:'meta',text:tr('仪器采集 ','Instrument runs ')+occurrences*parts.length});
+     reason=parts.map((part,index)=>pulseCompatibility(values,part,budgets[index])).find(Boolean)||'';
+     if(!reason&&(Number(values.holdUs)!==0||Number(values.baseDelayUs)!==0))
+      reason=tr('保留的旧保持或基线延迟暂无 KXCI 映射。','Legacy hold or base delay awaits KXCI mapping.');
+     if(!reason&&result.loadOhms!==null&&result.peakV>hardware.getPulseOutputLimits('pmu',result.rangeV,result.loadOhms).maxVoltageV)
+      reason=tr('所设峰值超过当前负载下的电压估算上限。','The peak exceeds the estimated voltage limit at this load.');
+     else if(!reason&&!pmuVerified)reason=tr('请为该端子选择脉冲通道，或在仪器连接菜单确认 RPM 接线。','Select a pulse channel for this terminal or confirm its RPM wiring in the instrument menu.');
+     else if(!reason&&values.currentRangeA&&!hardware.getPmuCurrentRanges(result.rangeV,withRpm).includes(Number(values.currentRangeA)))
+      reason=tr('请选择与该 PMU 通道及 RPM 配置匹配的电流档。','Select a current range for this PMU channel and RPM configuration.');
+    }else if(slot?.family!=='SMU')reason=tr('该逻辑端子需映射到实装 SMU。','Map this terminal to an installed SMU.');
+    else{
+     // Retention summaries carry readV (plus legacy condition/hold levels), not peakV.
+     const peakV=result.peakV??Math.max(...['readV','conditionV','holdV'].map(key=>Math.abs(Number(result[key]??values[key]))||0));
+     const limits=hardware.getSmuLimits(slot,peakV,result.complianceA);
+     if(!limits.known||limits.requiresInterlock)reason=tr('SMU 额定值或现场互锁待核验。','Verify the SMU rating or physical interlock.');
+    }
+    if(reason)units.note.create(summary,{variant:'warning',text:reason});
+   }catch(error){if(!pulse)units.note.create(summary,{variant:'warning',text:planMessage(error)});}
+   }
+   refreshTimingSummary();
+  }
+
+ }
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','pulsePanel',Object.freeze({attach}),{replace:true});
+})();

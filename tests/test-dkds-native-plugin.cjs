@@ -2,7 +2,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const root=require('node:path').resolve(__dirname,'../integrations/dkds-native');
 const manifest=JSON.parse(fs.readFileSync(root+'/plugin.json','utf8'));
-const js=fs.readFileSync(root+'/plugin.js','utf8'),model=fs.readFileSync(root+'/model.js','utf8'),shell=fs.readFileSync(root+'/ui-shell.js','utf8'),css=fs.readFileSync(root+'/ui-shell.css','utf8');
+const js=require('./workbench-source.cjs').workbenchSource(),model=fs.readFileSync(root+'/model.js','utf8'),shell=fs.readFileSync(root+'/ui-shell.js','utf8'),css=fs.readFileSync(root+'/ui-shell.css','utf8');
 assert.equal(manifest.id,'com.dkts.keithley-4200');
 assert.equal(manifest.version,'0.8.106');
 assert.ok(manifest.requiresCore.includes('ui.dom'),'native timing uses DKDS-owned lifecycle-managed timers');
@@ -22,7 +22,7 @@ assert.ok(manifest.requiresCore.includes('ui.scientific-plot'));
 assert.deepEqual(manifest.styles,['ui-shell.css']);
 assert.doesNotMatch(css,/\.dkds-(?:plugin-workspace|analysis-|scientific-)/);
 assert.doesNotMatch(shell,/\bdocument\.(?:createElement|querySelector|getElementById)/);
-assert.deepEqual(manifest.scripts,['hardware-capabilities.js','kxci-protocol.js','identity-core.js','measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','measurement-runtime.js','ai-workflow.js','workspace-recovery.js','ui-shell.js','plugin.js']);
+assert.deepEqual(manifest.scripts,['hardware-capabilities.js','kxci-protocol.js','identity-core.js','measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','measurement-runtime.js','ai-workflow.js','workspace-recovery.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js']);
 for(const file of manifest.scripts){
  const source=fs.readFileSync(root+'/'+file,'utf8');
  assert.doesNotMatch(source,/\b(?:requestAnimationFrame|cancelAnimationFrame|setInterval|clearInterval|setTimeout|clearTimeout|queueMicrotask)\s*\(/,

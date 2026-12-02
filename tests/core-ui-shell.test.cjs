@@ -38,7 +38,7 @@ test('DKTS project navigation is a permanent column that collapses to an icon ra
  assert.deepEqual(manifest.styles,['ui-shell.css']);
  const css=fs.readFileSync(path.join(root,'ui-shell.css'),'utf8');
  assert(css.includes('#dktsKeithley4200Page [data-dkts-shell]'));
- const plugin=fs.readFileSync(path.join(root,'plugin.js'),'utf8');
+ const plugin=require('./workbench-source.cjs').workbenchSource();
  assert.match(plugin,/variant:'identity',className:'dkts-main-grid'/);
  assert.match(css,/grid-template-columns:var\(--dkts-nav-width\) 5px minmax\(0,1fr\)/);
  const priorityRules=[...css.matchAll(/#[^{]+\{[^{}]*!important[^{}]*\}/g)].map(x=>x[0]);

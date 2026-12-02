@@ -7,7 +7,7 @@ const crypto=require('node:crypto');
 const root=path.resolve(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
 const manifest=JSON.parse(read('docs/reference/fspro-accepted-20261116/BASELINE-MANIFEST.json'));
-const plugin=read('integrations/dkds-native/plugin.js');
+const plugin=require('./workbench-source.cjs').workbenchSource();
 const css=read('integrations/dkds-native/ui-shell.css');
 
 test('accepted FS-Pro Web source and reference screenshot remain immutable',()=>{

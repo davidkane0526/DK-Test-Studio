@@ -35,10 +35,10 @@ test('demo data stays in the local preview tool',()=>{
   assert.doesNotMatch(read(file),/dev-preview-demo|DKTSDemoReady/,file);
 });
 test('collapsed test menu keeps its own icon and has no separate plots button',()=>{
- assert.doesNotMatch(read('plugin.js'),/rail-plots/);
+ assert.doesNotMatch(require('./workbench-source.cjs').workbenchSource(),/rail-plots/);
 });
 test('history exports and column filters are wired to real records only',()=>{
- const source=read('plugin.js');
+ const source=require('./workbench-source.cjs').workbenchSource();
  assert.match(source,/attachHistoryMenu/);assert.match(source,/导出数据和数据图/);
  assert.match(source,/filterHistory/);assert.match(source,/dkts-history-column-/);
 });

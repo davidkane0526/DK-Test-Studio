@@ -1,0 +1,306 @@
+(()=>{
+ 'use strict';
+ // Plan checks and the messages shown before a run.
+ // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
+ function attach({ctx,app,late,ws}){
+  const {tr,state,saveProject,isSmu,pulsePort,pulseCaptureChecks,pulseCompatibility,timePageOutputs}=late;
+  const {model,measurementRuntimeModule,units,planOnlyKinds,segmentDrafts,timingDrafts,dcDrafts,timeDrafts,
+   fieldIssues,runButtons,hardware,measurementRuntime}=app;
+  Object.assign(app,{planMessage,pageParameterIssue,syncRunButton,refreshParameterIssue,updateEditorPlan});
+  const dcLayout=(host,className)=>units.layout.create(host,{variant:'identity',className});
+  const dcPanel=(host,title,className,{actions,sizing='content'}={})=>units.panel.create(host,{
+   variant:'headed',title,sizing,className,actions
+  }).body;
+  function planMessage(error){
+   const message=String(error.message||error);
+   if(ws.language==='en')return message;
+   if(message.startsWith('Invalid numeric input'))return '请输入有效数值。';
+   if(message.startsWith('Enter an expression'))return '请输入有效的数值或表达式。';
+   if(message.includes('must be a positive integer'))return '请输入正整数。';
+   if(message.includes('exceeds planning bound'))return '超过方案允许的上限。';
+   if(message.includes('requires a step toward Stop'))return '步进须朝向终止值，且每段最多 4096 点。';
+   if(message.includes('requires distinct endpoints'))return '起止值须不同且至少两点。对数扫描的起止值须非零且同号。';
+   if(message.includes('SMU planning envelope'))return '超出 SMU 的规划范围，请核对设定值与保护限值。';
+   if(message.includes('Ref must lead'))return '参考链须经已映射的电压端子接地，且不能形成循环。';
+   if(message.includes('requires a positive'))return '请填写正数的保护限值。';
+   if(message.includes('requires a single method'))return '此端子的所有扫描段须使用同一方法。';
+   // Pulse, time and retention plan checks (model.js) that users can reach from the editor.
+   for(const [prefix,zh] of [
+    ['Enter the fixed absolute peak voltage','多点基线扫描须填写固定的绝对峰值电压。'],
+    ['Pulse base or top exceeds','脉冲基线或峰值超出所选电压量程。'],
+    ['Load must be between','估计负载须在 1 Ω 至 1 MΩ 之间。'],
+    ['Hold Time and Base Delay','保持时间和基线延迟不能为负。'],
+    ['Fit the rise, flat top and fall','上升、平顶和下降须在周期内，测量窗口须在平顶内。'],
+    ['Sample rate is below','采样率不能低于 1 kSa/s。'],
+    ['Current range must be positive','电流档须为正数。'],
+    ['Waveform pre/post fraction','波形前后采集比例须在 0 至 1 之间。'],
+    ['Waveform pre/post capture exceeds','波形前后采集超出可用的基线时间。'],
+    ['Dual waveform requires','双通道波形须为等长同步扫描，或伴随通道为固定脉冲。'],
+    ['Psweep requires a multi-point Xsweep','Psweep 需要多点 Xsweep。'],
+    ['SWEEP_STEP','起止值相同时步进须为 0。'],
+    ['SWEEP_DIRECTION','步进方向须指向终止值。'],
+    ['SWEEP_ENDPOINT','步进须能整数步到达终止值。'],
+    ['SWEEP_POINTS','每段最多 4096 点。'],
+    ['Select a distinct second pulse terminal','请为第二路脉冲选择另一个端子。'],
+    ['Missing custom sequence','请先编辑自定义序列。'],
+    ['Use 1–64 bias segments','偏置段须为 1–64 段。'],
+    ['Use 1–64 time segments','时间段须为 1–64 段。'],
+    ['Use 1–16 measurement events','测量事件须为 1–16 个。'],
+    ['Native fixed bias requires one bias segment','仪器固定偏置只能有一个偏置段。'],
+    ['Events share one instrument averaging window','各测量事件须使用同一平均窗口（一次仪器任务只有一个积分设置）。'],
+    ['Combined event grid exceeds 4096','各事件合并后的仪器采样点超过 4096，请让各事件的起点和间隔互为整数倍。'],
+    ['Independent events need a positive interval','独立测量事件的间隔须大于 0。'],
+    ['The common event interval must not be shorter','各事件间隔的公约数不能短于平均窗口。'],
+    ['Use whole microseconds','时间请精确到微秒。'],
+    ['Native fixed bias requires 1–6','仪器固定偏置须选择 1–6 个测量信号。'],
+    ['Select a ground reference','请选择接地参考。'],
+    ['Logarithmic retention requires','对数读出计划的首次时间须为正数。'],
+    ['Enter a valid retention schedule','请填写有效的读出计划；单点时首末时间相同。'],
+    ['Retention read voltage','读出电压须非零且在 ±21 V 以内。'],
+    ['Retention bias or compliance','保持偏置或限流超出 SMU 规划范围。'],
+    ['Retention times must be distinct','读出时间须互不相同。']
+   ])if(message.startsWith(prefix))return zh;
+   return ({
+    'Outputs must be distinct measured signals on mapped SMUs':'请选择已映射 SMU 的测量信号，各信号只能出现一次。',
+    'Ref Node must be GND or a mapped voltage Condition with Ref set to GND':'请选择地，或参考设为 GND 的已映射电压恒定端子。',
+    'Select exactly one Xsweep and at most one Psweep on mapped SMUs':'请在已映射 SMU 上选择一个 Xsweep，最多一个 Psweep。',
+    'Switching Step must be positive':'切换步长须大于零。',
+    'Sampling Step must be positive':'采样步长和频率须大于零。',
+    'Pulse I–V supports up to 16 sweep segments':'Pulse I–V 最多支持 16 个扫描段。',
+    'Segmented dual-axis pulse requires Spot Mean':'双轴分段请在「目标」选用窗内均值（Pulse I–V）。',
+    'Segmented dual-axis pulse exceeds 4096 instrument runs':'双轴分段最多 4096 次仪器采集，请减少 Psweep 点数或 Xsweep 段数。',
+    'Segmented dual-axis pulse exceeds the total readout limit':'双轴分段的总读数过多，请减少扫描点或每点脉冲数。',
+    'Pulse base or top exceeds the selected voltage range':'脉冲电压超出所选 PMU 电压档，请调整量程或扫描电压。',
+    'Fixed bias exceeds the selected PMU voltage range':'固定偏置超过所选 PMU 电压档。',
+    'SMU pulse timing requires 5–20000 whole milliseconds':'请输入 5–20,000 整毫秒。',
+    'SMU pulse supports up to 256 points per run':'SMU 脉冲单次最多 256 点。',
+    'SMU pulse programmed waits exceed 120 s per run':'SMU 脉冲单次设定等待总和最多 120 s。',
+    'SMU pulse commissioning requires levels within ±21 V':'SMU 脉冲验收范围为 ±21 V。',
+    'SMU pulse compliance must be greater than zero and at most 1 A':'限流须大于 0，且不得超过 1 A。',
+    'The planned sampling grid exceeds 65,536 points per cycle':'每周期最多规划 65,536 个采样点。请降低采样频率或增大步长。',
+    'The planned sampling grid needs at least one point per cycle':'每周期至少规划 1 个采样点。请提高采样频率或缩短步长。',
+    'WT must be between 0 and 100 s':'首点前等待须为 0–100 s。',
+    'IN must be between 0 and 10 s':'读数后等待须为 0–10 s。',
+    'DT must be between 0 and 6.553 s':'每点稳定等待须为 0–6.553 s。',
+    'Segment duration must be a positive multiple of Switching Step':'持续时间须为切换步长的正整数倍。',
+    'The SMU integration time must fit within a sampling step':'SMU 积分时间须能放进一个采样步长。',
+    'Event start cannot be negative':'测量事件的起始时间不能为负。',
+    'Event interval cannot be shorter than Sampling Step':'事件间隔不得短于计划采样步长。',
+    'The averaging window must fit the measurement interval and integration time':'平均窗口须满足积分时间，且不得超过事件间隔。',
+    'A measurement event exceeds the cycle duration':'测量事件超出单周期终止时间，请调整事件起点、间隔、平均窗口或点数。',
+    'Time plan exceeds the offline planning limit':'方案超出离线规划的时长或总读数上限。'
+   })[message]||message;
+  }
+  function planFieldLabel(path){
+   const pulseSegment=/^(xSegments|secondary\.segments|smu\.segments)\.(\d+)\.(.+)$/.exec(path);
+   if(pulseSegment)return (pulseSegment[1]==='secondary.segments'?'Psweep':'Xsweep')+
+    tr(' · 扫描段 ',' · Segment ')+(Number(pulseSegment[2])+2)+' · '+
+    ({start:'Start',stop:'Stop',step:'Step',fixedV:tr('基线','Base'),basePeakV:tr('固定峰值','Fixed peak')}[pulseSegment[3]]||pulseSegment[3]);
+   const [head,index,key,terminal]=path.split('.');
+   if(head==='X'||head==='P')return head+'sweep'+tr(' · 扫描段 ',' · Segment ')+(Number(index)+1)+' · '+
+    ({start:'Start',stop:'Stop',step:'Step',range:tr('量程','Range'),speed:tr('速度','Speed')}[key]||key);
+   if(head==='segments')return tr('扫描 · 时段 ','Sweep · Time row ')+(Number(index)+1)+' · '+
+    (terminal||tr('持续时间','Duration'));
+   if(head==='events')return tr('目标 · 事件 ','Target · Event ')+(Number(index)+1)+' · '+({
+    startS:tr('起始时间','Start Time'),intervalS:tr('事件间隔','Interval Time'),
+    averageS:tr('平均窗口','Average Time'),points:tr('点数','Points'),
+    terminal:tr('端子','Terminal')
+   }[key]||key);
+   if(index==='segments')return head+tr(' · 扫描段 ',' · Segment ')+(Number(key)+1)+' · '+
+    ({start:'Start',stop:'Stop',step:'Step',points:'Points',value:tr('设定值','Value'),
+     formula:tr('表达式','Expression'),range:tr('量程','Range')}[terminal]||terminal);
+   return ({reference:'Ref Node',referenceV:'Ref (V)',outputs:'Outputs',
+    sampleStepS:tr('计划采样','Planned sampling'),listDelayS:tr('每点稳定等待','Settling delay per point'),switchStepS:tr('切换步长','Switching Step'),
+    integrationPreset:tr('策略 · SMU 积分档','Strategy · SMU integration preset'),
+    cycles:tr('循环次数','Cycles'),roles:tr('扫描角色','Scan role')}[path]||'');
+  }
+  function checkedPlan(page,settings){
+   if(page.kind==='dc'){
+    if(page.dc.bodyResource!=='None'&&page.dc.bodyResource!==page.terminals.find(term=>term.logical==='B')?.resource)
+     throw Error(tr('工程体端映射与旧 DC 方案不同，请在工程端口栏确认体端。','The project body mapping differs from this legacy DC test. Confirm it in the project toolbar.'));
+    return model.dcSummary(page,{...settings,bodyResource:page.dc.bodyResource,specIds:page.dc.specIds});
+   }
+   const pmuTime=page.kind==='time'&&settings.mode===model.TIME_PMU_MODE;
+   if(pmuTime){
+    const pmu={...settings.pmu,rangeV:'auto'},port=pulsePort(page,pmu);
+    try{
+     const result=model.timedSummary('pulse',pmu,{withRpm:port.pmuVerified&&port.withRpm});
+     if(port.pmuVerified&&pmu.currentRangeA&&!hardware.getPmuCurrentRanges(result.rangeV,port.withRpm).includes(Number(pmu.currentRangeA)))
+      throw Object.assign(Error(tr('该电流档与实装 PMU/RPM 不匹配。','This range is incompatible with installed PMU/RPM.')),{field:'currentRangeA'});
+     return result;
+    }catch(error){
+     if(error.field)error.field='pmu.'+error.field;
+     throw error;
+    }
+   }
+   const result=model.timedSummary(page.kind,settings);
+   if(page.kind==='time'){
+    if(!model.timeGroundNodes(page).includes(model.timeReference(page,settings)))
+     throw Object.assign(Error(tr('请选择 GND 或已接到 GNDU 的端子。','Select GND or a terminal mapped to GNDU.')),{field:'reference'});
+    const connection=measurementRuntime.status().connection;
+    if(connection.phase==='connected'&&!connection.inventoryError)
+     for(const term of page.terminals.filter(isSmu)){
+      const slot=connection.inventory?.slots?.find(item=>item.family==='SMU'&&item.channel===Number(term.resource.slice(3)));
+      if(!slot?.physicalIdentityVerified||!slot.ratingsVerified)continue;
+      const limits=hardware.getModuleCapability(slot.physicalType)?.electrical;
+      if(!limits)continue;
+      const current=settings.sourceModes[term.logical]==='current';
+      const key=current?'currentBias':'bias',max=current?limits.overrangeMaxCurrentA:limits.maxSourceVoltageV;
+      const index=settings.segments.findIndex(segment=>Math.abs(Number(segment[key][term.logical]))>max);
+      if(index>=0)throw Object.assign(Error(tr(
+       '已核验的 '+term.resource+' 输出上限为 ±'+max+(current?' A。':' V。'),
+       'The verified '+term.resource+' source limit is ±'+max+(current?' A.':' V.'))),
+       {field:'segments.'+index+'.'+key+'.'+term.logical});
+     }
+   }
+   if(page.kind==='pulse'){
+    if(settings.testMode==='smu-sweep')return result;
+    if(settings.testMode!=='sweep'){const port=pulsePort(page,settings);if(port.pmuVerified&&settings.currentRangeA&&!hardware.getPmuCurrentRanges(settings.rangeV,port.withRpm).includes(Number(settings.currentRangeA)))throw Object.assign(Error(tr('该电流档与实装 PMU/RPM 不匹配。','This range is incompatible with installed PMU/RPM.')),{field:'currentRangeA'});return result;}
+    const {x,p}=pulseCaptureChecks(result);
+    const axes=[['Xsweep',settings,x]];
+    if(settings.secondary)axes.push([settings.secondary.role==='condition'?tr('固定偏置','Fixed bias'):'Psweep',model.pulseSecondarySettings(settings),p]);
+    for(const [axis,config,candidates] of axes){
+     for(const [index,summary] of candidates.entries()){
+      const issue=pulseCompatibility(config,summary);
+      const prefix=candidates.length>1?tr('第 ','Segment ')+(index+1)+tr(' 段 · ',' · '):'';
+      if(issue)throw Error(axis+' · '+prefix+issue);
+     }
+    }
+    const port=pulsePort(page,settings);
+    if(port.pmuVerified&&settings.currentRangeA&&
+       !hardware.getPmuCurrentRanges(settings.rangeV,port.withRpm).includes(Number(settings.currentRangeA)))
+     throw Object.assign(Error(tr('该电流档与实装 PMU/RPM 不匹配。','This current range is incompatible with the installed PMU/RPM.')),
+      {field:'currentRangeA'});
+   }
+   return result;
+  }
+  function pageParameterIssue(page){
+   const field=[...(fieldIssues.get(page.id)?.values()||[])].find(row=>row.path!=='pRepeats'||page.sweep.pEnabled);
+   if(field)return field;
+   if(planOnlyKinds.has(page.kind))return {path:'',message:tr(
+    '此测试可编辑和保存方案，尚未接入仪器指令。','This plan can be edited and saved. Instrument execution is unavailable.')};
+   if(page.kind==='dc'||page.timing){
+    const draft=page.kind==='dc'?dcDrafts.get(page.id):page.kind==='time'?timeDrafts.get(page.id):timingDrafts.get(page.id);
+    const stored=draft?.settings||page.dc||page.timing;
+    const pulse=page.kind==='pulse'?measurementRuntime.pulseSweepPlan(page,stored):null;
+    const settings=pulse?.settings||stored;
+    try{checkedPlan(page,settings);}
+    catch(error){
+     let label;
+     if(page.kind==='time'&&settings.mode==='native-fixed'){
+      if(error.field==='events.0.startS')label=tr('首点前等待','Wait before first reading');
+      if(error.field==='events.0.intervalS')label=tr('读数后等待','Wait after each reading');
+     }
+     return {path:error.field||draft?.issuePath||'',message:planMessage(error),label};
+    }
+    if(pulse?.needsPort)return {path:'',message:tr('请为漏极分配 SMU 或 PMU 端口。','Assign the drain to an SMU or PMU port.')};
+    if(pulse?.requiresPmu){
+     const reason={
+      terminal:tr('当前 Xsweep 端子','the current Xsweep terminal'),
+      companion:tr('当前伴随扫描或偏置端子','the current companion sweep or bias terminal'),
+      shape:tr('当前脉冲波形、基线或重复设置','the current waveform, baseline or pulse repetition'),
+      timing:tr('已设定的 PMU 脉宽或采样时序','the configured PMU pulse or sampling timing')
+     }[pulse.requiresPmu];
+     return {path:'',message:tr(
+      reason+'需要 4225‑PMU。请选 PMU 端口或修改相应参数。',
+      'A 4225-PMU is required by '+reason+'. Change the port or the relevant parameter.')};
+    }
+    if(pulse&&settings.testMode==='smu-sweep'){
+     const {invalid}=measurementRuntime.smuPulseRouting(page,{gate:settings.smu.gateRole==='condition'});
+     if(invalid.length)return {path:'',message:tr(
+      'SMU 脉冲端口待修正：','Check SMU pulse terminals: ')+invalid.join(', ')+tr(
+      '。活动漏极和栅极使用独立 SMU，源极使用 GNDU。','. Active drain/gate require separate SMUs and source requires GNDU.')};
+    }else if(page.kind==='pulse'||page.kind==='time'&&settings.mode===model.TIME_PMU_MODE){
+     const {issues}=measurementRuntime.pulseRouting(page,page.kind==='pulse'?settings:settings.pmu);
+     if(issues.length)return {path:'',message:measurementRuntimeModule.pulseRouteMessage(issues,ws.language)};
+     if(pulse&&settings.testMode==='sweep'){
+      if(settings.loadOhms==='')return {path:'loadOhms',message:tr('请填写 PMU 脉冲端子的负载。','Enter the PMU sweep terminal load.')};
+      if(settings.secondary?.loadOhms==='')return {path:'secondary.loadOhms',message:tr('请填写伴随 PMU 通道的负载。','Enter the companion PMU channel load.')};
+     }
+    }
+    if(page.kind==='time'&&settings.mode!==model.TIME_PMU_MODE){
+     const unmapped=settings.events.findIndex(event=>!page.terminals.some(term=>term.logical===event.terminal&&isSmu(term)));
+     if(unmapped>=0)return {path:'events.'+unmapped+'.terminal',message:tr(
+      '测量端子未映射到 SMU，请在工程顶栏分配。','Assign an SMU to the measurement terminal in the project toolbar.')};
+     if(settings.mode==='linear-step')return {path:'',message:tr(
+      '线性步进仅用于规划。实机请选择「时间偏置 · SMU」或「分段脉冲 · PMU」。',
+      'Linear Step is a plan only. For the instrument, select Time bias · SMU or Segmented pulse · PMU.')};
+    }
+    return null;
+   }
+   if(!['iv','transfer','output'].includes(page.kind))return null;
+   const segment=[...(segmentDrafts.get(page.id)?.values()||[])].find(row=>row.axis==='X'||page.sweep.pEnabled);
+   if(segment)return {path:segment.axis+'.'+segment.index+'.'+segment.key,message:segment.message};
+   const summary=model.summary(page);
+   if(!summary.ready)return {path:'',message:summary.reason};
+   try{measurementRuntimeModule.pageToSweepProgram(page);}
+   catch(error){return {path:'',message:planMessage(error)};}
+   const connection=measurementRuntime.status().connection;
+   if(connection.phase==='connected'&&connection.inventory&&!connection.inventoryPending&&!connection.inventoryError){
+    const prepared=measurementRuntime.prepare(page);
+    if(!prepared.ready)return {path:'',message:prepared.reason};
+   }
+   return null;
+  }
+  function syncRunButton(page,issue=pageParameterIssue(page)){
+   const button=runButtons.get(page.id);
+   const {run:{running},activeProjectRun}=measurementRuntime.status();
+   const stopping=running&&activeProjectRun&&ws.runPageId===page.id;
+   if(!button)return;
+   const label=stopping?tr('停止测试','Stop test'):tr('执行测试','Run test');
+   button.disabled=!stopping&&(running||Boolean(issue));
+   const field=issue&&planFieldLabel(issue.path);
+   button.title=!stopping&&issue?[field,issue.message].filter(Boolean).join(' · '):label;
+  }
+  function refreshParameterIssue(page){
+   const issue=pageParameterIssue(page);
+   syncRunButton(page,issue);
+   const path=issue?.path||'';
+   let fieldLabel=issue?.label||planFieldLabel(path);
+   for(const field of ws.editorRegion?.querySelectorAll?.('[data-dkts-parameter-path]')||[]){
+    if(path&&field.getAttribute('data-dkts-parameter-path')===path){
+     field.setAttribute('aria-invalid','true');
+     field.setAttribute('aria-describedby','dkts-parameter-issue');
+     fieldLabel=fieldLabel||field.getAttribute('aria-label')||field.labels?.[0]?.textContent;
+    }else if(field.getAttribute('aria-describedby')==='dkts-parameter-issue'){
+     field.removeAttribute('aria-invalid');
+     field.removeAttribute('aria-describedby');
+    }
+   }
+   if(ws.parameterStatus){
+    const message=issue?[fieldLabel,issue.message].filter(Boolean).join(' · '):'';
+    if(ws.parameterStatus.textContent!==message)ws.parameterStatus.textContent=message;
+    ws.parameterStatus.hidden=!issue;
+   }
+   if(ws.parameterOutputs?.control){
+    if(page.kind==='time'){
+     const timing=timeDrafts.get(page.id)?.settings||page.timing;
+     ws.parameterOutputs.control.value=timePageOutputs(timing);
+    }else if(!page.timing)ws.parameterOutputs.control.value=page.targets.map(target=>target.name).join(', ');
+   }
+  }
+  function updateEditorPlan(path=''){
+   if(!ws.editorPlan)return;
+   const s=state(),page=s.pages.find(row=>row.id===s.activeId);
+   if(page.id!==ws.editorPlan.id)return;
+   const {draft}=ws.editorPlan;
+   if(path)draft.issuePath=path;
+   try{
+    checkedPlan(page,draft.settings);
+    const previous=page.dc||page.timing;
+    const nextSettings=page.dc?{...draft.settings,bodyResource:previous.bodyResource,specIds:previous.specIds}:draft.settings;
+    if(JSON.stringify(previous)!==JSON.stringify(nextSettings)){
+     const apply=page.dc?model.editDc:model.editTiming;
+     saveProject(apply(s,nextSettings));
+    }
+   }catch{
+    refreshParameterIssue(page);
+    return false;
+   }
+   refreshParameterIssue(page);
+   return true;
+  }
+  Object.assign(app,{dcLayout,dcPanel});
+ }
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','planCheckPanel',Object.freeze({attach}),{replace:true});
+})();

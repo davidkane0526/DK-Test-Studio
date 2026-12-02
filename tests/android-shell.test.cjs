@@ -247,7 +247,7 @@ test('legacy WebView JS diagnostics remain available; Core emulator checks offli
 });
 test('Core Android builds real DKDS scientific plotting and records emulator evidence',()=>{
   const legacy=fs.readFileSync(path.join(root,'android/app/src/main/java/studio/dk/test/MainActivity.java'),'utf8');
-  const plugin=fs.readFileSync(path.join(root,'integrations/dkds-native/plugin.js'),'utf8');
+  const plugin=require('./workbench-source.cjs').workbenchSource();
   const coreCI=fs.readFileSync(path.join(root,'.github/workflows/dkts-framework-contract.yml'),'utf8');
   assert.match(legacy,/DKTS-PlotReady/);
   assert.match(legacy,/window\.DKDSD3Renderer/);

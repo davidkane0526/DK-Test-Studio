@@ -1,0 +1,316 @@
+(()=>{
+ 'use strict';
+ // Connecting to the 4200A, port list, wiring and SMU integration.
+ // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
+ function attach({ctx,app,late,ws}){
+  const {tr,t,popoverShouldSkip,popoverOpened,popoverClosed,shutdownWarning,fsproField,state,active,
+   commitTransaction,smuIntegrationPresets,render,syncInstrumentButtons}=late;
+  const {model,units,wiringPreferences,timeDrafts,connectionSettings,measurementRuntime}=app;
+  Object.assign(app,{updateInstrument,disconnectInstrument,scanPorts,connectFromToolbar,openSmuIntegration,
+   runStatusPresentation,stopOrReviewShutdown});
+  const sameHost=(left,right)=>String(left||'').trim().toLowerCase()===String(right||'').trim().toLowerCase();
+  async function updateInstrument({settings,session}={}){
+   if(!instrumentIdle()||ws.runConfirmationPending)return;
+   let scanError='';
+   const connect=Boolean(settings||session),saved=connectionSettings.get();
+   const endpoint=session?.settings||settings;
+   ws.instrumentBusy=true;syncInstrumentButtons();
+   try{
+    ctx.status.set(connect?tr('正在连接 4200A 并读取实装端口…','Connecting to 4200A and scanning ports…'):
+     tr('正在读取 4200A 实装端口…','Scanning installed 4200A ports…'));
+    if(connect){
+     const profile={...saved,...endpoint,
+      expectedSerial:!saved.host||sameHost(saved.host,endpoint.host)?saved.expectedSerial:''};
+     const {identity}=await measurementRuntime.connect(profile,session?.sessionId);
+     if(identity)connectionSettings.set({
+      host:profile.host,port:Number(profile.port),networkMode:profile.networkMode,
+      interfaceName:profile.interfaceName,expectedSerial:identity.serial,autoReconnect:true});
+     await measurementRuntime.inspectModules();
+    }else await measurementRuntime.inspectModules({refresh:true});
+    try{measurementRuntime.setTopologyProfile(JSON.parse(wiringPreferences.get('profile')||'null'));}catch{measurementRuntime.setTopologyProfile(null);}
+   }catch(error){
+    const reason=String(error.message||error);
+    const detail=/Host capability unavailable: tcpOpen|网页服务未提供通用 TCP 网关|远程 TCP 请求失败，HTTP 405/.test(reason)?
+     tr('当前网页没有仪器连接网关。请在 DKTS 客户端或已配对的局域网页面连接。',
+      'This page has no instrument gateway. Connect in the DKTS app or on a paired LAN page.'):reason;
+    scanError=detail;
+    ctx.status.set((connect?tr('4200A 连接失败','4200A connection failed'):
+     tr('端口扫描失败','Port scan failed'))+' · '+detail);
+   }
+   finally{ws.instrumentBusy=false;render();}
+   return scanError;
+  }
+  async function disconnectInstrument(){
+   if(!instrumentIdle()){
+    ctx.status.set(tr('请先等待核验完成或停止测量，再断开仪器。','Wait for verification or stop the test before disconnecting.'));
+    return;
+   }
+   ws.instrumentBusy=true;syncInstrumentButtons();
+   try{await measurementRuntime.disconnect();connectionSettings.set({autoReconnect:false});}
+   catch(error){ctx.status.set(String(error.message||error));}
+   finally{ws.instrumentBusy=false;render();}
+  }
+  async function configureWiring(connection){
+   const protocol=ctx.modules.require('dkts-kxci'),ports=protocol.portCatalog(connection.inventory);
+   const rpms=ports.filter(p=>p.hasRpm&&p.verified),smus=ports.filter(p=>p.family==='SMU'&&p.verified).map(p=>p.id);
+   if(!rpms.length){await ctx.ui.dialogs.alert({title:tr('接线','Wiring'),message:tr('未检测到 RPM。','No RPM detected.')});return;}
+   let prior=null;try{prior=JSON.parse(wiringPreferences.get('profile')||'null');}catch{}
+   const valid=prior?.signature===protocol.topologySignature(connection.inventory,connection.identity.serial);
+   const links=[];
+   for(const port of rpms){
+    const answer=await ctx.ui.dialogs.prompt({title:port.id+' · RPM',message:tr('请按实际接线或 KCon 确认与该 RPM 连接的 SMU。未连接 SMU 时填 None。可选：','Confirm the SMU connected to this RPM in KCon or at the instrument. Enter None when no SMU is connected. Options: ')+smus.join(', ')+', None',input:{label:tr('连接的 SMU','Connected SMU'),value:valid?prior.links.find(l=>l.pmu===port.id)?.smu||'':''},cancelLabel:t('取消'),confirmLabel:tr('下一步','Next')});
+    if(answer==null)return;
+    const smu=answer.trim().toUpperCase()==='NONE'?'None':answer.trim().toUpperCase();
+    if(![...smus,'None'].includes(smu))throw Error(tr('请选择实际存在的 SMU 或 None。','Enter an installed SMU or None.'));
+    links.push({pmu:port.id,smu});
+   }
+   const ok=await ctx.ui.dialogs.confirm({title:tr('确认实际接线','Confirm physical wiring'),message:links.map(l=>l.pmu+' ↔ '+l.smu).join('\n'),detail:tr('这里只保存接线记录，不改变硬件输出。','This saves wiring only; it does not change instrument outputs.'),confirmLabel:t('保存'),cancelLabel:t('取消')});
+   if(!ok)return;
+   const profile=measurementRuntime.confirmWiring(links);
+   wiringPreferences.set({profile:JSON.stringify(profile)});
+   ctx.status.set(tr('已保存 RPM 接线。','RPM wiring saved.'));
+  }
+  function instrumentRecords(inv){
+   return [...(inv?.instrumentInfoRecords||[]),...(inv?.remoteModuleInfoRecords||[])].map(record=>[
+    tr('槽位 ','Slot ')+record.slotNo,record.name,record.model,record.serialNo&&'S/N '+record.serialNo,
+    record.hardwareVersion&&'HW '+record.hardwareVersion,record.firmwareVersion&&'FW '+record.firmwareVersion,
+    record.calibrationDate&&tr('校准 ','Calibrated ')+record.calibrationDate,
+    record.calibrationDueDate&&tr('到期 ','Due ')+record.calibrationDueDate
+   ].filter(Boolean).join(' · '));
+  }
+  function renderPortScan(connection,error=''){
+   const pop=ws.portScanPopover;
+   if(!pop)return;
+   const {body}=pop;
+   body.replaceChildren();
+   const status=units.layout.create(body,{variant:'identity',tagName:'p'});
+   status.setAttribute('role','status');
+   if(ws.portScanPending){
+    status.textContent=tr('正在读取 4200A 的槽位、模块和 PA／RPM…','Reading 4200A slots, modules and PA/RPM…');
+    return;
+   }
+   const inv=connection.inventory,protocol=ctx.modules.require('dkts-kxci');
+   const ports=protocol.portCatalog(inv);
+   const verified=ports.filter(port=>port.verified).length;
+   const failure=error||connection.diagnostic||connection.inventoryError;
+   status.textContent=failure?tr('端口扫描未完成。','Port scan incomplete.'):
+    tr('扫描完成，已核验 ','Scan complete. Verified ')+verified+' / '+ports.length+tr(' 个端口。',' ports.');
+   const system=inv?.systemInfo;
+   const identity=[connection.identity?.model,connection.identity?.serial&&'S/N '+connection.identity.serial,
+    system?'Clarius '+system.clariusVersion:connection.identity?.version&&tr('固件 ','Firmware ')+connection.identity.version];
+   if(identity.some(Boolean))units.note.create(body,{variant:'meta',text:identity.filter(Boolean).join(' · ')});
+   if(failure){
+    units.note.create(body,{variant:'warning',text:failure});
+    units.note.create(body,{variant:'meta',
+     text:tr('核验失败的模块暂不可用于选择实装档位。','Hardware ranges require verification.')});
+   }
+   const terminalMap=model.visible(active());
+   for(const port of ports){
+    const slot=inv.slots.find(row=>row.slot===port.slot);
+    const mapped=terminalMap.filter(term=>term.resource===port.id).map(term=>term.logical).join('/');
+    const line=units.layout.create(body,{variant:'identity',className:'dkts-port-scan-row'});
+    const name=units.layout.create(line,{variant:'identity',tagName:'strong'});
+    name.textContent=port.id+(mapped?' · '+mapped:'');
+    const extras=[tr('槽位 ','Slot ')+(slot.physicalSlotNo??slot.slot),port.model,
+     slot.preamplifier?'PA':'',port.hasRpm?'RPM':'',
+     port.verified?tr('已核验','Verified'):tr('待核验','Unverified'),slot.inventoryReason];
+    units.note.create(line,{variant:'meta',text:extras.filter(Boolean).join(' · ')});
+   }
+   const records=instrumentRecords(inv);
+   const trace=(connection.inventoryTrace||[]).map(item=>item.command+' → '+(item.error||item.response||'∅'));
+   for(const [label,lines] of [
+    [tr('模块、附件与校准','Modules, accessories and calibration'),records],
+    [tr('KXCI 诊断','KXCI diagnostics'),[inv?.systemInfoError,...trace].filter(Boolean)]
+   ]){
+    if(!lines.length)continue;
+    const details=units.layout.create(body,{variant:'identity',tagName:'details'});
+    const summary=units.layout.create(details,{variant:'identity',tagName:'summary'});
+    summary.textContent=label;
+    const output=units.layout.create(details,{variant:'identity',tagName:'pre'});
+    output.textContent=lines.join('\n');
+   }
+   const actions=units.layout.create(body,{variant:'row-wrap'});
+   units.action.create(actions,{id:'dkts-rescan-ports',label:tr('重新扫描','Rescan'),
+    variant:'quiet',direct:true,onInvoke:()=>void scanPorts()});
+   if(ports.some(port=>port.verified&&port.hasRpm))units.action.create(actions,{id:'dkts-port-wiring',
+    label:tr('RPM 接线','RPM wiring'),variant:'quiet',direct:true,onInvoke:()=>{
+     if(!instrumentIdle())return;
+     pop.close();void configureWiring(measurementRuntime.status().connection).catch(error=>ctx.status.set(String(error.message||error)));
+    }});
+   pop.reposition();
+  }
+  async function scanPorts(anchor){
+   if(anchor&&popoverShouldSkip('port-scan',anchor,ws.portScanPopover))return;
+   if(!ws.portScanPending&&measurementRuntime.status().connection.phase!=='connected'){
+    ws.portScanPopover?.close();
+    await connectFromToolbar();
+    return;
+   }
+   if(!ws.portScanPending&&(!instrumentIdle()||ws.runConfirmationPending||ws.executionDialogOpen||ws.connectionDialogOpen))return;
+   if(!ws.portScanPopover){
+    const title=tr('4200A 端口扫描','4200A port scan');
+    const pop=units.popover.create(null,{variant:'picker',className:'dkts-port-scan-popover',
+     title,anchor,point:anchor?undefined:{x:8,y:48},placement:'bottom-start',offset:4,dismissOnOutside:true,
+     onClose:()=>{popoverClosed('port-scan');if(ws.portScanPopover===pop)ws.portScanPopover=null;}});
+    ws.portScanPopover=pop;popoverOpened('port-scan',anchor);
+    pop.element.addEventListener('keydown',event=>{if(event.key==='Escape')pop.close();});
+   }
+   const alreadyScanning=ws.portScanPending;
+   ws.portScanPending=true;
+   renderPortScan(measurementRuntime.status().connection);
+   if(alreadyScanning)return;
+   let error;
+   try{error=await updateInstrument();}
+   finally{
+    ws.portScanPending=false;
+    renderPortScan(measurementRuntime.status().connection,error);
+    syncInstrumentButtons();
+   }
+  }
+  async function showInstrumentDetails(connection){
+   const inv=connection.inventory,system=inv?.systemInfo;
+   const detail=[system?('Clarius '+system.clariusVersion+' · '+system.softwareVersion):tr('系统版本未确认','System version unverified'),...instrumentRecords(inv)].join('\n');
+   await ctx.ui.dialogs.alert({title:tr('模块与校准信息','Modules and calibration'),message:detail||tr('尚未识别模块','Modules not detected')});
+  }
+  async function connectFromToolbar(){
+   if(!instrumentIdle()||ws.connectionDialogOpen)return;
+   ws.connectionDialogOpen=true;
+   const advanced={id:'advanced',label:tr('高级设置','Advanced settings'),kind:'secondary'};
+   const cancel={id:'cancel',label:t('取消'),kind:'secondary'};
+   try{
+    const {connection}=measurementRuntime.status();
+    if(connection.phase==='connected'){
+     const route=connection.route;
+     const title=tr('4200A 已识别','4200A identified');
+     const modules=connection.inventory?.slots?.filter(slot=>slot.family!=='empty')||[];
+     const detail=connection.inventoryError||(!connection.inventory?.physicalModelsVerified?
+      tr('实装模块仍待核验。','Installed modules still require verification.'):
+      tr('已识别 ','Identified ')+modules.length+tr(' 个实装模块。',' installed modules.'));
+     const result=await ctx.ui.dialogs.show({
+      title,message:[connection.identity.serial,route?.remoteAddress&&route.remoteAddress+':'+route.remotePort].filter(Boolean).join(' · '),
+      detail,detailOpen:true,defaultAction:'cancel',cancelAction:'cancel',
+      actions:[{...cancel,label:tr('关闭','Close')},{id:'modules',label:tr('模块与校准','Modules & calibration'),kind:'secondary'},{id:'wiring',label:tr('接线','Wiring'),kind:'secondary'},advanced,{id:'disconnect',label:tr('断开','Disconnect'),kind:'secondary'}]
+     });
+     if(result==='disconnect')await disconnectInstrument();
+     else if(result==='advanced')connectionSettings.open();
+     else if(result==='modules')await showInstrumentDetails(connection);
+     else if(result==='wiring')await configureWiring(connection);
+     return;
+    }
+    const session=await measurementRuntime.currentTcp();
+    if(!instrumentIdle())return;
+    if(session){
+     if(session.owner&&session.owner!==manifest.id)throw Error(tr(
+      '当前 TCP 会话由另一工作区管理，请先断开。','Disconnect the session owned by the other workspace first.'));
+     await updateInstrument({session});
+     return;
+    }
+    const saved=connectionSettings.get();
+    const result=await ctx.ui.dialogs.show({
+     title:tr('连接 4200A','Connect to 4200A'),
+     message:tr('输入仪器地址。连接后会自动读取序列号与实装模块。',
+      'Enter the instrument address. The serial number and installed modules are read automatically.'),
+     input:{type:'text',label:t('仪器 IP / 主机名'),value:saved.host||''},
+     defaultAction:'connect',cancelAction:'cancel',
+     actions:[advanced,cancel,{id:'connect',label:t('连接'),kind:'primary'}]
+    });
+    if(result?.action==='advanced'){connectionSettings.open();return;}
+    if(result?.action==='connect'){
+     const host=String(result.value||'').trim();
+     if(!host){
+      ctx.status.set(tr('请输入 4200A 的 IP 地址或主机名。','Enter the 4200A IP address or hostname.'));
+      return;
+     }
+     const current=await measurementRuntime.currentTcp();
+     if(current){
+      if(!sameHost(current.settings.host,host))throw Error(tr(
+       '通信已连接其他地址，请先断开。','Communication connected to another address. Disconnect it first.'));
+      await updateInstrument({session:current});
+     }else await updateInstrument({settings:{...connectionSettings.get(),host}});
+    }
+   }catch(error){ctx.status.set(String(error.message||error));}
+   finally{ws.connectionDialogOpen=false;}
+  }
+  const connectionLabel=()=>ws.instrumentBusy&&!ws.portScanPending?tr('处理中','Working'):
+   measurementRuntime.status().connection.phase==='connected'?tr('已识别','Identified'):t('连接');
+  const instrumentIdle=()=>{
+   const {run,closing,saving,shutdownUnknown}=measurementRuntime.status();
+   return !ws.instrumentBusy&&!run.running&&!closing&&!saving&&!shutdownUnknown;
+  };
+  const instrumentButtonEnabled=()=>ws.portScanPending||instrumentIdle();
+  const languageTitle=()=>tr('Switch to English','切换为简体中文');
+  function openSmuIntegration(anchor){
+   if(!instrumentIdle())return;
+   if(popoverShouldSkip('smu-integration',anchor,ws.smuIntegrationPopover))return;
+   ws.smuIntegrationPopover?.close?.();
+   const title=tr('SMU 积分档','SMU integration'),s=state(),p=s.pages.find(row=>row.id===s.activeId);
+   const pop=units.popover.create(null,{variant:'picker',className:'dkts-smu-integration-popover',title,role:'dialog',ariaLabel:title,anchor,placement:'bottom-start',
+    dismissOnOutside:true,offset:4,onClose:()=>{popoverClosed('smu-integration');if(ws.smuIntegrationPopover===pop)ws.smuIntegrationPopover=null;}});
+   ws.smuIntegrationPopover=pop;popoverOpened('smu-integration',anchor);
+   const form=units.layout.create(pop.body,{variant:'stack-compact'});
+   const change=(apply,event,previous)=>{
+    if(!instrumentIdle()){
+     event.target.value=previous;
+     return;
+    }
+    commitTransaction(()=>apply(event.target.value));
+    pop.close();
+   };
+   const presets=smuIntegrationPresets();
+   fsproField(form,{kind:'select',label:tr('工程默认','Project default'),value:s.smuIntegration,options:presets,
+    onChange:event=>change(value=>model.editSmuIntegration(state(),value),event,s.smuIntegration)});
+   if(p.kind==='time'&&['native-fixed','native-list'].includes(p.timing.mode)){
+    const value=p.timing.integrationS?'legacy':p.timing.integrationPreset;
+    const options=[{value:'instrument',label:tr('继承工程默认','Use project default')},...presets];
+    if(value==='legacy')options.push({value:'legacy',label:p.timing.integrationS+' s · '+tr('旧方案','Legacy plan')});
+    fsproField(form,{kind:'select',label:tr('当前时间扫描','Current time sweep'),value,options,onChange:event=>{
+     if(event.target.value==='legacy')return;
+     change(preset=>{
+      const settings={integrationPreset:preset,integrationS:''};
+      const next=model.editTiming(model.select(state(),p.id),settings);
+      const draft=timeDrafts.get(p.id);
+      if(draft)Object.assign(draft.settings,settings);
+      return next;
+     },event,value);
+    }});
+   }
+   units.note.create(form,{variant:'meta',text:tr('较长的积分时间可降低噪声，也会增加采样耗时。',
+    'Longer integration reduces noise and increases acquisition time.')});
+  }
+  function runStatusPresentation({run,runInfo,saving,shutdownUnknown}=measurementRuntime.status()){
+   const objectName=[runInfo?.projectName,runInfo?.name].filter(Boolean).join(' / ');
+   const name=Array.from(runInfo?.name||'');
+   const shortName=name.length>8?name.slice(0,7).join('')+'…':name.join('');
+   const display=(label,{phase='',enabled=false,visible=true,shortLabel=label}={})=>({
+    label:shortName?shortLabel+' · '+shortName:shortLabel,title:objectName?label+' · '+objectName:label,phase,enabled,visible
+   });
+   if(shutdownUnknown)return display(tr('关断未确认','Shutdown unconfirmed'),
+    {phase:'unconfirmed',enabled:!run.running});
+   if(saving||run.state==='stopping'&&run.shutdown==='commands-sent')return display(
+    tr('关断指令已确认，正在保存数据','Shutdown confirmed, saving data'),{phase:'saving',shortLabel:tr('保存数据中','Saving data')});
+   if(run.state==='stopping')return display(tr('正在中止','Stopping'),{phase:'stopping'});
+   if(run.running)return display(runInfo?.kind==='routine'?tr('停止流程','Stop routine'):tr('停止测试','Stop test'),
+    {phase:'running',enabled:true});
+   if(run.state==='stopped')return display(run.shutdown==='not-started'?tr('已中止，未开始输出','Stopped before output'):
+    tr('已中止，关断指令已确认','Stopped, shutdown confirmed'),{phase:'stopped',shortLabel:tr('已中止','Stopped')});
+   return display('',{visible:false});
+  }
+  async function stopOrReviewShutdown(){
+   const {run,shutdownUnknown,runInfo}=measurementRuntime.status();
+   if(run.state==='running'){measurementRuntime.stop();return;}
+   if(!shutdownUnknown||run.running)return;
+   const result=await ctx.ui.dialogs.show({
+    title:tr('确认仪器已关断','Confirm instrument shutdown'),tone:'warning',
+    message:shutdownWarning(),
+    detail:[runInfo?.serial,tr('确认全部活动通道的输出已关闭后，再解除软件锁定。',
+     'Unlock only after checking that all active channels are off at the instrument.')].filter(Boolean).join('\n'),
+    defaultAction:'cancel',cancelAction:'cancel',
+    actions:[{id:'cancel',label:t('取消'),kind:'secondary',autofocus:true},
+     {id:'verified',label:tr('已在仪器上确认关断','Shutdown verified at instrument'),kind:'danger'}]
+   });
+   if(result==='verified')measurementRuntime.acknowledgeShutdown(true);
+  }
+  Object.assign(app,{sameHost,connectionLabel,instrumentIdle,instrumentButtonEnabled,languageTitle});
+ }
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','connectionPanel',Object.freeze({attach}),{replace:true});
+})();
