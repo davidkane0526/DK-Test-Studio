@@ -29,7 +29,7 @@ test('custom axes plot the measured columns without changing them',()=>{
 });
 test('demo data stays in the local preview tool',()=>{
  const demo=fs.readFileSync(path.resolve(__dirname,'../tools/dev-preview-demo.js'),'utf8');
- assert.match(demo,/get\('demo'\)!=='1'\)return/);
+ assert.match(demo,/get\('demo'\)==='0'\)return/);
  assert.match(demo,/演示 · /);
  for(const file of fs.readdirSync(dir).filter(name=>/\.(js|json)$/.test(name)))
   assert.doesNotMatch(read(file),/dev-preview-demo|DKTSDemoReady/,file);

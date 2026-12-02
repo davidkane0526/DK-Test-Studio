@@ -846,7 +846,6 @@
 }
 
 #dktsKeithley4200Page [data-dkts-editor-kind="pulse"]{container-name:dkts-dc-page dkts-pulse-page}
-#dktsKeithley4200Page .dkts-pulse-path{padding:7px var(--dkts-dc-column-padding)}
 #dktsKeithley4200Page .dkts-dc-input-panel .dkts-parameter-issue{margin:8px 12px}
 #dktsKeithley4200Page .dkts-pulse-channel-panel>[data-dkds-unit-panel-body=true]{
  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0;padding:8px 14px 10px
@@ -1037,8 +1036,8 @@
 }
 .dkts-dc-port-popover{inline-size:min(360px,calc(100vw - 16px));max-block-size:calc(100dvh - 16px);overflow:auto}
 .dkts-dc-port-popover>[data-dkds-unit-popover-body]{display:grid;gap:12px;padding:12px}
-.dkts-mobile-port-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.dkts-port-map-row{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:5px}
+.dkts-mobile-port-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.dkts-port-map-row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
 .dkts-port-map-row .dkts-terminal-badge{justify-self:start}
 .dkts-port-map-actions{display:contents}
 .dkts-port-map-actions>span{align-self:end}
@@ -1130,21 +1129,8 @@
 }
 .dkts-axis-actions{display:flex;justify-content:flex-end}
 
-/* R-20261202-008 · navigation: each routine is a soft panel, no connector lines;
-   the selected row is a rectangle with an accent edge. */
-#dktsKeithley4200Page .dkts-navigation-scroll .dkts-device-routines.dkts-device-routines,
-#dktsKeithley4200Page .dkts-navigation-scroll .dkts-tree-pages.dkts-tree-pages{border-inline-start:0;box-shadow:none;margin-inline:0;padding-inline:0}
-#dktsKeithley4200Page .dkts-navigation-scroll .dkts-tree-row.dkts-tree-row::before{content:none;display:none}
-#dktsKeithley4200Page .dkts-device-routines.dkts-device-routines{gap:8px}
-#dktsKeithley4200Page .dkts-tree-device .dkds-list-item-title{font-weight:650}
-#dktsKeithley4200Page .dkts-tree-routine{
- gap:0;overflow:hidden;border-radius:6px;background:color-mix(in srgb,var(--accent-primary,#3666bf) 5%,transparent)
-}
-#dktsKeithley4200Page .dkts-tree-routine>.dkts-tree-row.dkts-tree-row{padding-inline-end:4px}
-#dktsKeithley4200Page .dkts-tree-routine>.dkts-tree-row .dkds-list-item-title{font-weight:600}
-#dktsKeithley4200Page .dkts-tree-pages.dkts-tree-pages{gap:0}
-#dktsKeithley4200Page .dkts-tree-pages>.dkts-project-page.dkts-tree-row{padding-inline-end:4px}
-#dktsKeithley4200Page .dkts-tree-pages .dkds-list-item{padding-inline-start:22px}
+/* R-20261202-009 · navigation: expanded keeps the 0.8.98 tree and guide lines.
+   The selected row is a rectangle with an accent edge. */
 #dktsKeithley4200Page .dkts-tree-row.dkts-tree-row .dkds-list-item{border-radius:0}
 #dktsKeithley4200Page .dkts-tree-row.dkts-tree-row .dkds-list-item.selected{
  border-radius:0;background:transparent;box-shadow:none
@@ -1159,32 +1145,50 @@
 }
 #dktsKeithley4200Page [data-dkts-nav-collapsed="true"] .dkts-tree-routine.dkts-tree-routine{inline-size:100%}
 
-/* The rail drawer grows out of the tapped icon: same box, same icon, no gap. */
+/* R-20261202-009 · collapsed rail: no guide lines; each level is one step deeper. */
+#dktsKeithley4200Page [data-dkts-nav-collapsed="true"] .dkts-navigation-scroll :is(.dkts-device-branch,.dkts-device-routines,.dkts-tree-routine,.dkts-tree-pages){
+ gap:0;margin:0;padding:0;border:0;box-shadow:none
+}
+#dktsKeithley4200Page [data-dkts-nav-collapsed="true"] .dkts-navigation-scroll .dkts-tree-row.dkts-tree-row::before{content:none;display:none}
+#dktsKeithley4200Page [data-dkts-nav-collapsed="true"] .dkts-device-branch{
+ overflow:hidden;border-radius:6px;
+ background:color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 6%,var(--surface-primary,white))
+}
+#dktsKeithley4200Page [data-dkts-nav-collapsed="true"] .dkts-tree-routine{background:color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 13%,var(--surface-primary,white))}
+#dktsKeithley4200Page [data-dkts-nav-collapsed="true"] .dkts-tree-pages{background:color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 21%,var(--surface-primary,white))}
+#dktsKeithley4200Page [data-dkts-nav-collapsed="true"] .dkts-tree-row.dkts-tree-row:has(>.dkds-list>.dkds-list-item.selected){
+ background:color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 36%,var(--surface-primary,white))
+}
+
+/* The drawer is the row itself, pulled out from under the rail: same colour,
+   same height, nothing floating. Only the rail edge shades the part pulled out. */
 .dkts-rail-menu.dkts-rail-menu.dkds-fixed-popover{
  position:fixed;left:var(--dkts-rail-left)!important;top:var(--dkts-rail-top)!important;inline-size:max-content;min-inline-size:0;min-block-size:0;
- padding:0;border:0;border-radius:0 8px 8px 0;overflow:hidden;background:var(--surface-primary,#fff);
- box-shadow:6px 3px 14px rgb(20 40 80 / .2);animation:dkts-rail-drawer 240ms cubic-bezier(.22,.8,.24,1) both
+ padding:0;border:0!important;border-radius:0 6px 6px 0!important;overflow:hidden;backdrop-filter:none;
+ background:color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 21%,var(--surface-primary,white))!important;
+ box-shadow:none!important;animation:dkts-rail-drawer 260ms cubic-bezier(.2,.75,.25,1) both
 }
-.dkts-rail-menu .dkts-rail-menu-actions{display:flex;gap:0;padding:0;background:color-mix(in srgb,var(--accent-primary,#3666bf) 8%,transparent)}
+.dkts-rail-menu .dkts-rail-menu-actions{display:flex;gap:0;padding:0;background:transparent}
 .dkts-rail-menu .dkts-rail-menu-actions button{
  display:grid;place-items:center;box-sizing:border-box;inline-size:42px;min-inline-size:42px;padding:0;margin:0;border:0;border-radius:0;line-height:1;
- height:var(--dkts-rail-height,38px);min-height:var(--dkts-rail-height,38px)
+ background:transparent;height:var(--dkts-rail-height,38px);min-height:var(--dkts-rail-height,38px)
 }
 .dkts-rail-menu .dkts-rail-menu-actions button.dkts-rail-anchor{
- inline-size:var(--dkts-rail-width,40px);min-inline-size:var(--dkts-rail-width,40px);
- background:color-mix(in srgb,var(--accent-primary,#3666bf) 12%,transparent);box-shadow:inset 3px 0 var(--accent-primary,#3666bf)
+ position:relative;z-index:1;inline-size:var(--dkts-rail-width,40px);min-inline-size:var(--dkts-rail-width,40px);
+ background:color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 36%,var(--surface-primary,white))!important;
+ box-shadow:inset 3px 0 var(--accent-primary,rgb(54 102 191)),4px 0 7px -2px rgb(16 36 80/.3)!important
 }
 .dkts-rail-menu .dkts-rail-anchor>*{display:none}
 .dkts-rail-menu .dkts-rail-anchor::after{
  content:'';width:16px;height:16px;background:currentColor;-webkit-mask:var(--dkts-icon) center/16px 16px no-repeat;mask:var(--dkts-icon) center/16px 16px no-repeat
 }
 .dkts-rail-menu button:not(.dkts-rail-anchor) .dkds-action-label{font-size:16px}
-.dkts-rail-menu button:not(.dkts-rail-anchor){animation:dkts-rail-slide 220ms cubic-bezier(.22,.8,.24,1) 50ms both}
+.dkts-rail-menu button:not(.dkts-rail-anchor){animation:dkts-rail-slide 260ms cubic-bezier(.2,.75,.25,1) both}
 @keyframes dkts-rail-drawer{
  from{clip-path:inset(0 calc(100% - var(--dkts-rail-width,40px)) 0 0)}
- to{clip-path:inset(0 -24px -24px 0)}
+ to{clip-path:inset(0)}
 }
-@keyframes dkts-rail-slide{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:none}}
+@keyframes dkts-rail-slide{from{transform:translateX(-84px)}to{transform:none}}
 @media(prefers-reduced-motion:reduce){.dkts-rail-menu.dkts-rail-menu.dkds-fixed-popover,.dkts-rail-menu button:not(.dkts-rail-anchor){animation:none}}
 
 /* R-20261202-008 · history: check boxes, run/cycle lines, box selection. */
@@ -1201,13 +1205,13 @@
  border:1.25px solid color-mix(in srgb,var(--text-primary) 45%,transparent);border-radius:3px;background:var(--surface-primary,transparent)
 }
 #dktsKeithley4200Page .dkts-history-check::after{content:'';position:absolute;inset:-9px}
-#dktsKeithley4200Page .dkds-list-item:is([aria-pressed="true"],[aria-pressed="mixed"])>.dkts-history-check{background:var(--accent-primary,#3666bf);border-color:var(--accent-primary,#3666bf)}
+#dktsKeithley4200Page .dkds-list-item:is([aria-pressed="true"],[aria-pressed="mixed"])>.dkts-history-check{background:var(--accent-primary,rgb(54 102 191));border-color:var(--accent-primary,rgb(54 102 191))}
 #dktsKeithley4200Page .dkds-list-item[aria-pressed="true"]>.dkts-history-check::before{
- content:'';position:absolute;left:4px;top:1px;width:3px;height:7px;border:solid #fff;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)
+ content:'';position:absolute;left:4px;top:1px;width:3px;height:7px;border:solid white;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)
 }
-#dktsKeithley4200Page .dkds-list-item[aria-pressed="mixed"]>.dkts-history-check::before{content:'';position:absolute;left:2.5px;right:2.5px;top:5.5px;height:1.6px;background:#fff}
+#dktsKeithley4200Page .dkds-list-item[aria-pressed="mixed"]>.dkts-history-check::before{content:'';position:absolute;left:2.5px;right:2.5px;top:5.5px;height:1.6px;background:white}
 #dktsKeithley4200Page .dkts-history-records .dkds-list-item:is(.selected,[data-dkts-history-band]){
- background:color-mix(in srgb,var(--accent-primary,#3666bf) 15%,transparent);box-shadow:inset 3px 0 var(--accent-primary,#3666bf)
+ background:color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 15%,transparent);box-shadow:inset 3px 0 var(--accent-primary,rgb(54 102 191))
 }
 #dktsKeithley4200Page .dkts-history-records [data-dkts-history-run] .dkds-list-item-title{font-weight:600}
 #dktsKeithley4200Page .dkts-history-records [data-dkts-history-child] .dkts-history-check{transform:translateX(26px)}
@@ -1220,8 +1224,8 @@
  content:'';position:absolute;left:15px;top:50%;width:18px;border-block-start:1.25px solid color-mix(in srgb,var(--text-primary) 32%,transparent)
 }
 .dkts-history-band{
- position:fixed;z-index:2147483000;pointer-events:none;box-sizing:border-box;border:1px solid var(--accent-primary,#3666bf);
- background:color-mix(in srgb,var(--accent-primary,#3666bf) 14%,transparent)
+ position:fixed;z-index:2147483000;pointer-events:none;box-sizing:border-box;border:1px solid var(--accent-primary,rgb(54 102 191));
+ background:color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 14%,transparent)
 }
 
 /* R-20261202-008 · DC and pulse terminal rows share one compact arrangement. */
@@ -1237,8 +1241,6 @@
  #dktsKeithley4200Page [data-dkts-editor-kind="dc"] .dkts-dc-segment-fields>.dkts-native-field{flex:1 1 48px;min-width:40px}
  #dktsKeithley4200Page [data-dkts-editor-kind="dc"] .dkts-dc-segment-fields>.dkts-native-field:has(select){flex:1.2 1 84px;min-width:74px}
 }
-#dktsKeithley4200Page .dkts-dc-segment-actions button{border:1px solid color-mix(in srgb,var(--accent-primary,#3666bf) 38%,transparent);border-radius:6px}
-#dktsKeithley4200Page .dkts-dc-segment-actions button:disabled{opacity:.45}
 /* Tables and their previews sit side by side once the workspace allows it. */
 #dktsKeithley4200Page .dkts-time-workspace{grid-template-columns:minmax(0,1fr)}
 @container dkts-dc-page (min-width:780px){
@@ -1249,7 +1251,7 @@
  #dktsKeithley4200Page .dkts-arb-step-table :is(.dkts-bias-step-row){gap:6px}
 }
 @container dkts-dc-page (min-width:560px){
- #dktsKeithley4200Page .dkts-smu-pulse-options{grid-template-columns:minmax(180px,.7fr) minmax(0,1fr)}
+ #dktsKeithley4200Page .dkts-smu-pulse-options{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 }
 .dkts-axis-picker.dkds-fixed-popover{z-index:2147483000!important}
 /* Core paints selected menu items inline-level strong; the row owns the rectangle here. */
@@ -1263,7 +1265,7 @@
 .dkts-rail-menu .dkts-rail-anchor::after{flex:none;min-width:16px}
 .dkts-rail-menu .dkts-rail-menu-actions button.dkts-rail-anchor{place-content:center;color:var(--text-primary);opacity:1}
 .dkts-axis-column button{justify-content:flex-start!important;text-align:start!important}
-.dkts-axis-column button[aria-pressed="true"]{background:color-mix(in srgb,var(--accent-primary,#3666bf) 16%,transparent)!important;box-shadow:inset 3px 0 var(--accent-primary,#3666bf)!important;border-radius:0!important}
+.dkts-axis-column button[aria-pressed="true"]{background:color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 16%,transparent)!important;box-shadow:inset 3px 0 var(--accent-primary,rgb(54 102 191))!important;border-radius:0!important}
 #dktsKeithley4200Page [data-dkts-nav-collapsed="true"] .dkts-project-navigation.dkts-project-navigation :is(.dkts-navigation-scroll,.dkts-project-tree){overflow-x:hidden}
 #dktsKeithley4200Page [data-dkts-nav-collapsed="true"] .dkts-project-navigation.dkts-project-navigation{overflow-x:hidden}
 .dkts-rail-menu .dkts-rail-menu-actions button{height:var(--dkts-rail-height,38px)!important;min-height:var(--dkts-rail-height,38px)!important}
@@ -1277,3 +1279,53 @@
 @container dkts-dc-page (min-width:670px) and (max-width:889px){
  #dktsKeithley4200Page .dkts-pmu-setup .dkts-pmu-time-settings{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
+
+/* R-20261202-009 */
+@container dkts-dc-page (min-width:670px){
+ .dkts-page-editor .dkts-dc-terminal .dkts-dc-segments{border-block-start:0!important}
+}
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limits [data-dkds-unit-panel-body=true]{
+ display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px
+}
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row.dkts-dc-limit-row{
+ display:flex;align-items:center;gap:6px;flex:1 1 84px;min-width:0
+}
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row.dkts-dc-limit-row:first-child{flex:none}
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row:first-child>:first-child{display:none}
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row>.dkts-native-field{flex:1;min-width:0}
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields{display:flex;flex-wrap:wrap;gap:6px 16px}
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields>.dkts-native-field{
+ display:grid;grid-template-columns:auto minmax(48px,1fr);grid-auto-flow:column;align-items:center;column-gap:8px;flex:1 1 180px;min-width:0
+}
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields .dkds-field-label-row{flex:none;margin:0}
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields .dkds-field-control{flex:1;min-width:48px}
+#dktsKeithley4200Page .dkts-bias-step-layout:has(>.dkts-plan-plot-card){align-items:stretch}
+.dkts-page-editor .dkts-plan-plot-card .dkds-plot-view-head{box-sizing:border-box!important;height:35px!important;min-height:35px!important;max-height:35px!important}
+.dkts-page-editor :is(.dkts-time-workspace,.dkts-bias-step-layout)>.dkds-surface>.dkds-surface-header{box-sizing:border-box!important;height:35px!important;min-height:35px!important}
+/* One +/- style everywhere: opaque borders (no see-through grey), minus is red. */
+.dkts-page-editor{--dkts-add:rgb(15 159 154);--dkts-remove:var(--danger,rgb(210 59 69));--dkts-button-base:var(--surface-primary,white)}
+.dkts-page-editor :is(.dkts-dc-segment-actions button,.dkts-bias-step-row>button,.dkts-time-segment>button,button[data-action-id^="remove-time-event-"]){
+ box-sizing:border-box;border-radius:6px!important;box-shadow:none!important;opacity:1!important
+}
+.dkts-page-editor .dkts-dc-segment-actions button[data-dkts-segment-icon="plus"]{
+ color:var(--dkts-add)!important;border:1px solid color-mix(in srgb,var(--dkts-add) 55%,var(--dkts-button-base))!important;
+ background:color-mix(in srgb,var(--dkts-add) 10%,var(--dkts-button-base))!important
+}
+.dkts-page-editor :is(button[data-dkts-segment-icon="minus"],.dkts-bias-step-row>button,.dkts-time-segment>button,button[data-action-id^="remove-time-event-"]){
+ color:var(--dkts-remove)!important;border:1px solid color-mix(in srgb,var(--dkts-remove) 55%,var(--dkts-button-base))!important;
+ background:color-mix(in srgb,var(--dkts-remove) 9%,var(--dkts-button-base))!important
+}
+.dkts-page-editor :is(button[data-dkts-segment-icon="minus"],.dkts-bias-step-row>button,.dkts-time-segment>button,button[data-action-id^="remove-time-event-"]):disabled{
+ color:color-mix(in srgb,var(--dkts-remove) 55%,var(--dkts-button-base))!important;
+ border-color:color-mix(in srgb,var(--dkts-remove) 28%,var(--dkts-button-base))!important
+}
+.dkts-page-editor .dkts-smu-pulse-options .dkts-timing-fields>.dkts-native-field{grid-template-columns:auto minmax(48px,1fr)!important;grid-template-rows:auto!important}
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields{padding:0}
+#dktsKeithley4200Page :is(.dkts-tree-routine>.dkts-tree-row,.dkts-tree-pages>.dkts-project-page).dkts-tree-row{padding-inline-end:4px}
+.dkts-page-editor button:is([data-action-id="add-time-segment"],[data-action-id="dkts-arb-add"],[data-action-id="dkts-arb-block-add"]){
+ border:1px solid color-mix(in srgb,var(--dkts-add) 55%,var(--dkts-button-base))!important
+}
+[data-dkts-nav-collapsed="true"] .dkts-navigation-scroll :is(.dkts-device-branch,.dkts-device-routines,.dkts-tree-routine,.dkts-tree-pages,.dkts-tree-row){
+ gap:0!important;margin:0!important;padding:0!important;border-inline-start:0!important;inline-size:100%!important
+}
+[data-dkts-nav-collapsed="true"] .dkts-navigation-scroll :is(.dkts-device-routines,.dkts-tree-pages){box-shadow:none!important}

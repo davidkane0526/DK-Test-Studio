@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.99","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.100","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -1193,15 +1193,6 @@
     }
    }
   }
-  function pulseSweepNotice(host,pulse){
-   const resource=pulse.resource?.replace(/^SMU(\d)$/,'SMU $1');
-   if(!resource||!/^(?:SMU |PMU)/.test(resource)||pulse.requiresPmu)return;
-   const smu=pulse.settings.testMode==='smu-sweep';
-   const text=(smu?tr('SMU 脉冲','SMU pulse'):tr('PMU 脉冲','PMU pulse'))+' · '+resource+
-    (pulse.switched?' · '+tr('时序使用当前硬件的设定','Timing follows the assigned hardware'):'');
-   const note=units.note.create(host,{variant:'meta',className:'dkts-pulse-path',text});
-   note?.setAttribute?.('data-dkts-pulse-path',smu?'smu':'pmu');
-  }
   function renderSmuPulseTiming(host,page,pulse,put){
    const values=pulse.settings;
    const settings=()=>values.smu;
@@ -1218,7 +1209,6 @@
    }
    const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
    mountParameterIssue(input);
-   pulseSweepNotice(input,pulse);
    const terminals=[];
    for(const logical of ['D','G','S']){
     const mapped=page.terminals.find(term=>term.logical===logical)?.resource||'None';
@@ -1313,7 +1303,6 @@
     if(pulse){
      const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
      mountParameterIssue(input);
-     pulseSweepNotice(input,selected);
      const channels=dcPanel(host,tr('PMU 通道设置','PMU channel settings'),'dkts-pulse-channel-panel');
      renderPulseSweepInputs(input,(logical,resource)=>{
       const channel=dcLayout(channels,'dkts-pulse-channel');
@@ -3963,10 +3952,17 @@
    function openPortPopover(anchor){
     if(popoverShouldSkip('port',anchor,portPopover))return;
     portPopover?.close?.();let draft=state();
+    const leave=()=>{if(!pop.element?.contains?.(document.activeElement))pop.close();};
     const pop=units.popover.create(workspace,{variant:'picker',title:t('Terminal 端口映射'),
      className:'dkts-dc-port-popover',role:'dialog',ariaLabel:tr('S、D、G、B 端口映射','S, D, G and B port mapping'),
-     anchor,placement:'bottom-start',dismissOnOutside:true,offset:4,onClose:()=>{popoverClosed('port');if(portPopover===pop)portPopover=null;}});
+     anchor,placement:'bottom-start',dismissOnOutside:true,offset:4,onClose:()=>{globalThis.removeEventListener?.('blur',leave);popoverClosed('port');if(portPopover===pop)portPopover=null;}});
     portPopover=pop;popoverOpened('port',anchor);
+    // Presses outside are handled by the Unit. Focus or the window leaving closes it too,
+    // except while a native drop-down of this panel is open.
+    globalThis.addEventListener?.('blur',leave);
+    pop.element?.addEventListener?.('focusout',event=>{
+     if(event.relatedTarget&&!pop.element.contains(event.relatedTarget)&&portPopover===pop)pop.close();
+    });
     const form=units.layout.create(pop.body,{variant:'identity',className:'dkts-mobile-port-grid'});
     for(const logical of logicals){
      const resource=draft.portMapping[logical];

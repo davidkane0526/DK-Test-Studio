@@ -106,7 +106,7 @@ async function main(){
  dev.server.listen(port,'127.0.0.1',()=>{
   console.log(`Desktop: http://127.0.0.1:${port}/src/index.html`);
   console.log(`Tablet:  http://127.0.0.1:${port}/src/index.html?reactNative=1`);
-  console.log('Demo data: add ?demo=1 (or &demo=1). Local preview only.');
+  console.log('Demo data: shown by default; add ?demo=0 to hide it. Local preview only.');
   console.log('Instrument output: disabled.');
  });
  watch(files=>{

@@ -64,7 +64,7 @@ SMU Pulse I–V 的「限值」沿用 DC 的端子表，D 与启用的固定偏�
 离线预览真实 DKDS Core 和当前插件源码，不连接仪器，也不编译 EXE/APK。
 
 1. **准备**：需要 Node.js 22 或更新版本、Git，以及 Chrome 或 Edge（截图用）。缺依赖时运行 `npm install --omit=dev --ignore-scripts --no-package-lock`。首次启动会自动下载固定版本的 DKDS 到 `.dkts-cache/`，只读，不得修改或提交。
-2. **启动**：`node tools/dev-preview.cjs [端口]`，默认 4173，保持运行。网址加 `?demo=1`（平板 `&demo=1`）会放入标明「演示」的多循环数据。换端口时输出目录也分开，两个对话可同时预览。Claude Code 桌面版用 `.claude/launch.json` 中的 `dkts-dev-preview`。
+2. **启动**：`node tools/dev-preview.cjs [端口]`，默认 4173，保持运行。默认放入标明「演示」的多循环数据，网址加 `?demo=0` 关闭。换端口时输出目录也分开，两个对话可同时预览。Claude Code 桌面版用 `.claude/launch.json` 中的 `dkts-dev-preview`。
 3. **查看**：桌面 `http://127.0.0.1:4173/src/index.html`，建议 1440×900；平板 `http://127.0.0.1:4173/src/index.html?reactNative=1`，用 960×640。
 4. **编辑**：保存 `integrations/dkds-native/ui-shell.css` 会原地更新；保存插件 JS、JSON 或 `tools/dkts-fspro-unit-theme.css` 会整页刷新。修改 `tools/stage-dkds-host.cjs` 等构建脚本后须重启预览。
 5. **截图**：另开终端运行 `node tools/dev-preview-shots.cjs <标签> [页面名...]`。标签只用字母、数字、点、横线、下划线。例如 `node tools/dev-preview-shots.cjs before "DC 测试" 首页`。不写页面名则截全部 20 张，约 74 秒。输出在 `dist/dev-shots/<标签>/`，不提交。
