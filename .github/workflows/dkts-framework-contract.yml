@@ -363,7 +363,7 @@ jobs:
           before="$(df -h / | tail -n 1)"
           app=dist/dkts-framework-staging/mobile/android/app
           rm -rf "$app/build/intermediates" "$app/.cxx" "$HOME/.gradle/caches"
-          find dist/dkts-framework-staging/mobile/node_modules -type d ( -path '*/android/build' -o -path '*/android/.cxx' ) -prune -exec rm -rf {} +
+          find dist/dkts-framework-staging/mobile/node_modules -type d -regex '.*/android/\(build\|[.]cxx\)' -prune -exec rm -rf {} +
           sudo rm -rf "$ANDROID_HOME/ndk" /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           test -s "$app/build/outputs/apk/release/app-release.apk"
           # Notices stay readable even when GitHub loses the job log.
