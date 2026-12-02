@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.96","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.97","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -983,11 +983,15 @@
   }
   function sweepSegmentActions(line,{removeId,addId,index,rows,allowAdd=true,editable=true,blockedTitle,remove,add}){
    const actions=dcLayout(line,'dkts-dc-segment-actions');
-   units.action.create(actions,{id:removeId,label:'−',title:tr('删除扫描段','Remove sweep segment'),
-    variant:'quiet',enabled:editable&&rows>1,onInvoke:remove});
-   if(index===rows-1)
-    units.action.create(actions,{id:addId,label:'+',title:allowAdd?tr('新增扫描段','Add sweep segment'):blockedTitle,
-     variant:'quiet',enabled:editable&&allowAdd&&rows<16,onInvoke:add});
+   const button=(id,icon,label,title,enabled,onInvoke)=>{
+    const control=units.action.create(actions,{id,label:'',title,variant:'quiet',direct:true,enabled,onInvoke}).element;
+    control?.setAttribute?.('data-dkts-segment-icon',icon);
+    control?.setAttribute?.('aria-label',label);
+   };
+   const removeLabel=tr('删除扫描段','Remove sweep segment');
+   const addLabel=tr('新增扫描段','Add sweep segment');
+   button(removeId,'minus',removeLabel,removeLabel,editable&&rows>1,remove);
+   if(index===rows-1)button(addId,'plus',addLabel,allowAdd?addLabel:blockedTitle,editable&&allowAdd&&rows<16,add);
   }
   function renderPulseSweepInputs(host,hardwareFields,page,values,put,refresh){
    const roles=[
@@ -1502,7 +1506,7 @@
    const custom=pmuCustomLoad.has(key)||(current!==''&&!isPreset);
    const options=[
     ...(current===''&&!custom?[{value:'',label:tr('请选择','Select')}]:[]),
-    {value:'1000000',label:tr('1 MΩ · 高阻','1 MΩ · High-Z')},
+    {value:'1000000',label:'1 MΩ'},
     ...PMU_LOAD_PRESETS.slice(1).map(v=>({value:v,label:formatSi(v,'Ω')})),
     {value:'custom',label:tr('自定义…','Custom…')}];
    dcSelect(host,label,custom?'custom':(isPreset?String(Number(current)):''),options,v=>{
@@ -1633,7 +1637,7 @@
       refresh();
      });
      const edgeMode=arb.edgeUs===''?'auto':'manual';
-     dcSelect(input,tr('过渡方式','Transition mode'),edgeMode,[{value:'auto',label:tr('按硬件自动','Automatic')},
+     dcSelect(input,tr('过渡方式','Transition mode'),edgeMode,[{value:'auto',label:tr('自动','Automatic')},
       {value:'manual',label:tr('手动','Manual')}],v=>{
       if(v==='auto')draft.manualEdgeUs=values.biasSteps.edgeUs;
       const automatic=edgeDisplay?.value?.split(' / ').at(-1);
