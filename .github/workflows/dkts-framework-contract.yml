@@ -357,6 +357,18 @@ jobs:
           assert(ids.includes('builtin.data-center'));
           assert(!ids.includes('builtin.pulse-analysis'));
           NODE
+      - name: Free disk space before installing the emulator
+        run: |
+          # The APK is built and checked. Compile leftovers and unused tools only fill the disk now.
+          before="$(df -h / | tail -n 1)"
+          app=dist/dkts-framework-staging/mobile/android/app
+          rm -rf "$app/build/intermediates" "$app/.cxx" "$HOME/.gradle/caches"
+          find dist/dkts-framework-staging/mobile/node_modules -type d ( -path '*/android/build' -o -path '*/android/.cxx' ) -prune -exec rm -rf {} +
+          sudo rm -rf "$ANDROID_HOME/ndk" /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          test -s "$app/build/outputs/apk/release/app-release.apk"
+          # Notices stay readable even when GitHub loses the job log.
+          echo "::notice title=Disk before cleanup::$before"
+          echo "::notice title=Disk after cleanup::$(df -h / | tail -n 1)"
       - name: Enable Android emulator KVM acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -371,6 +383,10 @@ jobs:
           ram-size: 3072M
           disable-animations: true
           script: bash tools/run-core-android-smoke.sh
+      - name: Report disk space when the Android job fails
+        if: failure()
+        run: |
+          echo "::notice title=Disk at failure::$(df -h / | tail -n 1)"
       - name: Retain Android emulator screenshot and crash diagnostics
         if: always()
         uses: actions/upload-artifact@v4
