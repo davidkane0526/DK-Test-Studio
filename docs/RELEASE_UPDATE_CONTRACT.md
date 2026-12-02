@@ -41,3 +41,14 @@ DKDS is checked out at the pinned source SHA as read-only framework input. DKTS 
 ## Acceptance boundary
 
 CI validates source staging, package construction, updater selection, package identity, signing, hashes, and rollback code paths. It does not prove that an APK has been installed over the user's existing device build, that a Windows portable replacement has succeeded on the user's machine, or that a real Keithley 4200A measurement has passed. Those remain device/hardware acceptance items, not reasons to create a second application identity.
+
+## 2026-12-02 · Pages update channel (R-20261202-007)
+
+This section supersedes the statement that installed apps read the GitHub Release list. The repository is private, so anonymous reads return 404.
+
+- Final builds still create one GitHub Release. `core-pages.yml` then copies the newest complete Release to `https://davidkane0526.github.io/DK-Test-Studio/app/` with `tools/publish-app-channel.cjs`. Only the Windows EXE, Android APK and optional CSS bundle are public; the source archive is not copied.
+- `releases.json` uses the GitHub Release shape. Each file is checked against the Release size and SHA-256 before publishing.
+- Every main deployment includes the current packages. A successful final build triggers a new deployment. If packages are missing or invalid, deployment fails and the previous site stays online.
+- Windows and Android trust only this fixed HTTPS path. Version, size, SHA-256 and Android signer checks are unchanged. No access token is included.
+- Only HTTP 403/429 with real rate-limit headers may be reported as a rate limit.
+- Apps built before this change still use GitHub and need one manual installation.

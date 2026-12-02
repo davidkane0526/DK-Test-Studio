@@ -73,11 +73,20 @@ if(!newer(candidate.version,currentVersion))throw Error('更新版本必须高�
 staged=path.join(folder,'DKDS-portable-'+candidate.version+'.exe');
 const downloadNeeded=file?.version!==candidate.version||
 file?.digest!==candidate.digest||!fs.existsSync(staged);
-file={version:candidate.version,digest:candidate.digest};`);
+file={version:candidate.version,digest:candidate.digest};
+    url.hostname==='api.github.com'||url.hostname==='github.com'||
+    url.hostname==='release-assets.githubusercontent.com'||
+    url.hostname.endsWith('.githubusercontent.com')
+const when=time>0?
+error.retryAt=time;
+rateLimited?'GitHub API 限流':status===403?'GitHub 拒绝访问':'GitHub 请求失败';
+(endpoint.startsWith('https://api.github.com')?'API':'下载')
+GitHub API 暂时限流，请稍后重试`);
  write('desktop/main-modules/online-update-ipc.js',String.raw`const userData=app.getPath('userData'),currentVersion=app.getVersion();
   const portable=createPortableUpdater({app,userData,scriptPath:path.join(__dirname,'../apply-portable-update.ps1'),currentVersion});
   const hot=createUiHotUpdater({userData,currentVersion});`);
- write('desktop/ui-hot-update.js',String.raw`const REPO='davidkane0526/DK-Data-Studio';
+ write('desktop/ui-hot-update.js',String.raw`const prefix='https://github.com/'+REPO+'/releases/download/'+chosen.tag_name+'/';
+const REPO='davidkane0526/DK-Data-Studio';
 const FILES=Object.freeze(['src/styles/structure/connectivity-panels.css',
   'src/styles/platform/native-client-shell.css','src/styles/theme/component-appearance.css']);
 const buildIdPattern=/^a\d{4,}$/;
@@ -93,7 +102,17 @@ const names=Object.freeze([
   'src/styles/theme/component-appearance.css'
 ]);
 const bundle={schema:'dkds-ui-v2',repository:'davidkane0526/DK-Data-Studio',appVersion,buildId};`);
- write('mobile/plugins/DkdsAppUpdate.template',String.raw`private static final String REPO = "davidkane0526/DK-Data-Studio";
+ write('mobile/plugins/DkdsAppUpdate.template',String.raw`private static final String API = "https://api.github.com/repos/" + REPO + "/releases?per_page=100";
+        return h.equals("api.github.com")||h.equals("github.com")||
+            h.equals("release-assets.githubusercontent.com")||
+            h.endsWith(".githubusercontent.com");
+!url.startsWith("https://github.com/"+REPO+"/releases/download/"+
+                    row.getString("tag_name")+"/")
+long at=retry>0L?retry:reset;
+limited?"GitHub API 限流":status==403?"GitHub 拒绝访问":"GitHub 请求失败"
+(url.startsWith("https://api.github.com")?" · API":" · 下载")
+GitHub API 限流，稍后自动恢复
+private static final String REPO = "davidkane0526/DK-Data-Studio";
 private static final String APK_ASSET = "DK-Data-Studio-arm64-v8a-release.apk";
 Pattern.compile("dkds-android-v(\\\\d+\\\\.\\\\d+\\\\.\\\\d+)-(a\\\\d{4,})");
 if(APK_ASSET.equals(item.optString("name")))apk=item;
@@ -107,7 +126,8 @@ File destination=new File(folder,"verified-update.apk");
 File temp=new File(folder,"download.tmp");
 private void validateApk(File apk,String expectedVersion)throws Exception{
             ||!expectedVersion.equals(archive.versionName))`);
- write('mobile/plugins/DkdsUiHotUpdate.template',String.raw`private static final String REPO="davidkane0526/DK-Data-Studio";
+ write('mobile/plugins/DkdsUiHotUpdate.template',String.raw`!url.startsWith("https://github.com/"+REPO+"/releases/download/"+latestTag+"/")
+private static final String REPO="davidkane0526/DK-Data-Studio";
 private static final Pattern TAG=Pattern.compile("dkds-(?:ui|android)-v(\\\\d+\\\\.\\\\d+\\\\.\\\\d+)-[0-9]+");
 private static final String[] FILES={"src/styles/structure/connectivity-panels.css",
     "src/styles/platform/native-client-shell.css","src/styles/theme/component-appearance.css"};

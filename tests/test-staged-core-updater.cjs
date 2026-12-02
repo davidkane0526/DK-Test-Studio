@@ -22,7 +22,7 @@ function release(version,buildId,options={}){
   ? `Build identity: ${buildId}\nAndroid versionCode: ${100000+Number(buildId.slice(1))}`
   : options.body;
  const name=options.assetName||asset;
- return {tag_name:tag,body,draft:!!options.draft,assets:[{name,browser_download_url:`https://github.com/davidkane0526/DK-Test-Studio/releases/download/${tag}/${name}`,size:options.size||90000000,digest:options.digest||digest}]};
+ return {tag_name:tag,body,draft:!!options.draft,assets:[{name,browser_download_url:`https://davidkane0526.github.io/DK-Test-Studio/app/${tag}/${name}`,size:options.size||90000000,digest:options.digest||digest}]};
 }
 const a184=release('0.3.13','a184'),a185=release('0.3.13','a185');
 const legacy=release('0.3.13','a184',{body:'Legacy release created before the V/a and Android versionCode counters were unified.'});
@@ -34,7 +34,21 @@ assert.equal(windows.pickRelease([release('0.3.14','a1')],'0.3.13','a999').versi
 assert.equal(windows.pickRelease([release('0.3.14','a194')],'0.3.13','a193').buildId,'a194');
 assert.equal(windows.pickRelease([release('0.3.13','a185',{assetName:'wrong.exe'})],'0.3.13','a184'),null);
 assert.equal(windows.pickRelease([release('0.3.13','a185',{digest:'sha256:bad'})],'0.3.13','a184'),null);
-assert.equal(windows.RELEASES,'https://api.github.com/repos/davidkane0526/DK-Test-Studio/releases?per_page=100');
+assert.equal(windows.RELEASES,'https://davidkane0526.github.io/DK-Test-Studio/app/releases.json');
+for(const [url,ok] of [
+ [windows.RELEASES,true],['https://davidkane0526.github.io/DK-Test-Studio/app/dkts-v1.0.0-a1/x.exe',true],
+ ['http://davidkane0526.github.io/DK-Test-Studio/app/x',false],['https://davidkane0526.github.io/other/x',false],
+ ['https://davidkane0526.github.io:8443/DK-Test-Studio/app/x',false],
+ ['https://davidkane0526.github.io/DK-Test-Studio/app/../../other/x',false],['https://api.github.com/x',false]
+])assert.equal(windows.trusted(new URL(url)),ok,url);
+// A 404 with a quota reset header must never become a rate-limit lockout.
+const missing=windows.githubHttpError(404,{'x-ratelimit-remaining':'42','x-ratelimit-reset':'9999999999'},windows.RELEASES);
+assert.equal(missing.retryAt,0);assert.doesNotMatch(missing.message,/限流|后重试/);
+const limited=windows.githubHttpError(429,{'retry-after':'10'},windows.RELEASES);
+assert.ok(limited.retryAt>Date.now());assert.match(limited.message,/限流/);
+for(const text of [android,androidHot])assert.doesNotMatch(text,/releases\/download|equals\("github\.com"\)/);
+assert.doesNotMatch(android,/api\.github\.com/);
+assert.match(android,/url\.getPath\(\)\.startsWith\("\/DK-Test-Studio\/app\/"\)/);
 assert.equal(packageJson.dktsBuildId,profile.buildId);
 assert.equal(appJson.expo.version,packageJson.version);
 assert.equal(appJson.expo.android.versionCode,profile.androidVersionCode);

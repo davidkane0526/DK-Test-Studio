@@ -1469,3 +1469,9 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 基线 `d2546c4`。`AGENTS.md` 追加第 17 条，`HANDOFF.md` 追加「本地 UI 预览与截图」。工具代码与插件 0.8.98 不变。
 - 诊断：仓库为 PRIVATE，桌面更新器匿名读取 Releases 返回 404（当时匿名额度仍有余量）。上游 `desktop/native-update.js` 的 `githubHttpError` 会把任何错误响应的 `x-ratelimit-reset` 记为 `retryAt`；`readJson` 随后按此时间缓存失败，重试时误报「GitHub API 暂时限流」。本机已用派生更新代码复现。
 - 未修改更新代码，待用户选择更新来源。未操作仪器或编译 EXE/APK。
+
+## 2026-12-02 · R-20261202-007 · 用网页发布整包更新
+
+- 基线 `72cbbcc`。新增 `tools/publish-app-channel.cjs` 与 `tests/app-update-channel.test.cjs`；`core-pages.yml` 每次部署都带上最新正式版 EXE／APK，正式构建成功后自动再部署。`tools/stage-dkds-host.cjs` 让派生的桌面端、平板端（含 CSS 热更新）只读固定网页，并修正 404 误报限流。DKDS 上游未改。
+- 测试：全量 370 通过、0 失败、2 跳过；派生更新器专项通过。本机实际下载 V0.3.63 a282 的 EXE（105419894 字节）和 APK（49413653 字节），与 Release 的 SHA-256 一致。
+- 未验证：未编译新的 EXE／APK，平板 Java 改动只做了源码检查，未编译；未在两端实际走完下载安装。下次正式构建须升级到 V0.3.64。未操作仪器。

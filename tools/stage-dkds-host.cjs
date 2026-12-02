@@ -264,10 +264,23 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
   "if(el)el.textContent=(label[state]||state)+(result.version?' · V'+result.version:'')+(result.buildId?' '+result.buildId:'')+");
  replaceExact('desktop/native-update.js',
   "const expected='https://github.com/davidkane0526/DK-Data-Studio/releases/download/'+release.tag_name+'/';",
-  "const expected='https://github.com/davidkane0526/DK-Test-Studio/releases/download/'+release.tag_name+'/';");
+  "const expected='https://davidkane0526.github.io/DK-Test-Studio/app/'+release.tag_name+'/';");
  replaceExact('desktop/native-update.js',
   "const RELEASES='https://api.github.com/repos/davidkane0526/DK-Data-Studio/releases?per_page=100';",
-  "const RELEASES='https://api.github.com/repos/davidkane0526/DK-Test-Studio/releases?per_page=100';");
+  "const RELEASES='https://davidkane0526.github.io/DK-Test-Studio/app/releases.json';");
+ // DKTS is private: updates come only from its fixed Pages channel.
+ replaceExact('desktop/native-update.js',
+  "    url.hostname==='api.github.com'||url.hostname==='github.com'||\n    url.hostname==='release-assets.githubusercontent.com'||\n    url.hostname.endsWith('.githubusercontent.com')\n",
+  "    url.hostname==='davidkane0526.github.io'&&!url.port&&url.pathname.startsWith('/DK-Test-Studio/app/')\n");
+ // Only a real rate limit may delay the next check; a 404 must stay a 404.
+ replaceExact('desktop/native-update.js',"const when=time>0?","const when=rateLimited&&time>0?");
+ replaceExact('desktop/native-update.js','error.retryAt=time;','error.retryAt=rateLimited?time:0;');
+ replaceExact('desktop/native-update.js',
+  "rateLimited?'GitHub API 限流':status===403?'GitHub 拒绝访问':'GitHub 请求失败';",
+  "rateLimited?'更新服务限流':status===403?'更新服务拒绝访问':'更新服务请求失败';");
+ replaceExact('desktop/native-update.js',
+  "(endpoint.startsWith('https://api.github.com')?'API':'下载')","(endpoint===RELEASES?'清单':'下载')");
+ replaceExact('desktop/native-update.js','GitHub API 暂时限流，请稍后重试','更新服务暂时不可用，请稍后重试');
  replaceExact('desktop/native-update.js',
   "const PREVIEW=/^dkds-windows-v(\\d+\\.\\d+\\.\\d+)-(a\\d{4,})$/;",
   "const PREVIEW=/^dkts-v(\\d+\\.\\d+\\.\\d+)-(a\\d+)$/;");
@@ -323,6 +336,9 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  // The unified updater accepts only DKTS V/a assets. Android still
  // requires the stable DKTS package ID and installed signing certificate.
  replaceExact('desktop/ui-hot-update.js',
+  "const prefix='https://github.com/'+REPO+'/releases/download/'+chosen.tag_name+'/';",
+  "const prefix='https://davidkane0526.github.io/DK-Test-Studio/app/'+chosen.tag_name+'/';");
+ replaceExact('desktop/ui-hot-update.js',
   "const REPO='davidkane0526/DK-Data-Studio';",
   "const REPO='davidkane0526/DK-Test-Studio';");
  replaceExact('desktop/ui-hot-update.js',
@@ -358,6 +374,22 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  replaceExact('mobile/plugins/DkdsAppUpdate.template',
   'private static final String REPO = "davidkane0526/DK-Data-Studio";',
   'private static final String REPO = "davidkane0526/DK-Test-Studio";');
+ replaceExact('mobile/plugins/DkdsAppUpdate.template',
+  'private static final String API = "https://api.github.com/repos/" + REPO + "/releases?per_page=100";',
+  'static final String CHANNEL = "https://davidkane0526.github.io/DK-Test-Studio/app/";\n    private static final String API = CHANNEL + "releases.json";');
+ replaceExact('mobile/plugins/DkdsAppUpdate.template',
+  '        return h.equals("api.github.com")||h.equals("github.com")||\n            h.equals("release-assets.githubusercontent.com")||\n            h.endsWith(".githubusercontent.com");',
+  '        return h.equals("davidkane0526.github.io")&&url.getPort()==-1&&\n            !url.getPath().contains("..")&&url.getPath().startsWith("/DK-Test-Studio/app/");');
+ replaceExact('mobile/plugins/DkdsAppUpdate.template',
+  '!url.startsWith("https://github.com/"+REPO+"/releases/download/"+\n                    row.getString("tag_name")+"/")',
+  '!url.startsWith(CHANNEL+row.getString("tag_name")+"/")');
+ replaceExact('mobile/plugins/DkdsAppUpdate.template','long at=retry>0L?retry:reset;','long at=retry>0L?retry:limited?reset:0L;');
+ replaceExact('mobile/plugins/DkdsAppUpdate.template',
+  'limited?"GitHub API 限流":status==403?"GitHub 拒绝访问":"GitHub 请求失败"',
+  'limited?"更新服务限流":status==403?"更新服务拒绝访问":"更新服务请求失败"');
+ replaceExact('mobile/plugins/DkdsAppUpdate.template',
+  '(url.startsWith("https://api.github.com")?" · API":" · 下载")','(url.equals(API)?" · 清单":" · 下载")');
+ replaceExact('mobile/plugins/DkdsAppUpdate.template','GitHub API 限流，稍后自动恢复','更新服务暂时不可用，稍后自动恢复');
  replaceExact('mobile/plugins/DkdsAppUpdate.template',
   'private static final String APK_ASSET = "DK-Data-Studio-arm64-v8a-release.apk";',
   'private static final Pattern APK_ASSET = Pattern.compile("DKTS-Android-V(\\\\d+\\\\.\\\\d+\\\\.\\\\d+)-(a\\\\d+)\\\\.apk");');
@@ -400,6 +432,9 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
   replaceExact('mobile/plugins/DkdsAppUpdate.template',
    '||!expectedVersion.equals(archive.versionName))',
    '||!expectedVersion.equals(archive.versionName)||archive.versionCode!=100000+Integer.parseInt(expectedBuildId.substring(1)))');
+ replaceExact('mobile/plugins/DkdsUiHotUpdate.template',
+  '!url.startsWith("https://github.com/"+REPO+"/releases/download/"+latestTag+"/")',
+  '!url.startsWith(DkdsAppUpdateManager.CHANNEL+latestTag+"/")');
  replaceExact('mobile/plugins/DkdsUiHotUpdate.template',
   'private static final String REPO="davidkane0526/DK-Data-Studio";',
   'private static final String REPO="davidkane0526/DK-Test-Studio";');

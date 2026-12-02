@@ -3,14 +3,20 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # A finished final build republishes the site with its new installers.
+  workflow_run:
+    workflows: ['DKTS Unified Core Release (read-only DKDS upstream)']
+    types: [completed]
+    branches: [main]
 permissions:
   contents: read
 concurrency:
-  group: dkts-pages
+  # Skipped builds get their own group so they cannot replace a queued deploy.
+  group: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && format('dkts-pages-skip-{0}', github.run_id) || 'dkts-pages' }}
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -38,6 +44,10 @@ jobs:
         run: |
           node tools/build-dkds-native-plugin.cjs
           node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin "$GITHUB_SHA"
+      - name: Publish the full-package update channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/publish-app-channel.cjs dist/web-ui-demo/app
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/web-ui-demo
