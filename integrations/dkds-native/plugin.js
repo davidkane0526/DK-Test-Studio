@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.97","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.98","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"]},"styles":["ui-shell.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -1584,7 +1584,8 @@
    const timingContext=()=>{const port=pulsePort(p,settings);return {withRpm:port.pmuVerified&&port.withRpm};};
    let sequenceLayout,edgeDisplay,rangeDisplay,currentRangeControl;
    if(editorSection==='sweep'){
-    const input=panel(byBias?'时间扫描 · 单周期':'输入设置',byBias?'Time sweep · One cycle':'Input settings');
+    const setup=byBias?dcLayout(host,'dkts-time-setup dkts-pmu-setup'):host;
+    const input=byBias?panel('时间扫描 · 单周期','Time sweep · One cycle',setup):panel('输入设置','Input settings');
     if(!byBias){
      const candidates=['S','D','G'].filter(key=>key!==values.terminal).map(key=>({
       value:key,label:t(logicalNames[key])+' · '+pulsePort(p,{...values,terminal:key}).resource
@@ -1649,7 +1650,8 @@
       dcInput(input,edgeLabel,'—',null,{key:'pmu-edge-effective',readOnly:true});
      if(edgeMode==='auto')edgeDisplay=edge.control;
      timeHelp(edge.label,edgeLabel,tr('电压变化时才计入过渡。序列从 0 V 开始并回到 0 V。','Transitions apply when voltage changes. The sequence starts and ends at 0 V.'));
-     field(input,tr('循环次数','Cycles'),arb.loops,v=>change('loops',v),'biasSteps.loops');
+     const repeat=dcPanel(setup,tr('重复','Repeat'),'dkts-time-panel dkts-time-repeat');
+     field(dcLayout(repeat,'dkts-time-grid-fields'),tr('循环次数','Cycles'),arb.loops,v=>change('loops',v),'biasSteps.loops');
     }
     if(!byBias){
      const sequencePanel=panel('序列组合','Sequence list');
@@ -2623,10 +2625,10 @@
     const panels=dcLayout(surface,'dkts-time-workspace');
     const inputs=dcPanel(panels,tr('时间偏置表','Time Bias Table'),'dkts-time-panel dkts-time-inputs');
     const rangeUpdates=[];
+    const sourceSettings=dcLayout(inputs,'dkts-time-source-modes');
     if(native||list){
      const voltagePorts=smus.filter(term=>settings.sourceModes[term.logical]!=='current');
      if(voltagePorts.length){
-      const bank=dcLayout(inputs,'dkts-time-source-modes');
       for(const term of voltagePorts){
        const saved=term.rangeMode==='auto'?'auto':term.rangeValue;
        const ranges=()=>{
@@ -2636,7 +2638,7 @@
        };
        const view=ranges();
        const label=tr('最低电流档 (A)','Min. current range (A)');
-       const select=dcSelect(bank,term.logical+' · '+label,saved,view.choices,value=>{
+       const select=dcSelect(sourceSettings,term.logical+' · '+label,saved,view.choices,value=>{
         commitTransaction(()=>model.edit(state(),term.logical,value==='auto'?{rangeMode:'auto'}:
          {rangeMode:'limited-auto',rangeValue:value}));
        },{key:'time-current-range',help:view.help});
@@ -2644,18 +2646,16 @@
       }
      }
     }
-    const modes=dcLayout(inputs,'dkts-time-source-modes');
     const unitFor=key=>settings.sourceModes[key]==='current'?'A':'V';
     for(const term of smus){
      const key=term.logical;
-     dcSelect(modes,key+' · '+t(logicalNames[key])+' '+tr('输出','Source'),settings.sourceModes[key],[
+     dcSelect(sourceSettings,key+' · '+t(logicalNames[key])+' '+tr('输出','Source'),settings.sourceModes[key],[
       {value:'voltage',label:tr('电压 (V)','Voltage (V)')},{value:'current',label:tr('电流 (A)','Current (A)')}
      ],value=>{settings.sourceModes[key]=value;redrawDc();},
      {key:'time-source-'+key,path:'sourceModes.'+key});
     }
     if((native||list)&&smus.some(term=>settings.sourceModes[term.logical]==='current')){
-     const protection=dcLayout(inputs,'dkts-time-source-modes');
-     for(const term of smus.filter(term=>settings.sourceModes[term.logical]==='current'))plannedText(protection,settings.voltageLimitsV,term.logical,term.logical+' · '+tr('电压保护 (V)','Voltage compliance (V)'),term.logical+' · Voltage compliance (V)','voltageLimitsV.'+term.logical);
+     for(const term of smus.filter(term=>settings.sourceModes[term.logical]==='current'))plannedText(sourceSettings,settings.voltageLimitsV,term.logical,term.logical+' · '+tr('电压保护 (V)','Voltage compliance (V)'),term.logical+' · Voltage compliance (V)','voltageLimitsV.'+term.logical);
     }
     const table=dcLayout(inputs,'dkts-time-table');
     if(!smus.length)units.note.create(table,{variant:'warning',text:tr('请在工程顶栏分配 SMU 端子。','Assign an SMU terminal in the project toolbar.')});
@@ -3718,6 +3718,8 @@
   // test icon offers its plots, parameters and run without reopening the panel.
   let railMenu=null;
   function openRailMenu(page,anchor){
+   const rect=anchor?.getBoundingClientRect?.();
+   if(railMenu?.element?.dataset?.dktsRailPage===page.id){railMenu.close();return;}
    railMenu?.close?.();
    showPageGraphs(page.id,true);
    const running=measurementRuntime.status().run.running;
@@ -3725,9 +3727,12 @@
    const issue=pageParameterIssue(page);
    // Mounted at document level: plot frames form their own stacking layers.
    const pop=units.popover.create(null,{variant:'picker',header:false,ariaLabel:page.name,
-    role:'group',className:'dkts-rail-menu',anchor,placement:'right-start',offset:6,dismissOnOutside:true,
+    role:'group',className:'dkts-rail-menu',anchor,
+    point:rect?{clientX:rect.left,clientY:rect.top}:undefined,dismissOnOutside:true,
     onClose:()=>{if(railMenu===pop){railMenu=null;anchor?.setAttribute?.('aria-expanded','false');}}});
    railMenu=pop;
+   if(pop.element?.dataset)pop.element.dataset.dktsRailPage=page.id;
+   if(rect)pop.element?.style?.setProperty('--dkts-rail-size',Math.round(rect.height)+'px');
    anchor?.setAttribute?.('aria-expanded','true');
    const list=units.layout.create(pop.body,{variant:'identity',className:'dkts-rail-menu-actions'});
    const action=(id,icon,label,invoke,enabled=true,title=label)=>{
@@ -3735,6 +3740,12 @@
      enabled,onInvoke:()=>{pop.close();invoke();}}).element;
     button?.setAttribute?.('aria-label',label);
    };
+   action('rail-collapse','',tr('收起','Collapse'),()=>{});
+   const lead=list?.firstElementChild;
+   lead?.classList?.add('dkts-rail-anchor');
+   const origin=anchor?.querySelector?.('.dkds-list-item-leading');
+   if(origin&&typeof getComputedStyle==='function')
+    lead?.style?.setProperty('--dkts-icon',getComputedStyle(origin).getPropertyValue('--dkts-icon'));
    action('rail-plots','▥',tr('数据图','Data plots'),()=>showPageGraphs(page.id,true));
    action('rail-settings','⚙',tr('参数设置','Parameters'),()=>showEditor(page.id,'sweep'));
    const runLabel=stopping?tr('停止测试','Stop test'):tr('执行测试','Run test');
@@ -3793,7 +3804,7 @@
        ctx.status.set('端口映射无效：'+String(error.message||error));
       }}});
     }
-    const actions=units.layout.create(pop.body,{variant:'identity',className:'dkts-port-map-actions'});
+    const actions=units.layout.create(form,{variant:'identity',className:'dkts-port-map-actions'});
     units.action.create(actions,{id:'apply-port-map',label:t('应用'),variant:'primary',onInvoke:()=>{
      try{const next=model.validate(draft),opened=portPopover;portPopover=null;opened?.close?.();persist(next);}
      catch(error){ctx.status.set('端口映射无效：'+String(error.message||error));}
