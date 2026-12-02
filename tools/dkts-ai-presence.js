@@ -89,13 +89,13 @@
   trail=trail.filter(item=>now-item.now<TRAIL_MS);
   const ratio=Math.min(1.5,devicePixelRatio||1),w=Math.round(innerWidth*ratio),h=Math.round(innerHeight*ratio);
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
-  pen.setTransform(ratio,0,0,ratio,0,0);pen.clearRect(0,0,innerWidth,innerHeight);pen.lineCap='round';
+  pen.setTransform(ratio,0,0,ratio,0,0);pen.clearRect(0,0,innerWidth,innerHeight);
   for(const [width,alpha,colour] of [[16,.2,'59,130,246'],[7,.5,'56,189,248'],[2.4,1,'125,211,252']])
    for(let i=1;i<trail.length;i++){
     if(trail[i].now-trail[i-1].now>300)continue;
     const life=Math.max(0,1-(now-trail[i].now)/TRAIL_MS);
     pen.strokeStyle='rgba('+colour+','+(alpha*life).toFixed(3)+')';pen.lineWidth=width*(.35+.65*life);
-    pen.beginPath();pen.moveTo(trail[i-1].x,trail[i-1].y);pen.lineTo(trail[i].x,trail[i].y);pen.stroke();
+    pen.lineCap=alpha===1?'round':'butt';pen.beginPath();pen.moveTo(trail[i-1].x,trail[i-1].y);pen.lineTo(trail[i].x,trail[i].y);pen.stroke();
    }
   if(travel||trail.length)frame=requestAnimationFrame(draw);
  }
@@ -144,4 +144,21 @@
   if(spot&&!(at&&Math.hypot(at.x-spot.x,at.y-spot.y)<6))moveTo(spot,()=>tap(spot));
  },true);
  window.DKTSAiPresence=Object.freeze({run});
+ // ?ai-demo=1 plays the effect for review. It moves over visible controls and runs none of them.
+ async function demo(){
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  for(let i=0;i<150&&!document.querySelector('[data-dkts-page-select]');i++)await wait(100);
+  await wait(1200);
+  for(let round=0;round<4;round++){
+   const spots=[...document.querySelectorAll('[data-action-id],[data-activity-id]')].filter(centre)
+    .map(node=>node.dataset.actionId||node.dataset.activityId);
+   const step=Math.max(1,Math.floor(spots.length/6));
+   for(let i=round%step;i<spots.length;i+=step){
+    const id=spots[i];
+    await run('ui.action.invoke',{id},false,()=>wait(350));
+    await wait(350);
+   }
+  }
+ }
+ try{if(new URLSearchParams(location.search).get('ai-demo')==='1')demo().catch(error=>console.warn('[DKTS] AI presence demo',error));}catch{}
 })();
