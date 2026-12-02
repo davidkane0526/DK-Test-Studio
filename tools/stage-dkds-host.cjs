@@ -234,6 +234,9 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  html[data-dkds-host="web"] .context-commandbar{padding-left:0}
 }
 `,'utf8');
+ const motionStyles=path.join(tmp,'src/styles/motion/recipes.css');
+ if(fs.existsSync(motionStyles))fs.appendFileSync(motionStyles,
+  '\n'+fs.readFileSync(path.join(dktsRoot,'tools/dkts-ai-presence.css'),'utf8'),'utf8');
  const hostMain=path.join(tmp,'desktop/main.js');
  fs.appendFileSync(hostMain,"\nif(process.env.DKTS_CORE_BOOT_SMOKE==='1')require('./dkts-core-boot-smoke.cjs')({app,BrowserWindow,APP_ROOT});\n");
  fs.copyFileSync(path.join(dktsRoot,'tools/dkts-core-boot-smoke.cjs'),

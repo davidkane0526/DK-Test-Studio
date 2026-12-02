@@ -1,4 +1,5 @@
 'use strict';
+const presence=require('node:fs').readFileSync(require('node:path').join(__dirname,'dkts-ai-presence.js'),'utf8');
 
 const restrictedTools=JSON.stringify(['core.capabilities.invoke','plugin.package.install','plugin.enable','plugin.uninstall','runtime.automation.run']);
 
@@ -25,6 +26,10 @@ function patchKernel(source){
     if(source==='ai-agent'&&context.dktsProjectToken&&dktsWorkflow()?.scopeMatches?.(context.dktsProjectToken)!==true)
       throw new Error('工程上下文已切换。请返回原工程后重新继续 AI 对话。');
     const dktsId=name==='commands.run'?String(args.id||''):name;
+    if(automated&&!context.dktsPresence&&window.DKTSAiPresence){
+      const row=dktsTools().find(item=>item.id===dktsId)||tools.get(dktsId);
+      return window.DKTSAiPresence.run(name,args||{},row?.readOnly===true,()=>call(id,args,{...context,dktsPresence:true}));
+    }
     if(dktsTools().some(item=>item.id===dktsId)){
       const payload=name==='commands.run'?args.payload:args;
       return window.DKDSPlugins.commands.run(dktsId,clone(payload)||{}, {source:automated?'dkts-'+source:source||'script'});
@@ -34,7 +39,8 @@ function patchKernel(source){
     if(automated&&${restrictedTools}.includes(name))
       throw new Error('软件变更请提交 DKTS 源码提案，由独立工作区审查。');
 `);
- return source;
+ // Shipped in the same file, so desktop, tablet and LAN pages all load it.
+ return presence+'\n'+source;
 }
 
 function patchAgent(source){
