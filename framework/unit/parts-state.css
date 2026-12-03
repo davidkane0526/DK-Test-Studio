@@ -177,6 +177,7 @@
 }
 .dkds-grouped-columns .dkds-grouped-column>button.dkds-action-button{
  display:inline-flex;
+ justify-content:flex-start;
  min-block-size:26px;
  padding:0;
  margin:0;

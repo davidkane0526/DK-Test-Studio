@@ -287,8 +287,6 @@
 }
 .dkds-grouped-columns .dkds-grouped-column>button.dkds-action-button{
  align-items:center;
- justify-content:flex-start;
- min-width:0;
  gap:5px;
  color:var(--text-secondary);
  font-weight:500
