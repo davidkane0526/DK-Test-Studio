@@ -55,3 +55,5 @@
 插件样式不写颜色、边框、圆角、阴影和字体，只写名称，例如 `--dkds-look:soft line-bottom`。框架加载样式时填入真正的值；名称不存在会报错。数据颜色由插件放在 `--dkds-tone`。
 
 控件大小和行高也用这些名字，数值以 DKTS 现在的界面为准。框架内部组件用公开名字引用：样式里写 `:dkds(list-item)`，脚本里写 `ctx.ui.parts.part('list-item')`；框架以后改内部类名，只改 `look.js` 一处。打开别的功能用 `openActivity`，导出图窗用 `plotImage` 和 `pageColor`。
+
+`fixes.cjs`: Core corrections (explicit data assignment, presses in menus without an anchor, empty charts, `curve.pointMarks`).

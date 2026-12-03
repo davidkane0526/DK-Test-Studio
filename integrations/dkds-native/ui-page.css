@@ -260,3 +260,13 @@
 }
 #dktsKeithley4200Page .dkts-page-editor .dkts-timing-fields>.dkts-native-field :is(input,select){max-inline-size:none;inline-size:100%}
 :dkds(action-group):has(>button[data-action-id="mobile-port-map"]){--dkds-look:edge-clear clear flat}
+/* R-20261203-016 · the four icons of a plot window and their carets share one colour: themes tint
+   plain buttons differently from the Core placement and file menus, which read as another stroke. */
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is([data-dkts-icon-action]>button,:dkds(portable-placement-trigger),:dkds(plot-view-menu-trigger)):not(:hover,[aria-expanded="true"]),
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is(:dkds(portable-location-icon),[data-dkts-icon-action] :dkds(action-label),:dkds(portable-caret),:dkds(action-caret)){--dkds-look:text-parent}
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is(:dkds(portable-location-icon),[data-dkts-icon-action] :dkds(action-label)){opacity:1}
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is(:dkds(portable-caret),:dkds(action-caret)){opacity:.8;margin:0;transform:none}
+/* The upright lines of the file icon on the pixel grid of the tablet (2.625 per CSS pixel). */
+@media (pointer:coarse){
+ #dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :dkds(plot-view-menu-icon){--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 2.5h6.6l3 3v8h-9.6z'/%3E%3Cpath d='M9.8 2.5v3h3'/%3E%3C/svg%3E")}
+}

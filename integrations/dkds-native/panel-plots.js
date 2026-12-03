@@ -38,19 +38,39 @@
    return [lo-span*share,hi+span*share];
   }
   function attachPinchZoom(host,instance){
-   if(!host?.addEventListener||!instance?.zoomBy)return;
+   if(!host?.addEventListener||!instance?.zoomBy)return ()=>false;
    host.style.touchAction='pan-x pan-y';
-   let last=0;
+   // Each move is measured from the start of the pinch: moves that arrive
+   // between two drawn frames then cost nothing and lose no zoom.
+   let start=null,held=[];
    const distance=touches=>Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY);
-   host.addEventListener('touchstart',event=>{if(event.touches.length===2){last=distance(event.touches);event.preventDefault();}},{passive:false});
-   host.addEventListener('touchmove',event=>{
-    if(event.touches.length!==2||!last)return;
-    event.preventDefault();
+   const move=event=>{
+    if(event.touches.length!==2||!start)return;
+    event.preventDefault();event.stopPropagation();
     const now=distance(event.touches);if(!now)return;
-    const factor=last/now;
-    if(Math.abs(factor-1)>0.02){instance.zoomBy(factor,{reason:'dkts-pinch'});last=now;}
+    const factor=start.gap/now,log=instance.displayYAxisType==='log',[y0,y1]=start.y.map(Number);
+    instance.setView({xDomain:instance.scaleDomainAround(start.x,(start.x[0]+start.x[1])/2,factor),
+     yDomain:instance.scaleDomainAround(start.y,log?Math.sqrt(y0*y1):(y0+y1)/2,factor,log?1e-6:1e-12,log?'log':'linear')},{reason:'dkts-pinch'});
+   };
+   const end=event=>{if(event.touches.length<2)stop();};
+   const EVENTS=[['touchmove',move],['touchend',end],['touchcancel',end]];
+   function stop(){
+    for(const node of held)for(const [name,handler] of EVENTS)node.removeEventListener(name,handler);
+    const pinched=held.length>0;held=[];start=null;
+    if(pinched)instance.requestRender?.('dkts-pinch-end');
+   }
+   host.addEventListener('touchstart',event=>{
+    if(event.touches.length!==2)return;
+    event.preventDefault();stop();
+    const shown=instance.lastRender,gap=distance(event.touches);
+    if(!shown||!gap)return;
+    start={gap,x:shown.x.domain(),y:shown.y.domain()};
+    // A redraw replaces what is under the fingers; the browser goes on sending the moves to those
+    // removed nodes, where they no longer reach the plot window. So listen on the nodes themselves.
+    held=[...new Set([...event.touches].map(touch=>touch.target))];
+    for(const node of held)for(const [name,handler] of EVENTS)node.addEventListener(name,handler,{passive:false});
    },{passive:false});
-   host.addEventListener('touchend',event=>{if(event.touches.length<2)last=0;});
+   return ()=>start!==null;
   }
   function createFramePlot(index){
    const host=ws.framePlotHosts[index];if(!host)return null;
@@ -63,8 +83,12 @@
    // and the toolbar +/−/home work; the default view is the padded data range.
    const scale={x:1,y:1};let instance=null,padded={},userView=null;
    const baseTitles={};
+   // The data stay as they were until the fingers leave; only the view changes meanwhile.
+   let pinching=()=>false,shownCurves=null;
    const curvesWithAxes=()=>{
+    if(shownCurves&&pinching())return shownCurves;
     const list=frameCurves(index)||[];
+    shownCurves=list;
     const xs=list.flatMap(curve=>(curve.points||[]).map(p=>p.x)),ys=list.flatMap(curve=>(curve.points||[]).map(p=>p.y));
     const [sx,px]=siScale(xs),[sy,py]=xyUnits.length>1?[1,'']:siScale(ys);scale.x=sx;scale.y=sy;
     if(instance?.spec){instance.spec.xTitle=prefixedTitle(baseTitles.x,px);instance.spec.yTitle=prefixedTitle(baseTitles.y,py);}
@@ -81,12 +105,12 @@
     source:'dkts-native-frame-'+(index+1),xTickFormat:scaledTickFormat(scale,'x'),yTickFormat:scaledTickFormat(scale,'y'),
     xTitle:title,yTitle:yTitleText,
     emptyText:()=>index===0&&measurementRuntime.status().activeProjectRun&&measurementRuntime.status().run.running?tr('等待本轮数据','Waiting for this run'):tr('暂无可显示的数据','No data to display'),
-    getCurves:curvesWithAxes,getMarkers:()=>frameMarkers(index),
+    getCurves:curvesWithAxes,getMarkers:()=>[],
     getView:()=>({...padded,...Object.fromEntries(Object.entries(userView||{}).filter(([,value])=>Array.isArray(value)))}),
     setView:next=>{const merged={...(userView||{}),...(next||{})};userView=Object.values(merged).some(Array.isArray)?merged:null;
      (instance?.requestRender||instance?.render)?.call(instance,'dkts-view');}
     });
-   attachPinchZoom(host,instance);
+   pinching=attachPinchZoom(host,instance);
    ws.plots[index]=instance;
    targetPlotKeys[index]=isTargetPlot(kind)?JSON.stringify(target):null;
    return instance;
@@ -112,9 +136,13 @@
    const palette=Array.isArray(themed)&&themed.length>=2?themed:SERIES_FALLBACK;
    return list.map((curve,i)=>({...curve,label:curveLegend(curve)||tr('曲线 ','Series ')+(i+1),color:curve?.color||palette[i%palette.length]}));
   }
-  function frameCurves(index){return withSeriesColors(frameCurvesRaw(index));}
-  // Point-and-line plots: Core curves draw lines only, so data points are
-  // locked, series-coloured markers while a frame holds at most 600 points.
+  function frameCurves(index){return withPointMarks(withSeriesColors(frameCurvesRaw(index)));}
+  // Point-and-line plots: Core sizes the data points by the room there is.
+  const MARKED_POINTS=8000;
+  function withPointMarks(list){
+   const total=list.reduce((n,curve)=>n+(curve.points?.length||0),0);
+   return total>MARKED_POINTS?list:list.map(curve=>({...curve,pointMarks:true}));
+  }
   // Frame 「复制数据」/「导出 CSV」 (Core plot view): the curves are DKTS data, so
   // supply them as long-format rows (series, X, Y) of the points in the frame,
   // and report the copy outcome in the status bar.
@@ -131,12 +159,6 @@
     await write(text);
     ctx.status.set(tr('已复制 ','Copied ')+Math.max(0,String(text).trim().split('\n').length-1)+tr(' 行数据到剪贴板。',' data rows to the clipboard.'));
    }catch(error){ctx.status.set(tr('复制失败：','Copy failed: ')+String(error?.message||error));throw error;}
-  }
-  function frameMarkers(index){
-   const list=frameCurves(index),total=list.reduce((n,curve)=>n+(curve.points?.length||0),0);
-   if(!total||total>600)return [];
-   return list.flatMap(curve=>(curve.points||[]).filter(point=>Number.isFinite(point?.x)&&Number.isFinite(point?.y))
-    .map((point,i)=>({id:curve.id+'#'+i,curveId:curve.id,x:point.x,y:point.y,color:curve.color,locked:true,shape:'circle'})));
   }
   function frameCurvesRaw(index){
    const kind=ws.frameKinds[index]||'iv',xy=model.parseXyKind(kind);

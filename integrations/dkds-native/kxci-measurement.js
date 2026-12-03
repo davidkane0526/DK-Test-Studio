@@ -301,7 +301,7 @@ async function executeSystemTask(program,io){
    let cursor=1,idlePolls=0,done=false;
    preview=[];
    while(!cancelled()){
-    const status=await poll();
+    const status=await poll(),before=cursor;
     if(status.ready&&!status.busy){done=true;triggered=false;break;}
     if(!status.busy&&++idlePolls>50)throw Error('ME1 未返回 Busy 或 Data Ready');
     if(status.busy){
@@ -324,7 +324,8 @@ async function executeSystemTask(program,io){
      }
      if(preview.length)onPreview(preview);
     }
-    await waitForPoll(100);
+    // A full group means more points are ready: fetch them without a pause.
+    if(cursor-before<8)await waitForPoll(100);
    }
    if(!done)break;
    const columns={};
@@ -578,7 +579,8 @@ async function executePulseTask(p,io){
    // Rev F: non-destructive reads; short blocks permitted. Bound live work for cancellation fairness.
    for(let blocks=0;cursor<count&&(!live||blocks<2);blocks++){
      if(cancelled()&&live)break;
-     const n=Math.min(128,count-cursor),rows=parsePulseBlock(await command(':PMU:DATA:GET '+c.pulseChannel+','+cursor+','+n+','+c.fields,true),c,cursor);
+     // 2048 per block is allowed; smaller blocks while measuring keep Stop responsive.
+     const n=Math.min(live?512:1024,count-cursor),rows=parsePulseBlock(await command(':PMU:DATA:GET '+c.pulseChannel+','+cursor+','+n+','+c.fields,true),c,cursor);
      if(rows.length>n||!rows.length){if(live&&!rows.length)break;throw Error('PMU 缓冲区计数不一致')}
      if(!live||!cancelled())await verify();
      onBatch(rows.map(row=>({...row,pulseChannelSequence:row.sequence,sequence:++sequence,measurementCompleteness:!live&&c.expected!==null&&count!==c.expected?'partial':row.measurementCompleteness})));

@@ -66,6 +66,7 @@
   'text-accent-deep':'color:color-mix(in srgb,var(--accent-primary) 60%,var(--text-primary))',
   'text-clear':'color:transparent',
   'tone-text':'color:color-mix(in srgb,var(--dkds-tone) 55%,var(--text-primary))',
+  'text-parent':'color:inherit',
   'no-text':'font-size:0',
   'help-font':'font:700 9px/1 system-ui,sans-serif',
   'font-symbol':'font-family:system-ui,sans-serif',

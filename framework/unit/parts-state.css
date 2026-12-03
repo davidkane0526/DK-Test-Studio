@@ -259,5 +259,5 @@ button[data-dkds-row-button="add"]::before{
 .dkds-grouped-columns.dkds-grouped-columns.dkds-grouped-columns{
  position:sticky;inset-block-start:-1px;z-index:3;
  background:linear-gradient(var(--surface-primary,white),var(--surface-primary,white)),var(--app-bg,white);opacity:1;
- box-shadow:0 1px color-mix(in srgb,var(--text-primary,black) 14%,var(--surface-primary,white))
+ box-shadow:none
 }

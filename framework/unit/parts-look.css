@@ -59,7 +59,7 @@
 }
 .dkds-grouped-columns{
  background:var(--surface-secondary);
- border-block-end:1px solid color-mix(in srgb,var(--divider-subtle) 55%,var(--border-strong))
+ border-block-end:.5px solid color-mix(in srgb,var(--divider-subtle) 55%,var(--border-strong))
 }
 .dkds-grouped-records .dkds-list-item{
  padding:0;

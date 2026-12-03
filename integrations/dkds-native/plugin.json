@@ -113,7 +113,8 @@
     "accepts": [
       "science.transport.iv",
       "data.table"
-    ]
+    ],
+    "assignment": "explicit"
   },
   "styles": [
     "ui-shell.css",
