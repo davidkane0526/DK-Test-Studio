@@ -1733,3 +1733,14 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 - 验证：1180×740 触摸模拟下实测打开、输入、完成；`npm test` 404 通过 0 失败；`test-dkds-native-plugin.cjs` 通过；对照 `main` 216 个场景，新差异只有箭头、键盘和数字框的键盘属性。旧扫描页重复次数框没有实际点过；弹窗用框架的同一个弹窗接口测，没有从 4200A 页面按钮进入。
 - 审查（未改）：插件仍有不符合 DKDS 插件规定之处：`ui-*.css` 约 122 处颜色、边框、圆角等外观声明，10 种以上 Core 内部类名；`window.DKTSHardwareCapabilities` 全局对象；`panel-history.js` 直接判断 `ReactNativeWebView`；17 处直接 `addEventListener`。框架以补丁形式放在 DKTS，未进 DKDS。
 - 未验证：平板真机、Windows 程序、4200A。未编译，未改 DKDS，未合并 `main`。
+
+## 2026-12-03 · 清理插件不合规处（R-20261203-012）
+
+- 外观：插件两个样式文件里 150 处颜色、边框、圆角、阴影、字体改为框架的外观名称（`framework/files/src/core/ui/look.js`，75 个）。展开后与改前的 644 条规则逐条比较，差 0 条。
+- 全局变量 `window.DKTSHardwareCapabilities` 去掉，改用插件自己的模块表。
+- 平台判断从 `panel-history.js` 移到框架部件 `openActivity`。
+- 事件监听：挂在 window 上的长期监听全部改用 `ctx.ui.dom.on`，停用插件时全部移除（以前 1 处没有移除）。挂在元素自己身上的保留：规定只要求长期监听走框架，元素删除时它们一起消失。
+- 新增 `tests/plugin-rules.test.cjs`，防止再混入。
+- 保留未改：插件仍有控件尺寸、行高，仍按名字引用一些 Core 内部类名；导出图片仍直接创建 SVG 节点、读取页面背景色（Core 没有对应接口）；4 个端子颜色是数据颜色，由插件定。
+- 验证：`npm test` 405 通过 0 失败；`test-dkds-native-plugin.cjs` 通过；对照 `main` 216 个场景，输入值和错误全部相同，没有新的差异种类。对比工具每次约有 11 个场景不可靠地显示完全相同，每次不是同一批。历史跳到数据中心在浏览器里能打开。
+- 未验证：平板上的跳转（先试嵌入的分支）、Windows 程序、4200A。未编译，未改 DKDS，未合并 `main`。

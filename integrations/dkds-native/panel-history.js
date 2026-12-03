@@ -119,15 +119,8 @@
     label:tr('数据中心','Data Center'),variant:'quiet',direct:true,
     // Switch to the Data Center activity. Opening its page from this activity
     // left a blank, zero-size workspace on Android (bench 2026-12-01).
-    // On Android the window-mode activity only opens embedded (the same call
-    // the mobile host and MCP ui.activity.activate use).
     onInvoke:()=>void (async()=>{
-     let opened=false;
-     const embedded=()=>ctx.ui.activities?.activateEmbedded?.('data-center');
-     // Android: go embedded first so the window attempt does not leave a failure status.
-     if(window.ReactNativeWebView)try{opened=await embedded()===true;}catch{}
-     if(!opened)try{opened=await ctx.ui.activities?.activate?.('data-center')===true;}catch{}
-     if(!opened&&!window.ReactNativeWebView)try{opened=await embedded()===true;}catch{}
+     const opened=await ctx.ui.parts.openActivity(ctx.ui.activities,'data-center');
      if(!opened)ctx.workspace.openPage('builtin-data-center-data-center-page');
     })()});
    units.action.create(actions,{id:'dkts-history-plot',label:tr('显示到图窗','Show in plot'),

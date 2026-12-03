@@ -49,3 +49,7 @@
 3. 删除 DKTS 里对应的文件和接线。
 
 框架里不出现 4200A、KXCI、`dkts` 等名字，由 `tests/framework-files.test.cjs` 检查；产品名只在 `tools/dkts-product.cjs`。
+
+## 外观名称（`src/core/ui/look.js`）
+
+插件样式不写颜色、边框、圆角、阴影和字体，只写名称，例如 `--dkds-look:soft line-bottom`。框架加载样式时填入真正的值；名称不存在会报错。数据颜色由插件放在 `--dkds-tone`。

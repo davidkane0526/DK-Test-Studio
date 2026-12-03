@@ -2,7 +2,8 @@
   'use strict';
   function capabilityApi(hardware) {
     if (hardware?.capabilities) return hardware.capabilities;
-    if (typeof window !== 'undefined' && window.DKTSHardwareCapabilities) return window.DKTSHardwareCapabilities;
+    const own = typeof window !== 'undefined' ? window.DKDSPluginModules?.require?.('com.dkts.keithley-4200','dkts-capabilities') : null;
+    if (own) return own;
     if (typeof module !== 'undefined' && typeof require === 'function') return require('./hardware-capabilities.js');
     return null;
   }

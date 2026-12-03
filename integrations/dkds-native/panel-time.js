@@ -19,7 +19,7 @@
   }
   function terminalColor(terminal){
    const tag=ws.workspace?.querySelector?.('[data-dkts-terminal-tone="'+terminal+'"]');
-   return tag?window.getComputedStyle(tag).getPropertyValue('--dkts-terminal-accent').trim():undefined;
+   return tag?window.getComputedStyle(tag).getPropertyValue('--dkds-tone').trim():undefined;
   }
   function smuTimePlotData(settings,terminals,grid){
    const data=emptyPlanPlot();

@@ -18,5 +18,13 @@ function hookPageStyles(root,replaceExact){
   "const resolvedLayer=['dkds.plugin-platform','dkds.plugin-page'].includes(layer)?layer:'dkds.plugin';");
  replaceExact(win,"`${spec.pluginId}/${row.file}`,'dkds.plugin')",
   "`${spec.pluginId}/${row.file}`,"+PAGE('row.file')+"?'dkds.plugin-page':'dkds.plugin')");
+ // A sheet names the look it wants (--dkds-look); Core fills it in. See core/ui/look.js.
+ replaceExact(panels,"const css = String(cssText || '');","const css = window.DKDSLook.expand(cssText || '');");
+ replaceExact(win,"{\\n${String(source||'')}\\n}","{\\n${window.DKDSLook.expand(source||'')}\\n}");
+ const tag='  <script src="core/plugins/module-runtime.js"></script>\n';
+ replaceExact('src/index.html',tag,'  <script src="core/ui/look.js"></script>\n'+tag);
+ const line="    'plugin-module-runtime':'../core/plugins/module-runtime.js',\n";
+ replaceExact(win,line,"    'ui-look':'../core/ui/look.js',\n"+line);
+ replaceExact(win,"'plugin-contract-runtime','plugin-module-runtime'","'ui-look','plugin-contract-runtime','plugin-module-runtime'");
 }
 module.exports={hookPageStyles};

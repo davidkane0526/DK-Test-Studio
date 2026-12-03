@@ -298,6 +298,15 @@
   if(!shown){if(element.style.display!=='none')shownDisplay.set(element,element.style.display);element.style.display='none';}
   else if(element.style.display==='none')element.style.display=shownDisplay.get(element)||'';
  }
- const api=Object.freeze({setShown,markRowButton,markHeader,createCompactField,createNumericPad,createPopoverToggle,attachBandSelect,createTree,createRailDrawer,showCompactAlert,createGroupedList});
+ // Show another activity. On Android a window-mode activity only opens embedded, and trying the
+ // window first leaves a failure status, so embedded goes first there.
+ async function openActivity(activities,id){
+  const embedded=async()=>{try{return await activities?.activateEmbedded?.(id)===true;}catch{return false;}};
+  const normal=async()=>{try{return await activities?.activate?.(id)===true;}catch{return false;}};
+  const order=window.ReactNativeWebView?[embedded,normal]:[normal,embedded];
+  for(const attempt of order)if(await attempt())return true;
+  return false;
+ }
+ const api=Object.freeze({openActivity,setShown,markRowButton,markHeader,createCompactField,createNumericPad,createPopoverToggle,attachBandSelect,createTree,createRailDrawer,showCompactAlert,createGroupedList});
  window.DKDSUIParts=api;
 })();

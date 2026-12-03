@@ -463,9 +463,11 @@
    aiWorkflow.flush();
    measurementRuntime.flushPendingResults();
   });
-  window.addEventListener?.('dkds:project-changed',restoreProjectResults);
-  window.addEventListener?.('resize',updateEditorLayout);
-  window.addEventListener?.('resize',applyFrameLayout);
+  const stopListening=[];
+  const listen=(name,handler)=>stopListening.push(ctx.ui.dom?.on?.(window,name,handler));
+  listen('dkds:project-changed',restoreProjectResults);
+  listen('resize',updateEditorLayout);
+  listen('resize',applyFrameLayout);
   // Workspace recovery (R-20261201-006): an unsaved DKDS project lives only in
   // memory, so keep the DKTS state and the raw input of each publication in
   // IndexedDB and restore them when the app starts on a fresh project.
@@ -519,7 +521,7 @@
    }
   }
   function patchStore(value){store.patch(value);scheduleRecoverySave();}
-  window.addEventListener?.('dkds:project-changed',()=>scheduleRecoverySave());
+  listen('dkds:project-changed',()=>scheduleRecoverySave());
   render();refreshData();
   void restoreWorkspace();
   function showOfflineStatus(){ctx.status.set(tr('DK Test Studio · 4200A 离线','DK Test Studio · 4200A offline'));}
@@ -558,20 +560,18 @@
   function prepareToExit(event){
    event.detail?.waitUntil?.(measurementRuntime.prepareToClose());
   }
-  window.addEventListener?.('beforeunload',beforeUnload);
+  listen('beforeunload',beforeUnload);
   // Hosts up to V0.3.65 send the second name; a host sends only one that is answered.
-  for(const name of EXIT_EVENTS)window.addEventListener?.(name,prepareToExit);
+  for(const name of EXIT_EVENTS)listen(name,prepareToExit);
   if(measurementRuntime.status().shutdownUnknown)ctx.status.set(shutdownWarning());
   else void restoreInstrument();
   return {async deactivate(){
    aiWorkflow.revoke();
    const safe=await measurementRuntime.dispose().catch(()=>false);
    if(!safe)ctx.status.set(shutdownWarning());
-   window.removeEventListener?.('beforeunload',beforeUnload);
-   for(const name of EXIT_EVENTS)window.removeEventListener?.(name,prepareToExit);
-ws.stopDialogPad?.();ws.routineSettings?.close();closeTimeTimingTip();ws.treeMenu?.dispose?.();ws.projectSurface?.dispose();ws.disposeTimePreview?.();window.removeEventListener?.('resize',updateEditorLayout);window.removeEventListener?.('resize',applyFrameLayout);
+   for(const stop of stopListening)stop?.();
+ws.stopDialogPad?.();ws.routineSettings?.close();closeTimeTimingTip();ws.treeMenu?.dispose?.();ws.projectSurface?.dispose();ws.disposeTimePreview?.();
    ws.pad?.close?.();ws.portPopover?.close?.();ws.portScanPopover?.close();ws.smuIntegrationPopover?.close?.();off?.();offProjectRestore?.();offTcp?.();stopConnectionCheck?.();cancelFirstPluginCheck?.();stopPluginUpdateCheck?.();
-   window.removeEventListener?.('dkds:project-changed',restoreProjectResults);
    for(const item of ws.plots)item?.dispose?.();
    for(const item of plotViews)item?.dispose?.();
    for(const item of ws.frameTables)item?.dispose?.();ws.frameGroup?.dispose?.();wb?.dispose?.();}};

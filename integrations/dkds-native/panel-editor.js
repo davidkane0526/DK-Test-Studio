@@ -46,14 +46,15 @@
    function openPortPopover(anchor){
     if(popoverShouldSkip('port',anchor,ws.portPopover))return;
     ws.portPopover?.close?.();let draft=state();
+    let stopLeave=null;
     const leave=()=>{if(!pop.element?.contains?.(document.activeElement))pop.close();};
     const pop=units.popover.create(ws.workspace,{variant:'picker',title:t('Terminal 端口映射'),
      className:'dkts-dc-port-popover',role:'dialog',ariaLabel:tr('S、D、G、B 端口映射','S, D, G and B port mapping'),
-     anchor,placement:'bottom-start',dismissOnOutside:true,offset:4,onClose:()=>{globalThis.removeEventListener?.('blur',leave);popoverClosed('port');if(ws.portPopover===pop)ws.portPopover=null;}});
+     anchor,placement:'bottom-start',dismissOnOutside:true,offset:4,onClose:()=>{stopLeave?.();popoverClosed('port');if(ws.portPopover===pop)ws.portPopover=null;}});
     ws.portPopover=pop;popoverOpened('port',anchor);
     // Presses outside are handled by the Unit. Focus or the window leaving closes it too,
     // except while a native drop-down of this panel is open.
-    globalThis.addEventListener?.('blur',leave);
+    stopLeave=ctx.ui.dom?.on?.(window,'blur',leave);
     pop.element?.addEventListener?.('focusout',event=>{
      if(event.relatedTarget&&!pop.element.contains(event.relatedTarget)&&ws.portPopover===pop)pop.close();
     });

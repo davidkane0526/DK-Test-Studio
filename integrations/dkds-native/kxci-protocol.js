@@ -6,7 +6,8 @@
   const SYSTEM_INFO_REQUEST='EX SystemUtil systeminfo(,2048,)\0';
   const GN_RESULT_REQUEST='GN result\0',GP_RESULT_REQUEST='GP 1\0',DE_REQUEST='DE\0',SP_REQUEST='SP\0';
   function getCapabilities(){
-    if(typeof window!=='undefined'&&window.DKTSHardwareCapabilities)return window.DKTSHardwareCapabilities;
+    const own=typeof window!=='undefined'?window.DKDSPluginModules?.require?.('com.dkts.keithley-4200','dkts-capabilities'):null;
+    if(own)return own;
     if(typeof module!=='undefined'&&typeof require==='function')return require('./hardware-capabilities.js');
     return null;
   }
