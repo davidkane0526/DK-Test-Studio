@@ -41,9 +41,12 @@ jobs:
           node tools/build-web-demo.cjs
           node tools/build-core-pages.cjs dist/core-preview dist/web-ui-demo "$GITHUB_SHA"
       - name: Publish the native plugin update channel
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           node tools/build-dkds-native-plugin.cjs
-          node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin "$GITHUB_SHA"
+          node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin-2 "$GITHUB_SHA"
+          node tools/publish-plugin-channel.cjs --old-hosts dist/web-ui-demo/plugin
       - name: Publish the full-package update channel
         env:
           GH_TOKEN: ${{ github.token }}

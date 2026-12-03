@@ -82,7 +82,7 @@ assert.ok(manifest.requiresCore.includes('io')&&manifest.requiresCore.includes('
 assert.ok(!/\biframe\b|createElement\(\s*['"]iframe|window\.electronAPI/.test(js));
 // Network access is limited to the fixed GitHub Pages plugin update channel.
 {const all=js.match(/\bfetch\s*\(/g)||[],channel=js.match(/\bfetch\s*\(PLUGIN_CHANNEL\+/g)||[];assert.ok(all.length>0&&all.length===channel.length);}
-assert.match(js,/const PLUGIN_CHANNEL='https:\/\/davidkane0526\.github\.io\/DK-Test-Studio\/plugin\/'/);
+assert.match(js,/const PLUGIN_CHANNEL='https:\/\/davidkane0526\.github\.io\/DK-Test-Studio\/plugin-2\/'/);
 assert.ok(!/\bME1\b|\bDV\b|\bUS\b|\bRV\b/.test(js),'no output instructions in workbench');
 let api;
 vm.runInNewContext(model,{window:{DKDSPluginModules:{define:(id,name,instance)=>{
