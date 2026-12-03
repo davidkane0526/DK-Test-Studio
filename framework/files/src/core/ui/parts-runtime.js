@@ -107,7 +107,24 @@
     handle.addEventListener('pointerup',end);handle.addEventListener('pointercancel',end);
    }
   }
-  return Object.freeze({open,edit:numericKeyEdit});
+  // Number boxes of the host dialogs open the same pad while serveDialogs is in force.
+  function serveDialogs(){
+   const find=event=>event.target?.closest?.('.dkds-dialog input[type="number"],.dkds-settings-dialog input[type="number"]');
+   const before=event=>{const input=find(event);if(input)input.inputMode='none';};
+   const tapped=event=>{
+    const input=find(event);
+    if(!input||input.disabled||input.readOnly)return;
+    const label=input.closest('label')?.querySelector('span')?.textContent||'';
+    open(input,label,next=>{
+     input.value=next;
+     for(const type of ['input','change'])input.dispatchEvent(new Event(type,{bubbles:true}));
+    },{host:document.body});
+   };
+   document.addEventListener('pointerdown',before,true);
+   document.addEventListener('click',tapped,true);
+   return ()=>{document.removeEventListener('pointerdown',before,true);document.removeEventListener('click',tapped,true);};
+  }
+  return Object.freeze({open,serveDialogs,edit:numericKeyEdit});
  }
  // Anchored popovers toggle: tapping their button again closes them. With
  // dismissOnOutside the press on the button closes the popover first, so a

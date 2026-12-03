@@ -17,7 +17,7 @@
      if(linked!==input)linked.value=next;
     if(path)updateEditorPlan(path);
    }:undefined;
-   const numeric=['start','stop','step','points','value','referenceV','hold','delay'].includes(key)||/^(limits|strategy)\./.test(path||'');
+   const numeric=['start','stop','step','points','value','referenceV','hold','delay'].includes(key)||/^(limits|strategy)\./.test(path||'')||key==='limitI'||key==='limitV';
    return fsproField(host,{kind,label,value,disabled,readOnly,attributes,
     ...(numeric&&commit&&!readOnly&&!disabled?{inputMode:touchNumeric?'none':'decimal',
      onFocus:event=>{const input=event.target;openNumericPad(input,label||attributes['aria-label'],next=>{input.value=next;commit(next,input);});}}:{}),

@@ -569,7 +569,7 @@
    if(!safe)ctx.status.set(shutdownWarning());
    window.removeEventListener?.('beforeunload',beforeUnload);
    for(const name of EXIT_EVENTS)window.removeEventListener?.(name,prepareToExit);
-ws.routineSettings?.close();closeTimeTimingTip();ws.treeMenu?.dispose?.();ws.projectSurface?.dispose();ws.disposeTimePreview?.();window.removeEventListener?.('resize',updateEditorLayout);window.removeEventListener?.('resize',applyFrameLayout);
+ws.stopDialogPad?.();ws.routineSettings?.close();closeTimeTimingTip();ws.treeMenu?.dispose?.();ws.projectSurface?.dispose();ws.disposeTimePreview?.();window.removeEventListener?.('resize',updateEditorLayout);window.removeEventListener?.('resize',applyFrameLayout);
    ws.pad?.close?.();ws.portPopover?.close?.();ws.portScanPopover?.close();ws.smuIntegrationPopover?.close?.();off?.();offProjectRestore?.();offTcp?.();stopConnectionCheck?.();cancelFirstPluginCheck?.();stopPluginUpdateCheck?.();
    window.removeEventListener?.('dkds:project-changed',restoreProjectResults);
    for(const item of ws.plots)item?.dispose?.();

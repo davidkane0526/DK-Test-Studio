@@ -6,6 +6,14 @@
 .dkds-numeric-pad .dkds-keypad-row button:not(.dkds-key-done):active{
  background-color:color-mix(in srgb,currentColor 18%,transparent)
 }
+.dkds-numeric-pad{
+ z-index:2147483000
+}
+.dkds-numeric-pad .dkds-keypad-handle{
+ height:33.6px;
+ min-height:0;
+ padding-block:2px
+}
 .dkds-rail-drawer{
  z-index:2147483000
 }
@@ -13,17 +21,19 @@
  z-index:2147483000
 }
 .dkds-numeric-pad .dkds-keypad-row button{
- height:30px;
- min-height:30px
+ font-size:13.2px;
+ height:33px;
+ min-height:33px
 }
 .dkds-numeric-pad .dkds-keypad-functions button,
 .dkds-numeric-pad .dkds-keypad-foot button{
- height:26px;
- min-height:26px
+ height:28.6px;
+ min-height:28.6px
 }
 .dkds-numeric-pad .dkds-numeric-display :is(input,.dkds-field-control){
- height:30px;
- min-height:30px
+ font-size:13.2px;
+ height:33px;
+ min-height:33px
 }
 .dkds-rail-drawer.dkds-rail-drawer.dkds-fixed-popover{
  border:0;

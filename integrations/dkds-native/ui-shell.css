@@ -256,7 +256,6 @@
 /* Collapsed rail: icons only. Core layout Units write inline display, so these
    DKTS-owned visibility rules need priority. */
 
-#dktsKeithley4200Page [data-dkds-nav-rail="true"] [data-action-id="close-project-drawer"]{transform:scaleX(-1)}
 
 #dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkds-list-item-leading:not(.dkds-grouped-check){margin:0}
 @media(max-width:620px){
@@ -903,7 +902,7 @@
 
 /* R-20261201-013: restored v0.3.10 nine-key pad (drag bar, function row, 3x4 digits, cursor/done row). */
 
-#dktsKeithley4200Page[data-dkds-nav-rail="true"] [data-dkts-nav-toggle][data-action-id="close-project-drawer"],#dktsKeithley4200Page [data-dkds-nav-rail="true"] [data-action-id="close-project-drawer"]{transform:scaleX(-1)}
+#dktsKeithley4200Page[data-dkds-nav-rail="true"] [data-dkts-nav-toggle][data-action-id="close-project-drawer"],#dktsKeithley4200Page [data-dkds-nav-rail="true"] [data-action-id="close-project-drawer"]{scale:-1 1}
 /* Other settings may keep compact fields. Sweeps and timing fill their tracks. */
 #dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-segment *,.dkts-dc-reference *)) :is(input:not([type]),input[type=text],input[type=number]):not([readonly]){max-inline-size:118px}
 #dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-source-modes *,.dkts-dc-reference *)) select{max-inline-size:240px}

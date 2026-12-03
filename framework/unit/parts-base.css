@@ -9,9 +9,7 @@
  cursor:grab;
  touch-action:none;
  user-select:none;
- -webkit-user-select:none;
- min-block-size:30px;
- padding-block:2px
+ -webkit-user-select:none
 }
 .dkds-numeric-pad .dkds-keypad-handle::before{
  content:"";
@@ -86,30 +84,30 @@
  --dkui-component-toolbar-action-surface-hover:color-mix(in srgb,currentColor 14%,transparent)
 }
 .dkds-numeric-pad{
- inline-size:min(228px,calc(100vw - 16px))
+ inline-size:min(251px,calc(100vw - 16px))
 }
 .dkds-numeric-pad>[data-dkds-unit-popover-body]{
- gap:4px;
- padding:6px
+ gap:4.4px;
+ padding:6.6px
 }
 .dkds-numeric-pad .dkds-keypad-row{
- gap:4px
+ gap:4.4px
 }
 .dkds-numeric-pad .dkds-keypad-grid button{
- min-block-size:30px;
- font-size:16px
+ min-block-size:33px;
+ font-size:17.6px
 }
 .dkds-numeric-pad .dkds-keypad-functions button{
- min-block-size:24px;
- font-size:11px
+ min-block-size:28.6px;
+ font-size:12.1px
 }
 .dkds-numeric-pad .dkds-keypad-foot button{
- min-block-size:26px;
- font-size:16px
+ min-block-size:28.6px;
+ font-size:17.6px
 }
 .dkds-numeric-pad .dkds-numeric-display input{
- font-size:14px;
- min-block-size:28px
+ font-size:15.4px;
+ min-block-size:33px
 }
 .dkds-compact-alert{
  inline-size:min(340px,calc(100vw - 24px))
@@ -129,17 +127,12 @@
  justify-content:flex-end
 }
 .dkds-numeric-pad .dkds-keypad-row button{
- max-height:30px;
- --dkds-field-control-min-height:30px
+ max-height:33px;
+ --dkds-field-control-min-height:33px
 }
 .dkds-numeric-pad .dkds-keypad-functions button,
 .dkds-numeric-pad .dkds-keypad-foot button{
- max-height:26px
-}
-.dkds-numeric-pad .dkds-fixed-popover-header,
-.dkds-numeric-pad [data-dkds-unit-header]{
- min-height:0;
- padding-block:4px
+ max-height:28.6px
 }
 .dkds-rail-drawer.dkds-rail-drawer.dkds-fixed-popover{
  position:fixed;
@@ -351,9 +344,6 @@
  padding:5px 8px;
  box-sizing:border-box;
  overflow-wrap:anywhere
-}
-.dkds-numeric-pad{
- z-index:10
 }
 input.dkds-numeric-active{
  outline:2px solid color-mix(in srgb,var(--accent-primary,#6997d5) 45%,transparent);

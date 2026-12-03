@@ -154,13 +154,15 @@
    const repeatLabel=units.note.create(repeatGroup,{variant:'meta',text:t('重复')});
    repeatLabel?.setAttribute?.('data-dkts-sweep-control-label','true');
    const repeatKey=isP?'pRepeats':'xRepeats',repeatName=(isP?'Psweep':'Xsweep')+' '+tr('重复次数','Repeat count');
-   fsproField(repeatGroup,{kind:'number',inputType:'number',label:false,controlOnly:true,
+   const saveRepeat=value=>saveField(p.id,repeatKey,repeatName,value,next=>model.editSweep(state(),{[repeatKey]:next}));
+   fsproField(repeatGroup,{kind:'number',inputType:touchNumeric?'text':'number',label:false,controlOnly:true,
     value:fieldIssues.get(p.id)?.get(repeatKey)?.value??sw[repeatKey],min:1,max:10000,step:1,
     className:'dkts-sweep-repeat',controlClassName:'dkts-sweep-repeat-control',
     controlDataset:{dktsFsproHeadControl:'repeat'},
     attributes:{'aria-label':repeatName,'data-dkts-parameter-path':repeatKey},
-    disabled:!enabled,onInput:event=>saveField(p.id,repeatKey,repeatName,event.target.value,
-     value=>model.editSweep(state(),{[repeatKey]:value}))});
+    disabled:!enabled,inputMode:touchNumeric?'none':'numeric',
+    onFocus:event=>openNumericPad(event.target,repeatName,value=>{event.target.value=value;saveRepeat(value);}),
+    onInput:event=>saveRepeat(event.target.value)});
    units.action.create(controls,{id:'add-segment-'+axis,label:'＋',title:tr('新增扫描段','Add sweep segment')+' · '+(isP?'Psweep':'Xsweep'),
     variant:'quiet',enabled:enabled,onInvoke:()=>commitTransaction(()=>model.addSegment(state(),axis))});
    if(isP&&!enabled){
