@@ -82,3 +82,13 @@ test('an adb tap can only say where the light goes',()=>{
  assert.throws(()=>commands('1;reboot','2','studio.dk.test'));
  assert.throws(()=>commands('1','2','a;b'));
 });
+
+test('a plugin can only install a new package of itself',()=>{
+ const vm=require('node:vm'),done=[];
+ const window={DKDSPlugins:{external:{installPackage:pkg=>done.push(pkg.manifest.id)}}};
+ vm.runInNewContext(read(path.join(FILES,'src/core/plugins/package-check-runtime.js')),{window,globalThis:{}});
+ const packages=window.DKDSPackageCheck.forPlugin('a.b');
+ packages.install({manifest:{id:'a.b'}});
+ assert.throws(()=>packages.install({manifest:{id:'x.y'}}),/update itself/);
+ assert.deepEqual(done,['a.b']);
+});

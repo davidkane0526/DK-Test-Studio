@@ -172,7 +172,7 @@
   function fsproField(host,spec){
    const variant=['select','textarea'].includes(spec.kind)?spec.kind:'input';
    const className=['dkts-native-field',spec.className].filter(Boolean).join(' ');
-   return units.field.create(host,{...spec,variant,className});
+   return uiParts.createCompactField(units,host,{...spec,variant,className});
   }
   const state=()=>model.validate(store.get());
   aiWorkflow=aiModule.create(ctx,{model,runtime:measurementRuntime,state,
@@ -287,6 +287,7 @@
   }
   const page=ctx.ui.pages.add({id:'dkts-4200a-page',pageId:PAGE,activity:ACTIVITY,
    label:'4200A',title:'',toolbar:false,html:''});
+  (page?.element||page)?.setAttribute?.('data-dkds-fields','compact');
   // The Core SUPER activity bar already identifies this testing workspace.
   // A duplicate Page Header wastes 42px; SUPER hides its import action slot.
   // Keep the DKDS-owned page body, tabs, plotting and status intact.
@@ -320,7 +321,7 @@
   const navigationSplit=resizePanels(main,projectPanel.element,'navigation','x','project-width',
    tr('调整工程导航宽度','Resize project navigation'),{defaultSize:270,min:240,max:510,mobileStateScope:true});
   // DKDS owns the drawer surface paint, not plugin CSS.
-  ws.projectSurface=uiShell.attach(units,main,projectPanel.element);
+  ws.projectSurface=uiShell.attach(units,main,projectPanel.element,uiParts);
   // FS-Pro keeps the Page inspector and independent PlotGroup in sibling
   // columns. Selecting a Page never replaces or unmounts the graph surface.
   const work=units.layout.create(main,{variant:'identity',className:'dkts-work-region'});
@@ -368,6 +369,7 @@
    const graphicHeader=units.header.create(graphic.body,{kind:'plot',
     variant:'plot',title:frameTitles[index],actionHost:true});
    graphicHeader.element?.setAttribute?.('data-dkts-plot-header',String(index+1));
+   uiParts.markHeader(graphicHeader.element,'line');
    const frameActions=units.layout.create(graphicHeader.actions,{
     variant:'identity',className:'dkts-frame-actions'});
    const frameKind=units.action.create(frameActions,{

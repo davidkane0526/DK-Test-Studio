@@ -27,20 +27,19 @@
 
 ## 还在插件里的部分
 
-- 紧凑参数行（`.dkts-native-field`）和图表标题栏：样式仍在插件，还不是 Unit。
-- `ui-shell.css` 还有 42 处 `!important`。
-- 插件仍直接用到的全局对象：`DKDSPlugins.activities`（历史）、`DKDSIO`（图表复制）、`DKDSPlugins.external`（插件更新）。
+只有 4200A 页面自己的布局和样式。插件没有 `!important`，也不直接用框架的全局对象（模块登记 `DKDSPluginModules` 是规定入口，除外）。
 
 ## 插件怎样使用
 
 - 完整回复：`network.tcp` 的 `exchange` 加 `responseTerminator:'nul'`。
 - 共用连接：能力 `network.tcp.interactive` 的 `current/open/claim/release/exchange/close`；连接变化看事件 `communication:interactive-tcp`。
 - 退出前询问：监听 `dkds:prepare-to-close`，调用 `event.detail.waitUntil(承诺)`。结果是 `true` 才会退出。
-- Unit 部件：先取 `const parts=ctx.ui.parts`，再用 `createNumericPad`、`createPopoverToggle`、`attachBandSelect`、`createTree`、`createGroupedList`、`createRailDrawer`、`showCompactAlert`。样式自带，插件不用再写。
+- Unit 部件：先取 `const parts=ctx.ui.parts`，再用 `createNumericPad`、`createPopoverToggle`、`attachBandSelect`、`createTree`、`createGroupedList`、`createRailDrawer`、`showCompactAlert`、`createCompactField`、`markRowButton`（行尾加减按钮）、`markHeader`（单行或紧凑标题栏）、`setShown`（显示或隐藏）。样式自带，插件不用再写。
 - AI 跑马灯指向哪里：给元素写 `data-dkds-ai-target`。
 - adb 点击时先亮灯：`node tools/adb-tap.cjs <设备> <x> <y> [包名]`。它只画光，不会操作仪器。
 - 工程恢复：`ctx.recovery.create` 等；4200A 的用法见 `workspace-recovery.js`。
-- 插件包检查：`ctx.packages.newerVersion`、`sha256Hex`。
+- 插件包：`ctx.packages.newerVersion`、`sha256Hex`、`install`（只能更新自己）。
+- 切到别的功能：`ctx.ui.activities.activateEmbedded`。
 - AI 工具：注册产品设置里 `workflow` 指定的能力，提供 `tools`、`conversation`、`appendTurn`、`scopeMatches`。
 
 ## 移到 DKDS 时

@@ -600,12 +600,13 @@
  // The project navigation is a permanent column. toggle() collapses it to an
  // icon rail and back; close() is kept for callers that used to dismiss the
  // old overlay drawer after a selection and is now a no-op.
- function attach(units,root,nav){
+ function attach(units,root,nav,parts){
   let collapsed=false;
   const setCollapsed=value=>{
    collapsed=Boolean(value);
    root?.setAttribute?.('data-dkds-nav-rail',collapsed?'true':'false');
    root?.setAttribute?.('data-dkts-nav-open',collapsed?'false':'true');
+   parts?.setShown?.(nav?.querySelector?.('.dkts-library-section'),!collapsed);
   };
   const toggle=()=>setCollapsed(!collapsed);
   root?.setAttribute?.('data-dkts-shell','true');

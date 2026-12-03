@@ -225,6 +225,7 @@
    const actions=dcLayout(line,'dkts-dc-segment-actions');
    const button=(id,icon,label,title,enabled,onInvoke)=>{
     const control=units.action.create(actions,{id,label:'',title,variant:'secondary',direct:true,enabled,onInvoke}).element;
+    ctx.ui.parts.markRowButton(control,icon==='minus'?'remove':'add');
     control?.setAttribute?.('data-dkts-segment-icon',icon);
     control?.setAttribute?.('aria-label',label);
    };

@@ -582,3 +582,22 @@ input.dkds-numeric-active{
  text-overflow:ellipsis;
  max-inline-size:100%
 }
+[data-dkds-fields="compact"] .dkds-compact-field{
+ min-width:0;gap:3px;--dkds-field-control-min-height:28px;--dkds-field-control-padding-block:3px;
+ --dkds-field-control-padding-inline:6px
+}
+[data-dkds-row-button]{
+ position:relative;overflow:hidden
+}
+[data-dkds-header="line"]{
+ overflow:hidden
+}
+.dkds-tree-branch,
+.dkds-tree-groups,
+.dkds-tree-group,
+.dkds-tree-leaves{
+ gap:4px
+}
+button[data-dkds-row-button="remove"]:not(:disabled,[aria-disabled="true"]){
+ cursor:pointer
+}

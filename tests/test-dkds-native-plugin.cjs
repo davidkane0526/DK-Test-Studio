@@ -2,7 +2,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const root=require('node:path').resolve(__dirname,'../integrations/dkds-native');
 const manifest=JSON.parse(fs.readFileSync(root+'/plugin.json','utf8'));
-const js=require('./workbench-source.cjs').workbenchSource(),model=fs.readFileSync(root+'/model.js','utf8'),shell=fs.readFileSync(root+'/ui-shell.js','utf8'),css=fs.readFileSync(root+'/ui-shell.css','utf8');
+const js=require('./workbench-source.cjs').workbenchSource(),model=fs.readFileSync(root+'/model.js','utf8'),shell=fs.readFileSync(root+'/ui-shell.js','utf8'),css=['ui-shell.css','ui-page.css'].map(name=>fs.readFileSync(root+'/'+name,'utf8')).join('');
 assert.equal(manifest.id,'com.dkts.keithley-4200');
 assert.equal(manifest.version,'0.8.106');
 assert.ok(manifest.requiresCore.includes('ui.dom'),'native timing uses DKDS-owned lifecycle-managed timers');
@@ -479,11 +479,6 @@ assert.match(css,/dkts-parameter-content/,'Page parameters own a bounded scroll 
 assert.match(css,/dkts-sweep-segment/,'sweep rows use compact Unit layout rows');
 assert.doesNotMatch(css,/body\s*\{|\.dkds-plugin-workspace/);
 assert.match(css,/container-type:inline-size/,'scan rows adapt to their actual content width');
-const importantRules=[...css.matchAll(/#[^{]+\{[^{}]*!important[^{}]*\}/g)].map(x=>x[0]);
-assert(importantRules.length>0&&importantRules.every(rule=>
- /\[data-dkts-(?:nav-toggle|port-desktop|port-mobile)\]|\[data-dkds-nav-rail="true"\]|\.dkts-sweep-segment \.dkds-field-label-row|\.dkts-(?:page-editor|project-plot-area)\[hidden\]/.test(rule)||
- /\[data-dkts-plot-host\] \.dkds-plot-legend-row/.test(rule)&&
- [...rule.matchAll(/([\w-]+):[^;{}]*!important/g)].every(([,property])=>['justify-content','overflow-x'].includes(property))),
- 'only scoped visibility and legend scrolling override Core rules');
+assert.doesNotMatch(css,/!important/);
 assert.doesNotMatch(css,/grid-template-columns:240px/);
 assert.match(js,/variant:'identity',className:'dkts-main-grid'/);

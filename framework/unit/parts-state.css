@@ -201,3 +201,52 @@
  max-block-size:none;
  overflow:visible
 }
+[data-dkds-header="line"][data-dkds-header]{
+ display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center
+}
+[data-dkds-header="line"]>:first-child{
+ flex:1 1 auto;min-width:0
+}
+[data-dkds-header="line"]>:last-child{
+ flex:none;flex-wrap:nowrap;inline-size:auto;max-inline-size:100%;margin-inline-start:auto
+}
+[data-dkds-header="compact"] .dkds-plot-view-head{
+ box-sizing:border-box;height:35px;min-height:35px;max-height:35px
+}
+/* The + and - of a parameter row: opaque edges, the minus red, both drawn as lines. */
+button[data-dkds-row-button]{
+ --dkds-row-add:rgb(15 159 154);--dkds-row-remove:var(--danger,rgb(210 59 69));--dkds-row-base:var(--surface-primary,white);
+ box-sizing:border-box;border-radius:6px;box-shadow:none;opacity:1
+}
+button[data-dkds-row-button="add"]{
+ color:var(--dkds-row-add);
+ background:color-mix(in srgb,var(--dkds-row-add) 10%,var(--dkds-row-base)) padding-box
+}
+button[data-dkds-row-button="remove"]{
+ color:var(--dkds-row-remove);border:1px solid color-mix(in srgb,var(--dkds-row-remove) 55%,var(--dkds-row-base));
+ background:color-mix(in srgb,var(--dkds-row-remove) 9%,var(--dkds-row-base)) padding-box;
+ block-size:28px;min-block-size:28px;max-block-size:28px;padding-block:0
+}
+button[data-dkds-row-button="remove"]:not(:empty){
+ font-size:0
+}
+button[data-dkds-row-button]::after{
+ content:'';position:absolute;inset:0;margin:auto;inline-size:10px;block-size:1px;background:currentColor;pointer-events:none
+}
+button[data-dkds-row-button="remove"]::after{
+ background:var(--dkds-row-remove)
+}
+button[data-dkds-row-button="add"]::before{
+ content:'';position:absolute;inset:0;margin:auto;inline-size:1px;block-size:10px;background:currentColor;pointer-events:none
+}
+[data-dkds-nav-rail="true"][data-dkds-nav-rail] :is(.dkds-tree-branch,.dkds-tree-groups,.dkds-tree-group,.dkds-tree-leaves,.dkds-tree-row){
+ gap:0;margin:0;padding:0;border-inline-start:0;inline-size:100%
+}
+[data-dkds-nav-rail="true"][data-dkds-nav-rail] :is(.dkds-tree-groups,.dkds-tree-leaves){
+ box-shadow:none
+}
+.dkds-grouped-columns.dkds-grouped-columns.dkds-grouped-columns{
+ position:sticky;inset-block-start:-1px;z-index:3;
+ background:linear-gradient(var(--surface-primary,white),var(--surface-primary,white)),var(--app-bg,white);opacity:1;
+ box-shadow:0 1px color-mix(in srgb,var(--text-primary,black) 14%,var(--surface-primary,white))
+}

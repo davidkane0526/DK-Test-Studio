@@ -36,21 +36,17 @@ test('DKTS project navigation is a permanent column that collapses to an icon ra
  assert.doesNotMatch(shellCss,/translateX\(-105%\)/,'the overlay drawer is gone');
  const manifest=JSON.parse(fs.readFileSync(path.join(root,'plugin.json'),'utf8'));
  assert.deepEqual(manifest.styles,['ui-shell.css','ui-page.css']);
- const css=fs.readFileSync(path.join(root,'ui-shell.css'),'utf8');
+ const css=['ui-shell.css','ui-page.css'].map(name=>fs.readFileSync(path.join(root,name),'utf8')).join('');
+ const page=fs.readFileSync(path.join(root,'ui-page.css'),'utf8');
  assert(css.includes('#dktsKeithley4200Page [data-dkts-shell]'));
  const plugin=require('./workbench-source.cjs').workbenchSource();
  assert.match(plugin,/variant:'identity',className:'dkts-main-grid'/);
  assert.match(css,/grid-template-columns:var\(--dkts-nav-width\) 5px minmax\(0,1fr\)/);
- const priorityRules=[...css.matchAll(/#[^{]+\{[^{}]*!important[^{}]*\}/g)].map(x=>x[0]);
- assert(priorityRules.length>=3,'explicit overrides are required for Core inline display attributes');
- assert(priorityRules.every(rule=>/(?:\[data-dkts-(?:nav-toggle|port-desktop|port-mobile)\]|\[data-dkds-nav-rail="true"\]|\.dkts-sweep-segment \.dkds-field-label-row|\.dkts-(?:page-editor|project-plot-area)\[hidden\])/.test(rule)||
-  /\[data-dkts-plot-host\] \.dkds-plot-legend-row/.test(rule)&&
-  [...rule.matchAll(/([\w-]+):[^;{}]*!important/g)].every(([,property])=>['justify-content','overflow-x'].includes(property))),
-  'important is limited to the named visibility and legend-scroll overrides');
- assert.match(css,/\[data-dkts-port-mobile\]\{display:none!important\}/);
- assert.match(css,/@media\(max-width:990px\)[\s\S]*\[data-dkts-port-desktop\]\{display:none!important\}/);
+ assert.doesNotMatch(css+page,/!important/,'the page layer sits above the Core theme, so nothing needs priority');
+ assert.match(page,/\[data-dkts-port-mobile\]\{display:none\}/);
+ assert.match(page,/@media\(max-width:990px\)[\s\S]*\[data-dkts-port-desktop\]\{display:none\}/);
 
- assert(css.includes('max-width:900px'));
+ assert(page.includes('max-width:900px'));
  assert(css.includes('data-dkts-nav-toggle'));
  assert(css.includes('data-dkts-plot-group'));
  assert(css.includes('data-dkts-port-mobile'));

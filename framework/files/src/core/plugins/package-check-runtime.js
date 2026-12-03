@@ -27,7 +27,18 @@
   const digest=crypto?.subtle?new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)):sha256Bytes(bytes);
   return Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
  }
- const api=Object.freeze({newerVersion,sha256Hex});
+ // A plugin may install a new package of itself and of nothing else.
+ function forPlugin(pluginId){
+  return Object.freeze({newerVersion,sha256Hex,get install(){
+   const run=window.DKDSPlugins?.external?.installPackage;
+   if(typeof run!=='function')return null;
+   return (pkg,options)=>{
+    if(pkg?.manifest?.id!==pluginId)throw new Error('A plugin can only update itself: '+pluginId);
+    return run(pkg,options);
+   };
+  }});
+ }
+ const api=Object.freeze({newerVersion,sha256Hex,forPlugin});
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  if(typeof window!=='undefined')window.DKDSPackageCheck=api;
 })();

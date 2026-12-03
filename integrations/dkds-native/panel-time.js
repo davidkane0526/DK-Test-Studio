@@ -237,7 +237,7 @@
       const label=key+' · '+t(logicalNames[key])+' ('+unit+')';
       plannedText(line,segment[bank],key,label,label,'segments.'+index+'.'+bank+'.'+key,()=>rangeUpdates.forEach(update=>update()));
      }
-     units.action.create(line,{id:'remove-time-segment-'+index,label:'−',title:tr('删除时间段','Remove time segment'),
+     const removeSegment=units.action.create(line,{id:'remove-time-segment-'+index,label:'−',title:tr('删除时间段','Remove time segment'),
       variant:'secondary',direct:true,enabled:settings.segments.length>1,onInvoke:()=>{
        settings.segments.splice(index,1);
        if(list&&settings.segments.length===1){
@@ -248,6 +248,7 @@
        }
        redrawDc();
       }});
+     ctx.ui.parts.markRowButton(removeSegment?.element,'remove');
     }
     refreshStarts();
     units.action.create(inputs,{id:'add-time-segment',label:'＋ '+tr('新增时间段','Add time segment'),
@@ -299,8 +300,9 @@
       plannedText(row,event,'points','点数','Points',path('points'));
       if(index===0&&nativeInterval)timeWaitHelp(nativeInterval,tr('仪器读数节拍','Instrument reading cadence'),tr('各信号的起点与间隔按仪器读数节拍对齐：仪器每次读数后等待公共间隔，读数本身还需积分与自动量程时间（本机 4 路信号约 0.28 s），首点另有量程稳定时间。实际时刻以记录中的仪器时间戳为准。','The start and interval of each signal are aligned to the instrument reading cadence: the instrument waits the common interval after each reading, and each reading also takes integration and auto-range time. The recorded instrument timestamps are the actual times.'));
      }
-     action(row,'remove-time-event-'+index,'−',bySignal?tr('删除采集信号','Remove measured signal'):tr('删除测量事件','Remove measure event'),settings.events.length>1,
+     const removeEvent=action(row,'remove-time-event-'+index,'−',bySignal?tr('删除采集信号','Remove measured signal'):tr('删除测量事件','Remove measure event'),settings.events.length>1,
       ()=>{settings.events.splice(index,1);redrawDc();});
+     ctx.ui.parts.markRowButton(removeEvent?.element,'remove');
     }
     const addLabel=bySignal?tr('新增采集信号','Add signal'):tr('新增测量事件','Add measure event');
     action(target,'add-time-event','＋ '+addLabel,addLabel,settings.events.length<(bySignal?Math.min(6,smus.length*2):16),

@@ -61,8 +61,8 @@ test('DKTS adapts public Unit entry points without a derived Core patch',()=>{
 });
 
 test('project graph and full-width Unit editor are mutually exclusive views',()=>{
- assert.match(plugin,/editorRegion\.hidden=!editorOpen/);
- assert.match(plugin,/plotRegion\.hidden=editorOpen/);
+ assert(plugin.includes('setShown(editorRegion,editorOpen)'));
+ assert(plugin.includes('setShown(plotRegion,!editorOpen)'));
  assert.doesNotMatch(plugin,/workRegion\.replaceChildren/);
  assert.match(plugin,/units\.plotGroup\.create\(/);
  assert.match(plugin,/frameGroup\.adoptPlot\(/);

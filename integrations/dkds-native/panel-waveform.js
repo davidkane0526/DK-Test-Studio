@@ -176,6 +176,7 @@
       enabled:count>(byBias?1:3),onInvoke:()=>{
        draft.arbPreviewSegment='';change('segments',blockList()[selected].segments.filter((_,j)=>i!==j));redrawDc();
       }}).element;
+     ctx.ui.parts.markRowButton(remove,'remove');
      remove?.setAttribute?.('aria-label',tr('删除段 ','Remove segment ')+(i+1));
     }
     if(blocks.reduce((n,b)=>n+b.segments.length,0)<2048)

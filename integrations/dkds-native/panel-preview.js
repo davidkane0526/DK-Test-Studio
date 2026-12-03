@@ -9,6 +9,7 @@
    timeWaitHelp,reciprocal,renderSamplingField});
   function createPlanPlot(host,page,title,xTitle,yTitle,getData,displayItems,renderControls){
    const card=units.panel.create(host,{variant:'plot-card',header:false,sizing:'content',className:'dkts-plan-plot-card'});
+   ctx.ui.parts.markHeader(card.element,'compact');
    // The Core plot card keeps a 340px minimum: let the plot fill it rather than
    // leave a blank band under the axes.
    if(card.body)units.layout.apply(card.body,{variant:'identity',geometry:{display:'flex',flexDirection:'column',flex:'1 1 auto',minHeight:'0'}});

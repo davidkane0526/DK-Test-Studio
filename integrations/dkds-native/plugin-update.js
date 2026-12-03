@@ -9,7 +9,7 @@
   const {newerVersion,sha256Hex}=ctx.packages;
   const PLUGIN_CHANNEL='https://davidkane0526.github.io/DK-Test-Studio/plugin-2/';
   const pluginUpdatePrefs=ctx.ui.settings.define('plugin-update',{defaults:{dismissed:''}});
-  const pluginInstaller=()=>window.DKDSPlugins?.external?.installPackage;
+  const pluginInstaller=()=>ctx.packages.install;
   let pluginUpdateBusy=false;
   async function checkPluginUpdate({manual=false}={}){
    if(pluginUpdateBusy)return;

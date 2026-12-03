@@ -273,3 +273,56 @@
 }
 #dktsKeithley4200Page .dkts-arb-sequence-actions button{min-height:28px;height:28px;padding-block:0}
 #dktsKeithley4200Page .dkts-history{--dkds-grouped-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,.55fr) minmax(0,.4fr)}
+/* What this page decides above the Core theme. */
+#dktsKeithley4200Page [data-dkts-port-mobile]{display:none}
+#dktsKeithley4200Page [data-dkts-nav-toggle]{display:inline-flex}
+#dktsKeithley4200Page [data-dkts-plot-host] .dkds-plot-legend-row{justify-content:safe center;overflow-x:auto}
+@container (min-width:621px){
+ #dktsKeithley4200Page .dkts-sweep-segment .dkds-field-label-row{display:none}
+}
+@container (max-width:620px){
+ #dktsKeithley4200Page .dkts-sweep-segment .dkds-field-label-row{display:flex}
+}
+@media(max-width:990px){
+ #dktsKeithley4200Page [data-dkts-port-desktop]{display:none}
+}
+@media(max-width:990px){
+ #dktsKeithley4200Page [data-dkts-port-mobile]{display:inline-flex}
+}
+#dktsKeithley4200Page .dkts-page-editor[hidden],
+#dktsKeithley4200Page .dkts-project-plot-area[hidden]{display:none}
+@media(max-width:990px){
+ #dktsKeithley4200Page [data-dkts-port-desktop]{display:flex}
+}
+@media(max-width:990px){
+ #dktsKeithley4200Page [data-dkts-port-desktop][hidden]{display:none}
+}
+@media(max-width:990px){
+ #dktsKeithley4200Page [data-dkts-port-mobile]{display:none}
+}
+#dktsKeithley4200Page [data-dkds-nav-rail="true"] :is(.dkts-library-section,.dkts-template-handle,[data-dkts-nav] .dkds-list-item-content,.dkds-tree-more,.dkds-tree-view,.dkds-tree-run,[data-dkts-nav] [data-dkts-workspace-heading] .dkds-surface-title,[data-dkts-nav] [data-dkts-workspace-heading] .dkds-meta){display:none}
+@media(max-width:620px){
+ #dktsKeithley4200Page [data-dkts-port-desktop]{display:none}
+}
+@media(max-width:620px){
+ #dktsKeithley4200Page [data-dkts-port-mobile]:not([hidden]){display:inline-flex}
+}
+@media (max-width:900px){
+ #dktsKeithley4200Page [data-dkts-project-ports] [data-dkts-port-desktop]{display:none}
+}
+@media (max-width:900px){
+ #dktsKeithley4200Page [data-dkts-project-ports] [data-dkts-port-mobile]:not([hidden]){display:inline-flex}
+}
+.dkts-axis-picker.dkds-fixed-popover{z-index:2147483000}
+.dkts-axis-column button{justify-content:flex-start;text-align:start}
+.dkts-axis-column button[aria-pressed="true"]{background:color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 16%,transparent);box-shadow:inset 3px 0 var(--accent-primary,rgb(54 102 191));border-radius:0}
+@container dkts-dc-page (min-width:670px){
+ #dktsKeithley4200Page .dkts-page-editor .dkts-dc-terminal .dkts-dc-segments{border-block-start:0}
+}
+#dktsKeithley4200Page .dkts-page-editor :is(.dkts-time-workspace,.dkts-bias-step-layout)>.dkds-surface>.dkds-surface-header{box-sizing:border-box;height:35px;min-height:35px}
+#dktsKeithley4200Page .dkts-page-editor .dkts-smu-pulse-options .dkts-timing-fields>.dkts-native-field{grid-template-columns:auto minmax(48px,1fr);grid-template-rows:auto}
+@container dkts-dc-page (min-width:890px){
+ #dktsKeithley4200Page .dkts-pmu-setup .dkts-pmu-time-settings.dkts-pmu-time-settings:has(> :nth-child(8):last-child){grid-template-columns:minmax(128px,1.45fr) minmax(104px,1.15fr) .72fr .78fr .92fr minmax(100px,1.05fr) .78fr minmax(98px,1fr);gap:5px}
+}
+#dktsKeithley4200Page .dkts-page-editor .dkts-timing-fields>.dkts-native-field :is(input,select){max-inline-size:none;inline-size:100%}
+.dkds-action-group:has(>button[data-action-id="mobile-port-map"]){border-color:transparent;background:transparent;box-shadow:none}

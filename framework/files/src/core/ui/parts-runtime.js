@@ -185,7 +185,12 @@
  // A tree of branches, groups and leaves. Rows hold one list item and small buttons. Mark any
  // container with data-dkds-nav-rail="true" and the tree inside becomes a narrow icon rail.
  function createTree({units}){
-  const part=(name,variant)=>(parent,className='')=>units.layout.create(parent,{variant,className:('dkds-tree'+name+' '+className).trim()});
+  const part=(name,variant)=>(parent,className='')=>{
+   const element=units.layout.create(parent,{variant,className:('dkds-tree'+name+' '+className).trim()});
+   // The stylesheet sets the gap: the collapsed rail has none.
+   if(/^-(branch|groups?|leaves)$/.test(name)&&element?.style)element.style.gap='';
+   return element;
+  };
   const row=part('-row','identity');
   return Object.freeze({root:part('','stack-compact'),branch:part('-branch','stack-compact'),groups:part('-groups','stack-compact'),group:part('-group','identity'),leaves:part('-leaves','identity'),
    row:(parent,{leaf=false,className=''}={})=>leaf?units.layout.create(parent,{variant:'identity',className:'dkds-tree-leaf dkds-tree-row'}):row(parent,className),
@@ -259,6 +264,23 @@
    }
   });
  }
- const api=Object.freeze({createNumericPad,createPopoverToggle,attachBandSelect,createTree,createRailDrawer,showCompactAlert,createGroupedList});
+ // The small + and - at the end of a parameter row.
+ function markRowButton(element,kind){element?.setAttribute?.('data-dkds-row-button',kind);return element;}
+ // 'line': title and tools share one line, the title shortens first. 'compact': 35 px title bars inside.
+ function markHeader(element,kind){element?.setAttribute?.('data-dkds-header',kind);return element;}
+ // A parameter field at the dense row height.
+ function createCompactField(units,host,spec){
+  return units.field.create(host,{...spec,className:['dkds-compact-field',spec.className].filter(Boolean).join(' ')});
+ }
+ // Layout Units write display on the element itself, so [hidden] alone does not hide them.
+ const shownDisplay=new WeakMap();
+ function setShown(element,shown){
+  if(!element)return;
+  element.hidden=!shown;
+  if(!element.style)return;
+  if(!shown){if(element.style.display!=='none')shownDisplay.set(element,element.style.display);element.style.display='none';}
+  else if(element.style.display==='none')element.style.display=shownDisplay.get(element)||'';
+ }
+ const api=Object.freeze({setShown,markRowButton,markHeader,createCompactField,createNumericPad,createPopoverToggle,attachBandSelect,createTree,createRailDrawer,showCompactAlert,createGroupedList});
  window.DKDSUIParts=api;
 })();

@@ -22,8 +22,8 @@
    // A Page and the plot overview share the same workspace surface.
    if(ws.workRegion&&ws.editorRegion&&ws.plotRegion){
     ws.workRegion.setAttribute?.('data-dkts-editor-open',ws.editorOpen?'true':'false');
-    ws.editorRegion.hidden=!ws.editorOpen;
-    ws.plotRegion.hidden=ws.editorOpen;
+    ctx.ui.parts.setShown(ws.editorRegion,ws.editorOpen);
+    ctx.ui.parts.setShown(ws.plotRegion,!ws.editorOpen);
     if(!ws.editorOpen)for(const item of ws.plots)item?.requestRender?.('graph-visible');
    }
   }

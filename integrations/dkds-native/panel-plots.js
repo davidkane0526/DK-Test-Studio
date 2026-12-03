@@ -125,7 +125,7 @@
    return rows.length?[[tr('曲线','Series'),'X','Y'].join(','),...rows].join('\n'):'';
   }
   async function copyFrameText(text){
-   const write=ctx.io?.clipboard?.writeText||window.DKDSIO?.clipboard?.writeText;
+   const write=ctx.io?.clipboard?.writeText;
    try{
     if(typeof write!=='function')throw Error(tr('当前环境不支持复制。','Copy is not supported here.'));
     await write(text);

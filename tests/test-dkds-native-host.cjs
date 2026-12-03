@@ -172,7 +172,7 @@ const ctx={
  data:{sources:{list:()=>artifacts},artifacts:artifactStore,
   model:{rows:table=>table.columns[0].values.map((_,i)=>Object.fromEntries(
    table.columns.map(col=>[col.key,col.values[i]])))}},
- recovery:sandbox.window.DKDSRecovery,packages:sandbox.window.DKDSPackageCheck,
+ recovery:sandbox.window.DKDSRecovery,packages:sandbox.window.DKDSPackageCheck.forPlugin("com.dkts.keithley-4200"),
  ui:{unitTemplates:units,parts:sandbox.window.DKDSUIParts,
   settings:{define:(id,spec)=>({get:key=>key===undefined?{...spec.defaults}:spec.defaults[key],set:()=>{},open:()=>{record.settingsOpened=id;}})},
   dialogs:{confirm:async spec=>{record.confirmations??=[];record.confirmations.push(spec);return false;},

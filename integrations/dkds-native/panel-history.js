@@ -123,7 +123,7 @@
     // the mobile host and MCP ui.activity.activate use).
     onInvoke:()=>void (async()=>{
      let opened=false;
-     const embedded=()=>window.DKDSPlugins?.activities?.activateEmbedded?.('data-center',{invoke:true});
+     const embedded=()=>ctx.ui.activities?.activateEmbedded?.('data-center');
      // Android: go embedded first so the window attempt does not leave a failure status.
      if(window.ReactNativeWebView)try{opened=await embedded()===true;}catch{}
      if(!opened)try{opened=await ctx.ui.activities?.activate?.('data-center')===true;}catch{}

@@ -11,7 +11,8 @@ function hookPluginServices(root,replaceExact,{write=true}={}){
  const api='src/core/plugins/kernel/modules/plugin-api.js';
  if(!fs.existsSync(path.join(root,api)))return;
  replaceExact(api,"        dialogs: window.DKDSUI?.dialogs || null,\n","        dialogs: window.DKDSUI?.dialogs || null,\n        parts: window.DKDSUIParts || null,\n");
- replaceExact(api,"      modules: moduleScope,\n","      modules: moduleScope,\n      recovery: window.DKDSRecovery || null,\n      packages: window.DKDSPackageCheck || null,\n");
+ replaceExact(api,"          activate: id => setActiveActivity(id,{invoke:true}),\n","          activate: id => setActiveActivity(id,{invoke:true}),\n          activateEmbedded: id => setActiveActivity(id,{invoke:true,forceEmbedded:true}),\n");
+ replaceExact(api,"      modules: moduleScope,\n","      modules: moduleScope,\n      recovery: window.DKDSRecovery || null,\n      packages: window.DKDSPackageCheck?.forPlugin(pluginId) || null,\n");
  replaceExact('src/core/plugins/contract-runtime.js',"    'ui.edit':api=>!!api?.ui?.edit\n",
   "    'ui.edit':api=>!!api?.ui?.edit"+SERVICES.map(row=>",\n    '"+row.id+"':api=>!!"+row.probe).join('')+"\n");
  const tag='  <script src="core/plugins/module-runtime.js"></script>\n';
