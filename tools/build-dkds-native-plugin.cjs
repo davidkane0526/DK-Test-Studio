@@ -16,13 +16,13 @@ if(!Array.isArray(scripts)||
  scripts.join(',')!=='hardware-capabilities.js,kxci-protocol.js,identity-core.js,measurement-plan.js,kxci-measurement.js,model.js,measurement-data.js,measurement-runtime.js,ai-workflow.js,workspace-recovery.js,ui-shell.js,panel-context.js,panel-results.js,panel-edit.js,panel-connection.js,panel-run.js,panel-numeric-pad.js,panel-fields.js,panel-pulse.js,panel-preview.js,panel-waveform.js,panel-plan-check.js,panel-dc.js,panel-time.js,panel-settings.js,panel-plots.js,panel-history.js,panel-navigation.js,panel-render.js,panel-editor.js,plugin-update.js,plugin.js')
  throw Error('Native plugin script order is not validated');
 if(!Array.isArray(manifest.styles)||
- manifest.styles.join(',')!=='ui-shell.css')
+ manifest.styles.join(',')!=='ui-shell.css,ui-page.css')
  throw Error('Native plugin stylesheet declaration is not validated');
 const files={};
 for(const name of [...scripts,...manifest.styles]){
  // Manifest file names are a fixed allowlist. No path traversal, remote URLs
  // or untrusted module names may reach the packaged SDK plugin.
- if(!new Set(['hardware-capabilities.js','kxci-protocol.js','identity-core.js','measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','measurement-runtime.js','ai-workflow.js','workspace-recovery.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js','ui-shell.css']).has(name))
+ if(!new Set(['hardware-capabilities.js','kxci-protocol.js','identity-core.js','measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','measurement-runtime.js','ai-workflow.js','workspace-recovery.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js','ui-shell.css','ui-page.css']).has(name))
   throw Error('Unapproved plugin source '+name);
  const full=path.join(folder,name);
  if(!fs.statSync(full).isFile())throw Error('Missing plugin source '+name);

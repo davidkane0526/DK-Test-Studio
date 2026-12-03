@@ -116,7 +116,8 @@
     ]
   },
   "styles": [
-    "ui-shell.css"
+    "ui-shell.css",
+    "ui-page.css"
   ],
   "pluginDependencies": [
     {

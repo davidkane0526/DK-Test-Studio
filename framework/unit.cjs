@@ -1,5 +1,5 @@
 'use strict';
-// Unit: a plugin may size the split handle; the default look is unchanged.
+// Unit: a plugin may size the split handle; unit.css holds the Unit appearance added to Core.
 const fs=require('node:fs'),path=require('node:path');
 function hookUnit(root,replaceExact){
  // Keep the Core splitter's touch and capture behavior while sizing the
@@ -15,5 +15,7 @@ function hookUnit(root,replaceExact){
   replaceExact(splitStyles,'left:3px;top:50%;width:2px;height:44px;',
    'left:var(--dkds-split-grip-inset,3px);top:50%;width:2px;height:var(--dkds-split-grip-length,44px);');
  }
+ const theme=path.join(root,'src/styles/theme/component-appearance.css');
+ if(fs.existsSync(theme))fs.appendFileSync(theme,'\n'+fs.readFileSync(path.join(__dirname,'unit.css'),'utf8'),'utf8');
 }
 module.exports={hookUnit};

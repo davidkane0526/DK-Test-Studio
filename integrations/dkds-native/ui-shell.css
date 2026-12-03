@@ -1309,19 +1309,16 @@
  box-sizing:border-box;border-radius:6px!important;box-shadow:none!important;opacity:1!important
 }
 .dkts-page-editor .dkts-dc-segment-actions button[data-dkts-segment-icon="plus"]{
- color:var(--dkts-add)!important;border:1px solid color-mix(in srgb,var(--dkts-add) 55%,var(--dkts-button-base))!important;
- background:color-mix(in srgb,var(--dkts-add) 10%,var(--dkts-button-base))!important
+ color:var(--dkts-add)!important;
+ background:color-mix(in srgb,var(--dkts-add) 10%,var(--dkts-button-base)) padding-box!important
 }
 .dkts-page-editor :is(button[data-dkts-segment-icon="minus"],.dkts-bias-step-row>button,.dkts-time-segment>button,button[data-action-id^="remove-time-event-"]){
  cursor:pointer;color:var(--dkts-remove)!important;border:1px solid color-mix(in srgb,var(--dkts-remove) 55%,var(--dkts-button-base))!important;
- background:color-mix(in srgb,var(--dkts-remove) 9%,var(--dkts-button-base))!important
+ background:color-mix(in srgb,var(--dkts-remove) 9%,var(--dkts-button-base)) padding-box!important
 }
 .dkts-page-editor .dkts-smu-pulse-options .dkts-timing-fields>.dkts-native-field{grid-template-columns:auto minmax(48px,1fr)!important;grid-template-rows:auto!important}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields{padding:0}
 #dktsKeithley4200Page :is(.dkts-tree-routine>.dkts-tree-row,.dkts-tree-pages>.dkts-project-page).dkts-tree-row{padding-inline-end:4px}
-.dkts-page-editor button:is([data-action-id="add-time-segment"],[data-action-id="dkts-arb-add"],[data-action-id="dkts-arb-block-add"]){
- border:1px solid color-mix(in srgb,var(--dkts-add) 55%,var(--dkts-button-base))!important
-}
 [data-dkts-nav-collapsed="true"] .dkts-navigation-scroll :is(.dkts-device-branch,.dkts-device-routines,.dkts-tree-routine,.dkts-tree-pages,.dkts-tree-row){
  gap:0!important;margin:0!important;padding:0!important;border-inline-start:0!important;inline-size:100%!important
 }
@@ -1387,13 +1384,6 @@
 .dkts-history-records.dkts-history-records .dkds-list-item.selected{box-shadow:inset 3px 0 var(--accent-primary,rgb(54 102 191)),0 1px color-mix(in srgb,var(--accent-primary,rgb(54 102 191)) 9%,var(--surface-primary,white))!important}
 
 /* R-20261202-011 */
-/* Core mixes 68% of the grey control border into every secondary (green) button. */
-:is(.dkts-page-editor,.dkts-project-toolbar,.dkts-work-region,.dkts-dc-port-popover) button[data-dkds-component-variant="secondary"]{
- border-color:color-mix(in srgb,var(--dkui-accent-alt,rgb(15 159 154)) 55%,var(--surface-primary,white))!important
-}
-:is(.dkts-page-editor,.dkts-project-toolbar,.dkts-work-region,.dkts-dc-port-popover) button[data-dkds-component-variant="secondary"]:hover{
- border-color:color-mix(in srgb,var(--dkui-accent-alt,rgb(15 159 154)) 75%,var(--surface-primary,white))!important
-}
 /* Every minus is drawn the same way: a red bar, not a text glyph that themes grey out. */
 .dkts-page-editor :is(.dkts-bias-step-row>button,.dkts-time-segment>button,button[data-action-id^="remove-time-event-"]){
  position:relative;overflow:hidden;font-size:0!important
@@ -1494,13 +1484,6 @@
 .dkts-history-records.dkts-history-records .dkds-list-item{min-block-size:26px!important;block-size:auto}
 #dktsKeithley4200Page .dkts-history-records .dkds-list-item-content{padding-block:2px;line-height:1.3}
 #dktsKeithley4200Page .dkts-history-group{padding-block:4px 1px}
-/* Green buttons: a pure green edge in every state. Mixing in the surface colour looked grey on tablets. */
-[class*="dkts-"] button[data-dkds-component-variant="secondary"],
-[class*="dkts-"] button[data-dkds-component-variant="secondary"]:is(:hover,:active,:focus,:disabled){
- border:1px solid var(--dkui-accent-alt,rgb(15 159 154))!important;background-clip:padding-box!important;
- -webkit-tap-highlight-color:transparent
-}
-[class*="dkts-"] button[data-dkds-component-variant="secondary"]:not(:focus-visible){box-shadow:none!important;outline:none!important}
 .dkts-page-editor :is(.dkts-bias-step-row>button,.dkts-time-segment>button,button[data-action-id^="remove-time-event-"],button[data-dkts-segment-icon="minus"])[data-dkds-component-variant="secondary"][data-dkds-component-variant]{
  border-color:color-mix(in srgb,var(--dkts-remove) 55%,var(--dkts-button-base))!important
 }

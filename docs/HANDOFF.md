@@ -19,7 +19,7 @@
 - DC 在策略标签右侧显示测试类型和参考设置。通过 `--dkts-dc-columns` 同步修改顶部与端子行的两道竖线。每个端子的扫描段共享一种方法，方法变更作用于该端子的全部段。旧项目如包含混合方法可继续打开，应用参数前在左侧明确选择一种共享方法。
 - 外观沿用 DKDS 的公开主题变量（`--surface-primary`、`--surface-secondary`、`--surface-sidebar`、`--text-primary` 等）。同步修改顶部和正文的双侧滚动槽，保持 DC 参数纵向分隔线对齐。计划时序预览通过 DKDS 主题修订事件更新画布。
 
-- 原生工作区、工程模型在 `integrations/dkds-native/`，派生主题在 `tools/dkts-fspro-unit-theme.css`。
+- 原生工作区、工程模型在 `integrations/dkds-native/`，派生主题在 `integrations/dkds-native/ui-page.css`。
 - 端口识别和量程使用 `integrations/dkds-native/hardware-capabilities.js`、`measurement-runtime.js` 和 `measurement-plan.js`。依据为 [Keithley 4200A-SCS 规格表](https://download.tek.com/datasheet/1KW-60780-7_4200A-SCS_Parameter_Analyzer_Datasheet_20250320.pdf)。固定电流量程按实装 SMU、前放和扫描电压选择，未核验时用 Auto。
 - Optimized DC、标准 PMU 脉冲和 Segment Arb 已开放受控实机验收，须通过模块、接线、量程及方案检查。逐点 SMU 与多通道 SMU 原生列表输出仍关闭。实机测量和安装回退分别现场核验。
 - [需求记录](USER_REQUIREMENTS.md)、[开发日志](DEVELOPMENT_LOG.md)、[发布约定](RELEASE_VERSIONING.md) 和 [4200A 参考资料目录](reference/4200a/README.md) 均随源码提交。
@@ -66,7 +66,7 @@ SMU Pulse I–V 的「限值」沿用 DC 的端子表，D 与启用的固定偏�
 1. **准备**：需要 Node.js 22 或更新版本、Git，以及 Chrome 或 Edge（截图用）。缺依赖时运行 `npm install --omit=dev --ignore-scripts --no-package-lock`。首次启动会自动下载固定版本的 DKDS 到 `.dkts-cache/`，只读，不得修改或提交。
 2. **启动**：`node tools/dev-preview.cjs [端口]`，默认 4173，保持运行。默认放入标明「演示」的多循环数据，网址加 `?demo=0` 关闭。换端口时输出目录也分开，两个对话可同时预览。Claude Code 桌面版用 `.claude/launch.json` 中的 `dkts-dev-preview`。
 3. **查看**：桌面 `http://127.0.0.1:4173/src/index.html`，建议 1440×900；平板 `http://127.0.0.1:4173/src/index.html?reactNative=1`，用 960×640。
-4. **编辑**：保存 `integrations/dkds-native/ui-shell.css` 会原地更新；保存插件 JS、JSON 或 `tools/dkts-fspro-unit-theme.css` 会整页刷新。修改 `tools/stage-dkds-host.cjs` 等构建脚本后须重启预览。
+4. **编辑**：保存 `integrations/dkds-native/ui-shell.css` 会原地更新；保存插件 JS、JSON 或 `integrations/dkds-native/ui-page.css` 会整页刷新。修改 `tools/stage-dkds-host.cjs` 等构建脚本后须重启预览。
 5. **截图**：另开终端运行 `node tools/dev-preview-shots.cjs <标签> [页面名...]`。标签只用字母、数字、点、横线、下划线。例如 `node tools/dev-preview-shots.cjs before "DC 测试" 首页`。不写页面名则截全部 20 张，约 74 秒。输出在 `dist/dev-shots/<标签>/`，不提交。
 6. **可用页面名**：首页、DC 测试、转移特性、输出特性、PUND、耐久性、保持特性、时间扫描、Pulse I–V、C–V 扫描；支持只写一部分，如 `Pulse`。
 7. **省额度**：只截改到的页面，只看需要核对的图；先用 DOM 尺寸检查，最后才看图。不要每次小改都截全部页面。

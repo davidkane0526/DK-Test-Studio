@@ -43,7 +43,7 @@ jobs:
           assert.equal(p.manifest.workspace.role,'top');
           assert.equal(typeof p.files['model.js'],'string');
           assert.equal(typeof p.files['plugin.js'],'string');
-          assert.deepEqual(p.manifest.styles,['ui-shell.css'],'SDK-approved plugin-only geometry stylesheet');
+          assert.deepEqual(p.manifest.styles,['ui-shell.css','ui-page.css'],'SDK-approved plugin-only geometry stylesheet');
           assert.equal(typeof p.files['ui-shell.js'],'string');
           assert.equal(typeof p.files['ui-shell.css'],'string');
           assert(!p.files['ui-shell.css'].includes('.dkds-plugin-workspace'),

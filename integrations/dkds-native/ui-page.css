@@ -1,4 +1,4 @@
-/* FS-Pro appearance for the DKTS distribution. The plugin uses the installed host theme. */
+/* How the 4200A page looks. Files named *-page.css go into the page layer, above the host theme. */
 #dktsKeithley4200Page .dkts-project-toolbar :is(.dkts-project-actions .dkds-action-button,.dkts-terminal-field){
  min-height:28px;
  height:28px;
@@ -229,11 +229,7 @@
  background-color:color-mix(in srgb,var(--dkui-component-panel-header-surface,var(--dkts-soft)) 50%,var(--dkts-surface));
  align-self:stretch
 }
-html[data-dkds-theme-header-effect="true"] #dktsKeithley4200Page .dkts-dc-terminal-id{
- background-image:linear-gradient(var(--dkui-effect-gradient-angle,90deg),
-  color-mix(in srgb,var(--dkui-effect-header-gradient-start,transparent) 50%,transparent),
-  color-mix(in srgb,var(--dkui-effect-header-gradient-end,transparent) 50%,transparent))
-}
+#dktsKeithley4200Page .dkts-dc-terminal-id{background-image:var(--dkds-unit-header-tint,none)}
 #dktsKeithley4200Page [aria-describedby="dkts-parameter-issue"]{border-color:var(--danger)}
 #dktsKeithley4200Page .dkts-parameter-issue{color:var(--danger)}
 #dktsKeithley4200Page .dkts-dc-terminal-name{

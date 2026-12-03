@@ -35,7 +35,7 @@ test('DKTS project navigation is a permanent column that collapses to an icon ra
  assert.match(shellCss,/\.dkts-main-grid\[data-dkts-nav-collapsed="true"\]\{--dkts-nav-width:48px;grid-template-columns:var\(--dkts-nav-width\) 0 minmax\(0,1fr\)\}/);
  assert.doesNotMatch(shellCss,/translateX\(-105%\)/,'the overlay drawer is gone');
  const manifest=JSON.parse(fs.readFileSync(path.join(root,'plugin.json'),'utf8'));
- assert.deepEqual(manifest.styles,['ui-shell.css']);
+ assert.deepEqual(manifest.styles,['ui-shell.css','ui-page.css']);
  const css=fs.readFileSync(path.join(root,'ui-shell.css'),'utf8');
  assert(css.includes('#dktsKeithley4200Page [data-dkts-shell]'));
  const plugin=require('./workbench-source.cjs').workbenchSource();
