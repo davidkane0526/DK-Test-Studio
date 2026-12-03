@@ -445,11 +445,15 @@
      presentationRole:'scientific-primary',priority:100,collapsible:false},
     prime:[],sub:[]}});
   const off=ctx.events?.on?.('data:artifacts-changed',refreshData);
-  const offProjectRestore=store.subscribe?.((_,meta)=>{
-   if(!['project-restore','project-reset','undo','redo'].includes(meta?.reason))return;
+  // The editor must show the restored project, not what was open before it.
+  function dropDrafts(){
    for(const drafts of [dcDrafts,timeDrafts,timingDrafts,fieldIssues,segmentDrafts])drafts.clear();
    ws.sweepIssue=null;
    ws.editorPlan=null;
+  }
+  const offProjectRestore=store.subscribe?.((_,meta)=>{
+   if(!['project-restore','project-reset','undo','redo'].includes(meta?.reason))return;
+   dropDrafts();
    render();
   });
   const restoreProjectResults=()=>ctx.ui.dom?.frame?.(()=>{
@@ -498,6 +502,7 @@
       catch(error){recoveryLog(error);}
      }
      const restored=model.validate(saved.state);
+     dropDrafts();
      store.patch(restored);ctx.project.capture?.();
      render();refreshData();
      ctx.status.set(tr('已恢复上次未保存的工程：','Restored the last unsaved project: ')+restored.pages.length+
