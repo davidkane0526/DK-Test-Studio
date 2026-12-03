@@ -158,7 +158,7 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
       const n=nav.getBoundingClientRect(),s=shell.getBoundingClientRect(),w=work.getBoundingClientRect();
       return {ready:true,navWidth:Math.round(n.width),navLeft:Math.round(n.left-s.left),
        workLeft:Math.round(w.left-s.left),workWidth:Math.round(w.width),shellWidth:Math.round(s.width),
-       collapsed:shell.getAttribute('data-dkts-nav-collapsed'),toggleVisible:!!toggle};
+       collapsed:shell.getAttribute('data-dkds-nav-rail'),toggleVisible:!!toggle};
      })()`,true);
      let expanded=await measureNav();
      if(expanded.ready&&expanded.collapsed==='true'){
@@ -215,7 +215,7 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
     const visible=tabs.some(el=>el.getBoundingClientRect().width>60&&el.getBoundingClientRect().height>0)&&
      required.every(names=>tabButtons.some(button=>names.includes(button.textContent.trim())));
     const graph=document.querySelector('#dktsKeithley4200Page [data-dkts-view="graph"]');
-    const back=document.querySelector('#dktsKeithley4200Page .dkts-tree-page-view[aria-label^="数据图"], #dktsKeithley4200Page .dkts-tree-page-view[aria-label^="Data plots"]');
+    const back=document.querySelector('#dktsKeithley4200Page .dkds-tree-view[aria-label^="数据图"], #dktsKeithley4200Page .dkds-tree-view[aria-label^="Data plots"]');
     const row=document.querySelector('#dktsKeithley4200Page [data-dkts-terminal-setting="D"]');
     const xPanel=[...document.querySelectorAll('#dktsKeithley4200Page [data-dkds-unit-template="panel-v2"]')]
      .find(el=>el.textContent.includes('Xsweep'));

@@ -7,7 +7,7 @@
    exportFrameImage}=late;
   const {units,ICON_SPACER,historyChoices,historyFilters}=app;
   Object.assign(app,{renderHistory,exportOriginalCsv});
-  const uiParts=ctx.ui.parts,{attachBandSelect}=uiParts;
+  const uiParts=ctx.ui.parts,{attachBandSelect}=uiParts,grouped=uiParts.createGroupedList({units:app.units});
   // After a reload the check boxes follow what plot window 1 still shows.
   const historyChoice=scope=>historyChoices.get(scope)||new Set(selectedIds(0));
   function chooseHistory(ids){
@@ -43,9 +43,7 @@
    const stateText={'':tr('全部状态','Any status'),completed:tr('完成','Completed'),stopped:tr('已停止','Stopped'),failed:tr('失败','Failed')};
    const rowText=value=>value?'≥ '+value+tr(' 行',' rows'):tr('全部行数','Any size');
    const column=(id,label,active,items)=>{
-    const button=units.action.create(host,{id:'dkts-history-column-'+id,label,title:tr('筛选与排序','Filter and sort'),variant:'quiet',menu:true,items}).element;
-    button?.classList?.add('dkts-history-column');
-    if(active)button?.setAttribute?.('data-dkts-filtered','true');
+    grouped.column(host,{id:'dkts-history-column-'+id,label,title:tr('筛选与排序','Filter and sort'),active,items});
    };
    column('name',filter.name||tr('测试／数据源','Test / data source'),filter.name||/^name/.test(filter.sort),()=>[
     item('name-all',tr('全部测试','All tests'),!filter.name,{name:''}),...names.map((name,i)=>item('name-'+i,name,filter.name===name,{name})),
@@ -104,7 +102,6 @@
   }
   function renderHistory(s){
    const oldTop=ws.historyHost.querySelector?.('.dkts-history-panel>[data-dkds-unit-panel-body=true]')?.scrollTop||0;
-   document.querySelector?.('.dkts-history-band')?.remove?.();
    ws.historyHost.replaceChildren();
    const scope=scopeId(s)||'project';
    const everyGroup=historyRuns(sources(s)),everything=everyGroup.flatMap(group=>group.runs.flatMap(run=>run.entries));
@@ -140,24 +137,23 @@
        saveGraphSetting(index,'source',[...selected].join('\n'));
        ctx.status.set(tr('已将历史数据放入图窗 ','History shown in plot ')+(index+1));
       }}))});
-   const columns=units.layout.create(panel.body,{variant:'identity',className:'dkts-history-columns'});
+   const columns=grouped.columns(panel.body);
    renderHistoryColumns(columns,scope,everyGroup);
    if(!all.length){
     units.note.create(panel.body,{variant:'meta',className:'dkts-history-empty',text:everything.length?tr('没有符合筛选条件的记录','No records match the filters'):tr('当前范围暂无历史数据','No history in this view')});
     return;
    }
-   const rows=units.layout.create(panel.body,{variant:'stack-compact',className:'dkts-history-records'});
+   const rows=grouped.records(panel.body);
    const statusText=run=>({completed:tr('完成','Completed'),stopped:tr('已停止','Stopped'),failed:tr('失败','Failed')}[run?.runState]||'—');
    const timeText=(run,meta)=>{const stamp=run?.timestamp||meta?.createdAt;return stamp&&!Number.isNaN(Date.parse(stamp))?new Date(stamp).toLocaleString(ws.language):'—';};
    const order=all.map(entry=>entry.ref.artifactId);
    // Row click shows the row; the check box (or Ctrl / Shift) builds a selection.
    const addItem=(target,title,ids,values,{child=false,last=false,head=false}={})=>{
     const chosen=ids.filter(id=>selected.has(id)).length,mark=chosen===ids.length?'true':chosen?'mixed':'false';
-    const item=target.item({leading:ICON_SPACER,leadingClassName:'dkts-history-check',title,selected:mark==='true',
-     attributes:{'aria-pressed':mark,'data-dkts-history-ids':ids.join('\n'),'data-dkts-history-id':head?undefined:ids[0],
-      'data-dkts-history-child':child?'true':undefined,'data-dkts-history-last':last?'true':undefined,'data-dkts-history-run':head?'true':undefined},
+    grouped.record(target,{leading:ICON_SPACER,title,mark,values,child,last,head,
+     attributes:{'data-dkts-history-ids':ids.join('\n'),'data-dkts-history-id':head?undefined:ids[0]},
      onInvoke:info=>{
-      const event=info?.event,toggle=event?.ctrlKey||event?.metaKey||event?.target?.closest?.('.dkts-history-check');
+      const event=info?.event,toggle=event?.ctrlKey||event?.metaKey||event?.target?.closest?.('.dkds-grouped-check');
       let next=ids;
       if(toggle)next=mark==='true'?[...selected].filter(id=>!ids.includes(id)):[...selected,...ids];
       else if(event?.shiftKey&&selected.size){
@@ -166,14 +162,12 @@
       }
       chooseHistory(next);
      }});
-    const row=item?.querySelector?.('.dkds-list-item-content');
-    if(row)for(const value of values)units.note.create(row,{variant:'meta',text:value});
    };
    const values=entry=>[timeText(entry.run,entry.meta),statusText(entry.run),String(entry.meta?.rowCount??'—')];
    for(const group of groups){
-    if(groups.length>1)units.note.create(rows,{variant:'meta',className:'dkts-history-group',text:group.name+' · '+group.count});
+    if(groups.length>1)grouped.title(rows,group.name+' · '+group.count);
     for(const {name,cycles,entries} of group.runs){
-     const list=units.list.create(rows,{variant:'compact'});
+     const list=grouped.list(rows);
      if(cycles<=1){
       for(const entry of entries)addItem(list,[name,entry.run.eventLabel,entry.meta?.metadata?.pulseResource].filter(Boolean).join(' · '),[entry.ref.artifactId],values(entry));
       continue;
@@ -186,8 +180,8 @@
        [entry.ref.artifactId],values(entry),{child:true,last:i===entries.length-1});
     }
    }
-   attachBandSelect(panel.body,rows,{itemAttribute:'data-dkts-history-id',markAttribute:'data-dkts-history-band',
-    boxClass:'dkts-history-band',selection:()=>historyChoice(scopeId(state())||'project'),select:chooseHistory});
+   attachBandSelect(panel.body,rows,{itemAttribute:'data-dkts-history-id',
+    selection:()=>historyChoice(scopeId(state())||'project'),select:chooseHistory});
    attachHistoryMenu(panel.body,rows);
    if(oldTop&&panel.body)panel.body.scrollTop=oldTop;
   }

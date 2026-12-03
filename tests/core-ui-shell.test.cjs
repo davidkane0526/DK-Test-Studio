@@ -24,15 +24,15 @@ test('DKTS project navigation is a permanent column that collapses to an icon ra
  assert.equal(layouts.length,0,'no overlay scrim is created');
  assert.equal(host.attrs['data-dkts-shell'],'true');
  assert.equal(nav.attrs['data-dkts-nav'],'true');
- assert.equal(host.attrs['data-dkts-nav-collapsed'],'false');
- shell.toggle();assert.equal(host.attrs['data-dkts-nav-collapsed'],'true');
- shell.close();assert.equal(host.attrs['data-dkts-nav-collapsed'],'true','selection no longer dismisses the column');
- shell.toggle();assert.equal(host.attrs['data-dkts-nav-collapsed'],'false');
- shell.close();assert.equal(host.attrs['data-dkts-nav-collapsed'],'false');
+ assert.equal(host.attrs['data-dkds-nav-rail'],'false');
+ shell.toggle();assert.equal(host.attrs['data-dkds-nav-rail'],'true');
+ shell.close();assert.equal(host.attrs['data-dkds-nav-rail'],'true','selection no longer dismisses the column');
+ shell.toggle();assert.equal(host.attrs['data-dkds-nav-rail'],'false');
+ shell.close();assert.equal(host.attrs['data-dkds-nav-rail'],'false');
  shell.collapse();assert.equal(shell.isCollapsed(),true);
  shell.expand();assert.equal(shell.isCollapsed(),false);
  const shellCss=fs.readFileSync(path.join(root,'ui-shell.css'),'utf8');
- assert.match(shellCss,/\.dkts-main-grid\[data-dkts-nav-collapsed="true"\]\{--dkts-nav-width:48px;grid-template-columns:var\(--dkts-nav-width\) 0 minmax\(0,1fr\)\}/);
+ assert.match(shellCss,/\.dkts-main-grid\[data-dkds-nav-rail="true"\]\{--dkts-nav-width:48px;grid-template-columns:var\(--dkts-nav-width\) 0 minmax\(0,1fr\)\}/);
  assert.doesNotMatch(shellCss,/translateX\(-105%\)/,'the overlay drawer is gone');
  const manifest=JSON.parse(fs.readFileSync(path.join(root,'plugin.json'),'utf8'));
  assert.deepEqual(manifest.styles,['ui-shell.css','ui-page.css']);
@@ -43,7 +43,7 @@ test('DKTS project navigation is a permanent column that collapses to an icon ra
  assert.match(css,/grid-template-columns:var\(--dkts-nav-width\) 5px minmax\(0,1fr\)/);
  const priorityRules=[...css.matchAll(/#[^{]+\{[^{}]*!important[^{}]*\}/g)].map(x=>x[0]);
  assert(priorityRules.length>=3,'explicit overrides are required for Core inline display attributes');
- assert(priorityRules.every(rule=>/(?:\[data-dkts-(?:nav-toggle|port-desktop|port-mobile)\]|\[data-dkts-nav-collapsed="true"\]|\.dkts-sweep-segment \.dkds-field-label-row|\.dkts-(?:page-editor|project-plot-area)\[hidden\])/.test(rule)||
+ assert(priorityRules.every(rule=>/(?:\[data-dkts-(?:nav-toggle|port-desktop|port-mobile)\]|\[data-dkds-nav-rail="true"\]|\.dkts-sweep-segment \.dkds-field-label-row|\.dkts-(?:page-editor|project-plot-area)\[hidden\])/.test(rule)||
   /\[data-dkts-plot-host\] \.dkds-plot-legend-row/.test(rule)&&
   [...rule.matchAll(/([\w-]+):[^;{}]*!important/g)].every(([,property])=>['justify-content','overflow-x'].includes(property))),
   'important is limited to the named visibility and legend-scroll overrides');

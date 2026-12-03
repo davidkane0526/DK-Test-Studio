@@ -604,7 +604,7 @@
   let collapsed=false;
   const setCollapsed=value=>{
    collapsed=Boolean(value);
-   root?.setAttribute?.('data-dkts-nav-collapsed',collapsed?'true':'false');
+   root?.setAttribute?.('data-dkds-nav-rail',collapsed?'true':'false');
    root?.setAttribute?.('data-dkts-nav-open',collapsed?'false':'true');
   };
   const toggle=()=>setCollapsed(!collapsed);

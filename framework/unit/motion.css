@@ -1,0 +1,17 @@
+.dkds-rail-drawer.dkds-rail-drawer.dkds-fixed-popover{
+ animation:dkds-rail-open 260ms cubic-bezier(.2,.75,.25,1) both
+}
+.dkds-rail-drawer button:not(.dkds-rail-anchor){
+ animation:dkds-rail-slide 260ms cubic-bezier(.2,.75,.25,1) both
+}
+@keyframes dkds-rail-open{
+ from{clip-path:inset(0 calc(100% - var(--dkds-rail-width,40px)) 0 0)}
+ to{clip-path:inset(0)}
+}
+@keyframes dkds-rail-slide{from{transform:translateX(-84px)}to{transform:none}}
+@media(prefers-reduced-motion:reduce){
+.dkds-rail-drawer.dkds-rail-drawer.dkds-fixed-popover,
+.dkds-rail-drawer button:not(.dkds-rail-anchor){
+ animation:none
+}
+}

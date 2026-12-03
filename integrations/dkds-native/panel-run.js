@@ -25,16 +25,7 @@
   // R-20261201-015 item 10: one-line preflight notices use a compact centred
   // popover instead of the full-width modal dialog.
   function compactAlert({title,message}){
-   return new Promise(resolve=>{
-    let done=false;const finish=()=>{if(!done){done=true;resolve(true);}};
-    const pop=units.popover.create(null,{variant:'picker',title,role:'alertdialog',className:'dkts-compact-alert',
-     dismissOnOutside:true,onClose:finish});
-    units.note.create(pop.body,{variant:'meta',className:'dkts-compact-alert-text',text:String(message||'')});
-    const row=units.layout.create(pop.body,{variant:'identity',className:'dkts-compact-alert-actions'});
-    units.action.create(row,{id:'dkts-compact-alert-ok',label:tr('知道了','OK'),variant:'primary',direct:true,onInvoke:()=>{pop.close();finish();}});
-    const box=pop.element?.getBoundingClientRect?.();
-    if(box)pop.reposition({point:{clientX:Math.max(8,(innerWidth-box.width)/2),clientY:Math.max(8,(innerHeight-box.height)/2-40)}});
-   });
+   return ctx.ui.parts.showCompactAlert({units,title,message,ok:tr('知道了','OK'),id:'dkts-compact-alert-ok'});
   }
   async function handleMeasurementAction(page,prepared,count=1){
    const current=measurementRuntime.status();

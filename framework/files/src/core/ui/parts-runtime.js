@@ -1,7 +1,7 @@
 (()=>{
  'use strict';
  // Interface parts for plugins (ctx.ui.parts). They know no instrument and no test page.
- function createNumericPad({units,tr,field,prefix}){
+ function createNumericPad({units,tr,field}){
   // The draggable number pad: drag bar, sign, exponent, digits, cursor keys. It stays where
   // it was dragged until the application restarts.
   function numericKeyEdit(value,start,end,key){
@@ -28,14 +28,14 @@
   let padPosition=null;
   function open(input,title,commit,{host=null,opened,closed}={}){
    const pop=units.popover.create(host,{
-    variant:'picker',title:title||tr('数值','Value'),role:'dialog',className:prefix+'-numeric-pad',
+    variant:'picker',title:title||tr('数值','Value'),role:'dialog',className:'dkds-numeric-pad',
     ariaLabel:'科学计数法数字键盘',anchor:padPosition?null:input,placement:'bottom-start',
     dismissOnOutside:true,offset:4,
-    onClose:()=>{closed?.(pop);input.classList?.remove?.(prefix+'-numeric-active');}
+    onClose:()=>{closed?.(pop);input.classList?.remove?.('dkds-numeric-active');}
    });
    opened?.(pop);
-   input.classList?.add?.(prefix+'-numeric-active');
-   const display=field(pop.body,{kind:'input',controlOnly:true,className:prefix+'-numeric-display',
+   input.classList?.add?.('dkds-numeric-active');
+   const display=field(pop.body,{kind:'input',controlOnly:true,className:'dkds-numeric-display',
     attributes:{'aria-label':title},value:input.value,inputMode:'none'});
    const value=display.control;
    const issue=units.note.create(pop.body,{variant:'warning',text:tr('请输入有效数字，例如 -1e-6','Enter a valid number, such as -1e-6')});
@@ -60,15 +60,15 @@
     issue.hidden=true;
    };
    const row=(className,keys)=>{
-    const group=units.layout.create(pop.body,{variant:'identity',className:prefix+'-keypad-row '+className});
+    const group=units.layout.create(pop.body,{variant:'identity',className:'dkds-keypad-row '+className});
     for(const [key,label,aria] of keys)units.action.create(group,{id:'numeric-'+key,label,direct:true,
      variant:key==='done'?'primary':'quiet',title:aria||label,
-     className:prefix+'-key-'+key,onInvoke:()=>press(key)});
+     className:'dkds-key-'+key,onInvoke:()=>press(key)});
    };
-   row(prefix+'-keypad-functions',[['sign','±','切换正负号'],['exp','×10ⁿ','科学计数法指数'],['clear',tr('清空','Clear'),'清空数值']]);
-   row(prefix+'-keypad-grid',[['7','7'],['8','8'],['9','9'],['4','4'],['5','5'],['6','6'],['1','1'],['2','2'],['3','3'],
+   row('dkds-keypad-functions',[['sign','±','切换正负号'],['exp','×10ⁿ','科学计数法指数'],['clear',tr('清空','Clear'),'清空数值']]);
+   row('dkds-keypad-grid',[['7','7'],['8','8'],['9','9'],['4','4'],['5','5'],['6','6'],['1','1'],['2','2'],['3','3'],
     ['dot','.','小数点'],['0','0'],['backspace','⌫','退格']]);
-   row(prefix+'-keypad-foot',[['left','‹','光标左移'],['right','›','光标右移'],['done',tr('完成','Done')]]);
+   row('dkds-keypad-foot',[['left','‹','光标左移'],['right','›','光标右移'],['done',tr('完成','Done')]]);
    value.focus();
    value.setSelectionRange?.(0,value.value.length);
    const place=(x,y)=>{padPosition={x,y};pop.reposition({anchor:null,point:{clientX:x,clientY:y}});};
@@ -91,7 +91,7 @@
    // Drag from the title bar (not the close button).
    const handle=pop.header?.element;
    if(handle){
-    handle.classList?.add?.(prefix+'-keypad-handle');
+    handle.classList?.add?.('dkds-keypad-handle');
     let drag=null;
     handle.addEventListener('pointerdown',event=>{
      if(event.target?.closest?.('[data-dkds-unit-close],button'))return;
@@ -124,7 +124,10 @@
   return Object.freeze({shouldSkip,opened,closed});
  }
  // Mouse: drag a box. Touch: long press, then drag a box (a plain swipe scrolls).
- function attachBandSelect(body,rows,{itemAttribute,markAttribute,boxClass,selection,select}){
+ function attachBandSelect(body,rows,{itemAttribute,selection,select}){
+  const markAttribute='data-dkds-banded',boxClass='dkds-band-box';
+  // A list that is drawn again must not leave its old box behind.
+  for(const old of document.querySelectorAll?.('.'+boxClass)||[])old.remove();
   if(!body?.addEventListener||!rows?.querySelectorAll)return;
   let start=null,armed=false,banding=false,box=null,hits=new Set(),suppressUntil=0;
   const leaves=()=>[...rows.querySelectorAll('['+itemAttribute+']')];
@@ -179,6 +182,83 @@
   body.addEventListener('contextmenu',event=>{if(!start?.touch)return;if(!armed)arm();event.preventDefault();});
   body.addEventListener('click',event=>{if(event.timeStamp<suppressUntil){event.preventDefault();event.stopPropagation();suppressUntil=0;}},true);
  }
- const api=Object.freeze({createNumericPad,createPopoverToggle,attachBandSelect});
+ // A tree of branches, groups and leaves. Rows hold one list item and small buttons. Mark any
+ // container with data-dkds-nav-rail="true" and the tree inside becomes a narrow icon rail.
+ function createTree({units}){
+  const part=(name,variant)=>(parent,className='')=>units.layout.create(parent,{variant,className:('dkds-tree'+name+' '+className).trim()});
+  const row=part('-row','identity');
+  return Object.freeze({root:part('','stack-compact'),branch:part('-branch','stack-compact'),groups:part('-groups','stack-compact'),group:part('-group','identity'),leaves:part('-leaves','identity'),
+   row:(parent,{leaf=false,className=''}={})=>leaf?units.layout.create(parent,{variant:'identity',className:'dkds-tree-leaf dkds-tree-row'}):row(parent,className),
+   // kind: run (green or red), view or more.
+   action:(parent,kind,options)=>units.action.create(parent,{variant:'quiet',direct:true,...options,className:'dkds-tree-'+kind})});
+ }
+ // The small menu that slides out of a tree rail, exactly over the row that was tapped.
+ function createRailDrawer({units}){
+  function open(anchor,{label,onClose,collapse,iconFrom}){
+   const rect=(anchor?.closest?.('.dkds-tree-row')||anchor)?.getBoundingClientRect?.();
+   let watch=null;
+   const pop=units.popover.create(null,{variant:'picker',header:false,ariaLabel:label,role:'group',className:'dkds-rail-drawer',anchor,
+    point:rect?{clientX:rect.left,clientY:rect.top}:undefined,dismissOnOutside:true,onClose:()=>{watch?.disconnect();onClose?.(pop);}});
+   const style=pop.element?.style;
+   if(rect&&style?.setProperty){
+    style.setProperty('--dkds-rail-width',rect.width+'px');style.setProperty('--dkds-rail-height',rect.height+'px');
+    // The popover keeps 8 px from the window edge; this one belongs on the rail.
+    const pin=()=>{for(const [key,value] of [['left',rect.left+'px'],['top',rect.top+'px']])if(style[key]!==value)style[key]=value;};
+    pin();
+    if(typeof MutationObserver==='function'){watch=new MutationObserver(pin);watch.observe(pop.element,{attributes:true,attributeFilter:['style']});}
+   }
+   const list=units.layout.create(pop.body,{variant:'identity',className:'dkds-rail-drawer-actions'});
+   const action=(id,icon,text,invoke,enabled=true,title=text)=>{
+    const button=units.action.create(list,{id,label:icon,title,variant:'quiet',direct:true,enabled,
+     onInvoke:()=>{pop.close();invoke();}}).element;
+    button?.setAttribute?.('aria-label',text);
+    return button;
+   };
+   const lead=action(collapse.id,'',collapse.label,()=>{});
+   list?.firstElementChild?.classList?.add('dkds-rail-anchor');
+   if(iconFrom&&typeof getComputedStyle==='function')
+    list?.firstElementChild?.style?.setProperty('--dkds-unit-icon',getComputedStyle(iconFrom).getPropertyValue('--dkds-unit-icon'));
+   return Object.freeze({pop,element:pop.element,action,lead,close:()=>pop.close()});
+  }
+  return Object.freeze({open});
+ }
+ // A short notice in the middle of the window.
+ function showCompactAlert({units,title,message,ok,id}){
+  return new Promise(resolve=>{
+   let done=false;const finish=()=>{if(!done){done=true;resolve(true);}};
+   const pop=units.popover.create(null,{variant:'picker',title,role:'alertdialog',className:'dkds-compact-alert',dismissOnOutside:true,onClose:finish});
+   units.note.create(pop.body,{variant:'meta',className:'dkds-compact-alert-text',text:String(message||'')});
+   const row=units.layout.create(pop.body,{variant:'identity',className:'dkds-compact-alert-actions'});
+   units.action.create(row,{id,label:ok,variant:'primary',direct:true,onInvoke:()=>{pop.close();finish();}});
+   const box=pop.element?.getBoundingClientRect?.();
+   if(box)pop.reposition({point:{clientX:Math.max(8,(innerWidth-box.width)/2),clientY:Math.max(8,(innerHeight-box.height)/2-40)}});
+  });
+ }
+ // Records in groups with a check box, child rows and filter buttons in the header.
+ // The page sets --dkds-grouped-columns on a parent: one grid track for each column.
+ function createGroupedList({units}){
+  return Object.freeze({
+   columns:parent=>units.layout.create(parent,{variant:'identity',className:'dkds-grouped-columns'}),
+   column(host,{id,label,title,active,items}){
+    const button=units.action.create(host,{id,label,title,variant:'quiet',menu:true,items}).element;
+    button?.classList?.add('dkds-grouped-column');
+    if(active)button?.setAttribute?.('data-dkds-filtered','true');
+    return button;
+   },
+   records:parent=>units.layout.create(parent,{variant:'stack-compact',className:'dkds-grouped-records'}),
+   title:(parent,text)=>units.note.create(parent,{variant:'meta',className:'dkds-grouped-title',text}),
+   list:parent=>units.list.create(parent,{variant:'compact'}),
+   // mark: 'true', 'false' or 'mixed'.
+   record(list,{title,leading,mark,values=[],child=false,last=false,head=false,attributes={},onInvoke}){
+    const item=list.item({leading,leadingClassName:'dkds-grouped-check',title,selected:mark==='true',
+     attributes:{'aria-pressed':mark,...attributes,'data-dkds-grouped-child':child?'true':undefined,
+      'data-dkds-grouped-last':last?'true':undefined,'data-dkds-grouped-head':head?'true':undefined},onInvoke});
+    const row=item?.querySelector?.('.dkds-list-item-content');
+    if(row)for(const value of values)units.note.create(row,{variant:'meta',text:value});
+    return item;
+   }
+  });
+ }
+ const api=Object.freeze({createNumericPad,createPopoverToggle,attachBandSelect,createTree,createRailDrawer,showCompactAlert,createGroupedList});
  window.DKDSUIParts=api;
 })();

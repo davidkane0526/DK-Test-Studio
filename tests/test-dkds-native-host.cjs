@@ -9,12 +9,16 @@ const sandbox={
  window:{matchMedia:()=>({matches:false}),DKDSPluginModules:{define:(id,name,value)=>registry.set(id+':'+name,value),
   require:(id,name)=>registry.get(id+':'+name)}},
  DKDSPlugins:{define:(manifest,activate)=>definitions.push({manifest,activate})},
+ document:{querySelectorAll:()=>[],querySelector:()=>null,createElement:()=>el(),addEventListener(){},removeEventListener(){},body:{appendChild(){}}},
  console
 };
 for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.js',
  'measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js',
  'measurement-runtime.js','ai-workflow.js','workspace-recovery.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js'])
  vm.runInNewContext(fs.readFileSync(dir+'/'+file,'utf8'),sandbox,{filename:file});
+// The real framework parts, not a mock of them.
+for(const file of ['ui/parts-runtime.js','project/recovery-runtime.js','plugins/package-check-runtime.js'])
+ vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../framework/files/src/core',file),'utf8'),sandbox,{filename:file});
 assert.equal(definitions.length,1);
 const record={actions:[],fields:[],panels:[],plots:[],plotViews:[],headers:[],layoutSpecs:[],dividers:[],summaries:[],metrics:[],
  listItems:[],popovers:[],plotGroups:[],tables:[],closedPads:0,top:null,activity:null,composed:null,disposals:0,captures:0,status:[],pageHeaders:0,fullReads:0,exports:[]};
@@ -168,7 +172,8 @@ const ctx={
  data:{sources:{list:()=>artifacts},artifacts:artifactStore,
   model:{rows:table=>table.columns[0].values.map((_,i)=>Object.fromEntries(
    table.columns.map(col=>[col.key,col.values[i]])))}},
- ui:{unitTemplates:units,
+ recovery:sandbox.window.DKDSRecovery,packages:sandbox.window.DKDSPackageCheck,
+ ui:{unitTemplates:units,parts:sandbox.window.DKDSUIParts,
   settings:{define:(id,spec)=>({get:key=>key===undefined?{...spec.defaults}:spec.defaults[key],set:()=>{},open:()=>{record.settingsOpened=id;}})},
   dialogs:{confirm:async spec=>{record.confirmations??=[];record.confirmations.push(spec);return false;},
    alert:async spec=>{record.alerts??=[];record.alerts.push(spec);}},
@@ -180,6 +185,7 @@ const ctx={
  };
 (async()=>{
  const instance=await definitions[0].activate(ctx);
+ if(process.env.DKTS_ACTIVATE_ONLY){console.log('activated');return;}
  assert.equal(record.top.activity,'dkts-keithley-4200');
  assert.ok(record.layoutSpecs.some(row=>row.className==='dkts-main-grid'&&row.variant==='identity'));
  assert.ok(record.layoutSpecs.some(row=>row.className==='dkts-work-region'&&row.variant==='identity'));

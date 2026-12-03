@@ -213,11 +213,12 @@
    }catch(e){if(!measurementRuntime.status().run.running)ws.runPageId=null;await compactAlert({title:tr('流程执行检查','Routine preflight'),message:String(e.message||e)});}
    finally{ws.runConfirmationPending=false;}
   }
+  const tree=ctx.ui.parts.createTree({units});
   function renderRoutine(treeHost,routine,s){
    const routinePages=s.pages.filter(page=>page.routineId===routine.id);
-   const routineHost=units.layout.create(treeHost,{variant:'identity',className:'dkts-tree-routine'});
+   const routineHost=tree.group(treeHost);
    routineHost?.setAttribute?.('data-dkts-routine',routine.id);
-   const routineRow=units.layout.create(routineHost,{variant:'identity',className:'dkts-tree-row'});
+   const routineRow=tree.row(routineHost);
    const routineItem=units.list.create(routineRow,{variant:'compact'}).item({leading:ICON_SPACER,title:routine.name,attributes:{'data-dkts-test-icon':'routine',title:routine.name},
     selected:ws.plotScope==='routine'&&routine.id===s.activeRoutineId,
     onInvoke:()=>showRoutine(routine.id)});
@@ -233,13 +234,13 @@
       persist(model.add(model.selectRoutine(state(),routine.id),kind.id));}}))
    ]);
    const menuLabel=tr('流程设置','Routine settings')+' · '+routine.name;
-   const more=units.action.create(routineRow,{id:'dkts-routine-menu-'+routine.id,label:'⚙',title:menuLabel,
-    variant:'quiet',direct:true,className:'dkts-tree-more',onInvoke:()=>openRoutineSettings(routine,more?.element)});
+   const more=tree.action(routineRow,'more',{id:'dkts-routine-menu-'+routine.id,label:'⚙',title:menuLabel,
+    onInvoke:()=>openRoutineSettings(routine,more?.element)});
    more?.element?.setAttribute?.('aria-label',menuLabel);
    more?.element?.setAttribute?.('aria-haspopup','dialog');
-   const pagesHost=units.layout.create(routineHost,{variant:'identity',className:'dkts-tree-pages'});
+   const pagesHost=tree.leaves(routineHost);
    for(const page of routinePages){
-    const pageHost=units.layout.create(pagesHost,{variant:'identity',className:'dkts-project-page dkts-tree-row'});
+    const pageHost=tree.row(pagesHost,{leaf:true});
     pageHost?.setAttribute?.('data-dkts-page-select',page.id);
     pageHost?.setAttribute?.('data-dkds-ai-target',page.id);
     const pageItem=units.list.create(pageHost,{variant:'compact'}).item({leading:ICON_SPACER,title:page.name,attributes:{title:page.name,'data-dkts-test-kind':page.kind,'data-dkts-test-icon':testIconKey(page)},
@@ -249,22 +250,21 @@
     pageItem?.addEventListener?.('dblclick',()=>showEditor(page.id,'sweep'));
     const settingsOpen=ws.editorOpen&&page.id===s.activeId;
     const viewLabel=settingsOpen?tr('数据图','Data plots'):tr('设置','Settings');
-    const view=units.action.create(pageHost,{id:'dkts-page-view-'+page.id,label:viewGlyph(settingsOpen),title:viewLabel,
-     variant:'quiet',direct:true,className:'dkts-tree-page-view',
+    const view=tree.action(pageHost,'view',{id:'dkts-page-view-'+page.id,label:viewGlyph(settingsOpen),title:viewLabel,
      onInvoke:()=>ws.editorOpen&&active().id===page.id?showPageGraphs(page.id):showEditor(page.id,'sweep')});
     view?.element?.setAttribute?.('aria-label',viewLabel+' · '+page.name);
     const stopping=measurementRuntime.status().run.running&&ws.runPageId===page.id&&measurementRuntime.status().activeProjectRun;
     const issue=pageParameterIssue(page);
     const executionLabel=stopping?tr('停止测试','Stop test'):tr('执行测试','Run test');
-    const run=units.action.create(pageHost,{id:'dkts-run-'+page.id,label:stopping?'■':'▶',
-     title:executionLabel,variant:'quiet',direct:true,className:'dkts-tree-run',
+    const run=tree.action(pageHost,'run',{id:'dkts-run-'+page.id,label:stopping?'■':'▶',
+     title:executionLabel,
      enabled:stopping||(!measurementRuntime.status().run.running&&!issue),
      onInvoke:()=>openExecution(page)});
     run?.element?.setAttribute?.('data-dkds-ai-target','run:'+page.id);
     runButtons.set(page.id,run?.element);
     syncRunButton(page,issue);
     run?.element?.setAttribute?.('aria-label',executionLabel+' · '+page.name);
-    if(stopping)run?.element?.setAttribute?.('data-dkts-running','true');
+    if(stopping)run?.element?.setAttribute?.('data-dkds-running','true');
     addTreeMenu(pageHost,()=>[
      {id:'test-copy',label:tr('复制','Copy'),onInvoke:()=>duplicateTreeItem('test',page)},
      {id:'test-template',label:tr('保存为模板','Save as template'),onInvoke:()=>saveSetupTemplate('test',page.id)},
@@ -289,9 +289,9 @@
   }
   // R-20261201-013: with the navigation collapsed to its icon rail, tapping a
   // test icon offers its plots, parameters and run without reopening the panel.
+  const railDrawer=ctx.ui.parts.createRailDrawer({units});
   let railMenu=null;
   function openRailMenu(page,anchor){
-   const rect=(anchor?.closest?.('.dkts-tree-row')||anchor)?.getBoundingClientRect?.();
    if(railMenu?.element?.dataset?.dktsRailPage===page.id){railMenu.close();return;}
    railMenu?.close?.();
    showPageGraphs(page.id,true);
@@ -299,28 +299,13 @@
    const stopping=running&&ws.runPageId===page.id&&measurementRuntime.status().activeProjectRun;
    const issue=pageParameterIssue(page);
    // Mounted at document level: plot frames form their own stacking layers.
-   const pop=units.popover.create(null,{variant:'picker',header:false,ariaLabel:page.name,
-    role:'group',className:'dkts-rail-menu',anchor,
-    point:rect?{clientX:rect.left,clientY:rect.top}:undefined,dismissOnOutside:true,
-    onClose:()=>{if(railMenu===pop){railMenu=null;anchor?.setAttribute?.('aria-expanded','false');}}});
-   railMenu=pop;
-   if(pop.element?.dataset)pop.element.dataset.dktsRailPage=page.id;
-   if(rect){pop.element?.style?.setProperty('--dkts-rail-width',rect.width+'px');
-    pop.element?.style?.setProperty('--dkts-rail-height',rect.height+'px');
-    pop.element?.style?.setProperty('--dkts-rail-left',rect.left+'px');pop.element?.style?.setProperty('--dkts-rail-top',rect.top+'px');}
+   const drawer=railDrawer.open(anchor,{label:page.name,iconFrom:anchor?.querySelector?.('.dkds-list-item-leading'),
+    collapse:{id:'rail-collapse-'+page.id,label:tr('收起','Collapse')},
+    onClose:pop=>{if(railMenu?.pop===pop){railMenu=null;anchor?.setAttribute?.('aria-expanded','false');}}});
+   railMenu=drawer;
+   if(drawer.element?.dataset)drawer.element.dataset.dktsRailPage=page.id;
    anchor?.setAttribute?.('aria-expanded','true');
-   const list=units.layout.create(pop.body,{variant:'identity',className:'dkts-rail-menu-actions'});
-   const action=(id,icon,label,invoke,enabled=true,title=label)=>{
-    const button=units.action.create(list,{id:id+'-'+page.id,label:icon,title,variant:'quiet',direct:true,
-     enabled,onInvoke:()=>{pop.close();invoke();}}).element;
-    button?.setAttribute?.('aria-label',label);
-   };
-   action('rail-collapse','',tr('收起','Collapse'),()=>{});
-   const lead=list?.firstElementChild;
-   lead?.classList?.add('dkts-rail-anchor');
-   const origin=anchor?.querySelector?.('.dkds-list-item-leading');
-   if(origin&&typeof getComputedStyle==='function')
-    lead?.style?.setProperty('--dkts-icon',getComputedStyle(origin).getPropertyValue('--dkts-icon'));
+   const action=(id,icon,label,invoke,enabled,title)=>drawer.action(id+'-'+page.id,icon,label,invoke,enabled,title);
    action('rail-settings','⚙',tr('参数设置','Parameters'),()=>showEditor(page.id,'sweep'));
    const runLabel=stopping?tr('停止测试','Stop test'):tr('执行测试','Run test');
    action('rail-run',stopping?'■':'▶',runLabel,()=>openExecution(page),

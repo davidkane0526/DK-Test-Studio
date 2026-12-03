@@ -9,7 +9,7 @@ const ROOT=path.resolve(__dirname,'..');
 const PIN='20f056851a61d2144e9524c3ed568628d4b8557c';
 const UPSTREAM_URL='https://github.com/davidkane0526/DK-Data-Studio.git';
 const PLUGIN=path.join(ROOT,'integrations/dkds-native');
-const THEME=path.join(ROOT,'framework/unit.css');
+const THEME=path.join(ROOT,'framework/unit/buttons.css');
 // Two previews (two AI chats) must not share an output folder.
 const PORT=Number(process.env.PORT||process.argv[2]||4173)||4173;
 const OUT=path.join(ROOT,'dist','dev-preview'+(PORT===4173?'':'-'+PORT)),HOST=path.join(OUT,'host');

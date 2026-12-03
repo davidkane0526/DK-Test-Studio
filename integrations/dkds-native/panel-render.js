@@ -9,6 +9,7 @@
    renderRoutine,renderSharedPorts,renderEditor,syncInstrumentButtons,patchStore}=late;
   const {model,units,navigationPreferences,templateGroups,testIcons,ICON_SPACER,newTestKinds,planOnlyKinds,
    targetPlotKeys,runButtons}=app;
+  const tree=ctx.ui.parts.createTree({units});
   Object.assign(app,{render});
   function renderSpecNavigation(s,p){
    ws.specNavigation.replaceChildren();
@@ -38,7 +39,7 @@
     for(const row of ws.nav.querySelectorAll?.('[data-dkts-page-select]')||[]){
      const item=row.querySelector?.('[data-dkts-page-item]');
      updateTreeSelection(item,ws.plotScope==='page'&&row.getAttribute('data-dkts-page-select')===s.activeId);
-     const button=row.querySelector?.('.dkts-tree-page-view');
+     const button=row.querySelector?.('.dkds-tree-view');
      const label=tr('设置','Settings');
      if(button){
       button.textContent=viewGlyph(false);
@@ -76,18 +77,18 @@
    const closeNav=units.action.create(projectHeader.actions,{id:'close-project-drawer',label:'‹',
     title:t('收起工程导航'),variant:'quiet',direct:true,onInvoke:()=>ws.projectSurface?.toggle()});
    closeNav?.element?.setAttribute?.('data-dkts-nav-toggle','true');
-   const treeHost=units.layout.create(ws.navigation,{variant:'stack-compact',className:'dkts-project-tree'});
+   const treeHost=tree.root(ws.navigation);
    for(const item of s.devices){
-    const branch=units.layout.create(treeHost,{variant:'stack-compact',className:'dkts-device-branch'});
+    const branch=tree.branch(treeHost);
     branch?.setAttribute?.('data-dkts-device',item.id);
-    const deviceRow=units.layout.create(branch,{variant:'identity',className:'dkts-tree-row dkts-tree-device'});
+    const deviceRow=tree.row(branch,{className:'dkts-tree-device'});
     const deviceButton=units.list.create(deviceRow,{variant:'compact'}).item({leading:ICON_SPACER,title:item.name,
      attributes:{'data-dkts-test-icon':'device','data-dkts-device-item':item.id,title:item.name+' · '+tr('双击重命名器件','Double-click to rename device')},
      onInvoke:()=>{ws.projectSurface?.close();ws.editorOpen=false;ws.plotScope='project';
       patchStore(model.selectDevice(state(),item.id));ctx.project.capture?.();render(true);}});
     deviceButton?.addEventListener?.('dblclick',()=>renameDevice(item));
     addTreeMenu(deviceRow,()=>[{id:'rename-device',label:tr('重命名器件','Rename device'),onInvoke:()=>renameDevice(item)}]);
-    const routines=units.layout.create(branch,{variant:'stack-compact',className:'dkts-device-routines'});
+    const routines=tree.groups(branch);
     for(const routine of s.routines.filter(r=>r.deviceId===item.id))
      renderRoutine(routines,routine,s);
    }
