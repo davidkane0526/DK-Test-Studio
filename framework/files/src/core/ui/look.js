@@ -122,7 +122,9 @@
   'w-28':'width:28px',
   'w-30':'width:30px',
   'w-36':'width:36px',
-  'w-5':'width:5px'
+  'w-5':'width:5px',
+  'h-30':'height:30px',
+  'max-h-30':'max-height:30px'
  });
  // Names a plugin may use for the parts of Core components, in its sheets (:dkds(list-item)) and
  // scripts (ctx.ui.parts.part('list-item')). Core may rename its classes; these stay.

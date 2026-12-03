@@ -250,6 +250,13 @@
 #dktsKeithley4200Page [data-dkts-port-mobile]{display:none}
 #dktsKeithley4200Page [data-dkts-nav-toggle]{display:inline-flex}
 #dktsKeithley4200Page [data-dkts-nav-toggle][data-action-id="close-project-drawer"]{--dkds-look:size-24 lead-100}
+/* Touch: a small highlight that is not cut off; the finger still has the full height. */
+@media(pointer:coarse){
+ #dktsKeithley4200Page [data-dkts-nav-toggle][data-action-id="close-project-drawer"]{position:relative;margin-block:7px;--dkds-look:h-30 min-h-30 max-h-30 w-30 min-w-30 flat}
+}
+@media(pointer:coarse){
+ #dktsKeithley4200Page [data-dkts-nav-toggle][data-action-id="close-project-drawer"]::after{content:"";position:absolute;inset:-7px 0}
+}
 #dktsKeithley4200Page [data-dkts-plot-host] :dkds(plot-legend-row){justify-content:safe center;overflow-x:auto}
 @container (min-width:621px){
  #dktsKeithley4200Page .dkts-sweep-segment :dkds(field-label-row){display:none}
