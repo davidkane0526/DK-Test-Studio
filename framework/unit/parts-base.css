@@ -265,7 +265,12 @@
  background:var(--accent-primary,rgb(54 102 191));
  opacity:0
 }
-.dkds-grouped-edge:is(:hover,:active)::after{
+@media(hover:hover){
+ .dkds-grouped-edge:hover::after{
+  opacity:1
+ }
+}
+.dkds-grouped-edge:active::after{
  opacity:1
 }
 .dkds-grouped-edge::before{
@@ -617,6 +622,11 @@ input.dkds-numeric-active{
 }
 .dkds-grouped-records{
  padding-block-start:1px
+}
+@media(pointer:coarse){
+ .dkds-grouped-records{
+  padding-block-start:3px
+ }
 }
 .dkds-grouped-records .dkds-list-item-content{
  padding-block:2px;
