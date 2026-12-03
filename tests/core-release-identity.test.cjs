@@ -45,7 +45,7 @@ test('DKTS Core staging stamps the same identity into Windows and Android',()=>{
   assert.match(stage,/mobile\.expo\.android\.versionCode=identity\.versionCode/);
   assert.match(stage,/const appId='studio\.dk\.test'/);
   assert.match(stage,/DKTS-Windows-V/);
-  assert.match(stage,/currentBuildId=require\('\.\.\/\.\.\/package\.json'\)\.dktsBuildId/);
+  assert.match(stage,/currentBuildId=require\('\.\.\/\.\.\/package\.json'\)\.\{\{buildIdField\}\}/);
   assert.match(stage,/DKTS-Android-V/);
   assert.match(stage,/dkts-v/);
   assert.doesNotMatch(stage,/previewVersionCode/);

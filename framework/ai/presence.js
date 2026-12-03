@@ -5,27 +5,27 @@
 // plays this same file in a layer over the whole screen (R-20261202-021).
 (()=>{
  'use strict';
- if(window.DKTSAiPresence)return;
+ if(window.DKDSAiPresence)return;
  const IDLE_MS=2600,HIDE_MS=700,TRAIL_MS=1000,MAX_TRAVEL_MS=480,PAUSE_MS=140,STOP=/(^|[.\-_])(stop|abort|cancel|emergency)/i;
  const UI_TOOLS=new Set(['ui.activity.activate','ui.action.invoke','ui.surface.invoke']);
  const reduced=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;
  let root=null,point=null,canvas=null,pen=null,frame=0,idleTimer=0,hideTimer=0,active=0,uiCalls=0;
  let at=null,travel=null,trail=[],legs=0;
  let lit=false,sequence=0;
- const waiting=new Map(),stage=window.DKTSAiStageMode===true;
- const send=data=>window.ReactNativeWebView.postMessage(JSON.stringify({type:'dktsAi',...data}));
- const shell=()=>!stage&&window.DKTSAiNative===true&&!!window.ReactNativeWebView;
+ const waiting=new Map(),stage=window.DKDSAiStageMode===true;
+ const send=data=>window.ReactNativeWebView.postMessage(JSON.stringify({type:'dkdsAi',...data}));
+ const shell=()=>!stage&&window.DKDSAiNative===true&&!!window.ReactNativeWebView;
 
  function build(){
   if(root?.isConnected)return;
   root=document.createElement('div');
-  root.className='dkts-ai-presence';root.setAttribute('aria-hidden','true');
+  root.className='dkds-ai-presence';root.setAttribute('aria-hidden','true');
   for(const side of ['top','right','bottom','left']){
-   const edge=document.createElement('div');edge.className='dkts-ai-edge';edge.dataset.side=side;
+   const edge=document.createElement('div');edge.className='dkds-ai-edge';edge.dataset.side=side;
    edge.appendChild(document.createElement('i'));root.appendChild(edge);
   }
-  canvas=document.createElement('canvas');canvas.className='dkts-ai-trail';pen=canvas.getContext('2d');
-  point=document.createElement('div');point.className='dkts-ai-point';point.hidden=true;
+  canvas=document.createElement('canvas');canvas.className='dkds-ai-trail';pen=canvas.getContext('2d');
+  point=document.createElement('div');point.className='dkds-ai-point';point.hidden=true;
   root.append(canvas,point);document.body.appendChild(root);
  }
  function show(){
@@ -74,7 +74,7 @@
   if(id==='ui.action.invoke')return find(['data-action-id','data-workspace-action-id','data-item-id','id'],[args.itemId,args.id]);
   if(id==='ui.surface.invoke')return find(['data-surface-id','data-action-id','data-workspace-action-id','id'],[args.id]);
   const input=id==='commands.run'?args.payload||{}:args,page=input.pageId||input.testId||'';
-  return page?find(['data-action-id'],['dkts-run-'+page])||find(['data-dkts-page-select'],[page]):null;
+  return page?find(['data-dkds-ai-target'],['run:'+page,page]):null;
  }
 
  // Names the native shell uses for its own buttons in the header and status bar.
@@ -155,7 +155,7 @@
  }
  function tap(spot){
   for(let i=0;i<2;i++){
-   const ring=document.createElement('span');ring.className='dkts-ai-ring';
+   const ring=document.createElement('span');ring.className='dkds-ai-ring';
    ring.style.left=spot.x+'px';ring.style.top=spot.y+'px';ring.style.animationDelay=i*130+'ms';
    ring.addEventListener('animationend',()=>ring.remove(),{once:true});
    root.appendChild(ring);setTimeout(()=>ring.remove(),1400);
@@ -196,7 +196,7 @@
      const name=[id,args?.id,args?.itemId].map(value=>String(value||'')).join(' ');
      if(spot||shell()){const arrived=shell()?reachShell(spot,nativeKey(id,args||{})):reach(spot);if(ui&&!name.split(' ').some(part=>STOP.test(part)))await arrived;}
     }
-   }catch(error){console.warn('[DKTS] AI presence',error);}
+   }catch(error){console.warn('[AI] AI presence',error);}
    return await work();
   }finally{active--;if(ui)uiCalls--;if(lit&&!active)idle();}
  }
@@ -208,7 +208,7 @@
   if(spot&&!(at&&Math.hypot(at.x-spot.x,at.y-spot.y)<6))moveTo(spot,()=>tap(spot));
  },true);
  if(stage){
-  window.DKTSAiStage=Object.freeze({
+  window.DKDSAiStage=Object.freeze({
    on(from){show();if(from&&!at){at=from;point.hidden=false;place();}},
    off(){lit=false;clearTimeout(hideTimer);fade();},
    move(spot,n){show();moveTo(spot,()=>{tap(spot);setTimeout(()=>send({kind:'arrived',n}),PAUSE_MS);});}
@@ -216,11 +216,11 @@
   send({kind:'stage'});
   return;
  }
- window.DKTSAiPresence=Object.freeze({run,arrived:n=>waiting.get(n)?.()});
+ window.DKDSAiPresence=Object.freeze({run,arrived:n=>waiting.get(n)?.()});
  // ?ai-demo=1 plays the effect for review. It moves over visible controls and runs none of them.
  async function demo(){
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-  for(let i=0;i<150&&!document.querySelector('[data-dkts-page-select]');i++)await wait(100);
+  for(let i=0;i<150&&!document.querySelector('[data-dkds-ai-target]');i++)await wait(100);
   await wait(1200);
   for(let round=0;round<4;round++){
    const spots=[...document.querySelectorAll('[data-action-id],[data-activity-id]')].filter(centre)
@@ -233,5 +233,5 @@
    }
   }
  }
- try{if(new URLSearchParams(location.search).get('ai-demo')==='1')demo().catch(error=>console.warn('[DKTS] AI presence demo',error));}catch{}
+ try{if(new URLSearchParams(location.search).get('ai-demo')==='1')demo().catch(error=>console.warn('[AI] AI presence demo',error));}catch{}
 })();

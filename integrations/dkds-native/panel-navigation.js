@@ -241,6 +241,7 @@
    for(const page of routinePages){
     const pageHost=units.layout.create(pagesHost,{variant:'identity',className:'dkts-project-page dkts-tree-row'});
     pageHost?.setAttribute?.('data-dkts-page-select',page.id);
+    pageHost?.setAttribute?.('data-dkds-ai-target',page.id);
     const pageItem=units.list.create(pageHost,{variant:'compact'}).item({leading:ICON_SPACER,title:page.name,attributes:{title:page.name,'data-dkts-test-kind':page.kind,'data-dkts-test-icon':testIconKey(page)},
      selected:ws.plotScope==='page'&&page.id===s.activeId,
      onInvoke:()=>ws.projectSurface?.isCollapsed?.()?openRailMenu(page,pageItem):showPageGraphs(page.id,true)});
@@ -259,6 +260,7 @@
      title:executionLabel,variant:'quiet',direct:true,className:'dkts-tree-run',
      enabled:stopping||(!measurementRuntime.status().run.running&&!issue),
      onInvoke:()=>openExecution(page)});
+    run?.element?.setAttribute?.('data-dkds-ai-target','run:'+page.id);
     runButtons.set(page.id,run?.element);
     syncRunButton(page,issue);
     run?.element?.setAttribute?.('aria-label',executionLabel+' · '+page.name);

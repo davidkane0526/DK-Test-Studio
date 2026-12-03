@@ -1,7 +1,7 @@
 // R-20261202-021 · AI light and touch trail over the whole Android screen.
 // The main page reports what the AI does. The top-most stage draws it.
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Linking, PixelRatio, StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { WebViewMessageEvent } from 'react-native-webview';
 import type { RendererShellState } from '../model/shell-types';
@@ -22,7 +22,7 @@ let lit = false;
 let last: { x: number; y: number } | null = null;
 let chain: Promise<void> = Promise.resolve();
 
-export const AI_NATIVE_FLAG = 'window.DKTSAiNative=true;true;';
+export const AI_NATIVE_FLAG = 'window.DKDSAiNative=true;true;';
 
 // Remembers a native button so the touch point can land on it.
 export function aiTarget(key: string | null) {
@@ -39,8 +39,8 @@ export const aiShell = (state: RendererShellState, webRef: React.RefObject<WebVi
 
 const top = (): Stage | undefined => stages[stages.length - 1];
 const command = (stage: Stage | undefined, name: string, ...args: unknown[]) =>
-  stage?.run(`window.DKTSAiStage&&window.DKTSAiStage.${name}(${args.map(value => JSON.stringify(value ?? null)).join(',')});true;`);
-const arrived = (n: number) => main?.current?.injectJavaScript(`window.DKTSAiPresence&&window.DKTSAiPresence.arrived&&window.DKTSAiPresence.arrived(${Number(n) || 0});true;`);
+  stage?.run(`window.DKDSAiStage&&window.DKDSAiStage.${name}(${args.map(value => JSON.stringify(value ?? null)).join(',')});true;`);
+const arrived = (n: number) => main?.current?.injectJavaScript(`window.DKDSAiPresence&&window.DKDSAiPresence.arrived&&window.DKDSAiPresence.arrived(${Number(n) || 0});true;`);
 
 // A view that just left the screen may never answer, so do not wait for it.
 const measure = (node: Measurable | null | undefined) => new Promise<Box | null>(resolve => {
@@ -57,7 +57,7 @@ const TOOL_BUTTONS: Record<string, string> = {
   'history.undo': 'header:undo', 'history.redo': 'header:redo',
 };
 const TOOL_STATUS: [RegExp, RegExp][] = [
-  [/^dkts\.(stop|abort)/, /dkts-run-status/],
+  [/\.(stop|abort)(\.|$)/, /run-status/],
   [/^smb\./, /smb/],
   [/^theme\./, /theme/],
 ];
@@ -117,20 +117,38 @@ function setLit(on: boolean) {
 }
 export const aiReset = () => { if (lit) setLit(false); };
 
+// adb: am start -n <app>/.MainActivity -a android.intent.action.VIEW -d 'ai-light://tap?x=<px>&y=<px>'
+// Draws where the next adb tap lands. Screen pixels in, nothing else comes out of this.
+let toolTimer: ReturnType<typeof setTimeout> | null = null;
+export function aiToolUrl(url: string) {
+  const found = /^ai-light:\/\/tap\?x=(\d{1,5})&y=(\d{1,5})$/.exec(url);
+  if (!found) return;
+  const ratio = PixelRatio.get(), spot = { x: Number(found[1]) / ratio, y: Number(found[2]) / ratio };
+  if (!lit) setLit(true);
+  if (toolTimer) clearTimeout(toolTimer);
+  toolTimer = setTimeout(() => { if (lit) setLit(false); }, 2600);
+  chain = chain.then(async () => {
+    const stage = top(), origin = stage ? await measure(stage.view()) : null;
+    if (!stage || !origin || !lit) return;
+    last = spot;
+    command(stage, 'move', { x: spot.x - origin.x, y: spot.y - origin.y }, 0);
+  }).catch(() => undefined);
+}
+
 // Returns true when the message was about the AI light, so the host router skips it.
 export function aiMessage(event: WebViewMessageEvent) {
   const text = event.nativeEvent.data;
-  if (!text.startsWith('{"type":"dktsAi"')) return false;
+  if (!text.startsWith('{"type":"dkdsAi"')) return false;
   try {
     const row = JSON.parse(text);
     if (row.kind === 'on') setLit(true);
     else if (row.kind === 'off') setLit(false);
     else if (row.kind === 'move') chain = chain.then(() => move(row)).catch(() => arrived(row.n));
-  } catch (error) { console.warn('DKTS AI light:', error); }
+  } catch (error) { console.warn('AI light:', error); }
   return true;
 }
 
-export function AiStage() {
+export function AiStage({ root = false }: { root?: boolean }) {
   const web = React.useRef<WebView>(null);
   const view = React.useRef<View>(null);
   const stage = React.useRef<Stage | null>(null);
@@ -148,6 +166,11 @@ export function AiStage() {
     if (lit && next) void light(next);
   }, []);
   React.useEffect(() => leave, [leave]);
+  React.useEffect(() => {
+    if (!root) return undefined;
+    const listener = Linking.addEventListener('url', event => aiToolUrl(event.url));
+    return () => listener.remove();
+  }, [root]);
 
   const join = () => {
     if (stage.current) return;

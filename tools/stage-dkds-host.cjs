@@ -150,7 +150,7 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  const mainScript=path.join(tmp,'desktop/main.js');
  if(fs.existsSync(quitScript)&&fs.existsSync(mainScript)){
   fs.writeFileSync(quitScript,framework.hookDesktopQuit(fs.readFileSync(quitScript,'utf8')),'utf8');
-  fs.writeFileSync(mainScript,framework.hookDesktopMain(fs.readFileSync(mainScript,'utf8')),'utf8');
+  fs.writeFileSync(mainScript,framework.hookDesktopMain(fs.readFileSync(mainScript,"utf8"),product.olderCloseEvents),'utf8');
  }
 
  // On first launch, DKTS should open its 4200A testing workspace, not Data

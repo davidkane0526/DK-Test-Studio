@@ -1,5 +1,5 @@
 'use strict';
-// Framework code that DKTS carries until DKDS has it. files/ mirrors the DKDS folders and is
+// Framework code that the product carries until DKDS has it. files/ mirrors the DKDS folders and is
 // copied as is; the hooks below are the only edits to existing DKDS files. See README.md.
 const fs=require('node:fs'),path=require('node:path');
 const FILES=path.join(__dirname,'files');
@@ -23,7 +23,7 @@ function hookAndroidTcp(source){
  patch('      val noReply=p.optBoolean("noReply",false)',`      val noReply=p.optBoolean("noReply",false)
       val framed=p.optString("responseTerminator","")=="nul"
       if(framed && (noReply || bytes.isEmpty() || bytes.last()!=0.toByte() || bytes.indexOf(0.toByte())!=bytes.lastIndex))
-        throw IllegalArgumentException("KXCI exchange requires one NUL-terminated request and a response.")`);
+        throw IllegalArgumentException("Framed exchange requires one NUL-terminated request and a response.")`);
  patch("      row.socket.soTimeout=readTimeout\n      while(output.size()<maxBytes){\n        try{",`      row.socket.soTimeout=readTimeout
       val deadline=System.nanoTime()+readTimeout.toLong()*1000000L
       var frameComplete=false
@@ -31,20 +31,20 @@ function hookAndroidTcp(source){
         try{
           if(framed){
             val remaining=deadline-System.nanoTime()
-            if(remaining<=0L)throw SocketTimeoutException("KXCI frame deadline expired")
+            if(remaining<=0L)throw SocketTimeoutException("TCP frame deadline expired")
             row.socket.soTimeout=((remaining+999999L)/1000000L).coerceIn(1L,readTimeout.toLong()).toInt()
           }`);
  patch("          output.write(buffer,0,count)\n          row.socket.soTimeout=idleTimeout",`          output.write(buffer,0,count)
           if(framed){
             val end=(0 until count).firstOrNull{buffer[it]==0.toByte()}
             if(end!=null){
-              if(end!=count-1)throw IllegalStateException("KXCI received extra bytes after the response terminator.")
+              if(end!=count-1)throw IllegalStateException("TCP received extra bytes after the response terminator.")
               frameComplete=true
               break
             }
           }else row.socket.soTimeout=idleTimeout`);
  patch('          if(output.size()==0)throw IllegalStateException("TCP read timed out before any response; session closed to prevent stale replies.",error)','          if(framed || output.size()==0)throw IllegalStateException("TCP read timed out before a complete response; session closed to prevent stale replies.",error)');
- patch('      if(output.size()>=maxBytes)throw IllegalStateException("TCP response reached the configured byte limit. Session closed.")','      if(framed && !frameComplete)throw IllegalStateException("KXCI response is missing its NUL terminator.")\n      if(output.size()>=maxBytes && !frameComplete)throw IllegalStateException("TCP response reached the configured byte limit. Session closed.")');
+ patch('      if(output.size()>=maxBytes)throw IllegalStateException("TCP response reached the configured byte limit. Session closed.")','      if(framed && !frameComplete)throw IllegalStateException("TCP response is missing its NUL terminator.")\n      if(output.size()>=maxBytes && !frameComplete)throw IllegalStateException("TCP response reached the configured byte limit. Session closed.")');
  return s;
 }
 
@@ -74,11 +74,11 @@ function hookDesktopQuit(source){
  s=exact(s,"  const requestQuit=(reason='quit')=>{","  const finishQuit=(reason='quit')=>{");
  return exact(s,"  const beforeQuit=event=>{","  const requestQuit=require('./close-guard').createQuitGate({isQuitting:()=>shutdownPromise,prepareToQuit,finishQuit,logFailure});\n\n  const beforeQuit=event=>{");
 }
-// Plugins up to 0.8.106 answer only the older event name.
-function hookDesktopMain(source){
+// olderEvents: names that plugins already installed still answer, from the product file.
+function hookDesktopMain(source,olderEvents=[]){
  return exact(source,"const shutdownRuntime=createShutdownRuntime({app,",
   "const shutdownRuntime=createShutdownRuntime({app,\n"+
-  "  prepareToQuit:()=>require('./main-modules/close-guard').preparePrimaryWindowClose(primaryWindow,['dkds:prepare-to-close','dkts:prepare-to-close']),");
+  "  prepareToQuit:()=>require('./main-modules/close-guard').preparePrimaryWindowClose(primaryWindow,"+JSON.stringify(['dkds:prepare-to-close',...olderEvents]).replace(/"/g,"'")+"),");
 }
 
 // Copies the framework files whose target folder exists. A file DKDS already has is never replaced.
@@ -90,7 +90,7 @@ function copyFiles(root){
    if(entry.isDirectory()){walk(relative);continue;}
    const target=path.join(root,relative);
    if(!fs.existsSync(path.dirname(target)))continue;
-   if(fs.existsSync(target))throw Error('DKDS now has its own '+relative+'; remove the DKTS copy');
+   if(fs.existsSync(target))throw Error('DKDS now has its own '+relative+'; remove the copy here');
    fs.writeFileSync(target,lf(fs.readFileSync(path.join(FILES,relative),'utf8')),'utf8');copied.push(relative);
   }
  };

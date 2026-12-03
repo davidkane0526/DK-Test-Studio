@@ -9,6 +9,8 @@ module.exports=Object.freeze({
  softwareRefusal: "软件变更请提交 DKTS 源码提案，由独立工作区审查。",
  workflow: "dkts.workflow",
  domain: "dkts",
+ // Plugins up to 0.8.106 answer only this name; unsaved results and outputs depend on it.
+ olderCloseEvents: Object.freeze(['dkts:prepare-to-close']),
  update:Object.freeze({
   repository:'davidkane0526/DK-Test-Studio',
   channel:'https://davidkane0526.github.io/DK-Test-Studio/app/',
@@ -18,6 +20,7 @@ module.exports=Object.freeze({
   windowsAsset:'DKTS-Windows-V',
   androidAsset:'DKTS-Android-V',
   fileName:'DKTS',
+  buildIdField:'dktsBuildId',
   hotStyles:'src/plugins/dkts-4200a/ui-shell.css'
  })
 });

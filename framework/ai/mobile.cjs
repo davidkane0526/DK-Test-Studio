@@ -8,30 +8,30 @@ function stageHtml(){
  return '<!doctype html><html><head><meta charset="utf-8">'+
   '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">'+
   '<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}\n'+read('presence.css')+'</style></head>'+
-  '<body><script>window.DKTSAiStageMode=true;</script><script>'+read('presence.js')+'</script></body></html>';
+  '<body><script>window.DKDSAiStageMode=true;</script><script>'+read('presence.js')+'</script></body></html>';
 }
 
 function hookMobileAi(root,replaceExact){
- const folder=path.join(root,'mobile/src/dkts');
+ const folder=path.join(root,'mobile/src/ai');
  fs.mkdirSync(folder,{recursive:true});
  fs.copyFileSync(path.join(__dirname,'AiStage.tsx'),path.join(folder,'AiStage.tsx'));
  fs.writeFileSync(path.join(folder,'aiStageHtml.ts'),'export const AI_STAGE_HTML = '+JSON.stringify(stageHtml())+';\n','utf8');
 
  const app='mobile/App.tsx';
- replaceExact(app,"import { RendererWorkspace } from","import { AiStage, aiMessage, aiShell } from './src/dkts/AiStage';\nimport { RendererWorkspace } from");
+ replaceExact(app,"import { RendererWorkspace } from","import { AiStage, aiMessage, aiShell } from './src/ai/AiStage';\nimport { RendererWorkspace } from");
  replaceExact(app,"  const applyVerifiedUiCss=","  aiShell(shell, host.webRef);\n  const applyVerifiedUiCss=");
  replaceExact(app,"onMessage={onMessage}","onMessage={event => { if (!aiMessage(event)) void onMessage(event); }}");
- replaceExact(app,"      </SafeAreaView>\n","      </SafeAreaView>\n      <AiStage />\n");
+ replaceExact(app,"      </SafeAreaView>\n","      </SafeAreaView>\n      <AiStage root />\n");
 
  const workspace='mobile/src/components/RendererWorkspace.tsx';
- replaceExact(workspace,"import type { Palette }","import { AI_NATIVE_FLAG, aiReset, aiWorkspace } from '../dkts/AiStage';\nimport type { Palette }");
+ replaceExact(workspace,"import type { Palette }","import { AI_NATIVE_FLAG, aiReset, aiWorkspace } from '../ai/AiStage';\nimport type { Palette }");
  replaceExact(workspace,"<View style={styles.webContainer}>","<View ref={aiWorkspace} collapsable={false} style={styles.webContainer}>");
  replaceExact(workspace,"        onMessage={onMessage}\n        onLoadStart={() => {\n",
   "        onMessage={onMessage}\n        injectedJavaScriptBeforeContentLoaded={AI_NATIVE_FLAG}\n        injectedJavaScript={AI_NATIVE_FLAG}\n        onLoadStart={() => {\n          aiReset();\n");
  replaceExact(workspace,"onRenderProcessGone={() => setLoadError('Android WebView 渲染进程已退出，请重新载入工作区。')}",
   "onRenderProcessGone={() => { aiReset(); setLoadError('Android WebView 渲染进程已退出，请重新载入工作区。'); }}");
 
- const importTarget="import { aiTarget } from '../dkts/AiStage';\nimport type { Palette }";
+ const importTarget="import { aiTarget } from '../ai/AiStage';\nimport type { Palette }";
  const tag=(file,before,key)=>replaceExact(file,before,before.replace('<Pressable',()=>'<Pressable ref={aiTarget('+key+')}'));
  const header='mobile/src/components/NativeHeader.tsx';
  replaceExact(header,"import type { Palette }",importTarget);
@@ -57,6 +57,6 @@ function hookMobileAi(root,replaceExact){
  replaceExact(dialog,'animationType="fade" onRequestClose={onClose}>','animationType="fade" onRequestClose={onClose} statusBarTranslucent>');
  replaceExact(dialog,"    </View>\n  </Modal>;","    </View>\n    <AiStage />\n  </Modal>;");
  for(const file of [sheet,dialog])
-  replaceExact(file,"import type { Palette }","import { AiStage } from '../dkts/AiStage';\nimport type { Palette }");
+  replaceExact(file,"import type { Palette }","import { AiStage } from '../ai/AiStage';\nimport type { Palette }");
 }
 module.exports={hookMobileAi,stageHtml};

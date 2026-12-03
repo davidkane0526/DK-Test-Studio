@@ -19,8 +19,8 @@ function load(){
  const seen=[],window={matchMedia:()=>({matches:false})};
  const context={window,document:{addEventListener(){},visibilityState:'hidden'},setTimeout,clearTimeout,console};
  vm.runInNewContext(hookKernel(kernel,product),context);
- const real=window.DKTSAiPresence;
- window.DKTSAiPresence={run:(id,args,readOnly,work)=>{seen.push([id,readOnly]);return real.run(id,args,readOnly,work);}};
+ const real=window.DKDSAiPresence;
+ window.DKDSAiPresence={run:(id,args,readOnly,work)=>{seen.push([id,readOnly]);return real.run(id,args,readOnly,work);}};
  window.K.tools.set('ui.action.invoke',{id:'ui.action.invoke',handler:args=>'did '+args.id});
  window.K.tools.set('project.list',{id:'project.list',readOnly:true,handler:()=>'list'});
  window.K.tools.set('core.capabilities.invoke',{id:'core.capabilities.invoke',handler:()=>'open'});
@@ -41,16 +41,16 @@ test('user calls show nothing and access checks still apply',async()=>{
 });
 test('the overlay cannot take input or hold back a stop',()=>{
  const css=fs.readFileSync(path.resolve(__dirname,'../framework/ai/presence.css'),'utf8');
- assert.match(css,/\.dkts-ai-presence\{[^}]*pointer-events:none/);
+ assert.match(css,/\.dkds-ai-presence\{[^}]*pointer-events:none/);
  assert.match(css,/prefers-reduced-motion:reduce/);
  assert.match(source,/STOP\.test/);
 });
 function nativePage(){
- const posts=[],window={matchMedia:()=>({matches:false}),DKTSAiNative:true,ReactNativeWebView:{postMessage:text=>posts.push(JSON.parse(text))}};
+ const posts=[],window={matchMedia:()=>({matches:false}),DKDSAiNative:true,ReactNativeWebView:{postMessage:text=>posts.push(JSON.parse(text))}};
  const document={addEventListener(){},visibilityState:'visible',querySelectorAll:()=>[],querySelector:()=>null};
  vm.runInNewContext(source,{window,document,setTimeout:(work,ms)=>{const t=setTimeout(work,ms);t.unref();return t;},clearTimeout,console,
   CSS:{escape:value=>value},innerWidth:800,innerHeight:600,location:{search:''},URLSearchParams});
- return {posts,presence:window.DKTSAiPresence};
+ return {posts,presence:window.DKDSAiPresence};
 }
 test('in the Android app the page reports native buttons and draws nothing itself',async()=>{
  const {posts,presence}=nativePage();
@@ -76,6 +76,6 @@ test('the Android layer covers the whole screen and never takes touches',()=>{
  assert.match(stage,/pointerEvents="none"/);
  assert.match(stage,/\.\.\.StyleSheet\.absoluteFill/);
  const html=stageHtml();
- assert.match(html,/DKTSAiStageMode=true/);
+ assert.match(html,/DKDSAiStageMode=true/);
  assert.equal(html.match(/<\/script>/g).length,2);
 });

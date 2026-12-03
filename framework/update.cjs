@@ -75,7 +75,7 @@ function hookUpdates(replace,product){
   'file={version:candidate.version,buildId:candidate.buildId,digest:candidate.digest};');
  replaceExact('desktop/main-modules/online-update-ipc.js',
   "const userData=app.getPath('userData'),currentVersion=app.getVersion();",
-  "const userData=app.getPath('userData'),currentVersion=app.getVersion(),currentBuildId=require('../../package.json').dktsBuildId||'a0';");
+  "const userData=app.getPath('userData'),currentVersion=app.getVersion(),currentBuildId=require('../../package.json').{{buildIdField}}||'a0';");
  replaceExact('desktop/main-modules/online-update-ipc.js',
   "scriptPath:path.join(__dirname,'../apply-portable-update.ps1'),currentVersion});",
   "scriptPath:path.join(__dirname,'../apply-portable-update.ps1'),currentVersion,currentBuildId});");

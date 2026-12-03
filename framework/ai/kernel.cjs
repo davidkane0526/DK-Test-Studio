@@ -13,28 +13,28 @@ function replaceOnce(source,anchor,replacement){
 function hookKernel(source,product){
  const listStart="  function list(query={}){";
  const callStart="  async function call(id,args={},context={}){";
- source=replaceOnce(source,listStart,`  const dktsWorkflow=()=>window.DKDSCapabilities?.localProxy?.('${product.workflow}');
-  const dktsTools=()=>(dktsWorkflow()?.tools?.()||[]).map(tool=>({
+ source=replaceOnce(source,listStart,`  const workflowProxy=()=>window.DKDSCapabilities?.localProxy?.('${product.workflow}');
+  const workflowTools=()=>(workflowProxy()?.tools?.()||[]).map(tool=>({
     ...tool,domain:'${product.domain}',title:tool.id,mcpName:tool.id.replaceAll('.','_'),destructive:!tool.readOnly
   }));
   const automationSource=source=>['ai-agent','mcp'].includes(source);
 `+listStart);
  source=replaceOnce(source,"return [...tools.values()].filter(row=>",
-  "return [...tools.values(),...dktsTools()].filter(row=>");
+  "return [...tools.values(),...workflowTools()].filter(row=>");
  source=replaceOnce(source,"const row=tools.get(text(id));return row?descriptor(row):null;",
-  "const row=tools.get(text(id))||dktsTools().find(item=>item.id===id);return row?descriptor(row):null;");
+  "const row=tools.get(text(id))||workflowTools().find(item=>item.id===id);return row?descriptor(row):null;");
  source=replaceOnce(source,callStart,`  async function call(id,args={},context={}){
     const name=text(id),source=String(context?.source||''),automated=automationSource(source);
-    if(source==='ai-agent'&&context.dktsProjectToken&&dktsWorkflow()?.scopeMatches?.(context.dktsProjectToken)!==true)
+    if(source==='ai-agent'&&context.projectToken&&workflowProxy()?.scopeMatches?.(context.projectToken)!==true)
       throw new Error('工程上下文已切换。请返回原工程后重新继续 AI 对话。');
-    const dktsId=name==='commands.run'?String(args.id||''):name;
-    if(automated&&!context.dktsPresence&&window.DKTSAiPresence){
-      const row=dktsTools().find(item=>item.id===dktsId)||tools.get(dktsId);
-      return window.DKTSAiPresence.run(name,args||{},row?.readOnly===true,()=>call(id,args,{...context,dktsPresence:true}));
+    const commandId=name==='commands.run'?String(args.id||''):name;
+    if(automated&&!context.aiPresence&&window.DKDSAiPresence){
+      const row=workflowTools().find(item=>item.id===commandId)||tools.get(commandId);
+      return window.DKDSAiPresence.run(name,args||{},row?.readOnly===true,()=>call(id,args,{...context,aiPresence:true}));
     }
-    if(dktsTools().some(item=>item.id===dktsId)){
+    if(workflowTools().some(item=>item.id===commandId)){
       const payload=name==='commands.run'?args.payload:args;
-      return window.DKDSPlugins.commands.run(dktsId,clone(payload)||{}, {source:automated?'${product.domain}-'+source:source||'script'});
+      return window.DKDSPlugins.commands.run(commandId,clone(payload)||{}, {source:automated?'${product.domain}-'+source:source||'script'});
     }
     if(automated&&name==='core.capabilities.invoke')
       throw new Error('${product.capabilityRefusal}');
@@ -46,9 +46,9 @@ function hookKernel(source,product){
 }
 
 function hookAgent(source,product){
- source=replaceOnce(source,"{source:'ai-agent',runId});appendAudit", "{source:'ai-agent',runId,dktsProjectToken:settings.dktsProjectToken});appendAudit");
+ source=replaceOnce(source,"{source:'ai-agent',runId});appendAudit", "{source:'ai-agent',runId,projectToken:settings.projectToken});appendAudit");
  source=replaceOnce(source,"async function chat(messages,override={}){const settings=saveSettings(override),",
-  "async function chat(messages,override={}){const {dktsProjectToken,...preferences}=override,settings={...saveSettings(preferences),dktsProjectToken},");
+  "async function chat(messages,override={}){const {projectToken,...preferences}=override,settings={...saveSettings(preferences),projectToken},");
  source=replaceOnce(source,"const rows=kernel().list();return settings.accessMode",
   `const rows=kernel().list().filter(row=>!${restrictedTools}.includes(row.id));return settings.accessMode`);
  const intro="你的任务是实际使用工具完成用户要求，而不是只给操作建议。";
@@ -104,7 +104,7 @@ function hookConnectivity(source,product){
   `const memory=saved?{...saved.context,recent:undefined}:null;
         const history=conversation.slice(-10).map(row=>({role:row.role,content:row.content}));
         if(memory)history.unshift({role:'user',content:'历史工程记录（仅供参考）\\n'+JSON.stringify(memory).slice(0,22500)});
-        const result=await connectivity.agent.chat(history,{dktsProjectToken:saved?.token});
+        const result=await connectivity.agent.chat(history,{projectToken:saved?.token});
         const answer={role:'assistant',content:String(result?.text||'AI 已完成操作，但没有返回文字摘要。'),
           runId:result?.runId,tools:result?.audit};
         if(saved)await aiJournal('appendTurn',{token:saved.token,row:answer});

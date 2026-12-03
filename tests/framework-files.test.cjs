@@ -56,6 +56,29 @@ test('every setting the update hooks need is given by the product file',()=>{
  assert.throws(()=>hookUpdates(()=>{},{...product.update,channel:''}),/channel/);
 });
 
-test('framework files hold no 4200A measurement code',()=>{
- for(const file of list(FILES))assert.doesNotMatch(read(file),/4200|dkts-keithley|measurementRuntime/i,file);
+test('the framework knows no instrument and no product',()=>{
+ const root=path.resolve(FILES,'..');
+ for(const file of list(root).filter(name=>!/README\.md$/.test(name)))
+  assert.doesNotMatch(read(file),/4200|kxci|keithley|measurementRuntime|dkts(?!-product)/i,file);
+ assert.equal(fs.existsSync(path.resolve(__dirname,'../tools/dkts-fspro-unit-theme.css')),false);
+});
+
+test('a page stylesheet goes into the page layer and other sheets stay where they were',()=>{
+ const pinned=process.env.DKTS_DKDS_SOURCE;if(!pinned)return;
+ const files=new Map();
+ require('../framework/page-styles.cjs').hookPageStyles(pinned,(file,search,value)=>{
+  const text=files.get(file)??read(path.join(pinned,file));
+  assert.equal(text.split(search).length,2,file+': '+search);files.set(file,text.replace(search,()=>value));
+ });
+ assert.match(files.get('src/core.css'),/dkds\.theme, dkds\.plugin-page, dkds\.motion/);
+ assert.match(files.get('src/core/plugins/kernel/modules/package-runtime.js'),/endsWith\('-page\.css'\)/);
+});
+
+test('an adb tap can only say where the light goes',()=>{
+ const {commands}=require('../tools/adb-tap.cjs');
+ const [light,tap]=commands('10','20','studio.dk.test');
+ assert.deepEqual(tap,['input','tap','10','20']);
+ assert.equal(light.at(-1),"'ai-light://tap?x=10&y=20'");
+ assert.throws(()=>commands('1;reboot','2','studio.dk.test'));
+ assert.throws(()=>commands('1','2','a;b'));
 });
