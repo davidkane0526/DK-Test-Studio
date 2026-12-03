@@ -6,14 +6,11 @@ const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const {spawn,spawnSync}=require('node:child_process');
 const {createServer}=require('./preview-server.cjs');
 const ROOT=path.resolve(__dirname,'..');
-const PIN='20f056851a61d2144e9524c3ed568628d4b8557c';
-const UPSTREAM_URL='https://github.com/davidkane0526/DK-Data-Studio.git';
+const {source:ensureSource}=require('./dkds-source.cjs');
 const PLUGIN=path.join(ROOT,'integrations/dkds-native');
-const THEME=path.join(ROOT,'framework/unit/buttons.css');
 // Two previews (two AI chats) must not share an output folder.
 const PORT=Number(process.env.PORT||process.argv[2]||4173)||4173;
 const OUT=path.join(ROOT,'dist','dev-preview'+(PORT===4173?'':'-'+PORT)),HOST=path.join(OUT,'host');
-const APPEARANCE='src/styles/theme/component-appearance.css';
 const CLIENT=`(()=>{
  const layoutStyle=css=>[...document.querySelectorAll('style')].find(n=>n.textContent.includes(css));
  let css=null;
@@ -29,24 +26,6 @@ const CLIENT=`(()=>{
  events.addEventListener('failed',e=>console.error('[dev-preview]',JSON.parse(e.data)));
 })();
 `;
-function git(args,cwd){
- const result=spawnSync('git',args,{cwd,encoding:'utf8'});
- if(result.error)throw result.error;
- if(result.status!==0)throw Error('git '+args.join(' ')+' failed: '+result.stderr);
- return result.stdout.trim();
-}
-function ensureSource(){
- const override=String(process.env.DKTS_DKDS_SOURCE||'').trim();
- const source=override?path.resolve(override):path.join(ROOT,'.dkts-cache/dkds-pinned',PIN);
- if(!override&&!fs.existsSync(path.join(source,'.git'))){
-  fs.mkdirSync(source,{recursive:true});
-  git(['init'],source);git(['config','core.autocrlf','false'],source);
-  git(['fetch','--depth=1',UPSTREAM_URL,PIN],source);git(['checkout','--detach','FETCH_HEAD'],source);
- }
- const head=git(['rev-parse','HEAD'],source);
- if(head!==PIN)throw Error('DKDS source must be pinned at '+PIN+', received '+head);
- return source;
-}
 // Same refresh class for every edited file: 'css' swaps in place, 'reload' reloads.
 function classify(files){
  return files.length&&files.every(file=>file==='ui-shell.css')?'css':'reload';
@@ -64,7 +43,8 @@ function injectClient(html){
  if(!html.includes('</body>'))throw Error('Preview page has no body end');
  return html.replace('</body>',' <script src="/__dev/client.js"></script>\n <script src="/__dev/demo-data.js"></script>\n</body>');
 }
-function createDevServer(hostRoot,{baseAppearance,pluginDir=PLUGIN,themeFile=THEME}){
+function createDevServer(hostRoot,{pluginDir=PLUGIN}={}){
+ const look=require(path.join(hostRoot,'src/core/ui/look.js'));
  const inner=createServer(hostRoot,{}),clients=new Set();
  const send=(res,type,body)=>{res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'});res.end(body);};
  const server=http.createServer((req,res)=>{
@@ -76,9 +56,8 @@ function createDevServer(hostRoot,{baseAppearance,pluginDir=PLUGIN,themeFile=THE
   }
   if(pathname==='/__dev/demo-data.js')return send(res,'text/javascript',fs.readFileSync(path.join(__dirname,'dev-preview-demo.js'),'utf8'));
   if(pathname==='/__dev/client.js')return send(res,'text/javascript',CLIENT);
-  if(pathname==='/__dev/ui-shell.css')return send(res,'text/css',require('../framework/files/src/core/ui/look.js').expand(fs.readFileSync(path.join(pluginDir,'ui-shell.css'),'utf8')));
+  if(pathname==='/__dev/ui-shell.css')return send(res,'text/css',look.expand(fs.readFileSync(path.join(pluginDir,'ui-shell.css'),'utf8')));
   if(pathname==='/src/index.html')return send(res,'text/html',injectClient(fs.readFileSync(path.join(hostRoot,'src/index.html'),'utf8')));
-  if(pathname==='/'+APPEARANCE)return send(res,'text/css',baseAppearance+'\n'+fs.readFileSync(themeFile,'utf8'));
   inner.emit('request',req,res);
  });
  const broadcast=(event,data='')=>{for(const c of clients)c.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);};
@@ -88,8 +67,6 @@ function watch(onFiles){
  const pending=new Set();let timer;
  const queue=name=>{pending.add(name);clearTimeout(timer);timer=setTimeout(()=>{const files=[...pending];pending.clear();onFiles(files);},120);};
  fs.watch(PLUGIN,(_,name)=>{if(name&&/\.(?:js|css|json)$/i.test(name))queue(name);});
- // Watch the folder: editors that replace a file would detach a file watch.
- fs.watch(path.dirname(THEME),(_,name)=>{if(name===path.basename(THEME))queue('@theme');});
 }
 async function main(){
  const port=PORT;
@@ -100,8 +77,7 @@ async function main(){
   child.on('error',reject);child.on('exit',resolve);
  });
  if(built!==0)throw Error('Same-source preview build failed');
- const appearance=fs.readFileSync(path.join(source,APPEARANCE),'utf8');
- const dev=createDevServer(HOST,{baseAppearance:appearance});
+ const dev=createDevServer(HOST);
  dev.server.on('error',error=>{console.error('Preview server error:',error.message);process.exit(1);});
  dev.server.listen(port,'127.0.0.1',()=>{
   console.log(`Desktop: http://127.0.0.1:${port}/src/index.html`);
@@ -112,8 +88,7 @@ async function main(){
  watch(files=>{
   const started=Date.now();
   try{
-   const plugin=files.filter(name=>name!=='@theme');
-   if(plugin.length)syncPlugin(plugin);
+   syncPlugin(files);
    dev.broadcast(classify(files));
    console.log(`Updated ${files.join(', ')} (${Date.now()-started} ms)`);
   }catch(error){console.error('Update failed:',error.message);dev.broadcast('failed',error.message);}

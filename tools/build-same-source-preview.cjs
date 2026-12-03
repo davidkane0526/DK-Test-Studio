@@ -11,8 +11,7 @@ const crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
 const {stage}=require('./stage-dkds-host.cjs');
 const ROOT=path.resolve(__dirname,'..');
-const PIN='20f056851a61d2144e9524c3ed568628d4b8557c';
-const EXPECTED_DKDS_VERSION='3.72.3';
+const {commit:PIN,version:EXPECTED_DKDS_VERSION}=require('./dkds-pin.json');
 const IGNORE=new Set(['.git','node_modules','dist','compat','.expo','.gradle','.cache','coverage','build','signing-private']);
 const IGNORE_PATHS=['android/app/src/main/assets','android/.gradle','android/build','android/app/build','android/signing-private'];
 function ignoredRelative(relative){

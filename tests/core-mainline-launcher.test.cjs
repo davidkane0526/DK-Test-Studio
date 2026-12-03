@@ -15,13 +15,21 @@ test('main defaults to genuine DKDS Core and does not silently boot legacy shell
  assert.match(pkg.scripts['dist:win:legacy'],/electron-builder/);
  assert.match(launcher,/const \{stage\}=require\('\.\/stage-dkds-host\.cjs'\)/);
  assert.match(launcher,/stage\(source,output\)/);
- assert.match(launcher,/studio\.dk\.test\.corepreview/);
+ assert.match(launcher,/staging\.appId!=='studio\.dk\.test'/);
 });
-test('local Core source is pinned to CI SHA; no upstream DKDS writes or removed sign job',()=>{
- const sha='20f056851a61d2144e9524c3ed568628d4b8557c';
- assert.ok(launcher.includes(sha));
- assert.ok(coreWorkflow.includes(sha));
- assert.match(launcher,/\.dkts-cache/);
+test('every build uses the one DKDS main commit recorded here; no upstream DKDS writes or removed sign job',()=>{
+ const {pin,source}=require('../tools/dkds-source.cjs');
+ assert.equal(pin.branch,'main');assert.match(pin.commit,/^[0-9a-f]{40}$/);
+ const workflows=path.join(root,'.github/workflows');
+ for(const name of ['ci','core-pages','dkts-framework-contract','source-zip']){
+  const text=fs.readFileSync(path.join(workflows,name+'.yml'),'utf8');
+  const commits=text.match(/\b[0-9a-f]{40}\b/g)||[];
+  assert.ok(commits.length,name);
+  for(const commit of commits)assert.equal(commit,pin.commit,name);
+ }
+ assert.equal(JSON.parse(fs.readFileSync(path.join(source(),'package.json'),'utf8')).version,pin.version);
+ for(const name of ['launch-core-mainline','dev-preview','build-same-source-preview'])
+  assert.doesNotMatch(fs.readFileSync(path.join(root,'tools',name+'.cjs'),'utf8'),/[0-9a-f]{40}/,name);
  assert.match(fs.readFileSync(path.join(root,'.gitignore'),'utf8'),/\.dkts-cache\//);
  assert.equal(fs.existsSync(legacyWorkflow),false);
 });

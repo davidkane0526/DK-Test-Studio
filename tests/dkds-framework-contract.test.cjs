@@ -9,11 +9,11 @@ function fixture(){
  const root=path.join(top,'DKDS');
  const write=(file,data)=>{const dest=path.join(root,file);fs.mkdirSync(path.dirname(dest),{recursive:true});
   fs.writeFileSync(dest,data);};
- write('package.json',JSON.stringify({name:'dk-data-studio',version:'3.72.3',
+ write('package.json',JSON.stringify({name:'dk-data-studio',version:'3.72.4',
   build:{productName:'DK Data Studio',appId:'com.dk.datastudio'}}));
  write('mobile/app.json',JSON.stringify({expo:{name:'DK Data Studio',
-  slug:'dk-data-studio',version:'3.72.3',android:{package:'com.dk.datastudio'}}}));
- write('mobile/package.json',JSON.stringify({name:'dk-data-studio-mobile',version:'3.72.3'}));
+  slug:'dk-data-studio',version:'3.72.4',android:{package:'com.dk.datastudio'}}}));
+ write('mobile/package.json',JSON.stringify({name:'dk-data-studio-mobile',version:'3.72.4'}));
  for(const f of [
   'src/index.html','src/app/placeholder.js','src/core/placeholder.js',
   'desktop/native-update.js','desktop/ui-hot-update.js','desktop/apply-portable-update.ps1',
@@ -38,132 +38,18 @@ function fixture(){
  for(const [folder,id,pluginType,capabilities=[]] of [...keep,...analysis])
   write('src/plugins/'+folder+'/plugin.json',JSON.stringify({id,pluginType,capabilities}));
  // Minimal pinned-DKDS compatibility fixtures exercise each derived-host patch.
- write('mobile/plugins/DkdsLanTcp.template',[
-  '      val noReply=p.optBoolean("noReply",false)',
-  '      row.socket.soTimeout=readTimeout',
-  '      while(output.size()<maxBytes){',
-  '        try{',
-  '          output.write(buffer,0,count)',
-  '          row.socket.soTimeout=idleTimeout',
-  '        }catch(error:SocketTimeoutException){',
-  '          if(output.size()==0)throw IllegalStateException("TCP read timed out before any response; session closed to prevent stale replies.",error)',
-  '        }',
-  '      }',
-  '      if(output.size()>=maxBytes)throw IllegalStateException("TCP response reached the configured byte limit. Session closed.")'
- ].join('\n'));
+ write('mobile/plugins/DkdsLanTcp.template','\n');
  write('src/core/plugins/kernel/modules/workspace/top.js',
   "const selected=String(saved||preferredId||defaultSuperCandidate()||'').trim();");
  write('desktop/main.js',[
   "const APP_NAME = 'DK Data Studio';",
-  "const APP_ID = 'com.dk.datastudio';"
+  "const APP_ID = 'com.dk.datastudio';",
+  "prepareToQuit:()=>preparePrimaryWindowClose(primaryWindow,['dkds:prepare-to-close']),"
  ].join('\r\n'));
- write('src/app/modules/floating-docks.js',"if(el)el.textContent=(label[state]||state)+(result.version?' · V'+result.version:'')+");
- write('desktop/native-update.js',String.raw`const expected='https://github.com/davidkane0526/DK-Data-Studio/releases/download/'+release.tag_name+'/';
-const RELEASES='https://api.github.com/repos/davidkane0526/DK-Data-Studio/releases?per_page=100';
-const PREVIEW=/^dkds-windows-v(\d+\.\d+\.\d+)-(a\d{4,})$/;
-const PORTABLE=/^DK-Data-Studio-Portable-(\d+\.\d+\.\d+)-(a\d{4,})-x64\.exe$/;
-const x=/^a(\d{4,})$/.exec(String(a||'')),y=/^a(\d{4,})$/.exec(String(b||''));
-function pickRelease(releases,currentVersion){
-if(!match||match[1]!==releaseVersion||match[2]!==releaseBuildId||!newer(releaseVersion,currentVersion))continue;
-function createPortableUpdater({app,userData,scriptPath,currentVersion,portablePath=process.env.PORTABLE_EXECUTABLE_FILE||''}){
-const status=()=>({status:state,version:candidate?.version||currentVersion,error,progress,
-const next=pickRelease(releases,currentVersion);
-state=file&&file.version===next.version&&file.digest===next.digest?'ready':'available';
-if(!newer(candidate.version,currentVersion))throw Error('更新版本必须高于本地版本');
-staged=path.join(folder,'DKDS-portable-'+candidate.version+'.exe');
-const downloadNeeded=file?.version!==candidate.version||
-file?.digest!==candidate.digest||!fs.existsSync(staged);
-file={version:candidate.version,digest:candidate.digest};
-    url.hostname==='api.github.com'||url.hostname==='github.com'||
-    url.hostname==='release-assets.githubusercontent.com'||
-    url.hostname.endsWith('.githubusercontent.com')
-const when=time>0?
-error.retryAt=time;
-rateLimited?'GitHub API 限流':status===403?'GitHub 拒绝访问':'GitHub 请求失败';
-(endpoint.startsWith('https://api.github.com')?'API':'下载')
-GitHub API 暂时限流，请稍后重试`);
- write('desktop/main-modules/online-update-ipc.js',String.raw`const userData=app.getPath('userData'),currentVersion=app.getVersion();
-  const portable=createPortableUpdater({app,userData,scriptPath:path.join(__dirname,'../apply-portable-update.ps1'),currentVersion});
-  const hot=createUiHotUpdater({userData,currentVersion});`);
- write('desktop/ui-hot-update.js',String.raw`const prefix='https://github.com/'+REPO+'/releases/download/'+chosen.tag_name+'/';
-const REPO='davidkane0526/DK-Data-Studio';
-const FILES=Object.freeze(['src/styles/structure/connectivity-panels.css',
-  'src/styles/platform/native-client-shell.css','src/styles/theme/component-appearance.css']);
-const buildIdPattern=/^a\d{4,}$/;
-const releasePattern=/^dkds-(?:ui|android)-v(\d+\.\d+\.\d+)-(a\d{4,})$/;
-function createUiHotUpdater({userData,currentVersion}){
-let status='idle',error='',appVersion=currentVersion,buildId='a0000',tag='',css='',busy=null;
-const value=valid(row.bundle,currentVersion);
-catch{css='';tag='';appVersion=currentVersion;buildId='a0000';}`);
- write('tools/updates/build-ui-hot-bundle.js',String.raw`if(!/^a\d{4,}$/.test(buildId))
-const names=Object.freeze([
-  'src/styles/structure/connectivity-panels.css',
-  'src/styles/platform/native-client-shell.css',
-  'src/styles/theme/component-appearance.css'
-]);
-const bundle={schema:'dkds-ui-v2',repository:'davidkane0526/DK-Data-Studio',appVersion,buildId};`);
- write('mobile/plugins/DkdsAppUpdate.template',String.raw`private static final String API = "https://api.github.com/repos/" + REPO + "/releases?per_page=100";
-        return h.equals("api.github.com")||h.equals("github.com")||
-            h.equals("release-assets.githubusercontent.com")||
-            h.endsWith(".githubusercontent.com");
-!url.startsWith("https://github.com/"+REPO+"/releases/download/"+
-                    row.getString("tag_name")+"/")
-long at=retry>0L?retry:reset;
-limited?"GitHub API 限流":status==403?"GitHub 拒绝访问":"GitHub 请求失败"
-(url.startsWith("https://api.github.com")?" · API":" · 下载")
-GitHub API 限流，稍后自动恢复
-private static final String REPO = "davidkane0526/DK-Data-Studio";
-private static final String APK_ASSET = "DK-Data-Studio-arm64-v8a-release.apk";
-Pattern.compile("dkds-android-v(\\\\d+\\\\.\\\\d+\\\\.\\\\d+)-(a\\\\d{4,})");
-if(APK_ASSET.equals(item.optString("name")))apk=item;
-JSONObject status() throws org.json.JSONException {
-return new JSONObject().put("status",state).put("version",version)
-if(found==null||compareVersions(found.version,installed)<=0){
-if(candidate==null||!candidate.version.equals(found.version)||
-try{verifyDownloaded(apk,selected);validateApk(apk,selected.version);}
-validateApk(apk,selected.version);
-File destination=new File(folder,"verified-update.apk");
-File temp=new File(folder,"download.tmp");
-private void validateApk(File apk,String expectedVersion)throws Exception{
-            ||!expectedVersion.equals(archive.versionName))`);
- write('mobile/plugins/DkdsUiHotUpdate.template',String.raw`!url.startsWith("https://github.com/"+REPO+"/releases/download/"+latestTag+"/")
-private static final String REPO="davidkane0526/DK-Data-Studio";
-private static final Pattern TAG=Pattern.compile("dkds-(?:ui|android)-v(\\\\d+\\\\.\\\\d+\\\\.\\\\d+)-[0-9]+");
-private static final String[] FILES={"src/styles/structure/connectivity-panels.css",
-    "src/styles/platform/native-client-shell.css","src/styles/theme/component-appearance.css"};
-private volatile String status="idle",version="",tag="",error="",css="";
-try{JSONObject data=readBundle(active);css=validate(data);tag=data.optString("_tag");version=data.optString("version");}
-try{JSONObject data=readBundle(backup);css=validate(data);tag=data.optString("_tag");version=data.optString("version");
-catch(Exception ignored){css="";tag="";version="";}
-    }
-  }
-  private static void copy(File a,File b)throws Exception{
-  private String installedVersion()throws Exception{
-return candidate[0].equals(current[0])&&candidate[1].equals(current[1]);
-if(!"dkds-ui-v1".equals(doc.optString("schema"))||!REPO.equals(doc.optString("repository")))
-String ver=doc.optString("version");
-JSONObject files=doc.getJSONObject("files");
-return new JSONObject().put("status",status).put("version",version).put("tag",tag).put("error",error).put("applied",!css.isEmpty());
-JSONObject chosen=null,asset=null;String latestTag="",latestVersion="";long latestRun=-1;
-String tagVersion=matcher.group(1);
-long run=Long.parseLong(row.getString("tag_name").substring(row.getString("tag_name").lastIndexOf('-')+1));
-chosen=row;asset=target;latestTag=row.getString("tag_name");latestVersion=tagVersion;latestRun=run;
-if(chosen==null||latestTag.equals(tag)){status="current";return;}
-if(!latestVersion.equals(bundle.optString("version")))throw new SecurityException("UI version mismatch");
-css=nextCss;tag=latestTag;version=latestVersion;status="updated";`);
-
  write('scripts/generate-brand-assets.js','// fixture branding generator');
- write('src/core/ui/modules/composition/unit-template-spec.js',
-  "const x={tabs:Object.freeze({variants:['standard','compact'],pluginOwns:['items','selection']}),field:Object.freeze({variants:['input','select','textarea','integrated','analysis-control'],metricsRef:'field'})};");
- write('src/core/ui/modules/composition/unit-template-layout-spec.js',
-  "const LAYOUT_RECIPES=Object.freeze({\n  identity:Object.freeze({}),\n});");
- write('src/core/ui/modules/composition/unit-template-foundation.js',
-  "function createTabs(host,spec={},variant='standard'){\nconst component=window.DKDSComponents?.tabs?.({items:spec.items||[],value:spec.value,onChange:spec.onChange,className:spec.tabsClassName});if(component)bar.appendChild(component);\n}");
- write('src/styles/structure/sdk-semantic-surfaces.css','/* fixture Unit geometry */\n');
- write('src/styles/theme/component-appearance.css','/* fixture Unit appearance */\n');
  write('src/index.html',
   '<title>DK Data Studio</title><span class="brand-full">DK Data Studio</span>'+
-  '<span>V3.72.3</span><img src="../assets/dkds-mark.svg">');
+  '<span>v3.72.4</span><img src="../assets/dkds-mark.svg">');
  write('src/generated/plugin-index.js','OLD-CATALOG');
  return {top,root,write};
 }
@@ -192,11 +78,9 @@ test('stage DKDS Core into DKTS directory without touching upstream or shipping 
    'production staging must reject the deliberately incomplete SDK fixture');
   const p=stage(f.root,out,{dktsRoot:repo,validateUpdater:()=>({verifiedCount:10,testOnly:true}),patchUpdaters:false});
   const stagedMain=fs.readFileSync(path.join(out,'desktop/main.js'),'utf8');
-  const tcpTemplate='mobile/plugins/DkdsLanTcp.template';
-  assert.match(fs.readFileSync(path.join(out,tcpTemplate),'utf8'),/val framed=p\.optString/);
-  assert.doesNotMatch(fs.readFileSync(path.join(f.root,tcpTemplate),'utf8'),/val framed=/);
   assert(!stagedMain.includes('\r\n'),'staging normalizes CRLF before exact source replacements');
   assert.match(stagedMain,/DK Test Studio/);
+  assert.match(stagedMain,/'dkds:prepare-to-close','dkts:prepare-to-close'/);
   assert.equal(p.derivedDistribution,true);
   assert.equal(p.buildId,'a162');
   assert.equal(p.androidVersionCode,100162);

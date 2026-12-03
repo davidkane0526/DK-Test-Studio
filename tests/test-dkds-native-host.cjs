@@ -18,7 +18,7 @@ for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.
  vm.runInNewContext(fs.readFileSync(dir+'/'+file,'utf8'),sandbox,{filename:file});
 // The real framework parts, not a mock of them.
 for(const file of ['ui/language-translate.js','ui/language-runtime.js','ui/look.js','ui/parts-runtime.js','project/recovery-runtime.js','plugins/package-check-runtime.js'])
- vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../framework/files/src/core',file),'utf8'),sandbox,{filename:file});
+ vm.runInNewContext(fs.readFileSync(require('../tools/dkds-source.cjs').file('src/core/'+file),'utf8'),sandbox,{filename:file});
 assert.equal(definitions.length,1);
 const record={actions:[],fields:[],panels:[],plots:[],plotViews:[],headers:[],layoutSpecs:[],dividers:[],summaries:[],metrics:[],
  listItems:[],popovers:[],plotGroups:[],tables:[],closedPads:0,top:null,activity:null,composed:null,disposals:0,captures:0,status:[],pageHeaders:0,fullReads:0,exports:[]};

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 /*
+ * Only the product is added here: 4200A plugin, name, icon, identity and update address.
+ * Framework changes belong in DKDS main (see tools/dkds-source.cjs).
  * Assemble DKTS from DKDS source in a NEW directory. This does not modify
  * upstream DKDS. Stage-only: not an approved installable binary yet.
  */
@@ -8,7 +10,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {verify}=require('./dkds-host-profile.cjs');
 const {verifyUpdaterParity}=require('./verify-dkds-updater-parity.cjs');
 const {buildIdentity}=require('./core-build-identity.cjs');
-const framework=require('../framework/hooks.cjs');
+const {hookUpdates}=require('./dkts-update.cjs');
 const product=require('./dkts-product.cjs');
 function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpdater=verifyUpdaterParity,patchUpdaters=true}={}){
  const upstream=path.resolve(source),output=path.resolve(target);
@@ -58,10 +60,6 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
    mobile.expo.android.package=appId;
    mobile.expo.android.versionCode=identity.versionCode;
   }
-  // DKTS uses the full vertical canvas: hide Android's system status bar
-  // (clock, Wi-Fi, Bluetooth and battery icons) while retaining DKDS's own
-  // in-app bottom status bar and the existing hidden navigation bar.
-  mobile.expo.androidStatusBar={...(mobile.expo.androidStatusBar||{}),hidden:true};
   fs.writeFileSync(mobileFile,JSON.stringify(mobile,null,2)+'\n');
  }
  const mobilePkg=path.join(tmp,'mobile/package.json');
@@ -83,31 +81,6 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  // Never reuse a generated catalog with removed analysis plugins.
  const generated=path.join(tmp,'src/generated/plugin-index.js');
  fs.rmSync(generated,{force:true});
- // Generic code on its way to DKDS: new files first, then the hooks that use them.
- framework.copyFiles(tmp);
- // Share the derived host's interactive TCP session through a generic capability.
- const tcpConsole=path.join(tmp,'src/plugins/connectivity-center/plugin.js');
- if(fs.existsSync(tcpConsole)){
-  const source=fs.readFileSync(tcpConsole,'utf8').replace(/\r\n?/g,'\n');
-  fs.writeFileSync(tcpConsole,framework.hookTcpPanel(source),'utf8');
-  const file=path.join(path.dirname(tcpConsole),'plugin.json');
-  const connectivity=framework.hookTcpPanelManifest(JSON.parse(fs.readFileSync(file,'utf8')));
-  fs.writeFileSync(file,JSON.stringify(connectivity,null,2)+'\n','utf8');
- }
- for(const [relative,patch] of [
-  ['src/core/host/studio-kernel-runtime.js',framework.hookKernel],
-  ['src/core/services/connectivity-runtime.js',framework.hookAgent],
-  ['src/core/services/mcp-runtime.js',framework.hookMcp],
-  ['src/plugins/connectivity-center/plugin.js',framework.hookConnectivity]
- ]){
-  const target=path.join(tmp,relative);
-  if(fs.existsSync(target))fs.writeFileSync(target,patch(fs.readFileSync(target,'utf8').replace(/\r\n?/g,'\n')),'utf8');
- }
- // The protocol framing patch is confined to the DKTS staged host.
- for(const [relative,patch] of [['desktop/main-modules/tcp-runtime.js',framework.hookDesktopTcp],['mobile/plugins/DkdsLanTcp.template',framework.hookAndroidTcp]]){
-  const target=path.join(tmp,relative);
-  if(fs.existsSync(target))fs.writeFileSync(target,patch(fs.readFileSync(target,'utf8')),'utf8');
- }
  // DKDS's actual Electron boot code is the entrypoint, not a DKTS imitation.
  const replaceExact=(file,search,replace)=>{
   const target=path.join(tmp,file);
@@ -117,57 +90,19 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
   if(value.split(search).length!==2)throw Error('Pinned DKDS compatibility mismatch: '+file+' / '+search.slice(0,60));
   fs.writeFileSync(target,value.replace(search,replace),'utf8');
  };
- // The upstream App mounts expo-status-bar without `hidden`, which can
- // override androidStatusBar.hidden from app.json and leave system icons
- // visible. Hide it at the mounted component as well in the DKTS-derived app.
- // Small contract fixtures may omit App.tsx; the full pinned host is checked
- // separately by test-staged-core-updater.cjs and must contain this component.
- if(fs.existsSync(path.join(tmp,'mobile/App.tsx'))){
-  replaceExact('mobile/App.tsx',
-   "<StatusBar style={shell.theme === 'dark' ? 'light' : 'dark'} />",
-   "<StatusBar hidden style={shell.theme === 'dark' ? 'light' : 'dark'} />");
- }
- // Android has no built-in override layer upstream (desktop does), so a newer
- // com.dkts.keithley-4200 .dkplugin was rejected with "不能覆盖内置插件". Give the
- // DKTS-derived Android bridge the same versioned override contract the Core
- // package runtime already consumes: pluginOverrideList + installationKind.
- if(fs.existsSync(path.join(tmp,'src/web-bridge.js')))framework.hookMobilePluginOverrides(replaceExact);
- if(fs.existsSync(path.join(tmp,'src/core/plugins/kernel/modules/package-runtime.js')))framework.hookOverrideReconcile(replaceExact);
- if(fs.existsSync(path.join(tmp,'mobile/src/components/NativeStatusBar.tsx'))){
-  replaceExact('mobile/src/components/NativeStatusBar.tsx',
-   '.map(item => ({ ...item, key: `${item.pluginId}:${item.id}` }));',
-   ".map(item => ({ ...item, key: `${item.pluginId}:${item.id}`, label: item.pluginId === 'builtin.connectivity-center' && item.id === 'ai-agent' ? 'AI' : item.label }));");
-  replaceExact('mobile/src/components/NativeStatusBar.tsx',
-   'const preservationPriority = (row: StatusRow) => {',
-   "const preservationPriority = (row: StatusRow) => {\n  if (row.id === 'dkts-run-status') return 1000;");
- }
- if(fs.existsSync(path.join(tmp,'mobile/src/components/NativeHeader.tsx')))framework.hookMobileAi(tmp,replaceExact);
  replaceExact('desktop/main.js',"const APP_NAME = 'DK Data Studio';",
   "const APP_NAME = 'DK Test Studio';");
  replaceExact('desktop/main.js',"const APP_ID = 'com.dk.datastudio';",
   "const APP_ID = 'studio.dk.test';");
- const quitScript=path.join(tmp,'desktop/main-modules/shutdown-runtime.js');
- const mainScript=path.join(tmp,'desktop/main.js');
- if(fs.existsSync(quitScript)&&fs.existsSync(mainScript)){
-  fs.writeFileSync(quitScript,framework.hookDesktopQuit(fs.readFileSync(quitScript,'utf8')),'utf8');
-  fs.writeFileSync(mainScript,framework.hookDesktopMain(fs.readFileSync(mainScript,"utf8"),product.olderCloseEvents),'utf8');
- }
+ // Plugins up to 0.8.106 answer only the older name of the close check.
+ replaceExact('desktop/main.js',"preparePrimaryWindowClose(primaryWindow,['dkds:prepare-to-close'])",
+  "preparePrimaryWindowClose(primaryWindow,"+JSON.stringify(['dkds:prepare-to-close',...product.olderCloseEvents]).replace(/"/g,"'")+")");
 
  // On first launch, DKTS should open its 4200A testing workspace, not Data
  // Center. Existing explicit SUPER preferences still override this default.
  replaceExact('src/core/plugins/kernel/modules/workspace/top.js',
   "const selected=String(saved||preferredId||defaultSuperCandidate()||'').trim();",
   "const selected=String(saved||preferredId||'com.dkts.keithley-4200'||defaultSuperCandidate()||'').trim();");
- framework.hookShell(tmp,replaceExact);
- framework.hookUnit(tmp,replaceExact);
- framework.hookPluginServices(tmp,replaceExact);
- framework.hookPageStyles(tmp,replaceExact);
- framework.hookUnitParts(tmp,replaceExact);
- framework.hookFixes(tmp,replaceExact);
- framework.hookLanguage(tmp,replaceExact);
- const motionStyles=path.join(tmp,'src/styles/motion/recipes.css');
- if(fs.existsSync(motionStyles))fs.appendFileSync(motionStyles,
-  '\n'+fs.readFileSync(framework.AI_STYLES,'utf8'),'utf8');
  const hostMain=path.join(tmp,'desktop/main.js');
  fs.appendFileSync(hostMain,"\nif(process.env.DKTS_CORE_BOOT_SMOKE==='1')require('./dkts-core-boot-smoke.cjs')({app,BrowserWindow,APP_ROOT});\n");
  fs.copyFileSync(path.join(dktsRoot,'tools/dkts-core-boot-smoke.cjs'),
@@ -175,7 +110,7 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  const htmlPath=path.join(tmp,'src/index.html');
  let html=fs.readFileSync(htmlPath,'utf8');
  html=html.replaceAll('DK Data Studio','DK Test Studio')
-  .replaceAll('V3.72.3','V'+dktsPackage.version)
+  .replace('v'+profile.upstream.version+'</span>','V'+dktsPackage.version+'</span>')
   .replace('../assets/dkds-mark.svg','../assets/dkds-icon.png');
  fs.writeFileSync(htmlPath,html,'utf8');
 
@@ -188,7 +123,7 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  const upstreamBrand=path.join(tmp,'scripts/generate-brand-assets.js');
  fs.appendFileSync(upstreamBrand,
   "\nrequire('../tools/dkts-core-brand.cjs').applyBrand(require('node:path').resolve(__dirname,'..'));\n");
- if(patchUpdaters)framework.hookUpdates(replaceExact,product.update);
+ if(patchUpdaters)hookUpdates(replaceExact,product.update);
  const sourceHash=crypto.createHash('sha256')
   .update(fs.readFileSync(path.join(upstream,'package.json'))).digest('hex');
  const staging={...profile,updaterSafety,upstream:{...profile.upstream,packageSha256:sourceHash},

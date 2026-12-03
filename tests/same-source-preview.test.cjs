@@ -10,7 +10,7 @@ const root=path.resolve(__dirname,'..');
 test('same-source preview is pinned to the genuine DKDS Core and current DKTS plugin',()=>{
  const build=fs.readFileSync(path.join(root,'tools/build-same-source-preview.cjs'),'utf8');
  const manifest=JSON.parse(fs.readFileSync(path.join(root,'integrations/dkds-native/plugin.json'),'utf8'));
- assert.match(build,/20f056851a61d2144e9524c3ed568628d4b8557c/);
+ assert.match(build,/require\('\.\/dkds-pin\.json'\)/);
  assert.match(build,/dk-data-studio/);
  assert.match(build,/dkts-4200a/);
  assert.match(build,/d3Version:'7\.9\.0',d3Bundled:true,npmInstallRequired:false/);

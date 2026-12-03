@@ -40,7 +40,7 @@ test('an explicit final build packages source that was already pushed to main',(
 });
 
 test('DKTS Core staging stamps the same identity into Windows and Android',()=>{
-  const stage=['tools/stage-dkds-host.cjs','tools/dkts-product.cjs','framework/update.cjs'].map(name=>fs.readFileSync(path.join(root,name),'utf8')).join('\n');
+  const stage=['tools/stage-dkds-host.cjs','tools/dkts-product.cjs','tools/dkts-update.cjs'].map(name=>fs.readFileSync(path.join(root,name),'utf8')).join('\n');
   assert.match(stage,/pkg\.dktsBuildId=identity\.buildId/);
   assert.match(stage,/mobile\.expo\.android\.versionCode=identity\.versionCode/);
   assert.match(stage,/const appId='studio\.dk\.test'/);

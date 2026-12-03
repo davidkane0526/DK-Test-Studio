@@ -69,7 +69,7 @@ node tools/stage-dkds-host.cjs ../DK-Data-Studio dist/dkts-framework-staging
 
 ## 云端 ZIP 开发与单一分支策略
 - GitHub 仓库只保留 `main`。未经用户明确许可，不创建任何其他分支，不使用 feature/develop/临时分支或 PR 开发流程。
-- `.github/workflows/source-zip.yml` 在 main 更新时导出完整、干净的 DKTS 源码 ZIP，以及固定 SHA `20f056851a61d2144e9524c3ed568628d4b8557c` 的 DKDS 只读依赖 ZIP，并附带 manifest 和 SHA-256 校验文件。Actions artifact 名称为 `DKTS-Source-ZIP-<commit SHA>`，保留 30 天。
+- `.github/workflows/source-zip.yml` 在 main 更新时导出完整、干净的 DKTS 源码 ZIP，以及`tools/dkds-pin.json` 所记 DKDS `main` 提交 的 DKDS 只读依赖 ZIP，并附带 manifest 和 SHA-256 校验文件。Actions artifact 名称为 `DKTS-Source-ZIP-<commit SHA>`，保留 30 天。
 - 后续以 DKTS ZIP 作为云端工作区基线，DKDS ZIP 仅供只读构建。每轮交付完整 DKTS ZIP；通过测试后直接提交到 main。
 
 - `.github/workflows/dkts-safe-branch-prune.yml` 清理已确认合并的分支，保留仍有独有提交、受保护或仍在审查的分支。
@@ -84,7 +84,7 @@ node tools/stage-dkds-host.cjs ../DK-Data-Studio dist/dkts-framework-staging
 
 ### DKTS Core 同源预览（V0.3.65）
 
-可使用 `tools/build-same-source-preview.cjs` 生成本地同源预览。它由本轮 DKTS 源码和只读 DKDS `20f056851a61d2144e9524c3ed568628d4b8557c` 派生，直接使用 DKDS Core 的 `src/index.html`、Core CSS、生成的 runtime bundles 和本轮 `com.dkts.keithley-4200` 原生插件。它不是 `web/fspro-workbench/` 独立网页 Demo。
+可使用 `tools/build-same-source-preview.cjs` 生成本地同源预览。它由本轮 DKTS 源码和只读 DKDS（`tools/dkds-pin.json`） 派生，直接使用 DKDS Core 的 `src/index.html`、Core CSS、生成的 runtime bundles 和本轮 `com.dkts.keithley-4200` 原生插件。它不是 `web/fspro-workbench/` 独立网页 Demo。
 
 Windows 解压后运行 `Start-DKTS-Core-Same-Source-Preview.cmd`，需要 Node.js 20+；D3 7.9.0 已随预览包提供，无需 npm 安装或首次构建，直接在 `127.0.0.1:4173` 本地提供同源 UI。此过程不安装 Electron、不编译 EXE/APK、不推送 GitHub。浏览器预览使用 DKDS web bridge 的浏览器回退能力，不能提供 Electron IPC、原生窗口/文件对话框、安装更新、真实 4200A 连接、KXCI 输出或仪器原始数据采集；也不能替代 Windows Electron/Android 真机截图验收。具体来源与 SHA 见预览包 `PREVIEW-MANIFEST.json`。
 

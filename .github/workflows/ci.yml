@@ -75,7 +75,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 20f056851a61d2144e9524c3ed568628d4b8557c
+          ref: 277295ab66552917df755220d04f946dbc14e365
           path: compat/dkds
           persist-credentials: false
       - name: Verify the DKDS package uses the external installation path
