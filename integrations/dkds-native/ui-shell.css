@@ -41,7 +41,7 @@
 #dktsKeithley4200Page .dkts-sweep-segments{min-width:0;container-type:inline-size}
 #dktsKeithley4200Page .dkts-sweep-segment-head{min-width:0}
 #dktsKeithley4200Page .dkts-sweep-segment{min-width:0}
-#dktsKeithley4200Page .dkts-sweep-segment .dkds-field-label-row{display:none}
+#dktsKeithley4200Page .dkts-sweep-segment :dkds(field-label-row){display:none}
 #dktsKeithley4200Page .dkts-terminal-setting{min-width:0}
 #dktsKeithley4200Page .dkts-fspro-info-grid,
 #dktsKeithley4200Page .dkts-fspro-target-row,
@@ -53,15 +53,15 @@
 }
 #dktsKeithley4200Page [data-dkts-plot-frame]{min-width:0;min-height:0;container:dkts-plot / inline-size}
 #dktsKeithley4200Page [data-dkts-plot-header]{min-width:0;max-width:100%;box-sizing:border-box}
-#dktsKeithley4200Page [data-dkts-plot-frame]>[data-dkds-unit-panel-body="true"]{
+#dktsKeithley4200Page [data-dkts-plot-frame]>:dkds(panel-body){
  display:flex;flex-direction:column;min-height:0;overflow:visible
 }
 #dktsKeithley4200Page [data-dkts-plot-host],
 #dktsKeithley4200Page [data-dkts-raw-host]{flex:1 1 auto;min-height:0;min-width:0}
-#dktsKeithley4200Page [data-dkts-plot-host] .dkds-plot-legend-row{
+#dktsKeithley4200Page [data-dkts-plot-host] :dkds(plot-legend-row){
  overscroll-behavior-x:contain;touch-action:pan-x
 }
-#dktsKeithley4200Page [data-dkts-plot-host] .dkds-plot-legend-item{flex:none}
+#dktsKeithley4200Page [data-dkts-plot-host] :dkds(plot-legend-item){flex:none}
 #dktsKeithley4200Page .dkts-frame-actions{display:flex;align-items:center;gap:var(--dkts-plot-action-gap);min-width:0}
 #dktsKeithley4200Page .dkts-plot-toolbar{align-items:center}
 #dktsKeithley4200Page .dkts-plot-toolbar select{
@@ -146,7 +146,7 @@
  padding:5px 15px;
 }
 #dktsKeithley4200Page .dkts-terminal-item{display:flex;align-items:center;gap:5px;min-width:0}
-#dktsKeithley4200Page .dkts-terminal-item .dkds-meta{white-space:nowrap}
+#dktsKeithley4200Page .dkts-terminal-item :dkds(meta){white-space:nowrap}
 #dktsKeithley4200Page .dkts-editor-tabs{
  position:static;
  overflow:auto hidden;
@@ -166,13 +166,13 @@
 }
 #dktsKeithley4200Page .dkts-parameter-content > *{flex-shrink:0}
 
-#dktsKeithley4200Page .dkts-sweep-axis .dkds-surface-header{
+#dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-header){
  display:flex;
  align-items:center;
  justify-content:space-between;
 }
-#dktsKeithley4200Page .dkts-sweep-axis .dkds-surface-title{display:flex;align-items:center;gap:7px}
-#dktsKeithley4200Page .dkts-sweep-axis .dkds-surface-title::before{
+#dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-title){display:flex;align-items:center;gap:7px}
+#dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-title)::before{
  content:attr(data-dkts-axis);
  display:grid;
  place-items:center;
@@ -180,7 +180,7 @@
  height:19px;
  --dkds-look:size-11;
 }
-#dktsKeithley4200Page .dkts-sweep-axis .dkds-surface-actions{
+#dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-actions){
  display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;min-width:0
 }
 #dktsKeithley4200Page .dkts-sweep-axis [data-dkts-fspro-head-control=port]{
@@ -190,7 +190,7 @@
 #dktsKeithley4200Page :lang(en) .dkts-sweep-axis [data-dkts-fspro-head-control=port]{--dkts-sweep-terminal-width:83px}
 #dktsKeithley4200Page :lang(en) .dkts-sweep-axis [data-dkts-fspro-head-control=port][data-dkts-terminal-choice=""]{--dkts-sweep-terminal-width:116px}
 #dktsKeithley4200Page .dkts-sweep-axis [data-dkts-fspro-head-control=repeat]{width:50px}
-#dktsKeithley4200Page .dkts-sweep-axis [data-dkds-unit-panel-body=true]{padding:0}
+#dktsKeithley4200Page .dkts-sweep-axis :dkds(panel-body){padding:0}
 #dktsKeithley4200Page .dkts-sweep-segments{
  gap:0;--dkts-sweep-columns:22px repeat(3,minmax(0,1fr)) minmax(98px,.43fr) minmax(98px,.43fr) 27px
 }
@@ -223,7 +223,7 @@
  display:flex;
  flex-direction:column;
 }
-#dktsKeithley4200Page [data-dkts-plot-frame]>[data-dkds-unit-panel-body=true]{flex:1}
+#dktsKeithley4200Page [data-dkts-plot-frame]>:dkds(panel-body){flex:1}
 @container (max-width:620px){
  #dktsKeithley4200Page .dkts-sweep-segment-head{display:none}
  #dktsKeithley4200Page .dkts-sweep-segment{grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;padding:8px}
@@ -257,11 +257,11 @@
    DKTS-owned visibility rules need priority. */
 
 
-#dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkds-list-item-leading:not(.dkds-grouped-check){margin:0}
+#dktsKeithley4200Page [data-dkds-nav-rail="true"] :dkds(list-item-leading):not(:dkds(grouped-check)){margin:0}
 @media(max-width:620px){
  #dktsKeithley4200Page .dkts-project-toolbar{padding:4px 6px}
  #dktsKeithley4200Page .dkts-page-heading{padding:5px 7px}
- #dktsKeithley4200Page .dkts-page-heading .dkds-surface-header{flex-wrap:wrap}
+ #dktsKeithley4200Page .dkts-page-heading :dkds(surface-header){flex-wrap:wrap}
  #dktsKeithley4200Page .dkts-terminal-strip{padding:5px 7px;gap:4px}
  #dktsKeithley4200Page .dkts-terminal-toolbar{flex-wrap:wrap;gap:5px}
  #dktsKeithley4200Page .dkts-fspro-fixed-bias{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -277,20 +277,20 @@
 #dktsKeithley4200Page .dkts-sweep-header-controls{flex-wrap:wrap;justify-content:flex-end}
 #dktsKeithley4200Page .dkts-sweep-header-field{white-space:nowrap}
 @media(max-width:620px){
- #dktsKeithley4200Page .dkts-sweep-axis .dkds-surface-header{flex-wrap:wrap;gap:4px}
+ #dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-header){flex-wrap:wrap;gap:4px}
  #dktsKeithley4200Page .dkts-sweep-header-controls{justify-content:flex-start}
- #dktsKeithley4200Page .dkts-page-heading .dkds-surface-header{gap:5px}
- #dktsKeithley4200Page .dkts-page-heading .dkds-surface-heading{flex:1 1 100%}
+ #dktsKeithley4200Page .dkts-page-heading :dkds(surface-header){gap:5px}
+ #dktsKeithley4200Page .dkts-page-heading :dkds(surface-heading){flex:1 1 100%}
 }
 
 /* Keep workspace controls in the Core header. Only their group owns spacing. */
 #dktsKeithley4200Page .dkts-page-heading{padding:5px 12px}
 #dktsKeithley4200Page .dkts-sweep-remove{display:grid;place-items:center;align-self:center}
-#dktsKeithley4200Page .dkts-navigation-scroll>.dkds-tree,
-#dktsKeithley4200Page .dkds-tree-branch,
-#dktsKeithley4200Page .dkds-tree-groups,
-#dktsKeithley4200Page .dkds-tree-group,
-#dktsKeithley4200Page .dkds-tree-leaves{
+#dktsKeithley4200Page .dkts-navigation-scroll>:dkds(tree),
+#dktsKeithley4200Page :dkds(tree-branch),
+#dktsKeithley4200Page :dkds(tree-groups),
+#dktsKeithley4200Page :dkds(tree-group),
+#dktsKeithley4200Page :dkds(tree-leaves){
  display:flex;flex-direction:column;flex:0 0 auto;min-height:max-content;gap:4px;
 }
 
@@ -305,7 +305,7 @@
 #dktsKeithley4200Page .dkts-page-var-row{align-items:end}
 @media(max-width:620px){
  #dktsKeithley4200Page .dkts-page-heading{padding:4px 7px}
- #dktsKeithley4200Page .dkts-page-heading .dkds-surface-heading{flex:0 1 auto}
+ #dktsKeithley4200Page .dkts-page-heading :dkds(surface-heading){flex:0 1 auto}
  #dktsKeithley4200Page .dkts-fspro-info-grid{grid-template-columns:minmax(0,1fr);gap:8px}
  #dktsKeithley4200Page .dkts-project-actions{flex:1 1 auto;min-width:0;flex-wrap:wrap}
 }
@@ -321,11 +321,11 @@
 #dktsKeithley4200Page [data-dkts-project-ports] select.dkts-terminal-field{
  width:auto;min-width:0;max-width:100%;field-sizing:content
 }
-#dktsKeithley4200Page .dkts-input-settings>[data-dkds-unit-panel-body=true]{
+#dktsKeithley4200Page .dkts-input-settings>:dkds(panel-body){
  display:flex;flex-direction:column;gap:8px;padding:9px 10px
 }
-#dktsKeithley4200Page .dkts-fixed-bias-panel>[data-dkds-unit-panel-body=true],
-#dktsKeithley4200Page .dkts-terminal-settings>[data-dkds-unit-panel-body=true]{padding:9px 11px}
+#dktsKeithley4200Page .dkts-fixed-bias-panel>:dkds(panel-body),
+#dktsKeithley4200Page .dkts-terminal-settings>:dkds(panel-body){padding:9px 11px}
 #dktsKeithley4200Page .dkts-sweep-options{
  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px
 }
@@ -348,7 +348,7 @@
  #dktsKeithley4200Page .dkts-page-heading .dkts-terminal-strip{gap:4px}
 }
 
-#dktsKeithley4200Page .dkts-sweep-options>[data-dkds-unit-template]>[data-dkds-unit-panel-body=true]{
+#dktsKeithley4200Page .dkts-sweep-options>:dkds(template)>:dkds(panel-body){
  padding:8px 10px
 }
 
@@ -370,7 +370,7 @@
 #dktsKeithley4200Page .dkts-template-toggle[aria-expanded=true]::after{content:"▾"}
 #dktsKeithley4200Page .dkts-template-group>.dkts-test-library[hidden]{display:none}
 .dkts-routine-settings{z-index:var(--dkds-layer-global-float,2400);inline-size:min(390px,calc(100vw - 16px));max-block-size:calc(100dvh - 16px);overflow:auto}
-.dkts-routine-settings [data-dkds-unit-popover-body]{padding:10px;display:grid;gap:8px}
+.dkts-routine-settings :dkds(popover-body-any){padding:10px;display:grid;gap:8px}
 .dkts-routine-sort-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px}
 .dkts-routine-sort-actions{display:flex;justify-content:space-between;gap:6px}
 #dktsKeithley4200Page .dkts-library-heading{white-space:nowrap}
@@ -385,9 +385,9 @@
 #dktsKeithley4200Page .dkts-terminal-caption{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
 #dktsKeithley4200Page .dkts-bias-entry{display:grid;justify-items:start;gap:5px;min-width:0}
 #dktsKeithley4200Page .dkts-bias-entry .dkts-native-field{width:100%;min-width:0}
-#dktsKeithley4200Page .dkts-sweep-options>.dkts-spec-panel>[data-dkds-unit-panel-body=true]{padding:12px}
+#dktsKeithley4200Page .dkts-sweep-options>.dkts-spec-panel>:dkds(panel-body){padding:12px}
 
-#dktsKeithley4200Page [data-dkts-psweep-off]>[data-dkds-unit-panel-body=true]{display:none}
+#dktsKeithley4200Page [data-dkts-psweep-off]>:dkds(panel-body){display:none}
 
 #dktsKeithley4200Page .dkts-input-reference{padding-inline:8px;flex-wrap:nowrap}
 #dktsKeithley4200Page .dkts-terminal-choice{position:relative;min-width:0}
@@ -407,18 +407,18 @@
 #dktsKeithley4200Page .dkts-terminal-setting>.dkts-native-field{
  display:grid;grid-row:1/span 2;grid-template-rows:subgrid;align-self:stretch;grid-auto-columns:minmax(0,1fr)
 }
-#dktsKeithley4200Page .dkts-terminal-setting>.dkts-native-field>.dkds-field-label-row{align-self:end}
+#dktsKeithley4200Page .dkts-terminal-setting>.dkts-native-field>:dkds(field-label-row){align-self:end}
 #dktsKeithley4200Page .dkts-history{
  display:flex;flex:0 0 var(--dkds-unit-history-height,90px);min-width:0;min-height:0
 }
 #dktsKeithley4200Page .dkts-history-actions{
  display:flex;min-width:0;flex-wrap:wrap;gap:4px;--dkds-field-control-min-height:28px
 }
-#dktsKeithley4200Page .dkts-history-panel .dkds-list-item{min-height:27px}
-#dktsKeithley4200Page .dkts-history-panel [data-dkds-unit-header-meta-placement=inline]{margin-inline-start:6px}
+#dktsKeithley4200Page .dkts-history-panel :dkds(list-item){min-height:27px}
+#dktsKeithley4200Page .dkts-history-panel :dkds(header-meta-placement-inline){margin-inline-start:6px}
 
 #dktsKeithley4200Page .dkts-history-empty{display:block;text-align:center;padding:10px 8px}
-#dktsKeithley4200Page .dkts-history-panel>[data-dkds-unit-panel-body=true]{padding:0;overflow:auto}
+#dktsKeithley4200Page .dkts-history-panel>:dkds(panel-body){padding:0;overflow:auto}
 #dktsKeithley4200Page .dkts-timing-fields{
  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px 12px;padding:8px 10px
 }
@@ -464,7 +464,7 @@
  z-index:var(--dkds-layer-global-float,2400);inline-size:min(410px,calc(100vw - 16px));pointer-events:none
 }
 .dkts-short-time-tip{inline-size:min(270px,calc(100vw - 16px));padding:8px 10px}
-.dkts-smu-timing-popover [data-dkds-unit-popover-body]{padding:10px;display:grid;gap:8px}
+.dkts-smu-timing-popover :dkds(popover-body-any){padding:10px;display:grid;gap:8px}
 .dkts-smu-timing-diagram{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
 .dkts-smu-timing-phase{
  display:grid;align-content:start;gap:3px;padding:0 3px 5px;text-align:center;
@@ -495,21 +495,21 @@
 #dktsKeithley4200Page .dkts-time-column-head{--dkds-look:soft}
 #dktsKeithley4200Page .dkts-bias-step-header{--dkds-look:no-line-bottom}
 #dktsKeithley4200Page .dkts-bias-step-add{justify-self:start}
-#dktsKeithley4200Page .dkts-bias-step-row .dkds-field-label-row{
+#dktsKeithley4200Page .dkts-bias-step-row :dkds(field-label-row){
  position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)
 }
 @container dkts-pmu-bias (max-width:330px){
  #dktsKeithley4200Page .dkts-bias-step-header{display:none}
  #dktsKeithley4200Page .dkts-bias-step-row{grid-template-columns:repeat(2,minmax(0,1fr))}
- #dktsKeithley4200Page .dkts-bias-step-row .dkds-field-label-row{
+ #dktsKeithley4200Page .dkts-bias-step-row :dkds(field-label-row){
   position:static;inline-size:auto;block-size:auto;overflow:visible;clip-path:none
  }
  #dktsKeithley4200Page .dkts-bias-step-row>:nth-child(4){grid-column:1/-1}
  #dktsKeithley4200Page .dkts-bias-step-row>button{grid-column:2;grid-row:1;justify-self:end}
 }
 #dktsKeithley4200Page .dkts-timing-footer{justify-content:space-between;align-items:center;gap:8px;padding:5px 2px}
-#dktsKeithley4200Page .dkts-target-panel>[data-dkds-unit-panel-body=true],
-#dktsKeithley4200Page .dkts-strategy-panel>[data-dkds-unit-panel-body=true]{padding:12px 14px 14px}
+#dktsKeithley4200Page .dkts-target-panel>:dkds(panel-body),
+#dktsKeithley4200Page .dkts-strategy-panel>:dkds(panel-body){padding:12px 14px 14px}
 #dktsKeithley4200Page .dkts-fspro-target-row{padding:8px 4px;align-items:end}
 #dktsKeithley4200Page .dkts-fspro-target-head{padding:7px 4px}
 #dktsKeithley4200Page .dkts-strategy-grid{gap:12px;max-width:1080px}
@@ -573,11 +573,11 @@
 #dktsKeithley4200Page .dkts-dc-reference .dkts-native-field{
  display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:8px
 }
-#dktsKeithley4200Page .dkts-dc-reference .dkds-field-label{white-space:nowrap}
+#dktsKeithley4200Page .dkts-dc-reference :dkds(field-label){white-space:nowrap}
 #dktsKeithley4200Page .dkts-parameter-issue{margin-block-end:7px;padding:5px 8px}
 #dktsKeithley4200Page .dkts-parameter-issue[hidden]{display:none}
 
-#dktsKeithley4200Page .dkts-dc-input-panel>[data-dkds-unit-panel-body=true]{display:grid;gap:0;padding:0}
+#dktsKeithley4200Page .dkts-dc-input-panel>:dkds(panel-body){display:grid;gap:0;padding:0}
 #dktsKeithley4200Page .dkts-dc-terminal{
  display:grid;grid-template-columns:var(--dkts-dc-columns);grid-template-rows:min-content min-content 1fr;
  align-items:start;gap:0;min-width:0
@@ -620,7 +620,7 @@
 #dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field{
  display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;max-width:146px
 }
-#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field>.dkds-field-label-row{margin-inline-end:8px}
+#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-label-row){margin-inline-end:8px}
 #dktsKeithley4200Page .dkts-dc-segment-actions{justify-content:center}
 #dktsKeithley4200Page :is(.dkts-dc-segment-actions,.dkts-dc-spec-row){
  display:flex;gap:5px;align-items:center;min-width:0
@@ -629,10 +629,10 @@
 #dktsKeithley4200Page .dkts-dc-bottom{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr);align-items:stretch}
 #dktsKeithley4200Page .dkts-smu-pulse-options{grid-template-columns:minmax(0,1fr)}
 #dktsKeithley4200Page .dkts-dc-bottom>*{min-width:0;align-self:stretch}
-#dktsKeithley4200Page :is(.dkts-dc-bottom,.dkts-dc-target,.dkts-dc-strategy) [data-dkds-unit-panel-body=true]{
+#dktsKeithley4200Page :is(.dkts-dc-bottom,.dkts-dc-target,.dkts-dc-strategy) :dkds(panel-body){
  padding:8px 10px
 }
-#dktsKeithley4200Page :is(.dkts-dc-limits,.dkts-dc-plot,.dkts-dc-quote,.dkts-dc-specs) [data-dkds-unit-panel-body=true]{
+#dktsKeithley4200Page :is(.dkts-dc-limits,.dkts-dc-plot,.dkts-dc-quote,.dkts-dc-specs) :dkds(panel-body){
  display:grid;align-content:start;gap:5px
 }
 #dktsKeithley4200Page .dkts-dc-limit-row{grid-template-columns:40px minmax(0,1fr) minmax(0,1fr);align-items:center}
@@ -682,9 +682,9 @@
  #dktsKeithley4200Page .dkts-dc-segment-fields{grid-template-columns:none;column-gap:6px}
  #dktsKeithley4200Page .dkts-dc-segment-actions{gap:3px}
 }
-#dktsKeithley4200Page .dkts-time-panel>[data-dkds-unit-panel-body=true]{display:grid;gap:8px;padding:8px 11px;min-width:0}
+#dktsKeithley4200Page .dkts-time-panel>:dkds(panel-body){display:grid;gap:8px;padding:8px 11px;min-width:0}
 #dktsKeithley4200Page .dkts-time-panel .dkts-dc-strategy-fields{max-width:660px}
-#dktsKeithley4200Page .dkts-time-inputs>[data-dkds-unit-panel-body=true]>:last-child:not(.dkts-time-table),
+#dktsKeithley4200Page .dkts-time-inputs>:dkds(panel-body)>:last-child:not(.dkts-time-table),
 #dktsKeithley4200Page .dkts-time-column-head>*{justify-self:start}
 #dktsKeithley4200Page .dkts-time-workspace{
  display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;align-items:start
@@ -701,7 +701,7 @@
  grid-template-columns:24px repeat(var(--dkts-time-segment-fields,4),minmax(0,1fr)) 32px;
  align-items:center;padding:8px 7px
 }
-#dktsKeithley4200Page .dkts-time-segment .dkds-field-label-row{
+#dktsKeithley4200Page .dkts-time-segment :dkds(field-label-row){
  position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)
 }
 #dktsKeithley4200Page .dkts-time-event{grid-template-columns:repeat(6,minmax(0,1fr)) 32px}
@@ -717,7 +717,7 @@
  #dktsKeithley4200Page .dkts-time-segment{grid-template-columns:repeat(2,minmax(0,1fr))}
  #dktsKeithley4200Page .dkts-time-column-head{display:none}
  #dktsKeithley4200Page .dkts-time-segment:not(.dkts-time-column-head)>:first-child{grid-column:1/-1}
- #dktsKeithley4200Page .dkts-time-segment .dkds-field-label-row{
+ #dktsKeithley4200Page .dkts-time-segment :dkds(field-label-row){
   position:static;inline-size:auto;block-size:auto;overflow:visible;clip-path:none
  }
 }
@@ -732,7 +732,7 @@
  z-index:var(--dkds-layer-global-float,2400);inline-size:min(320px,calc(100vw - 16px));
  max-block-size:calc(100dvh - 16px);overflow-y:auto
 }
-.dkts-smu-integration-popover>[data-dkds-unit-popover-body]{padding:10px 12px}
+.dkts-smu-integration-popover>:dkds(popover-body-any){padding:10px 12px}
 
 #dktsKeithley4200Page .dkts-time-setup{
  display:grid;grid-template-columns:minmax(0,1fr) minmax(96px,.17fr);gap:8px
@@ -801,7 +801,7 @@
 
 #dktsKeithley4200Page [data-dkts-editor-kind="pulse"]{container-name:dkts-dc-page dkts-pulse-page}
 #dktsKeithley4200Page .dkts-dc-input-panel .dkts-parameter-issue{margin:8px 12px}
-#dktsKeithley4200Page .dkts-pulse-channel-panel>[data-dkds-unit-panel-body=true]{
+#dktsKeithley4200Page .dkts-pulse-channel-panel>:dkds(panel-body){
  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0;padding:8px 14px 10px
 }
 #dktsKeithley4200Page .dkts-pulse-channel{
@@ -816,7 +816,7 @@
 }
 #dktsKeithley4200Page :is(.dkts-dc-terminal,.dkts-pulse-channel,.dkts-bias-step-row,.dkts-arb-sequence-controls) .dkts-native-field{min-width:0}
 @container dkts-pulse-page (max-width:660px){
- #dktsKeithley4200Page .dkts-pulse-channel-panel>[data-dkds-unit-panel-body=true]{grid-template-columns:minmax(0,1fr)}
+ #dktsKeithley4200Page .dkts-pulse-channel-panel>:dkds(panel-body){grid-template-columns:minmax(0,1fr)}
  #dktsKeithley4200Page .dkts-pulse-channel:has(+.dkts-pulse-channel){padding:0 0 8px}
  #dktsKeithley4200Page .dkts-pulse-channel+.dkts-pulse-channel{
   --dkds-look:no-line-start line-top;padding:8px 0 0
@@ -846,7 +846,7 @@
 #dktsKeithley4200Page .dkts-arb-preview-filters .dkts-native-field{min-width:0}
 #dktsKeithley4200Page .dkts-arb-step-table{--dkts-pmu-segment-columns:22px repeat(6,minmax(0,1fr)) 30px}
 #dktsKeithley4200Page .dkts-arb-step-table .dkts-bias-step-header{align-items:end}
-#dktsKeithley4200Page :is(.dkts-arb-step-table,.dkts-dc-terminal) .dkds-field-label{min-width:0}
+#dktsKeithley4200Page :is(.dkts-arb-step-table,.dkts-dc-terminal) :dkds(field-label){min-width:0}
 @container dkts-pmu-bias (max-width:330px){
  #dktsKeithley4200Page .dkts-arb-step-table .dkts-bias-step-row>:nth-child(4){grid-column:auto}
 }
@@ -869,7 +869,7 @@
  z-index:var(--dkds-layer-global-float,2400);inline-size:min(430px,calc(100vw - 16px));
  max-block-size:min(480px,calc(100dvh - 72px));overflow:auto
 }
-.dkts-port-scan-popover>[data-dkds-unit-popover-body]{
+.dkts-port-scan-popover>:dkds(popover-body-any){
  display:grid;gap:8px;padding:10px 12px
 }
 .dkts-port-scan-popover p{margin:0}
@@ -881,27 +881,27 @@
 }
 
 /* DKTS test-type icons: one stroke set, one size; drawn with mask so they follow text colour. */
-#dktsKeithley4200Page [data-dkts-test-icon]>.dkds-list-item-leading,
+#dktsKeithley4200Page [data-dkts-test-icon]>:dkds(list-item-leading),
 #dktsKeithley4200Page .dkts-template-icon[data-dkts-icon],
-#dktsKeithley4200Page [data-dkts-icon-action] .dkds-action-label::before{
+#dktsKeithley4200Page [data-dkts-icon-action] :dkds(action-label)::before{
  content:'';display:inline-block;flex:0 0 16px;width:16px;height:16px;min-width:16px;vertical-align:middle;
  --dkds-look:icon-current;-webkit-mask:var(--dkds-unit-icon) center/16px 16px no-repeat;mask:var(--dkds-unit-icon) center/16px 16px no-repeat
 }
-#dktsKeithley4200Page [data-dkts-icon-action] .dkds-action-label{display:inline-flex;align-items:center}
-#dktsKeithley4200Page [data-dkts-test-icon="iv"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="iv"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Cpath d='M7 17L19 6'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page [data-dkts-test-icon="dc"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="dc"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Cpath d='M7 17c5 0 6-1.5 8-5s2.5-5 4-6'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page [data-dkts-test-icon="dc-pbp"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="dc-pbp"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Ccircle cx='8' cy='16' r='1.3'/%3E%3Ccircle cx='12' cy='13.5' r='1.3'/%3E%3Ccircle cx='15.5' cy='10' r='1.3'/%3E%3Ccircle cx='18.5' cy='6' r='1.3'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page [data-dkts-test-icon="transfer"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="transfer"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Cpath d='M7 17.5c6 0 8-.5 9.5-4S18 7 19 5'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page [data-dkts-test-icon="output"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="output"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Cpath d='M7 17c1.5-6 3-8 12-8'/%3E%3Cpath d='M7 17c1.5-3 3-4 12-4'/%3E%3Cpath d='M7 17c1.5-1 3-1.5 12-1.5'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page [data-dkts-test-icon="time"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="time"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page [data-dkts-test-icon="retention"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="retention"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Cpath d='M7 8c4 0 6 2 8 4.5s2.5 3 4 3'/%3E%3Ccircle cx='7' cy='8' r='1.3'/%3E%3Ccircle cx='19' cy='15.5' r='1.3'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page [data-dkts-test-icon="endurance"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="endurance"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18.5 9A7 7 0 0 0 6 7.5'/%3E%3Cpath d='M6 4v3.5h3.5'/%3E%3Cpath d='M5.5 15A7 7 0 0 0 18 16.5'/%3E%3Cpath d='M18 20v-3.5h-3.5'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page [data-dkts-test-icon="pund"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="pund"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 12h1.5V6h2.5v6h1.5V6h2.5v6h1.5v6h2.5v-6h1.5v6h2.5v-6h1.5'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page [data-dkts-test-icon="pulse"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="pulse"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 17h5V7h8v10h5'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page [data-dkts-test-icon="arb"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="arb"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 15l4-6 3 8 4-10 3 6 4-3'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page [data-dkts-test-icon="cv"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="cv"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Cpath d='M6.5 8h3c3 0 3.5 8 6.5 8h3'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page [data-dkts-test-icon="device"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="device"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='7' y='7' width='10' height='10' rx='1.5'/%3E%3Cpath d='M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page [data-dkts-test-icon="routine"]>.dkds-list-item-leading,#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="routine"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6h11M9 12h11M9 18h11'/%3E%3Ccircle cx='4.5' cy='6' r='1.2'/%3E%3Ccircle cx='4.5' cy='12' r='1.2'/%3E%3Ccircle cx='4.5' cy='18' r='1.2'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-icon-action] :dkds(action-label){display:inline-flex;align-items:center}
+#dktsKeithley4200Page [data-dkts-test-icon="iv"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="iv"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Cpath d='M7 17L19 6'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-test-icon="dc"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="dc"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Cpath d='M7 17c5 0 6-1.5 8-5s2.5-5 4-6'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-test-icon="dc-pbp"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="dc-pbp"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Ccircle cx='8' cy='16' r='1.3'/%3E%3Ccircle cx='12' cy='13.5' r='1.3'/%3E%3Ccircle cx='15.5' cy='10' r='1.3'/%3E%3Ccircle cx='18.5' cy='6' r='1.3'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-test-icon="transfer"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="transfer"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Cpath d='M7 17.5c6 0 8-.5 9.5-4S18 7 19 5'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-test-icon="output"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="output"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Cpath d='M7 17c1.5-6 3-8 12-8'/%3E%3Cpath d='M7 17c1.5-3 3-4 12-4'/%3E%3Cpath d='M7 17c1.5-1 3-1.5 12-1.5'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-test-icon="time"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="time"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-test-icon="retention"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="retention"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Cpath d='M7 8c4 0 6 2 8 4.5s2.5 3 4 3'/%3E%3Ccircle cx='7' cy='8' r='1.3'/%3E%3Ccircle cx='19' cy='15.5' r='1.3'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-test-icon="endurance"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="endurance"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18.5 9A7 7 0 0 0 6 7.5'/%3E%3Cpath d='M6 4v3.5h3.5'/%3E%3Cpath d='M5.5 15A7 7 0 0 0 18 16.5'/%3E%3Cpath d='M18 20v-3.5h-3.5'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-test-icon="pund"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="pund"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 12h1.5V6h2.5v6h1.5V6h2.5v6h1.5v6h2.5v-6h1.5v6h2.5v-6h1.5'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-test-icon="pulse"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="pulse"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 17h5V7h8v10h5'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-test-icon="arb"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="arb"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 15l4-6 3 8 4-10 3 6 4-3'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-test-icon="cv"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="cv"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Cpath d='M6.5 8h3c3 0 3.5 8 6.5 8h3'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-test-icon="device"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="device"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='7' y='7' width='10' height='10' rx='1.5'/%3E%3Cpath d='M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page [data-dkts-test-icon="routine"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="routine"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6h11M9 12h11M9 18h11'/%3E%3Ccircle cx='4.5' cy='6' r='1.2'/%3E%3Ccircle cx='4.5' cy='12' r='1.2'/%3E%3Ccircle cx='4.5' cy='18' r='1.2'/%3E%3C/svg%3E")}
 
 /* Keep scientific input beside its field and within the tablet viewport. */
 
@@ -909,8 +909,8 @@
 
 #dktsKeithley4200Page[data-dkds-nav-rail="true"] [data-dkts-nav-toggle][data-action-id="close-project-drawer"],#dktsKeithley4200Page [data-dkds-nav-rail="true"] [data-action-id="close-project-drawer"]{scale:-1 1}
 /* Other settings may keep compact fields. Sweeps and timing fill their tracks. */
-#dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-segment *,.dkts-dc-reference *)) :is(input:not([type]),input[type=text],input[type=number]):not([readonly]){max-inline-size:118px}
-#dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-source-modes *,.dkts-dc-reference *)) select{max-inline-size:240px}
+#dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-segment *,.dkts-dc-reference *)) :is(input:not([type]),input[type=text],input[type=number]):not([readonly]){--dkds-look:max-w-118}
+#dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-source-modes *,.dkts-dc-reference *)) select{--dkds-look:max-w-240}
 #dktsKeithley4200Page .dkts-dc-limit-row,#dktsKeithley4200Page .dkts-dc-limit-with-range .dkts-dc-limit-row{grid-template-columns:30px repeat(2,minmax(0,96px)) minmax(0,132px);justify-content:start;column-gap:10px}
 #dktsKeithley4200Page .dkts-dc-limit-single .dkts-dc-limit-row{grid-template-columns:30px minmax(0,96px)}
 /* Tree rows: give the test name the width; settings/run stay 24 px touch targets. */
@@ -922,16 +922,16 @@
 /* R-20261201-015 item 7: segment fields flex; numbers shrink first, the range select keeps its text. */
 #dktsKeithley4200Page .dkts-dc-segment-fields{display:flex;flex-wrap:wrap;align-items:end;column-gap:8px;min-width:0}
 #dktsKeithley4200Page .dkts-dc-segment-fields>.dkts-native-field{flex:1 1 58px;min-width:min(100%,58px)}
-#dktsKeithley4200Page .dkts-dc-segment-fields>.dkts-native-field:has(select){flex:1 1 82px;min-width:min(100%,82px)}
+#dktsKeithley4200Page .dkts-dc-segment-fields>.dkts-native-field:has(select){flex:1 1 82px;--dkds-look:min-w-fit-82}
 #dktsKeithley4200Page .dkts-dc-segment-fields>.dkts-native-field select{max-inline-size:none;inline-size:100%}
-#dktsKeithley4200Page .dkts-dc-segment-actions .dkds-action-button{display:inline-flex;align-items:center;justify-content:center;padding:0;line-height:1;text-align:center;inline-size:30px;min-inline-size:30px}
+#dktsKeithley4200Page .dkts-dc-segment-actions :dkds(action-button){display:inline-flex;align-items:center;justify-content:center;--dkds-look:pad-0 lead-100;text-align:center;--dkds-look:w-30 min-w-30}
 /* item 4: smaller keypad */
 
 /* item 8: collapsed-rail menu above plot frames */
 
-#dktsKeithley4200Page .dkts-time-signal~.dkts-time-signal .dkds-field-label-row{display:none}
+#dktsKeithley4200Page .dkts-time-signal~.dkts-time-signal :dkds(field-label-row){display:none}
 /* Port selects size to their text (the derived theme fixes 76 px; it is host-built, so override here). */
-#dktsKeithley4200Page [data-dkts-project-ports] select.dkts-terminal-field.dkts-terminal-field.dkts-terminal-field{width:auto;max-width:none;padding-inline:7px 24px;flex:none;field-sizing:content;--dkds-look:size-13}
+#dktsKeithley4200Page [data-dkts-project-ports] select.dkts-terminal-field.dkts-terminal-field.dkts-terminal-field{width:auto;max-width:none;--dkds-look:pad-x-7-24;flex:none;field-sizing:content;--dkds-look:size-13}
 
 /* Keep the same field rhythm across the sweep, timing and mapping surfaces. */
 #dktsKeithley4200Page :is(.dkts-dc-segment-fields,.dkts-time-grid-fields,.dkts-time-source-modes,.dkts-time-segment) .dkts-native-field :is(input,select),
@@ -940,15 +940,15 @@
 #dktsKeithley4200Page .dkts-time-source-modes{
  grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr));gap:7px 8px
 }
-#dktsKeithley4200Page .dkts-time-inputs>[data-dkds-unit-panel-body=true]{row-gap:8px}
+#dktsKeithley4200Page .dkts-time-inputs>:dkds(panel-body){row-gap:8px}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-strategy-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,144px),1fr))}
 #dktsKeithley4200Page .dkts-arb-sequence-actions{--dkds-field-control-min-height:28px}
 #dktsKeithley4200Page :is(.dkts-dc-segment-actions button,.dkts-bias-step-row>button,.dkts-time-segment>button){
- display:grid;place-items:center;align-self:end;line-height:1;
+ display:grid;place-items:center;align-self:end;--dkds-look:lead-100;
  --dkds-field-control-min-height:28px
 }
 .dkts-dc-port-popover{inline-size:min(360px,calc(100vw - 16px));max-block-size:calc(100dvh - 16px);overflow:auto}
-.dkts-dc-port-popover>[data-dkds-unit-popover-body]{display:grid;gap:12px;padding:12px}
+.dkts-dc-port-popover>:dkds(popover-body-any){display:grid;gap:12px;padding:12px}
 .dkts-mobile-port-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
 .dkts-port-map-row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
 .dkts-port-map-row .dkts-terminal-badge{justify-self:start}
@@ -962,7 +962,7 @@
  #dktsKeithley4200Page .dkts-bias-step-row>:first-child{grid-column:1;grid-row:1;align-self:center}
  #dktsKeithley4200Page .dkts-bias-step-row>:nth-child(4){grid-column:auto}
  #dktsKeithley4200Page [data-dkts-bias-row]>:nth-child(4){grid-column:1/-1}
- #dktsKeithley4200Page [data-dkts-bias-row] .dkds-field-control{inline-size:100%;max-inline-size:none}
+ #dktsKeithley4200Page [data-dkts-bias-row] :dkds(field-control){inline-size:100%;max-inline-size:none}
 }
 
 #dktsKeithley4200Page .dkts-dc-reference-fields{padding-inline-end:var(--dkts-dc-column-padding)}
@@ -985,45 +985,45 @@
  #dktsKeithley4200Page .dkts-pmu-setup .dkts-pmu-time-settings:has(> :nth-child(8):last-child){
   grid-template-columns:minmax(124px,1.25fr) minmax(105px,1.1fr) repeat(6,minmax(0,1fr))
  }
- #dktsKeithley4200Page .dkts-pmu-setup .dkds-select-shell-control{padding-inline-end:18px}
- #dktsKeithley4200Page .dkts-pmu-setup .dkds-select-caret{right:7px}
+ #dktsKeithley4200Page .dkts-pmu-setup :dkds(select-shell-control){--dkds-look:pad-end-18}
+ #dktsKeithley4200Page .dkts-pmu-setup :dkds(select-caret){right:7px}
 }
 @container dkts-dc-page (min-width:780px){
  #dktsKeithley4200Page .dkts-bias-step-layout:has([data-dkts-bias-row]){
   grid-template-columns:minmax(0,1.65fr) minmax(0,1fr)
  }
- #dktsKeithley4200Page [data-dkts-bias-row] .dkds-field-control{width:100%;max-inline-size:none;min-inline-size:0}
+ #dktsKeithley4200Page [data-dkts-bias-row] :dkds(field-control){width:100%;max-inline-size:none;min-inline-size:0}
 }
 
 /* R-20261202-008 · plot-window icons: one 16 px grid, one 1.25 stroke, lines on
    half pixels, one shared caret. Add new plot icons here only. */
-#dktsKeithley4200Page .dkds-plot-view-actions.dkds-plot-view-actions.dkds-plot-view-actions{--dkts-plot-action-gap:2px;--dkts-plot-action-width:36px;--dkts-plot-icon-size:16px}
-#dktsKeithley4200Page .dkds-plot-view-actions.dkds-plot-view-actions.dkds-plot-view-actions :is(.dkds-portable-controls,.dkts-frame-actions){gap:2px}
-#dktsKeithley4200Page .dkds-plot-view-actions.dkds-plot-view-actions.dkds-plot-view-actions :is([data-dkts-icon-action]>button,.dkds-portable-placement-trigger,.dkds-plot-view-menu-trigger){
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions){--dkts-plot-action-gap:2px;--dkts-plot-action-width:36px;--dkts-plot-icon-size:16px}
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is(:dkds(portable-controls),.dkts-frame-actions){gap:2px}
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is([data-dkts-icon-action]>button,:dkds(portable-placement-trigger),:dkds(plot-view-menu-trigger)){
  display:inline-flex;align-items:center;justify-content:flex-start;gap:4px;box-sizing:border-box;
- inline-size:36px;min-inline-size:36px;max-inline-size:36px;flex:0 0 36px;height:26px;min-height:26px;padding:0 4px
+ --dkds-look:w-36 min-w-36 max-w-36;flex:0 0 36px;--dkds-look:h-26 min-h-26 pad-0-4
 }
-#dktsKeithley4200Page .dkds-plot-view-actions.dkds-plot-view-actions.dkds-plot-view-actions :is(.dkds-portable-location-icon,[data-dkts-icon-action] .dkds-action-label){
- display:block;flex:0 0 16px;width:16px;height:16px;min-width:16px;overflow:hidden;
- --dkds-look:no-text icon-current;line-height:0;-webkit-mask:var(--dkds-unit-icon) 0 0/16px 16px no-repeat;mask:var(--dkds-unit-icon) 0 0/16px 16px no-repeat
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is(:dkds(portable-location-icon),[data-dkts-icon-action] :dkds(action-label)){
+ display:block;flex:0 0 16px;--dkds-look:w-16 h-16 min-w-16;overflow:hidden;
+ --dkds-look:no-text icon-current lead-0;-webkit-mask:var(--dkds-unit-icon) 0 0/16px 16px no-repeat;mask:var(--dkds-unit-icon) 0 0/16px 16px no-repeat
 }
-#dktsKeithley4200Page .dkds-plot-view-actions.dkds-plot-view-actions.dkds-plot-view-actions :is(.dkds-portable-location-icon,[data-dkts-icon-action] .dkds-action-label)::before{content:none;display:none}
-#dktsKeithley4200Page .dkds-plot-view-actions.dkds-plot-view-actions.dkds-plot-view-actions :is(.dkds-portable-location-icon,[data-dkts-icon-action] .dkds-action-label)>svg{display:none}
-#dktsKeithley4200Page .dkds-plot-view-actions.dkds-plot-view-actions.dkds-plot-view-actions .dkds-portable-location-icon{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='2.5' width='11' height='11' rx='1.5'/%3E%3Cpath d='M8.5 2.5v11'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page .dkds-plot-view-actions.dkds-plot-view-actions.dkds-plot-view-actions [data-dkts-icon-action="view"] .dkds-action-label{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 2.5v11h11'/%3E%3Cpath d='M5 10.5l2.5-3 2.2 1.7 3.8-4.7'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page .dkds-plot-view-actions.dkds-plot-view-actions.dkds-plot-view-actions [data-dkts-icon-action="data"] .dkds-action-label{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cellipse cx='8' cy='4.5' rx='5.5' ry='2'/%3E%3Cpath d='M2.5 4.5v7c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-7'/%3E%3Cpath d='M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page .dkds-plot-view-actions.dkds-plot-view-actions.dkds-plot-view-actions .dkds-plot-view-menu-icon{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 2.5h6l3 3v8h-9z'/%3E%3Cpath d='M9.5 2.5v3h3'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page .dkds-plot-view-actions.dkds-plot-view-actions.dkds-plot-view-actions :is(.dkds-portable-caret,.dkds-action-caret){
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is(:dkds(portable-location-icon),[data-dkts-icon-action] :dkds(action-label))::before{content:none;display:none}
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is(:dkds(portable-location-icon),[data-dkts-icon-action] :dkds(action-label))>svg{display:none}
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :dkds(portable-location-icon){--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='2.5' width='11' height='11' rx='1.5'/%3E%3Cpath d='M8.5 2.5v11'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) [data-dkts-icon-action="view"] :dkds(action-label){--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 2.5v11h11'/%3E%3Cpath d='M5 10.5l2.5-3 2.2 1.7 3.8-4.7'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) [data-dkts-icon-action="data"] :dkds(action-label){--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cellipse cx='8' cy='4.5' rx='5.5' ry='2'/%3E%3Cpath d='M2.5 4.5v7c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-7'/%3E%3Cpath d='M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :dkds(plot-view-menu-icon){--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 2.5h6l3 3v8h-9z'/%3E%3Cpath d='M9.5 2.5v3h3'/%3E%3C/svg%3E")}
+#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is(:dkds(portable-caret),:dkds(action-caret)){
  display:block;flex:0 0 8px;width:8px;height:8px;margin:0;
- --dkds-look:no-text icon-current;line-height:0;opacity:.8;
+ --dkds-look:no-text icon-current lead-0;opacity:.8;
  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='2.5' d='M3 6l5 5 5-5'/%3E%3C/svg%3E") 0 0/8px 8px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='2.5' d='M3 6l5 5 5-5'/%3E%3C/svg%3E") 0 0/8px 8px no-repeat
 }
 .dkts-axis-picker{inline-size:min(320px,calc(100vw - 16px));max-block-size:min(460px,calc(100dvh - 40px));overflow:auto}
-.dkts-axis-picker>[data-dkds-unit-popover-body]{display:grid;gap:10px;padding:10px}
+.dkts-axis-picker>:dkds(popover-body-any){display:grid;gap:10px;padding:10px}
 .dkts-axis-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .dkts-axis-column{display:grid;align-content:start;gap:2px}
 .dkts-axis-title{padding:2px 8px;--dkds-look:weight-600}
-.dkts-axis-column button{justify-content:flex-start;inline-size:100%;min-height:30px;padding-inline:10px;--dkds-look:radius-3;text-align:start}
+.dkts-axis-column button{justify-content:flex-start;inline-size:100%;--dkds-look:min-h-30 pad-x-10 radius-3;text-align:start}
 .dkts-axis-column button[aria-pressed="true"]{
  --dkds-look:accent-select accent-bar weight-600
 }
@@ -1033,17 +1033,17 @@
    The selected row is a rectangle with an accent edge. */
 
 /* R-20261202-009 · collapsed rail: no guide lines; each level is one step deeper. */
-#dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkts-navigation-scroll :is(.dkds-tree-branch,.dkds-tree-groups,.dkds-tree-group,.dkds-tree-leaves){
+#dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkts-navigation-scroll :is(:dkds(tree-branch),:dkds(tree-groups),:dkds(tree-group),:dkds(tree-leaves)){
  gap:0;margin:0;padding:0;
  --dkds-look:no-border flat
 }
-#dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkts-navigation-scroll .dkds-tree-row.dkds-tree-row::before{content:none;display:none}
+#dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkts-navigation-scroll :dkds(tree-row):dkds(tree-row)::before{content:none;display:none}
 
 /* The drawer is the row itself, pulled out from under the rail: same colour,
    same height, nothing floating. Only the rail edge shades the part pulled out. */
 
 /* R-20261202-008 · history: check boxes, run/cycle lines, box selection. */
-#dktsKeithley4200Page .dkts-history-panel>[data-dkds-unit-panel-body=true]{position:relative}
+#dktsKeithley4200Page .dkts-history-panel>:dkds(panel-body){position:relative}
 
 /* R-20261202-008 · DC and pulse terminal rows share one compact arrangement. */
 @container dkts-dc-page (min-width:670px){
@@ -1056,7 +1056,7 @@
  #dktsKeithley4200Page [data-dkts-editor-kind] .dkts-dc-terminal-resource{white-space:nowrap}
  #dktsKeithley4200Page [data-dkts-editor-kind="dc"] .dkts-dc-segment-fields{flex-wrap:nowrap}
  #dktsKeithley4200Page [data-dkts-editor-kind="dc"] .dkts-dc-segment-fields>.dkts-native-field{flex:1 1 48px;min-width:40px}
- #dktsKeithley4200Page [data-dkts-editor-kind="dc"] .dkts-dc-segment-fields>.dkts-native-field:has(select){flex:1.2 1 84px;min-width:74px}
+ #dktsKeithley4200Page [data-dkts-editor-kind="dc"] .dkts-dc-segment-fields>.dkts-native-field:has(select){flex:1.2 1 84px;--dkds-look:min-w-74}
 }
 /* Tables and their previews sit side by side once the workspace allows it. */
 #dktsKeithley4200Page .dkts-time-workspace{grid-template-columns:minmax(0,1fr)}
@@ -1074,14 +1074,14 @@
 /* Core paints selected menu items inline-level strong; the row owns the rectangle here. */
 
 #dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkts-project-navigation.dkts-project-navigation{padding-inline:3px}
-#dktsKeithley4200Page [data-dkds-nav-rail="true"] :is(.dkts-navigation-scroll,.dkds-tree,.dkds-tree-branch,.dkds-tree-groups,.dkds-tree-leaves,.dkds-tree-row,.dkds-tree-row>.dkds-list){inline-size:100%;scrollbar-width:none}
+#dktsKeithley4200Page [data-dkds-nav-rail="true"] :is(.dkts-navigation-scroll,:dkds(tree),:dkds(tree-branch),:dkds(tree-groups),:dkds(tree-leaves),:dkds(tree-row),:dkds(tree-row)>:dkds(list)){inline-size:100%;scrollbar-width:none}
 #dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkts-navigation-scroll{padding-inline:0;margin-inline:0;scrollbar-gutter:auto}
 
-#dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkts-project-navigation.dkts-project-navigation :is(.dkts-navigation-scroll,.dkds-tree){overflow-x:hidden}
+#dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkts-project-navigation.dkts-project-navigation :is(.dkts-navigation-scroll,:dkds(tree)){overflow-x:hidden}
 #dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkts-project-navigation.dkts-project-navigation{overflow-x:hidden}
 
-#dktsKeithley4200Page .dkts-dc-terminal :is(.dkts-dc-terminal-id,.dkts-dc-terminal-modes) select{padding-inline:7px 4px}
-#dktsKeithley4200Page .dkts-dc-segment-fields select{padding-inline:7px 4px}
+#dktsKeithley4200Page .dkts-dc-terminal :is(.dkts-dc-terminal-id,.dkts-dc-terminal-modes) select{--dkds-look:pad-x-7-4}
+#dktsKeithley4200Page .dkts-dc-segment-fields select{--dkds-look:pad-x-7-4}
 @media (min-width:860px){
  #dktsKeithley4200Page .dkts-page-reference .dkts-dc-reference-fields{
   grid-template-columns:minmax(164px,1.2fr) minmax(94px,.6fr) minmax(0,1.6fr)
@@ -1093,7 +1093,7 @@
 
 /* R-20261202-009 */
 
-#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limits [data-dkds-unit-panel-body=true]{
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limits :dkds(panel-body){
  display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px
 }
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row.dkts-dc-limit-row{
@@ -1106,8 +1106,8 @@
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields>.dkts-native-field{
  display:grid;grid-template-columns:auto minmax(48px,1fr);grid-auto-flow:column;align-items:center;column-gap:8px;flex:1 1 180px;min-width:0
 }
-#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields .dkds-field-label-row{flex:none;margin:0}
-#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields .dkds-field-control{flex:1;min-width:48px}
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields :dkds(field-label-row){flex:none;margin:0}
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields :dkds(field-control){flex:1;--dkds-look:min-w-48}
 #dktsKeithley4200Page :is(.dkts-bias-step-layout,.dkts-time-workspace)>.dkts-plan-plot-card{align-self:start}
 #dktsKeithley4200Page .dkts-bias-step-layout:has(>.dkts-plan-plot-card){align-items:stretch}
 
@@ -1122,7 +1122,7 @@
  }
  .dkts-page-editor .dkts-arb-step-table{--dkts-segment-count:6}
  #dktsKeithley4200Page .dkts-arb-step-table .dkts-bias-step-row{grid-template-columns:14px repeat(6,minmax(0,1fr)) 28px;gap:4px;padding-inline:3px}
- #dktsKeithley4200Page .dkts-bias-step-row :is(input,select){padding-inline:5px 2px}
+ #dktsKeithley4200Page .dkts-bias-step-row :is(input,select){--dkds-look:pad-x-5-2}
 }
 @container dkts-pmu-bias (max-width:330px){
  #dktsKeithley4200Page .dkts-bias-step-table .dkts-bias-step-row:not(.dkts-bias-step-header){grid-template-columns:14px repeat(3,minmax(0,1fr)) 28px;gap:4px}
@@ -1135,9 +1135,9 @@
 @container dkts-dc-page (min-width:560px){
  #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields{flex-wrap:nowrap;gap:12px}
  #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields>.dkts-native-field{flex:1 1 0;column-gap:5px}
- #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limits [data-dkds-unit-panel-body=true]{flex-wrap:nowrap;gap:8px}
+ #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limits :dkds(panel-body){flex-wrap:nowrap;gap:8px}
 }
-.dkts-smu-pulse-options .dkts-timing-fields .dkds-field-label-row,.dkts-smu-pulse-options .dkts-timing-fields .dkds-field-label{white-space:nowrap}
+.dkts-smu-pulse-options .dkts-timing-fields :dkds(field-label-row),.dkts-smu-pulse-options .dkts-timing-fields :dkds(field-label){white-space:nowrap}
 /* Collapsed rail: the tile, its hover and its selection fill the whole row. */
 
 /* Expanded tree: the selected row and its accent edge start on the guide line. */
@@ -1150,7 +1150,7 @@
 /* History columns: plain header text; the accent colour marks hover and active filters. */
 
 /* PMU settings: fields with a help mark get the width that plain ones can spare. */
-.dkts-pmu-setup .dkds-field-label-row>*{flex:none}
+.dkts-pmu-setup :dkds(field-label-row)>*{flex:none}
 
 /* R-20261202-012 */
 /* Grid fields fill their column, so text boxes and menus line up between rows. */

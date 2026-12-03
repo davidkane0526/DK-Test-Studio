@@ -307,6 +307,37 @@
   for(const attempt of order)if(await attempt())return true;
   return false;
  }
- const api=Object.freeze({openActivity,setShown,markRowButton,markHeader,createCompactField,createNumericPad,createPopoverToggle,attachBandSelect,createTree,createRailDrawer,showCompactAlert,createGroupedList});
+ // A plot window is an SVG plot with an HTML legend; this draws both into one SVG copy.
+ function plotImage(host){
+  const svg=[...(host?.querySelectorAll?.('svg')||[])].sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0];
+  if(!svg||!svg.clientWidth||svg.childElementCount<2)return null;
+  const width=svg.clientWidth,height=svg.clientHeight,top=30,space='http://www.w3.org/2000/svg';
+  const copy=svg.cloneNode(true),from=[svg,...svg.querySelectorAll('*')],to=[copy,...copy.querySelectorAll('*')];
+  const keep=['fill','fill-opacity','stroke','stroke-width','stroke-opacity','stroke-dasharray','opacity','font-family','font-size','font-weight','text-anchor','dominant-baseline','display','visibility'];
+  from.forEach((node,i)=>{const style=getComputedStyle(node);to[i].setAttribute('style',keep.map(key=>key+':'+style.getPropertyValue(key)).join(';'));});
+  const root=document.createElementNS(space,'svg');
+  const put=(name,values,text='')=>{const node=document.createElementNS(space,name);for(const [key,value] of Object.entries(values))node.setAttribute(key,value);node.textContent=text;root.appendChild(node);};
+  for(const [key,value] of Object.entries({xmlns:space,width,height:height+top,viewBox:'0 0 '+width+' '+(height+top)}))root.setAttribute(key,value);
+  const entries=[...host.querySelectorAll(window.DKDSLook.part('plot-legend-item'))].map(item=>{
+   const swatch=item.querySelector('.dkds-plot-legend-swatch');
+   const label=item.textContent.trim();
+   return {label,color:swatch?getComputedStyle(swatch).backgroundColor:'black',size:34+[...label].reduce((sum,char)=>sum+(char.charCodeAt(0)>255?12:7),0)};
+  });
+  let x=Math.max(8,(width-entries.reduce((sum,entry)=>sum+entry.size,0))/2);
+  for(const entry of entries){
+   put('line',{x1:x,x2:x+16,y1:15,y2:15,stroke:entry.color,'stroke-width':2.5});
+   put('text',{x:x+21,y:19,'font-size':12,'font-family':'sans-serif',fill:getComputedStyle(host).color},entry.label);
+   x+=entry.size;
+  }
+  for(const [key,value] of Object.entries({x:0,y:top,width,height}))copy.setAttribute(key,value);
+  root.appendChild(copy);
+  return root;
+ }
+ function pageColor(){
+  const paper=getComputedStyle(document.body).backgroundColor;
+  return /^rgba\(0, 0, 0, 0\)$/.test(paper)?'white':paper;
+ }
+ const part=name=>window.DKDSLook.part(name);
+ const api=Object.freeze({part,plotImage,pageColor,openActivity,setShown,markRowButton,markHeader,createCompactField,createNumericPad,createPopoverToggle,attachBandSelect,createTree,createRailDrawer,showCompactAlert,createGroupedList});
  window.DKDSUIParts=api;
 })();

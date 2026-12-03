@@ -76,7 +76,7 @@ function createDevServer(hostRoot,{baseAppearance,pluginDir=PLUGIN,themeFile=THE
   }
   if(pathname==='/__dev/demo-data.js')return send(res,'text/javascript',fs.readFileSync(path.join(__dirname,'dev-preview-demo.js'),'utf8'));
   if(pathname==='/__dev/client.js')return send(res,'text/javascript',CLIENT);
-  if(pathname==='/__dev/ui-shell.css')return send(res,'text/css',fs.readFileSync(path.join(pluginDir,'ui-shell.css'),'utf8'));
+  if(pathname==='/__dev/ui-shell.css')return send(res,'text/css',require('../framework/files/src/core/ui/look.js').expand(fs.readFileSync(path.join(pluginDir,'ui-shell.css'),'utf8')));
   if(pathname==='/src/index.html')return send(res,'text/html',injectClient(fs.readFileSync(path.join(hostRoot,'src/index.html'),'utf8')));
   if(pathname==='/'+APPEARANCE)return send(res,'text/css',baseAppearance+'\n'+fs.readFileSync(themeFile,'utf8'));
   inner.emit('request',req,res);

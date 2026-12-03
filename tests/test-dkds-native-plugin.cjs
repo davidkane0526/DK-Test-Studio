@@ -31,7 +31,7 @@ for(const file of manifest.scripts){
 assert.match(shell,/data-dkts-nav-open/);
 assert.match(css,/max-width:900px/);
 assert.match(css,/data-dkts-plot-group/);
-assert.match(css,/data-dkts-plot-frame.*data-dkds-unit-panel-body/s);
+assert.match(css,/data-dkts-plot-frame.*:dkds.panel-body/s);
 assert.match(js,/data-dkts-raw-host/);
 assert.doesNotMatch(js,/contentAspectRatio:2\.25/);
 assert.match(css,/data-dkts-port-mobile/);

@@ -3,7 +3,7 @@
  // The appearance a plugin stylesheet may ask for. A plugin writes
  //   --dkds-look:soft line-bottom
  // and Core puts its own colours, lines and type there when the sheet is loaded. The plugin keeps
- // its layout; the values below belong to Core. --dkds-tone is the colour of the data shown.
+ // its layout; the values below, control sizes included, belong to Core. --dkds-tone is the colour of the data shown.
  const LOOK=Object.freeze({
   'soft':'background:var(--surface-secondary)',
   'plain':'background:var(--surface-primary)',
@@ -79,15 +79,113 @@
   'size-14':'font-size:14px',
   'size-15':'font-size:15px',
   'size-16':'font-size:16px',
-  'size-24':'font-size:24px'
+  'size-24':'font-size:24px',
+  'h-16':'height:16px',
+  'h-26':'height:26px',
+  'h-28':'height:28px',
+  'h-5':'height:5px',
+  'lead-0':'line-height:0',
+  'lead-100':'line-height:1',
+  'lead-120':'line-height:1.2',
+  'lead-125':'line-height:1.25',
+  'lead-130':'line-height:1.3',
+  'lead-135':'line-height:1.35',
+  'max-w-118':'max-width:118px',
+  'max-w-240':'max-width:240px',
+  'max-w-36':'max-width:36px',
+  'min-h-24':'min-height:24px',
+  'min-h-26':'min-height:26px',
+  'min-h-28':'min-height:28px',
+  'min-h-30':'min-height:30px',
+  'min-h-34':'min-height:34px',
+  'min-w-16':'min-width:16px',
+  'min-w-24':'min-width:24px',
+  'min-w-28':'min-width:28px',
+  'min-w-30':'min-width:30px',
+  'min-w-36':'min-width:36px',
+  'min-w-48':'min-width:48px',
+  'min-w-74':'min-width:74px',
+  'min-w-fit-82':'min-width:min(100%,82px)',
+  'pad-0':'padding:0',
+  'pad-0-22-0-7':'padding:0 22px 0 7px',
+  'pad-0-4':'padding:0 4px',
+  'pad-0-6':'padding:0 6px',
+  'pad-end-18':'padding-inline-end:18px',
+  'pad-x-10':'padding-inline:10px',
+  'pad-x-5-2':'padding-inline:5px 2px',
+  'pad-x-7-24':'padding-inline:7px 24px',
+  'pad-x-7-4':'padding-inline:7px 4px',
+  'pad-y-0':'padding-block:0',
+  'plain-control':'appearance:none',
+  'w-16':'width:16px',
+  'w-24':'width:24px',
+  'w-28':'width:28px',
+  'w-30':'width:30px',
+  'w-36':'width:36px',
+  'w-5':'width:5px'
  });
+ // Names a plugin may use for the parts of Core components, in its sheets (:dkds(list-item)) and
+ // scripts (ctx.ui.parts.part('list-item')). Core may rename its classes; these stay.
+ const PARTS=Object.freeze({
+  'action-button':'.dkds-action-button',
+  'action-caret':'.dkds-action-caret',
+  'action-group':'.dkds-action-group',
+  'action-label':'.dkds-action-label',
+  'content-header':'.dkds-content-header',
+  'dialog-action':'.dkds-dialog-action',
+  'field-control':'.dkds-field-control',
+  'field-label':'.dkds-field-label',
+  'field-label-row':'.dkds-field-label-row',
+  'fixed-popover':'.dkds-fixed-popover',
+  'grouped-check':'.dkds-grouped-check',
+  'header-meta-placement-inline':'[data-dkds-unit-header-meta-placement=inline]',
+  'list':'.dkds-list',
+  'list-item':'.dkds-list-item',
+  'list-item-content':'.dkds-list-item-content',
+  'list-item-leading':'.dkds-list-item-leading',
+  'meta':'.dkds-meta',
+  'panel-body':'[data-dkds-unit-panel-body=true]',
+  'plot-legend-item':'.dkds-plot-legend-item',
+  'plot-legend-row':'.dkds-plot-legend-row',
+  'plot-view-actions':'.dkds-plot-view-actions',
+  'plot-view-menu-icon':'.dkds-plot-view-menu-icon',
+  'plot-view-menu-trigger':'.dkds-plot-view-menu-trigger',
+  'popover-body-any':'[data-dkds-unit-popover-body]',
+  'plugin-workspace':'.dkds-plugin-workspace',
+  'portable-caret':'.dkds-portable-caret',
+  'portable-controls':'.dkds-portable-controls',
+  'portable-location-icon':'.dkds-portable-location-icon',
+  'portable-placement-trigger':'.dkds-portable-placement-trigger',
+  'select-caret':'.dkds-select-caret',
+  'select-shell-control':'.dkds-select-shell-control',
+  'surface':'.dkds-surface',
+  'surface-actions':'.dkds-surface-actions',
+  'surface-header':'.dkds-surface-header',
+  'surface-heading':'.dkds-surface-heading',
+  'surface-heading-stack':'.dkds-surface-heading-stack',
+  'surface-title':'.dkds-surface-title',
+  'template':'[data-dkds-unit-template]',
+  'tree':'.dkds-tree',
+  'tree-branch':'.dkds-tree-branch',
+  'tree-group':'.dkds-tree-group',
+  'tree-groups':'.dkds-tree-groups',
+  'tree-leaves':'.dkds-tree-leaves',
+  'tree-more':'.dkds-tree-more',
+  'tree-row':'.dkds-tree-row',
+  'tree-run':'.dkds-tree-run',
+  'tree-view':'.dkds-tree-view'
+ });
+ function part(name){
+  if(!Object.hasOwn(PARTS,name))throw Error('Unknown part: '+name);
+  return PARTS[name];
+ }
  function expand(css){
-  return String(css).replace(/--dkds-look:([^;}]*)/g,(_,names)=>names.trim().split(/\s+/).map(name=>{
+  return String(css).replace(/:dkds\(([a-z0-9-]+)\)/g,(_,name)=>part(name)).replace(/--dkds-look:([^;}]*)/g,(_,names)=>names.trim().split(/\s+/).map(name=>{
    if(!Object.hasOwn(LOOK,name))throw Error('Unknown look: '+name);
    return LOOK[name];
   }).join(';'));
  }
- const api=Object.freeze({expand,names:Object.freeze(Object.keys(LOOK))});
+ const api=Object.freeze({expand,part,names:Object.freeze(Object.keys(LOOK))});
  if(typeof window!=='undefined')window.DKDSLook=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })();

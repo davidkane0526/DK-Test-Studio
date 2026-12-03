@@ -39,7 +39,7 @@
     for(const row of ws.nav.querySelectorAll?.('[data-dkts-page-select]')||[]){
      const item=row.querySelector?.('[data-dkts-page-item]');
      updateTreeSelection(item,ws.plotScope==='page'&&row.getAttribute('data-dkts-page-select')===s.activeId);
-     const button=row.querySelector?.('.dkds-tree-view');
+     const button=row.querySelector?.(ctx.ui.parts.part('tree-view'));
      const label=tr('设置','Settings');
      if(button){
       button.textContent=viewGlyph(false);

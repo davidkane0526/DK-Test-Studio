@@ -85,7 +85,7 @@
   }
   function attachHistoryMenu(body,rows){
    body?.addEventListener?.('contextmenu',event=>{
-    const row=event.target?.closest?.('.dkds-list-item');
+    const row=event.target?.closest?.(ctx.ui.parts.part('list-item'));
     if(event.defaultPrevented||!row||!rows.contains(row)||!ctx.ui.contextMenus?.open)return;
     event.preventDefault();event.stopPropagation();
     const own=String(row.getAttribute('data-dkts-history-ids')||'').split('\n').filter(Boolean);
@@ -101,7 +101,7 @@
    });
   }
   function renderHistory(s){
-   const oldTop=ws.historyHost.querySelector?.('.dkts-history-panel>[data-dkds-unit-panel-body=true]')?.scrollTop||0;
+   const oldTop=ws.historyHost.querySelector?.('.dkts-history-panel>'+ctx.ui.parts.part('panel-body'))?.scrollTop||0;
    ws.historyHost.replaceChildren();
    const scope=scopeId(s)||'project';
    const everyGroup=historyRuns(sources(s)),everything=everyGroup.flatMap(group=>group.runs.flatMap(run=>run.entries));
@@ -146,7 +146,7 @@
     grouped.record(target,{leading:ICON_SPACER,title,mark,values,child,last,head,
      attributes:{'data-dkts-history-ids':ids.join('\n'),'data-dkts-history-id':head?undefined:ids[0]},
      onInvoke:info=>{
-      const event=info?.event,toggle=event?.ctrlKey||event?.metaKey||event?.target?.closest?.('.dkds-grouped-check');
+      const event=info?.event,toggle=event?.ctrlKey||event?.metaKey||event?.target?.closest?.(ctx.ui.parts.part('grouped-check'));
       let next=ids;
       if(toggle)next=mark==='true'?[...selected].filter(id=>!ids.includes(id)):[...selected,...ids];
       else if(event?.shiftKey&&selected.size){

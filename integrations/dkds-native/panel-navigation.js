@@ -299,7 +299,7 @@
    const stopping=running&&ws.runPageId===page.id&&measurementRuntime.status().activeProjectRun;
    const issue=pageParameterIssue(page);
    // Mounted at document level: plot frames form their own stacking layers.
-   const drawer=railDrawer.open(anchor,{label:page.name,iconFrom:anchor?.querySelector?.('.dkds-list-item-leading'),
+   const drawer=railDrawer.open(anchor,{label:page.name,iconFrom:anchor?.querySelector?.(ctx.ui.parts.part('list-item-leading')),
     collapse:{id:'rail-collapse-'+page.id,label:tr('收起','Collapse')},
     onClose:pop=>{if(railMenu?.pop===pop){railMenu=null;anchor?.setAttribute?.('aria-expanded','false');}}});
    railMenu=drawer;

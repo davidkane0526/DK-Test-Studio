@@ -443,7 +443,7 @@
    titlePolicy:'host-only',mainNode:ws.workspace},primes:[],subs:[]});
   ctx.ui.topWorkspace.register({id:ACTIVITY,activity:ACTIVITY,
    label:'4200A',icon:'▦',layout:{mode:'native',
-    root:{selector:'#'+PAGE+' .dkds-plugin-workspace'},
+    root:{selector:'#'+PAGE+' '+ctx.ui.parts.part('plugin-workspace')},
     primary:{id:'main',role:'analysis-primary',
      presentationRole:'scientific-primary',priority:100,collapsible:false},
     prime:[],sub:[]}});

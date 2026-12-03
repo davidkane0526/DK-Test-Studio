@@ -11,13 +11,23 @@ test('plugin sheets carry no paint or type of their own',()=>{
   for(const m of text.matchAll(/--dkds-look:([^;}]*)/g))for(const item of m[1].trim().split(/\s+/))assert(look.names.includes(item),name+' '+item);
  }
 });
+test('plugin sheets name Core parts and leave control sizes to Core',()=>{
+ for(const [name,css] of files('.css')){
+  const text=css.replace(/\/\*[\s\S]*?\*\//g,'');
+  assert.doesNotMatch(text,/\.dkds-|\[data-dkds-(?:unit|component)-/,name);
+  assert.doesNotMatch(text,/line-height:[\d.]/,name);
+  for(const m of text.matchAll(/:dkds\(([^)]*)\)/g))look.part(m[1]);
+ }
+ for(const [name,js] of files('.js'))assert.doesNotMatch(js,/(?:querySelector(?:All)?|closest)\?*\.?\(['"][^'"]*(?:\.dkds-|data-dkds-(?:unit|component)-)/,name);
+});
+
 test('Core fills in the look and refuses an unknown one',()=>{
  assert.match(look.expand('a{--dkds-look:flat round;margin:0}'),/^a\{box-shadow:none;border-radius:50%;margin:0\}$/);
  assert.throws(()=>look.expand('a{--dkds-look:nothing}'),/Unknown look: nothing/);
 });
 test('plugin scripts use Core services instead of globals',()=>{
  for(const [name,js] of files('.js')){
-  assert.doesNotMatch(js,/window\.DKTS|ReactNativeWebView|electronAPI|window\.d3\b|ctx\.host\b/,name);
+  assert.doesNotMatch(js,/window\.DKTS|ReactNativeWebView|electronAPI|window\.d3\b|ctx\.host\b|document\.create|getComputedStyle\(document/,name);
   assert.doesNotMatch(js,/(?:window|document|globalThis)\.(?:add|remove)EventListener/,name);
   assert.doesNotMatch(js,/\b(?:setTimeout|setInterval|requestAnimationFrame|queueMicrotask)\(|new (?:Resize|Mutation)Observer/,name);
  }
