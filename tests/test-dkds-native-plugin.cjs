@@ -29,13 +29,11 @@ for(const file of manifest.scripts){
   file+' must use a supported Core/native scheduling contract, not raw browser timers');
 }
 assert.match(shell,/data-dkts-nav-open/);
-assert.match(css,/max-width:900px/);
 assert.match(css,/data-dkts-plot-group/);
 assert.match(css,/data-dkts-plot-frame.*:dkds.panel-body/s);
 assert.match(js,/data-dkts-raw-host/);
 assert.doesNotMatch(js,/contentAspectRatio:2\.25/);
-assert.match(css,/data-dkts-port-mobile/);
-assert.match(css,/max-width:990px[\s\S]*data-dkts-port-mobile/);
+assert.match(js,/fitOrFold\(/);
 assert.match(css,/--dkds-grid-auto-rows:minmax\(var\(--dkts-plot-row-min,158px\),1fr\)/);
 assert.ok(!/\bfetch\s*\(/.test(shell));
 assert.ok(/ctx\.ui\.topWorkspace\.register/.test(js));

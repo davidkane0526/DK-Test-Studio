@@ -43,7 +43,7 @@
    const stateText={'':tr('全部状态','Any status'),completed:tr('完成','Completed'),stopped:tr('已停止','Stopped'),failed:tr('失败','Failed')};
    const rowText=value=>value?'≥ '+value+tr(' 行',' rows'):tr('全部行数','Any size');
    const column=(id,label,active,items)=>{
-    grouped.column(host,{id:'dkts-history-column-'+id,label,title:tr('筛选与排序','Filter and sort'),active,items});
+    grouped.column(host,{key:id,id:'dkts-history-column-'+id,label,title:tr('筛选与排序','Filter and sort'),active,items});
    };
    column('name',filter.name||tr('测试／数据源','Test / data source'),filter.name||/^name/.test(filter.sort),()=>[
     item('name-all',tr('全部测试','All tests'),!filter.name,{name:''}),...names.map((name,i)=>item('name-'+i,name,filter.name===name,{name})),
@@ -130,7 +130,8 @@
        saveGraphSetting(index,'source',[...selected].join('\n'));
        ctx.status.set(tr('已将历史数据放入图窗 ','History shown in plot ')+(index+1));
       }}))});
-   const columns=grouped.columns(panel.body);
+   const columns=grouped.columns(panel.body,{id:'dkts-history',layout:[
+    {key:'name',width:2,title:true},{key:'time',width:1.2},{key:'state',width:.55},{key:'rows',width:.4}]});
    renderHistoryColumns(columns,scope,everyGroup);
    if(!all.length){
     units.note.create(panel.body,{variant:'meta',className:'dkts-history-empty',text:everything.length?tr('没有符合筛选条件的记录','No records match the filters'):tr('当前范围暂无历史数据','No history in this view')});
@@ -141,9 +142,9 @@
    const timeText=(run,meta)=>{const stamp=run?.timestamp||meta?.createdAt;return stamp&&!Number.isNaN(Date.parse(stamp))?new Date(stamp).toLocaleString(ws.language):'—';};
    const order=all.map(entry=>entry.ref.artifactId);
    // Row click shows the row; the check box (or Ctrl / Shift) builds a selection.
-   const addItem=(target,title,ids,values,{child=false,last=false,head=false}={})=>{
+   const addItem=(target,title,ids,values,{head=false,trail=[]}={})=>{
     const chosen=ids.filter(id=>selected.has(id)).length,mark=chosen===ids.length?'true':chosen?'mixed':'false';
-    grouped.record(target,{leading:ICON_SPACER,title,mark,values,child,last,head,
+    grouped.record(target,{leading:ICON_SPACER,title,mark,values,head,trail,
      attributes:{'data-dkts-history-ids':ids.join('\n'),'data-dkts-history-id':head?undefined:ids[0]},
      onInvoke:info=>{
       const event=info?.event,toggle=event?.ctrlKey||event?.metaKey||event?.target?.closest?.(ctx.ui.parts.part('grouped-check'));
@@ -157,20 +158,26 @@
      }});
    };
    const values=entry=>[timeText(entry.run,entry.meta),statusText(entry.run),String(entry.meta?.rowCount??'—')];
+   const rowSum=entries=>String(entries.reduce((sum,entry)=>sum+(Number(entry.meta?.rowCount)||0),0));
    for(const group of groups){
-    if(groups.length>1)grouped.title(rows,group.name+' · '+group.count);
-    for(const {name,cycles,entries} of group.runs){
-     const list=grouped.list(rows);
+    // trail: for each level above, whether its line goes on below this row.
+    const nested=groups.length>1;
+    if(nested){
+     const entries=group.runs.flatMap(run=>run.entries);
+     addItem(grouped.list(rows),group.name+' · '+group.count,entries.map(entry=>entry.ref.artifactId),['','',rowSum(entries)],{head:true});
+    }
+    for(const [r,{name,cycles,entries}] of group.runs.entries()){
+     const list=grouped.list(rows),trail=nested?[r<group.runs.length-1]:[];
      if(cycles<=1){
-      for(const entry of entries)addItem(list,[name,entry.run.eventLabel,entry.meta?.metadata?.pulseResource].filter(Boolean).join(' · '),[entry.ref.artifactId],values(entry));
+      for(const entry of entries)addItem(list,[name,entry.run.eventLabel,entry.meta?.metadata?.pulseResource].filter(Boolean).join(' · '),[entry.ref.artifactId],values(entry),{trail});
       continue;
      }
      const first=entries[0];
      addItem(list,name+' · '+cycles+tr(' 个循环',' cycles'),entries.map(entry=>entry.ref.artifactId),
-      [timeText(first.run,first.meta),statusText(entries.at(-1).run),String(entries.reduce((sum,entry)=>sum+(Number(entry.meta?.rowCount)||0),0))],{head:true});
+      [timeText(first.run,first.meta),statusText(entries.at(-1).run),rowSum(entries)],{head:true,trail});
      for(const [i,entry] of entries.entries())
       addItem(list,[tr('循环 ','Cycle ')+entry.run.routineCycle,entry.run.eventLabel,entry.meta?.metadata?.pulseResource].filter(Boolean).join(' · '),
-       [entry.ref.artifactId],values(entry),{child:true,last:i===entries.length-1});
+       [entry.ref.artifactId],values(entry),{trail:[...trail,i<entries.length-1]});
     }
    }
    attachBandSelect(panel.body,rows,{itemAttribute:'data-dkts-history-id',

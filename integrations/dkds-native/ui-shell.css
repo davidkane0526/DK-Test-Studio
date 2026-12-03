@@ -20,10 +20,8 @@
 #dktsKeithley4200Page .dkts-project-plot-area{
  min-width:0;min-height:0;height:100%;overflow:hidden;padding:8px;display:flex;flex-direction:column;gap:8px
 }
-#dktsKeithley4200Page .dkts-page-heading,
 #dktsKeithley4200Page .dkts-terminal-strip,
 #dktsKeithley4200Page .dkts-editor-tabs{flex:0 0 auto;min-width:0}
-#dktsKeithley4200Page .dkts-page-heading{padding:7px 6px 5px}
 #dktsKeithley4200Page .dkts-editor-tabs{position:sticky;top:0;z-index:4;overflow:visible}
 #dktsKeithley4200Page .dkts-parameter-content{
  flex:1 1 auto;min-width:0;min-height:0;overflow:visible;padding:7px 2px 12px
@@ -82,8 +80,6 @@
  #dktsKeithley4200Page .dkts-project-plot-area{height:auto;min-height:360px;overflow:visible}
 
 
- #dktsKeithley4200Page .dkts-terminal-strip{flex-wrap:wrap;min-height:54px}
- #dktsKeithley4200Page .dkts-terminal-control-group{flex-wrap:wrap}
 }
 @media(max-width:620px){
  #dktsKeithley4200Page .dkts-page-editor{padding:0 7px 9px}
@@ -116,9 +112,9 @@
  min-width:0;
 }
 #dktsKeithley4200Page .dkts-project-controls{
- display:flex;flex:1 1 auto;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;min-width:0
+ display:flex;flex:1 1 auto;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:4px 12px;min-width:0
 }
-#dktsKeithley4200Page .dkts-project-actions{display:flex;flex:none;align-items:center;gap:6px}
+#dktsKeithley4200Page .dkts-project-actions{display:flex;flex:0 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;align-items:center;gap:6px}
 #dktsKeithley4200Page .dkts-main-grid{
  display:grid;grid-template-columns:var(--dkts-nav-width) 5px minmax(0,1fr);flex:1 1 auto;height:auto;min-height:0;
  --dkts-nav-width:max(240px,var(--dkds-unit-project-width,270px))
@@ -137,9 +133,6 @@
  box-sizing:border-box;
 }
 
-#dktsKeithley4200Page .dkts-page-heading{
- padding:10px 15px;
-}
 
 #dktsKeithley4200Page .dkts-terminal-strip{
  min-height:42px;
@@ -260,10 +253,7 @@
 #dktsKeithley4200Page [data-dkds-nav-rail="true"] :dkds(list-item-leading):not(:dkds(grouped-check)){margin:0}
 @media(max-width:620px){
  #dktsKeithley4200Page .dkts-project-toolbar{padding:4px 6px}
- #dktsKeithley4200Page .dkts-page-heading{padding:5px 7px}
- #dktsKeithley4200Page .dkts-page-heading :dkds(surface-header){flex-wrap:wrap}
  #dktsKeithley4200Page .dkts-terminal-strip{padding:5px 7px;gap:4px}
- #dktsKeithley4200Page .dkts-terminal-toolbar{flex-wrap:wrap;gap:5px}
  #dktsKeithley4200Page .dkts-fspro-fixed-bias{grid-template-columns:repeat(2,minmax(0,1fr))}
  #dktsKeithley4200Page .dkts-fspro-target-head{display:none}
  #dktsKeithley4200Page .dkts-fspro-target-row{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -279,12 +269,9 @@
 @media(max-width:620px){
  #dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-header){flex-wrap:wrap;gap:4px}
  #dktsKeithley4200Page .dkts-sweep-header-controls{justify-content:flex-start}
- #dktsKeithley4200Page .dkts-page-heading :dkds(surface-header){gap:5px}
- #dktsKeithley4200Page .dkts-page-heading :dkds(surface-heading){flex:1 1 100%}
 }
 
 /* Keep workspace controls in the Core header. Only their group owns spacing. */
-#dktsKeithley4200Page .dkts-page-heading{padding:5px 12px}
 #dktsKeithley4200Page .dkts-sweep-remove{display:grid;place-items:center;align-self:center}
 #dktsKeithley4200Page .dkts-navigation-scroll>:dkds(tree),
 #dktsKeithley4200Page :dkds(tree-branch),
@@ -304,19 +291,12 @@
 #dktsKeithley4200Page .dkts-page-note{grid-column:1/-1}
 #dktsKeithley4200Page .dkts-page-var-row{align-items:end}
 @media(max-width:620px){
- #dktsKeithley4200Page .dkts-page-heading{padding:4px 7px}
- #dktsKeithley4200Page .dkts-page-heading :dkds(surface-heading){flex:0 1 auto}
  #dktsKeithley4200Page .dkts-fspro-info-grid{grid-template-columns:minmax(0,1fr);gap:8px}
- #dktsKeithley4200Page .dkts-project-actions{flex:1 1 auto;min-width:0;flex-wrap:wrap}
 }
 
-#dktsKeithley4200Page .dkts-page-heading{padding:5px 12px}
-#dktsKeithley4200Page .dkts-page-heading .dkts-terminal-strip{
- flex:0 1 auto;align-items:center;min-height:0;padding:0;gap:7px
-}
 #dktsKeithley4200Page .dkts-terminal-badge{display:inline-flex;align-items:center;white-space:nowrap}
 #dktsKeithley4200Page .dkts-project-toolbar .dkts-terminal-strip{
- padding:0;min-height:0
+ padding:0;min-height:0;flex:1 1 0;min-width:max-content;justify-content:flex-end
 }
 #dktsKeithley4200Page [data-dkts-project-ports] select.dkts-terminal-field{
  width:auto;min-width:0;max-width:100%;field-sizing:content
@@ -344,8 +324,6 @@
 }
 @media(max-width:620px){
  #dktsKeithley4200Page .dkts-sweep-options{grid-template-columns:minmax(0,1fr)}
- #dktsKeithley4200Page .dkts-page-heading{padding:5px 7px}
- #dktsKeithley4200Page .dkts-page-heading .dkts-terminal-strip{gap:4px}
 }
 
 #dktsKeithley4200Page .dkts-sweep-options>:dkds(template)>:dkds(panel-body){
@@ -355,7 +333,6 @@
 @media(min-width:901px){
  #dktsKeithley4200Page .dkts-project-navigation{padding-block-start:0}
  #dktsKeithley4200Page .dkts-project-plot-area{padding-block-start:10px}
- #dktsKeithley4200Page .dkts-page-heading{display:none}
 }
 
 #dktsKeithley4200Page .dkts-library-section{

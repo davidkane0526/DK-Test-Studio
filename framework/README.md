@@ -34,7 +34,7 @@
 - 完整回复：`network.tcp` 的 `exchange` 加 `responseTerminator:'nul'`。
 - 共用连接：能力 `network.tcp.interactive` 的 `current/open/claim/release/exchange/close`；连接变化看事件 `communication:interactive-tcp`。
 - 退出前询问：监听 `dkds:prepare-to-close`，调用 `event.detail.waitUntil(承诺)`。结果是 `true` 才会退出。
-- Unit 部件：先取 `const parts=ctx.ui.parts`，再用 `createNumericPad`、`createPopoverToggle`、`attachBandSelect`、`createTree`、`createGroupedList`、`createRailDrawer`、`showCompactAlert`、`createCompactField`、`markRowButton`（行尾加减按钮）、`markHeader`（单行或紧凑标题栏）、`setShown`（显示或隐藏）。样式自带，插件不用再写。
+- Unit 部件：先取 `const parts=ctx.ui.parts`，再用 `createNumericPad`、`createPopoverToggle`、`attachBandSelect`、`createTree`、`createGroupedList`（表头可拖动换位和改宽，自动保存；`trail` 给出层级线）、`fitOrFold`（放得下显示完整形式，否则显示折叠形式，二者只出现一个）、`createRailDrawer`、`showCompactAlert`、`createCompactField`、`markRowButton`（行尾加减按钮）、`markHeader`（单行或紧凑标题栏）、`setShown`（显示或隐藏）。样式自带，插件不用再写。
 - AI 跑马灯指向哪里：给元素写 `data-dkds-ai-target`。
 - adb 点击时先亮灯：`node tools/adb-tap.cjs <设备> <x> <y> [包名]`。它只画光，不会操作仪器。
 - 工程恢复：`ctx.recovery.create` 等；4200A 的用法见 `workspace-recovery.js`。

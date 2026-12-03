@@ -6,7 +6,8 @@
 (()=>{
  'use strict';
  if(window.DKDSAiPresence)return;
- const IDLE_MS=2600,HIDE_MS=700,TRAIL_MS=1000,MAX_TRAVEL_MS=480,PAUSE_MS=140,STOP=/(^|[.\-_])(stop|abort|cancel|emergency)/i;
+ // The light stays between steps: it goes out only after the AI has done nothing for this long.
+ const IDLE_MS=20000,HIDE_MS=700,TRAIL_MS=1000,MAX_TRAVEL_MS=480,PAUSE_MS=140,STOP=/(^|[.\-_])(stop|abort|cancel|emergency)/i;
  const UI_TOOLS=new Set(['ui.activity.activate','ui.action.invoke','ui.surface.invoke']);
  const reduced=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;
  let root=null,point=null,canvas=null,pen=null,frame=0,idleTimer=0,hideTimer=0,active=0,uiCalls=0;

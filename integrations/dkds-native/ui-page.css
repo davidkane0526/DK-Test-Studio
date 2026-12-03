@@ -11,12 +11,6 @@
 #dktsKeithley4200Page .dkts-page-editor{
  --dkds-look:soft;
 }
-#dktsKeithley4200Page .dkts-page-heading{
- --dkds-look:plain line-bottom;
-}
-#dktsKeithley4200Page .dkts-page-heading :dkds(surface-header){
- min-height:45px;
-}
 #dktsKeithley4200Page .dkts-editor-tabs{
  --dkds-look:plain line-bottom;
 }
@@ -65,16 +59,12 @@
 }
 
 /* DKTS host presentation for standard Units. */
-#dktsKeithley4200Page .dkts-page-heading :dkds(surface-header){min-height:32px}
 
 #dktsKeithley4200Page .dkts-sweep-remove button{
  display:grid;place-items:center;--dkds-look:min-w-24 w-24 min-h-24 pad-0 size-16 lead-100;text-align:center;
 }
 #dktsKeithley4200Page .dkts-sweep-segment-head{--dkds-look:text-muted}
 
-#dktsKeithley4200Page .dkts-page-heading :dkds(surface-header){align-items:center;min-height:36px}
-#dktsKeithley4200Page .dkts-page-heading :dkds(surface-heading-stack){align-self:center}
-#dktsKeithley4200Page .dkts-page-heading :dkds(surface-title){--dkds-look:lead-125}
 #dktsKeithley4200Page .dkts-terminal-toolbar select,
 #dktsKeithley4200Page .dkts-sweep-header-field select{--dkds-look:flat}
 #dktsKeithley4200Page .dkts-terminal-badge{
@@ -88,14 +78,6 @@
 
 #dktsKeithley4200Page [aria-invalid="true"]{--dkds-look:line-danger outline-danger}
 
-#dktsKeithley4200Page .dkts-page-heading>:dkds(content-header){
- display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:36px
-}
-#dktsKeithley4200Page .dkts-page-heading :dkds(surface-heading-stack){
- display:flex;align-items:center;align-self:center
-}
-#dktsKeithley4200Page .dkts-page-heading :dkds(surface-title){margin:0;--dkds-look:lead-125}
-#dktsKeithley4200Page .dkts-page-heading :dkds(surface-actions){align-self:center;margin-block:0}
 
 #dktsKeithley4200Page [data-dkts-workspace-heading]{
  display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;margin:0
@@ -245,9 +227,7 @@
  --dkds-look:min-h-28 h-28 pad-0
 }
 #dktsKeithley4200Page .dkts-arb-sequence-actions button{--dkds-look:min-h-28 h-28 pad-y-0}
-#dktsKeithley4200Page .dkts-history{--dkds-grouped-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,.55fr) minmax(0,.4fr)}
 /* What this page decides above the Core theme. */
-#dktsKeithley4200Page [data-dkts-port-mobile]{display:none}
 #dktsKeithley4200Page [data-dkts-nav-toggle]{display:inline-flex}
 #dktsKeithley4200Page [data-dkts-nav-toggle][data-action-id="close-project-drawer"]{--dkds-look:size-24 lead-100}
 /* Touch: a small highlight that is not cut off; the finger still has the full height. */
@@ -264,36 +244,9 @@
 @container (max-width:620px){
  #dktsKeithley4200Page .dkts-sweep-segment :dkds(field-label-row){display:flex}
 }
-@media(max-width:990px){
- #dktsKeithley4200Page [data-dkts-port-desktop]{display:none}
-}
-@media(max-width:990px){
- #dktsKeithley4200Page [data-dkts-port-mobile]{display:inline-flex}
-}
 #dktsKeithley4200Page .dkts-page-editor[hidden],
 #dktsKeithley4200Page .dkts-project-plot-area[hidden]{display:none}
-@media(max-width:990px){
- #dktsKeithley4200Page [data-dkts-port-desktop]{display:flex}
-}
-@media(max-width:990px){
- #dktsKeithley4200Page [data-dkts-port-desktop][hidden]{display:none}
-}
-@media(max-width:990px){
- #dktsKeithley4200Page [data-dkts-port-mobile]{display:none}
-}
 #dktsKeithley4200Page [data-dkds-nav-rail="true"] :is(.dkts-library-section,.dkts-template-handle,[data-dkts-nav] :dkds(list-item-content),:dkds(tree-more),:dkds(tree-view),:dkds(tree-run),[data-dkts-nav] [data-dkts-workspace-heading] :dkds(surface-title),[data-dkts-nav] [data-dkts-workspace-heading] :dkds(meta)){display:none}
-@media(max-width:620px){
- #dktsKeithley4200Page [data-dkts-port-desktop]{display:none}
-}
-@media(max-width:620px){
- #dktsKeithley4200Page [data-dkts-port-mobile]:not([hidden]){display:inline-flex}
-}
-@media (max-width:900px){
- #dktsKeithley4200Page [data-dkts-project-ports] [data-dkts-port-desktop]{display:none}
-}
-@media (max-width:900px){
- #dktsKeithley4200Page [data-dkts-project-ports] [data-dkts-port-mobile]:not([hidden]){display:inline-flex}
-}
 .dkts-axis-picker:dkds(fixed-popover){z-index:2147483000}
 .dkts-axis-column button{justify-content:flex-start;text-align:start}
 .dkts-axis-column button[aria-pressed="true"]{--dkds-look:accent-select accent-bar square}

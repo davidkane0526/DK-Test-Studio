@@ -84,6 +84,7 @@
     title:tr('配置 S、D、G、B 端口','Configure S, D, G and B ports'),variant:'secondary',
     onInvoke:()=>openPortPopover(mobilePortAction?.element)});
    mobilePortAction?.element?.setAttribute?.('data-dkts-port-mobile','true');
+   ctx.ui.parts.fitOrFold(ws.terminalRegion,{full:terminalToolbar,folded:mobilePortAction?.element});
   }
   function mountParameterIssue(host){
    ws.parameterStatus=units.note.create(host,{variant:'warning',className:'dkts-parameter-issue',text:''});
@@ -99,8 +100,6 @@
     p.timing?{id:p.id,draft:plannedTimingDraft(p)}:null;
    ws.parameterStatus=null;
    ws.parameterOutputs=null;
-   ws.editorHeading.replaceChildren();
-   units.header.create(ws.editorHeading,{kind:'panel',variant:'content',title:p.name,titleEmphasis:'prominent'});
    if(ws.editorSection!=='info'&&!PAGE_TABS.some(([id])=>id===ws.editorSection))ws.editorSection='sweep';
    ws.editorTabs.replaceChildren();
    if(p.kind==='dc'&&ws.editorSection==='info')ws.editorSection='sweep';

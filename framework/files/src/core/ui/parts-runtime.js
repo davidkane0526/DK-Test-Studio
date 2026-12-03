@@ -257,26 +257,132 @@
   });
  }
  // Records in groups with a check box, child rows and filter buttons in the header.
- // The page sets --dkds-grouped-columns on a parent: one grid track for each column.
+ // A list with column heads. The user drags a head to move its column and the edge between two
+ // heads to change their widths; both are kept for the next start.
+ // layout: [{key,width,title}], the column with title:true shows the record name.
  function createGroupedList({units}){
+  let current=null;
+  function store(id,layout){
+   const name='dkds.grouped-list.'+id;
+   let order=layout.map(row=>row.key),widths={};
+   try{
+    const saved=JSON.parse(localStorage.getItem(name)||'null');
+    if(Array.isArray(saved?.order)&&saved.order.length===order.length&&order.every(key=>saved.order.includes(key)))order=saved.order;
+    if(saved?.widths)widths=saved.widths;
+   }catch{}
+   for(const row of layout)if(!(widths[row.key]>0))widths[row.key]=row.width;
+   return {order,widths,save(){try{localStorage.setItem(name,JSON.stringify({order:this.order,widths:this.widths}));}catch{}}};
+  }
+  function place(view,cell,key){
+   if(!cell)return;
+   const at=view.state.order.indexOf(key);
+   if(cell.style)cell.style.order=String(at);
+   cell.toggleAttribute?.('data-dkds-grouped-first',at===0);
+   cell.toggleAttribute?.('data-dkds-grouped-end',at===view.state.order.length-1);
+   view.cells.push([cell,key]);
+  }
+  function arrange(view){
+   view.host.parentElement?.style?.setProperty?.('--dkds-grouped-columns',
+    view.state.order.map(key=>'minmax(0,'+view.state.widths[key]+'fr)').join(' '));
+   const cells=view.cells;view.cells=[];
+   for(const [cell,key] of cells)if(cell.isConnected)place(view,cell,key);
+  }
+  function heads(view){return view.state.order.map(key=>view.heads.get(key)).filter(Boolean);}
+  function dragged(view,head,key,event){
+   if(event.button||!event.isPrimary)return;
+   const startX=event.clientX,handle=event.target.closest?.('.dkds-grouped-edge');
+   const row=heads(view),index=row.indexOf(head),next=row[index+1];
+   const size=handle&&next?{a:head.getBoundingClientRect().width,b:next.getBoundingClientRect().width,
+    total:view.state.widths[key]+view.state.widths[view.state.order[index+1]],other:view.state.order[index+1]}:null;
+   let moved=false,target=index;
+   if(handle)event.preventDefault();
+   const move=e=>{
+    if(e.pointerId!==event.pointerId)return;
+    const delta=e.clientX-startX;
+    if(!moved&&Math.abs(delta)<(size?2:8))return;
+    if(!moved){moved=true;try{head.setPointerCapture(event.pointerId);}catch{}}
+    if(size){
+     const room=size.a+size.b,width=Math.max(44,Math.min(room-44,size.a+delta));
+     view.state.widths[key]=+(size.total*width/room).toFixed(4);
+     view.state.widths[size.other]=+(size.total-view.state.widths[key]).toFixed(4);
+     arrange(view);
+     return;
+    }
+    head.setAttribute('data-dkds-grouped-drag','true');
+    head.style.setProperty('--dkds-grouped-shift',delta+'px');
+    const boxes=row.map(node=>node.parentElement===view.host?node.offsetLeft+node.offsetWidth/2:0);
+    const middle=boxes[index]+delta;
+    target=row.filter((node,i)=>i!==index&&boxes[i]<middle).length;
+    row.forEach((node,i)=>{
+     node.toggleAttribute('data-dkds-grouped-before',i!==index&&target!==index&&i===(target<index?target:-1));
+     node.toggleAttribute('data-dkds-grouped-after',i!==index&&target!==index&&i===(target>index?target:-1));
+    });
+   };
+   const end=e=>{
+    if(e.pointerId!==event.pointerId)return;
+    for(const type of ['pointermove','pointerup','pointercancel'])window.removeEventListener(type,type==='pointermove'?move:end,true);
+    head.removeAttribute('data-dkds-grouped-drag');head.style.removeProperty('--dkds-grouped-shift');
+    for(const node of row){node.removeAttribute('data-dkds-grouped-before');node.removeAttribute('data-dkds-grouped-after');}
+    if(!moved)return;
+    // The press was a drag, so the menu of the head stays closed.
+    const quiet=click=>{click.preventDefault();click.stopPropagation();};
+    window.addEventListener('click',quiet,{capture:true,once:true});
+    setTimeout(()=>window.removeEventListener('click',quiet,true),60);
+    if(e.type==='pointercancel')return;
+    if(!size&&target!==index){
+     view.state.order.splice(target,0,...view.state.order.splice(index,1));
+     arrange(view);
+    }
+    view.state.save();
+   };
+   window.addEventListener('pointermove',move,true);
+   window.addEventListener('pointerup',end,true);
+   window.addEventListener('pointercancel',end,true);
+  }
   return Object.freeze({
-   columns:parent=>units.layout.create(parent,{variant:'identity',className:'dkds-grouped-columns'}),
-   column(host,{id,label,title,active,items}){
-    const button=units.action.create(host,{id,label,title,variant:'quiet',menu:true,items}).element;
+   columns(parent,{id,layout}){
+    const host=units.layout.create(parent,{variant:'identity',className:'dkds-grouped-columns'});
+    current={host,layout,state:store(id,layout),heads:new Map(),cells:[]};
+    arrange(current);
+    return host;
+   },
+   column(host,{key,id,label,title,active,items}){
+    const view=current,button=units.action.create(host,{id,label,title,variant:'quiet',menu:true,items}).element;
     button?.classList?.add('dkds-grouped-column');
     if(active)button?.setAttribute?.('data-dkds-filtered','true');
+    // A drag needs the head as a grid cell of its own: the cell also carries the edge.
+    const cell=document.createElement('div'),edge=document.createElement('i');
+    cell.className='dkds-grouped-head';edge.className='dkds-grouped-edge';
+    if(button)cell.appendChild(button);cell.appendChild(edge);host.appendChild(cell);
+    if(view.layout.find(row=>row.key===key)?.title)cell.setAttribute('data-dkds-grouped-title','true');
+    view.heads.set(key,cell);place(view,cell,key);
+    cell.addEventListener?.('pointerdown',event=>dragged(view,cell,key,event));
     return button;
    },
    records:parent=>units.layout.create(parent,{variant:'stack-compact',className:'dkds-grouped-records'}),
-   title:(parent,text)=>units.note.create(parent,{variant:'meta',className:'dkds-grouped-title',text}),
    list:parent=>units.list.create(parent,{variant:'compact'}),
-   // mark: 'true', 'false' or 'mixed'.
-   record(list,{title,leading,mark,values=[],child=false,last=false,head=false,attributes={},onInvoke}){
+   // mark: 'true', 'false' or 'mixed'. trail: one entry for each level above this record,
+   // true where the line of that level goes on to a record below.
+   record(list,{title,leading,mark,values=[],head=false,trail=[],attributes={},onInvoke}){
+    const view=current,depth=trail.length;
     const item=list.item({leading,leadingClassName:'dkds-grouped-check',title,selected:mark==='true',
-     attributes:{'aria-pressed':mark,...attributes,'data-dkds-grouped-child':child?'true':undefined,
-      'data-dkds-grouped-last':last?'true':undefined,'data-dkds-grouped-head':head?'true':undefined},onInvoke});
+     attributes:{'aria-pressed':mark,...attributes,'data-dkds-grouped-child':depth?'true':undefined,
+      'data-dkds-grouped-last':depth&&!trail[depth-1]?'true':undefined,'data-dkds-grouped-head':head?'true':undefined},onInvoke});
+    if(depth)item?.style?.setProperty?.('--dkds-grouped-depth',String(depth));
+    if(item?.appendChild)trail.slice(0,-1).forEach((goesOn,level)=>{
+     if(!goesOn)return;
+     const line=document.createElement('i');line.className='dkds-grouped-line';line.setAttribute('aria-hidden','true');
+     line.style.setProperty('--dkds-grouped-depth',String(level+1));item.appendChild(line);
+    });
     const row=item?.querySelector?.('.dkds-list-item-content');
-    if(row)for(const value of values)units.note.create(row,{variant:'meta',text:value});
+    if(row){
+     const keys=view.layout.filter(column=>!column.title).map(column=>column.key);
+     place(view,row.firstElementChild,view.layout.find(column=>column.title)?.key);
+     values.forEach((value,i)=>{
+      units.note.create(row,{variant:'meta',text:value||'\u00a0'});
+      place(view,row.lastElementChild,keys[i]);
+     });
+    }
     return item;
    }
   });
@@ -297,6 +403,19 @@
   if(!element.style)return;
   if(!shown){if(element.style.display!=='none')shownDisplay.set(element,element.style.display);element.style.display='none';}
   else if(element.style.display==='none')element.style.display=shownDisplay.get(element)||'';
+ }
+ // One of two forms, never both: the full one while it fits in the box, the folded one otherwise.
+ function fitOrFold(box,{full,folded}){
+  if(!box||!full||!folded)return;
+  const apply=()=>{
+   if(!box.isConnected||!box.parentElement?.clientWidth)return;
+   setShown(full,true);setShown(folded,false);
+   const row=box.parentElement,fits=row.scrollWidth<=row.clientWidth+1&&full.scrollWidth<=full.clientWidth+1&&
+    [...row.children].every(node=>node.scrollWidth<=node.clientWidth+1);
+   setShown(full,fits);setShown(folded,!fits);
+  };
+  apply();
+  if(typeof ResizeObserver==='function'&&box.parentElement)new ResizeObserver(apply).observe(box.parentElement);
  }
  // Show another activity. On Android a window-mode activity only opens embedded, and trying the
  // window first leaves a failure status, so embedded goes first there.
@@ -338,6 +457,6 @@
   return /^rgba\(0, 0, 0, 0\)$/.test(paper)?'white':paper;
  }
  const part=name=>window.DKDSLook.part(name);
- const api=Object.freeze({part,plotImage,pageColor,openActivity,setShown,markRowButton,markHeader,createCompactField,createNumericPad,createPopoverToggle,attachBandSelect,createTree,createRailDrawer,showCompactAlert,createGroupedList});
+ const api=Object.freeze({part,plotImage,pageColor,openActivity,setShown,fitOrFold,markRowButton,markHeader,createCompactField,createNumericPad,createPopoverToggle,attachBandSelect,createTree,createRailDrawer,showCompactAlert,createGroupedList});
  window.DKDSUIParts=api;
 })();

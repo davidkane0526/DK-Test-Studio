@@ -45,7 +45,7 @@
   // Assigned with the recovery block below; declared early because store patches may run first.
   let recovery=null,recoveryReady=false,cancelRecoverySave=null;
   const targetPlotKeys=[];
-  let wb=null,plot=null,plotView=null; ws.plots=[]; let plotViews=[]; ws.frameCards=[]; ws.frameSelections=['','','','']; ws.frameKinds=['iv','transfer','it','raw']; ws.frameGroup=null; ws.frameTableHosts=[]; ws.framePlotHosts=[]; ws.frameTables=[]; ws.frameTableEmpty=[]; ws.frameLayout='4'; ws.nav=null; ws.parameters=null; let dataNote=null; ws.pad=null; ws.portPopover=null; ws.editorTabs=null; ws.editorHeading=null; ws.terminalRegion=null;
+  let wb=null,plot=null,plotView=null; ws.plots=[]; let plotViews=[]; ws.frameCards=[]; ws.frameSelections=['','','','']; ws.frameKinds=['iv','transfer','it','raw']; ws.frameGroup=null; ws.frameTableHosts=[]; ws.framePlotHosts=[]; ws.frameTables=[]; ws.frameTableEmpty=[]; ws.frameLayout='4'; ws.nav=null; ws.parameters=null; let dataNote=null; ws.pad=null; ws.portPopover=null; ws.editorTabs=null; ws.terminalRegion=null;
   ws.editorSection='sweep'; ws.editorOpen=false; ws.plotScope='project'; ws.foregroundRun=null; ws.workRegion=null; ws.editorRegion=null; ws.plotRegion=null; ws.projectSurface=null;
   ws.instrumentBusy=false; ws.connectionDialogOpen=false;
   ws.smuIntegrationPopover=null; ws.portScanPopover=null; ws.portScanPending=false;
@@ -328,7 +328,6 @@
   work?.setAttribute?.('data-dkts-work','true');
   ws.editor=units.layout.create(work,{variant:'identity',className:'dkts-page-editor'});
   ws.editor?.setAttribute?.('data-dkts-editor','true');
-   ws.editorHeading=units.layout.create(ws.editor,{variant:'identity',className:'dkts-page-heading'});
   ws.editorTabs=units.layout.create(ws.editor,{variant:'identity',className:'dkts-editor-tabs'});
   ws.parameters=units.layout.create(ws.editor,{variant:'identity',
    className:'dkts-parameter-content'});

@@ -43,13 +43,12 @@ test('DKTS project navigation is a permanent column that collapses to an icon ra
  assert.match(plugin,/variant:'identity',className:'dkts-main-grid'/);
  assert.match(css,/grid-template-columns:var\(--dkts-nav-width\) 5px minmax\(0,1fr\)/);
  assert.doesNotMatch(css+page,/!important/,'the page layer sits above the Core theme, so nothing needs priority');
- assert.match(page,/\[data-dkts-port-mobile\]\{display:none\}/);
- assert.match(page,/@media\(max-width:990px\)[\s\S]*\[data-dkts-port-desktop\]\{display:none\}/);
+ assert.doesNotMatch(css,/data-dkts-port-(?:mobile|desktop)/,'one form of the port controls, chosen by fitOrFold');
+ assert.match(plugin,/fitOrFold\(/);
+ assert.doesNotMatch(css+plugin,/dkts-page-heading/,'no test title bar at any width');
 
- assert(page.includes('max-width:900px'));
  assert(css.includes('data-dkts-nav-toggle'));
  assert(css.includes('data-dkts-plot-group'));
- assert(css.includes('data-dkts-port-mobile'));
  assert(css.includes('--dkds-grid-auto-rows:minmax(var(--dkts-plot-row-min,158px),1fr)'));
  const smoke=fs.readFileSync(path.join(__dirname,'../tools/dkts-core-boot-smoke.cjs'),'utf8');
  assert(smoke.includes('core-host-phone-page.png'));

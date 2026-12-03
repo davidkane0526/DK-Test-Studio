@@ -19,6 +19,7 @@ let workspace: Measurable | null = null;
 let shell: RendererShellState | null = null;
 let main: React.RefObject<WebView | null> | null = null;
 let lit = false;
+let pageLit = false;
 let last: { x: number; y: number } | null = null;
 let chain: Promise<void> = Promise.resolve();
 
@@ -115,18 +116,26 @@ function setLit(on: boolean) {
   last = null;
   for (const stage of stages) { command(stage, 'off'); stage.light(false); }
 }
-export const aiReset = () => { if (lit) setLit(false); };
+export const aiReset = () => { pageLit = false; if (lit) setLit(false); };
 
 // adb: am start -n <app>/.MainActivity -a android.intent.action.VIEW -d 'ai-light://tap?x=<px>&y=<px>'
+// The light stays for a minute after each tap, so it does not go out between two steps.
+// 'ai-light://end' puts it out when the work is over.
 // Draws where the next adb tap lands. Screen pixels in, nothing else comes out of this.
 let toolTimer: ReturnType<typeof setTimeout> | null = null;
+function toolEnd() {
+  if (toolTimer) clearTimeout(toolTimer);
+  toolTimer = null;
+  if (lit && !pageLit) setLit(false);
+}
 export function aiToolUrl(url: string) {
+  if (url === 'ai-light://end') { toolEnd(); return; }
   const found = /^ai-light:\/\/tap\?x=(\d{1,5})&y=(\d{1,5})$/.exec(url);
   if (!found) return;
   const ratio = PixelRatio.get(), spot = { x: Number(found[1]) / ratio, y: Number(found[2]) / ratio };
   if (!lit) setLit(true);
   if (toolTimer) clearTimeout(toolTimer);
-  toolTimer = setTimeout(() => { if (lit) setLit(false); }, 2600);
+  toolTimer = setTimeout(toolEnd, 60000);
   chain = chain.then(async () => {
     const stage = top(), origin = stage ? await measure(stage.view()) : null;
     if (!stage || !origin || !lit) return;
@@ -141,8 +150,8 @@ export function aiMessage(event: WebViewMessageEvent) {
   if (!text.startsWith('{"type":"dkdsAi"')) return false;
   try {
     const row = JSON.parse(text);
-    if (row.kind === 'on') setLit(true);
-    else if (row.kind === 'off') setLit(false);
+    if (row.kind === 'on') { pageLit = true; setLit(true); }
+    else if (row.kind === 'off') { pageLit = false; if (!toolTimer) setLit(false); }
     else if (row.kind === 'move') chain = chain.then(() => move(row)).catch(() => arrived(row.n));
   } catch (error) { console.warn('AI light:', error); }
   return true;
