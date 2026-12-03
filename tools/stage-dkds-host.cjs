@@ -101,7 +101,7 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
   ['src/plugins/connectivity-center/plugin.js',framework.hookConnectivity]
  ]){
   const target=path.join(tmp,relative);
-  if(fs.existsSync(target))fs.writeFileSync(target,patch(fs.readFileSync(target,'utf8').replace(/\r\n?/g,'\n'),product),'utf8');
+  if(fs.existsSync(target))fs.writeFileSync(target,patch(fs.readFileSync(target,'utf8').replace(/\r\n?/g,'\n')),'utf8');
  }
  // The protocol framing patch is confined to the DKTS staged host.
  for(const [relative,patch] of [['desktop/main-modules/tcp-runtime.js',framework.hookDesktopTcp],['mobile/plugins/DkdsLanTcp.template',framework.hookAndroidTcp]]){

@@ -1489,7 +1489,7 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
   if(update.event==='measurement-finished')workflow.recordFinish(update);
  }});
  workflow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>pageState,confirm:async()=>true});
- const call=(id,args={},source='dkts-mcp')=>commands.get('dkts.'+id)(args,{source});
+ const call=(id,args={},source='studio-mcp')=>commands.get('dkts.'+id)(args,{source});
  try{
   await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
   const first=call('plan',{pageId:page.id,reason:'建立阻态读出基准'});
@@ -1524,12 +1524,12 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
   assert.equal((await call('wait',{runId:second.runId})).run.rows,1);
   assert.equal(call('run_record',{runId:second.runId}).planId,next.id);
   call('checkpoint',{summary:'原始表确认 100 MΩ，下一轮检查时间漂移。'});
-  const projectContext=caps.get('dkts.workflow').conversation();
+  const projectContext=caps.get('studio.workflow').conversation();
   assert.equal(projectContext.context.runs.length,2);
   assert.ok(projectContext.context.checkpoint.includes('100 MΩ'));
-  assert.equal(caps.get('dkts.workflow').appendTurn({token:projectContext.token,row:{role:'assistant',content:'已生成结果'}}),true);
-  for(let i=0;i<25;i++)caps.get('dkts.workflow').appendTurn({token:projectContext.token,row:{role:'user',content:'记录 '+i}});
-  assert.equal(caps.get('dkts.workflow').history().length,26);
+  assert.equal(caps.get('studio.workflow').appendTurn({token:projectContext.token,row:{role:'assistant',content:'已生成结果'}}),true);
+  for(let i=0;i<25;i++)caps.get('studio.workflow').appendTurn({token:projectContext.token,row:{role:'user',content:'记录 '+i}});
+  assert.equal(caps.get('studio.workflow').history().length,26);
   const compacted=call('context');
   assert.equal(compacted.recent.length,10);
   assert.equal(compacted.earlier.length,16);

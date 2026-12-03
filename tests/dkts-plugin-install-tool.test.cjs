@@ -31,7 +31,7 @@ const sha=text=>crypto.createHash('sha256').update(text).digest('hex');
 test('installs a newer DKTS package sent as text with matching SHA-256',async()=>{
  for(const subtle of [true,false]){
   const h=harness({subtle}),text=pkgText('0.8.62');
-  const result=await h.install({packageText:text,sha256:sha(text)},'dkts-mcp');
+  const result=await h.install({packageText:text,sha256:sha(text)},'studio-mcp');
   assert.equal(result.installedVersion,'0.8.62');
   assert.equal(result.requiresRestart,true);
   assert.equal(h.installs.length,1);

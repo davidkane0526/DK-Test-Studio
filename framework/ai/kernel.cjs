@@ -1,22 +1,25 @@
 'use strict';
 // Plugin tools, project-bound chats and tool limits for the AI agent and MCP.
-// product: names and texts of the application, see tools/dkts-product.cjs.
+// A plugin that runs measurements registers the capability studio.workflow (tools, guide, conversation).
 const presence=require('node:fs').readFileSync(require('node:path').join(__dirname,'presence.js'),'utf8');
-
-const restrictedTools=JSON.stringify(['core.capabilities.invoke','plugin.package.install','plugin.enable','plugin.uninstall','runtime.automation.run']);
 
 function replaceOnce(source,anchor,replacement){
  if(source.split(anchor).length!==2)throw Error('Missing or ambiguous AI host anchor: '+anchor);
  return source.replace(anchor,replacement);
 }
 
-function hookKernel(source,product){
+function hookKernel(source){
  const listStart="  function list(query={}){";
  const callStart="  async function call(id,args={},context={}){";
- source=replaceOnce(source,listStart,`  const workflowProxy=()=>window.DKDSCapabilities?.localProxy?.('${product.workflow}');
+ source=replaceOnce(source,listStart,`  const workflowProxy=()=>window.DKDSCapabilities?.localProxy?.('studio.workflow');
   const workflowTools=()=>(workflowProxy()?.tools?.()||[]).map(tool=>({
-    ...tool,domain:'${product.domain}',title:tool.id,mcpName:tool.id.replaceAll('.','_'),destructive:!tool.readOnly
+    ...tool,domain:'studio',title:tool.id,mcpName:tool.id.replaceAll('.','_'),destructive:!tool.readOnly
   }));
+  // While a measurement plugin is present, automation may install and enable plugins, but may not go
+  // around its authorization: no raw capability calls, no removing or disabling plugins.
+  const GUARDED=['core.capabilities.invoke','plugin.uninstall','runtime.automation.run'];
+  const automationAllows=(id,args)=>!workflowProxy()||!(GUARDED.includes(id)||id==='plugin.enable'&&args?.enabled===false);
+  const guide=()=>workflowProxy()?.guide?.()||'';
   const automationSource=source=>['ai-agent','mcp'].includes(source);
 `+listStart);
  source=replaceOnce(source,"return [...tools.values()].filter(row=>",
@@ -34,42 +37,36 @@ function hookKernel(source,product){
     }
     if(workflowTools().some(item=>item.id===commandId)){
       const payload=name==='commands.run'?args.payload:args;
-      return window.DKDSPlugins.commands.run(commandId,clone(payload)||{}, {source:automated?'${product.domain}-'+source:source||'script'});
+      return window.DKDSPlugins.commands.run(commandId,clone(payload)||{}, {source:automated?'studio-'+source:source||'script'});
     }
-    if(automated&&name==='core.capabilities.invoke')
-      throw new Error('${product.capabilityRefusal}');
-    if(automated&&${restrictedTools}.includes(name))
-      throw new Error('${product.softwareRefusal}');
+    if(automated&&!automationAllows(name,args))
+      throw new Error('测量插件运行时，AI 不能使用此功能。请使用测量插件提供的工具。');
 `);
+ source=replaceOnce(source,'register,list,get,call,','register,list,get,call,automationAllows,guide,');
  // Shipped in the same file, so desktop, tablet and LAN pages all load it.
  return presence+'\n'+source;
 }
 
-function hookAgent(source,product){
+function hookAgent(source){
  source=replaceOnce(source,"{source:'ai-agent',runId});appendAudit", "{source:'ai-agent',runId,projectToken:settings.projectToken});appendAudit");
  source=replaceOnce(source,"async function chat(messages,override={}){const settings=saveSettings(override),",
   "async function chat(messages,override={}){const {projectToken,...preferences}=override,settings={...saveSettings(preferences),projectToken},");
  source=replaceOnce(source,"const rows=kernel().list();return settings.accessMode",
-  `const rows=kernel().list().filter(row=>!${restrictedTools}.includes(row.id));return settings.accessMode`);
+  "const rows=kernel().list().filter(row=>kernel().automationAllows?.(row.id)!==false);return settings.accessMode");
  const intro="你的任务是实际使用工具完成用户要求，而不是只给操作建议。";
- return replaceOnce(source,intro,intro+
-  product.agentGuide);
+ return replaceOnce(source,intro,intro+"${kernel().guide?.()||''}");
 }
 
-function hookMcp(source,product){
- source=replaceOnce(source,'const rows=K?.list?.()||[];',`const rows=(K?.list?.()||[]).filter(row=>!${restrictedTools}.includes(row.id));`);
- source=replaceOnce(source,'Call any DK Data Studio kernel capability by stable tool id. This is the generic full-kernel escape hatch.',
-  'Call an exposed '+product.name+' kernel tool by stable id. Access checks still apply.');
- source=replaceOnce(source,'This server exposes the full DK Data Studio capability kernel. Inspect kernel/tools and project/artifacts before mutating data. Use plugin tools to author and install .dkplugin packages when requested.',
-  product.mcpGuide);
- return replaceOnce(source,'full Studio kernel through a shared capability registry on desktop and Android',
-  product.mcpSummary);
+function hookMcp(source){
+ source=replaceOnce(source,'const rows=K?.list?.()||[];','const rows=(K?.list?.()||[]).filter(row=>K.automationAllows?.(row.id)!==false);');
+ return replaceOnce(source,"Use plugin tools to author and install .dkplugin packages when requested.'}",
+  "Use plugin tools to author and install .dkplugin packages when requested.'+(kernel()?.guide?.()||'')}");
 }
 
-function hookConnectivity(source,product){
+function hookConnectivity(source){
  const opening="    let conversation=[],selectedRefs=[],mentionRows=[],mentionAt=-1;";
  source=replaceOnce(source,opening,opening+`
-    const aiJournal=(method,...args)=>ctx.capabilities.invoke('${product.workflow}',method,...args).catch(()=>null);
+    const aiJournal=(method,...args)=>ctx.capabilities.invoke('studio.workflow',method,...args).catch(()=>null);
     const pendingAiCompletions=new Map();
     async function restoreConversation(reset=false){
       const stored=await aiJournal('conversation');
@@ -83,7 +80,7 @@ function hookConnectivity(source,product){
     }
     const projectChatChanged=()=>{selectedRefs=[];mentionRows=[];renderRefs();void restoreConversation(true).then(resumeCompletion);};
     dom.on(window,'dkds:project-changed',projectChatChanged);
-    ctx.events.on('${product.domain}:ai-run-finished',item=>{
+    ctx.events.on('studio:ai-run-finished',item=>{
       pendingAiCompletions.set(item.token,item);
       if(!aiBusy)void sendChat(item);
     });

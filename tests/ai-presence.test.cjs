@@ -1,7 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {hookKernel}=require('../framework/ai/kernel.cjs');
-const product=require('../tools/dkts-product.cjs');
 const source=fs.readFileSync(path.resolve(__dirname,'../framework/ai/presence.js'),'utf8');
 const kernel=`(()=>{
   const text=v=>String(v||''),clone=v=>v&&JSON.parse(JSON.stringify(v)),tools=new Map();
@@ -9,22 +8,23 @@ const kernel=`(()=>{
     return [...tools.values()].filter(row=>true);
   }
   function get(id){const row=tools.get(text(id));return row?descriptor(row):null;}
-  const descriptor=row=>row;
+  const descriptor=row=>row,register=()=>{};
   async function call(id,args={},context={}){
     const row=tools.get(text(id));if(!row)throw new Error('missing');return row.handler(args);
   }
-  window.K={call,tools};
+  window.K={register,list,get,call,tools};
 })();`;
 function load(){
  const seen=[],window={matchMedia:()=>({matches:false})};
  const context={window,document:{addEventListener(){},visibilityState:'hidden'},setTimeout,clearTimeout,console};
- vm.runInNewContext(hookKernel(kernel,product),context);
+ vm.runInNewContext(hookKernel(kernel),context);
  const real=window.DKDSAiPresence;
  window.DKDSAiPresence={run:(id,args,readOnly,work)=>{seen.push([id,readOnly]);return real.run(id,args,readOnly,work);}};
  window.K.tools.set('ui.action.invoke',{id:'ui.action.invoke',handler:args=>'did '+args.id});
  window.K.tools.set('project.list',{id:'project.list',readOnly:true,handler:()=>'list'});
  window.K.tools.set('core.capabilities.invoke',{id:'core.capabilities.invoke',handler:()=>'open'});
- return {K:window.K,seen};
+  window.K.tools.set('plugin.package.install',{id:'plugin.package.install',handler:()=>'installed'});
+ return {K:window.K,seen,window};
 }
 test('AI and MCP calls pass through the presence once and keep their result',async()=>{
  const {K,seen}=load();
@@ -33,10 +33,15 @@ test('AI and MCP calls pass through the presence once and keep their result',asy
  assert.deepEqual(seen,[['ui.action.invoke',false],['ui.action.invoke',false],['project.list',true]]);
 });
 test('user calls show nothing and access checks still apply',async()=>{
- const {K,seen}=load();
+ const {K,seen,window}=load();
  assert.equal(await K.call('ui.action.invoke',{id:'x'}),'did x');
  assert.deepEqual(seen,[]);
- await assert.rejects(K.call('core.capabilities.invoke',{}, {source:'mcp'}),/有类型/);
+ assert.equal(await K.call('core.capabilities.invoke',{}, {source:'mcp'}),'open');
+ window.DKDSCapabilities={localProxy:()=>({tools:()=>[],guide:()=>'g'})};
+ await assert.rejects(K.call('core.capabilities.invoke',{}, {source:'mcp'}),/测量插件/);
+ await assert.rejects(K.call('plugin.enable',{enabled:false}, {source:'mcp'}),/测量插件/);
+ assert.equal(await K.call('plugin.package.install',{}, {source:'mcp'}),'installed');
+ assert.equal(await K.call('core.capabilities.invoke',{}),'open');
  await assert.rejects(K.call('nope',{}, {source:'mcp'}),/missing/);
 });
 test('the overlay cannot take input or hold back a stop',()=>{
