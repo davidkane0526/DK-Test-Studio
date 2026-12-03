@@ -1812,3 +1812,11 @@ Rev F §7-7–7-9: COUNT? and DATA:GET permit in-progress, non-destructive readi
 
 用户确认界面并授权同步。分支 `refactor/plugin-core-split`（37 个提交）快进合并到 DKTS `main`，未使用发布标记，未编译安装包。旧程序仍从 `/plugin/` 取 0.8.106；新插件只发布到 `/plugin-2/`。DKDS 写入另行进行：以 `dev`（v3.72.4）为底，不带 KXCI 专用的 `noReply`，4200A 插件没有使用它。
 未验证：4200A 实机；Windows 真机；平板由用户自行安装确认。
+
+## 2026-12-03 · R-20261203-018 通用框架写入 DKDS（第二步）
+
+DKDS `main` 快进到 `b7985b38`。底是 `dev`（v3.72.4），因为 `main` 原停在 v3.71.115；`dev` 未动，没有触发编译或发布。另带入 4 个关机测试修正。没有带 KXCI 专用代码。
+写入：`framework/` 的全部通用部分。未写入：`update.cjs`（DKTS 的更新地址和版本规则）、`ai/kernel.cjs` 的测量流程与 AI 限制（会禁掉 DKDS 用 AI 写插件）。
+为符合 DKDS 规则改写：运行时样式走 Style Gate；画图文件和词表拆小；窄屏样式归到导航样式；按钮样式不碰输入框。
+验证：DKDS test 547 项、check 527 项，只有改动前就不过的 2 项不过（主窗口关闭的文字检查、内存对比）；安卓 tsc 通过；浏览器打开无报错，语言来回切换正常。
+未验证：DKDS 在真 Windows 和安卓上的运行。DKTS 仍用原来固定的 DKDS 加 `framework/`，界面行为不变；改用新 DKDS 并删除重复代码尚未做。
