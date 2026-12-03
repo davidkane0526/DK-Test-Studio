@@ -17,16 +17,13 @@
 | 更新：地址可配置、按版本号和构建号比较 | `update.cjs` | 桌面、Android 的完整更新和界面热更新 |
 | 宿主缺陷 | `shell.cjs` | 网页服务、导航、窄屏顶栏 |
 | Unit 分隔条尺寸 | `unit.cjs` | 分隔条样式 |
+| 数字键盘、弹窗开关、列表框选 | `files/…/parts-runtime.js` | 插件接口 `ctx.ui.parts` |
+| 未保存工作的存储与恢复规则 | `files/…/recovery-runtime.js` | 插件接口 `ctx.recovery` |
+| 插件包版本比较、SHA-256 校验 | `files/…/package-check-runtime.js` | 插件接口 `ctx.packages` |
+
+后三项由 `plugin-services.cjs` 接线。插件在 `requiresCore` 写 `ui.parts`、`recovery`、`packages`；没有这些能力的旧程序会拒绝加载该插件，并列出缺少的名字。
 
 ## 还在插件里的部分
-
-插件要能装在现有宿主上，所以下面三个文件先随插件发布，放在 `integrations/dkds-native/`：
-
-| 文件 | 内容 |
-|---|---|
-| `framework-unit.js` | 数字键盘、弹窗开关、列表框选 |
-| `framework-recovery.js` | 未保存工作的存储与恢复规则 |
-| `framework-update.js` | 插件包版本比较和 SHA-256 校验 |
 
 没有搬的 Unit 能力：紧凑档、参数行、分组列表、工程树。它们主要靠样式，搬动会改变外观，要在 DKDS 里做成正式的 Unit 再换。
 
@@ -35,6 +32,9 @@
 - 完整回复：`network.tcp` 的 `exchange` 加 `responseTerminator:'nul'`。
 - 共用连接：能力 `network.tcp.interactive` 的 `current/open/claim/release/exchange/close`；连接变化看事件 `communication:interactive-tcp`。
 - 退出前询问：监听 `dkds:prepare-to-close`，调用 `event.detail.waitUntil(承诺)`。结果是 `true` 才会退出。
+- 数字键盘与框选：先取 `const parts=ctx.ui.parts`，再用 `createNumericPad`、`createPopoverToggle`、`attachBandSelect`。
+- 工程恢复：`ctx.recovery.create` 等；4200A 的用法见 `workspace-recovery.js`。
+- 插件包检查：`ctx.packages.newerVersion`、`sha256Hex`。
 - AI 工具：注册产品设置里 `workflow` 指定的能力，提供 `tools`、`conversation`、`appendTurn`、`scopeMatches`。
 
 ## 移到 DKDS 时

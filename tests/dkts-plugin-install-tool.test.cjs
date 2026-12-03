@@ -2,7 +2,7 @@
 // R-20261201-002: MCP/AI plugin install tool (dkts.plugin_install).
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const {newerVersion,sha256Hex}=require('../integrations/dkds-native/framework-update.js');
+const {newerVersion,sha256Hex}=require('../framework/files/src/core/plugins/package-check-runtime.js');
 const js=require('./workbench-source.cjs').workbenchSource();
 const block=js.slice(js.indexOf('  function assertPluginInstallAllowed'),js.indexOf('  async function installPluginUpdate'));
 

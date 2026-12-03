@@ -1,6 +1,6 @@
 (()=>{
  'use strict';
- // Package version and hash checks, on their way to DKDS.
+ // Package version and hash checks for plugins (ctx.packages).
  const versionParts=v=>String(v||'0').split(/[.+-]/).slice(0,3).map(x=>Number.parseInt(x,10)||0);
  const newerVersion=(a,b)=>{const x=versionParts(a),y=versionParts(b);for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]>y[i];return false;};
  // Fallback for WebViews without crypto.subtle (insecure origin).
@@ -29,5 +29,5 @@
  }
  const api=Object.freeze({newerVersion,sha256Hex});
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
- if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','frameworkUpdate',api,{replace:true});
+ if(typeof window!=='undefined')window.DKDSPackageCheck=api;
 })();

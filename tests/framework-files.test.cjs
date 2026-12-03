@@ -16,11 +16,35 @@ test('framework files are copied as they are and never replace a file of the hos
  }finally{fs.rmSync(host,{recursive:true,force:true});}
 });
 
-test('plugin parts on their way to DKDS hold no 4200A code',()=>{
- const dir=path.resolve(__dirname,'../integrations/dkds-native');
- const parts=fs.readdirSync(dir).filter(name=>name.startsWith('framework-'));
- assert.equal(parts.length,3);
- for(const name of parts)assert.doesNotMatch(read(path.join(dir,name)).replaceAll("'com.dkts.keithley-4200'",''),/4200|dkts|fspro|\bws\./i,name);
+test('the 4200A plugin carries no framework code and declares the host services it uses',()=>{
+ const dir=path.resolve(__dirname,'../integrations/dkds-native'),manifest=JSON.parse(read(path.join(dir,'plugin.json')));
+ assert.deepEqual(manifest.scripts.filter(name=>/framework/.test(name)),[]);
+ assert.deepEqual(fs.readdirSync(dir).filter(name=>/framework/.test(name)),[]);
+ const source=manifest.scripts.map(name=>read(path.join(dir,name))).join('\n');
+ for(const body of ['function createNumericPad(','function createPopoverToggle(','function attachBandSelect(','function indexedDbStorage(','function sha256Bytes('])
+  assert.ok(!source.includes(body),body);
+ const {SERVICES}=require('../framework/plugin-services.cjs');
+ assert.deepEqual(SERVICES.map(row=>row.id),['ui.parts','recovery','packages']);
+ for(const row of SERVICES){assert.ok(manifest.requiresCore.includes(row.id),row.id);assert.match(source,new RegExp(row.use));}
+});
+
+test('a host without the services refuses the plugin by name; one with them accepts it',()=>{
+ const pinned=process.env.DKTS_DKDS_SOURCE;
+ if(!pinned)return;
+ const vm=require('node:vm'),{hookPluginServices}=require('../framework/plugin-services.cjs');
+ const original=read(path.join(pinned,'src/core/plugins/contract-runtime.js'));
+ const manifest=JSON.parse(read(path.resolve(__dirname,'../integrations/dkds-native/plugin.json')));
+ const check=source=>{const box={window:{DKDSPlatformPresentationContract:{validate:()=>({ok:true,errors:[]})}},console};
+  vm.runInNewContext(source,box);return box.window.DKDSPluginContract.validateManifest(manifest);};
+ const before=check(original);
+ assert.equal(before.ok,false);
+ assert.deepEqual([...before.errors],['ui.parts','recovery','packages'].map(id=>'Unknown Core requirement: '+id));
+ const files=new Map();
+ hookPluginServices(pinned,(file,search,value)=>{
+  const text=files.get(file)??read(path.join(pinned,file));
+  assert.equal(text.split(search).length,2,file);files.set(file,text.replace(search,()=>value));
+ },{write:false});
+ assert.equal(check(files.get('src/core/plugins/contract-runtime.js')).ok,true);
 });
 
 test('every setting the update hooks need is given by the product file',()=>{

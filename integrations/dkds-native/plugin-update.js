@@ -6,7 +6,7 @@
   const {tr,instrumentIdle}=late;
   const {measurementRuntime}=app;
   Object.assign(app,{checkPluginUpdate,installPluginForAutomation});
-  const {newerVersion,sha256Hex}=ctx.modules.require('frameworkUpdate');
+  const {newerVersion,sha256Hex}=ctx.packages;
   const PLUGIN_CHANNEL='https://davidkane0526.github.io/DK-Test-Studio/plugin/';
   const pluginUpdatePrefs=ctx.ui.settings.define('plugin-update',{defaults:{dismissed:''}});
   const pluginInstaller=()=>window.DKDSPlugins?.external?.installPackage;

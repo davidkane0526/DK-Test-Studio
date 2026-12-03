@@ -14,9 +14,6 @@
     "measurement-data.js",
     "measurement-runtime.js",
     "ai-workflow.js",
-    "framework-unit.js",
-    "framework-recovery.js",
-    "framework-update.js",
     "workspace-recovery.js",
     "ui-shell.js",
     "panel-context.js",
@@ -69,7 +66,10 @@
     "capabilities",
     "execution.commands",
     "ui.settings",
-    "ui.dialogs"
+    "ui.dialogs",
+    "ui.parts",
+    "recovery",
+    "packages"
   ],
   "capabilities": [
     "ui.page",

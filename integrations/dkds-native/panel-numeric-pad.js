@@ -6,7 +6,7 @@
   const {tr,fsproField}=late;
   const {units,PAGE,touchNumeric}=app;
   Object.assign(app,{openNumericPad});
-  const pad=ctx.modules.require('frameworkUnit').createNumericPad({units,tr,field:fsproField,prefix:'dkts'});
+  const pad=ctx.ui.parts.createNumericPad({units,tr,field:fsproField,prefix:'dkts'});
   function openNumericPad(input,title,commit){
    if(!touchNumeric||!input)return;
    ws.pad?.close?.();ws.pad=null;

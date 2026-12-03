@@ -2,7 +2,7 @@
 // R-20261201-006: unsaved DKTS projects survive an app restart.
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
-const recovery=require('../integrations/dkds-native/workspace-recovery.js');
+const recovery=require('../integrations/dkds-native/workspace-recovery.js').attach(require('../framework/files/src/core/project/recovery-runtime.js'));
 const run=(runId,ids,t)=>({runId,kind:'run',artifactIds:ids,result:{runId,rows:[{sequence:1,source:'4200A-KXCI-DO',timeS:0,rawKxciResponse:'0.1'}],startedAt:'s'+t}});
 
 test('restores the snapshot state and only the runs still in that project',async()=>{

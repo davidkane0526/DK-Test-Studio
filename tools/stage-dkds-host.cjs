@@ -160,6 +160,7 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
   "const selected=String(saved||preferredId||'com.dkts.keithley-4200'||defaultSuperCandidate()||'').trim();");
  framework.hookShell(tmp,replaceExact);
  framework.hookUnit(tmp,replaceExact);
+ framework.hookPluginServices(tmp,replaceExact);
  const motionStyles=path.join(tmp,'src/styles/motion/recipes.css');
  if(fs.existsSync(motionStyles))fs.appendFileSync(motionStyles,
   '\n'+fs.readFileSync(framework.AI_STYLES,'utf8'),'utf8');

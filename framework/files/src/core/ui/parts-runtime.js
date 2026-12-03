@@ -1,6 +1,6 @@
 (()=>{
  'use strict';
- // Interface parts on their way to DKDS Unit. They know no instrument and no test page.
+ // Interface parts for plugins (ctx.ui.parts). They know no instrument and no test page.
  function createNumericPad({units,tr,field,prefix}){
   // The draggable number pad: drag bar, sign, exponent, digits, cursor keys. It stays where
   // it was dragged until the application restarts.
@@ -180,5 +180,5 @@
   body.addEventListener('click',event=>{if(event.timeStamp<suppressUntil){event.preventDefault();event.stopPropagation();suppressUntil=0;}},true);
  }
  const api=Object.freeze({createNumericPad,createPopoverToggle,attachBandSelect});
- window.DKDSPluginModules.define('com.dkts.keithley-4200','frameworkUnit',api,{replace:true});
+ window.DKDSUIParts=api;
 })();

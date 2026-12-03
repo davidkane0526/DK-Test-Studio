@@ -7,7 +7,7 @@
    exportFrameImage}=late;
   const {units,ICON_SPACER,historyChoices,historyFilters}=app;
   Object.assign(app,{renderHistory,exportOriginalCsv});
-  const {attachBandSelect}=ctx.modules.require('frameworkUnit');
+  const uiParts=ctx.ui.parts,{attachBandSelect}=uiParts;
   // After a reload the check boxes follow what plot window 1 still shows.
   const historyChoice=scope=>historyChoices.get(scope)||new Set(selectedIds(0));
   function chooseHistory(ids){

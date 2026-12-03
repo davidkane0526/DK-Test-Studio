@@ -1,4 +1,4 @@
-/* Recovery of unsaved work, on its way to DKDS. It knows no instrument.
+/* Recovery of unsaved work for plugins (ctx.recovery). It knows no instrument.
    Stored outside the project:
    - snapshot: the last project state plus the IDs of its artifacts;
    - run:<runId>: the raw input of each publication, so it can be published again unchanged.
@@ -92,5 +92,5 @@
 
  const api=Object.freeze({create,memoryStorage,indexedDbStorage});
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
- if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','frameworkRecovery',api);
+ if(typeof window!=='undefined')window.DKDSRecovery=api;
 })();
