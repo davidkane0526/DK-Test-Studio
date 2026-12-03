@@ -128,7 +128,7 @@ const units={
  workspace:{create:()=>({compose:spec=>{record.composed=spec},dispose:()=>record.disposals++})}
 };
 let state;
-const artifacts=[{artifactId:'a1',name:'Raw IV'}];
+const artifacts=[{artifactId:'a1',name:'Raw IV',assignments:['com.dkts.keithley-4200']}];
 const rawId='dkts:kxci:native',isTableId=id=>id==='a1'||id===rawId;
 let showNative=false;
 const nativeMeta={id:rawId,name:'原生采集',rowCount:3,metadata:{rawInstrumentResponse:true,
@@ -192,7 +192,7 @@ const ctx={
  assert.ok(record.layoutSpecs.some(row=>row.className==='dkts-sweep-segment'&&row.variant==='identity'));
  assert.ok(record.layoutSpecs.some(row=>row.className==='dkts-terminal-setting'&&row.variant==='identity'));
  assert.ok(record.headers.some(row=>row.title==='工程导航'));
- assert.ok(record.headers.some(row=>row.title==='I–V 扫描'&&!row.eyebrow&&!row.meta));
+ assert.ok(!record.headers.some(row=>row.title==='I–V 扫描'),'no test title bar');
  assert.ok(record.layoutSpecs.some(row=>row.className==='dkts-terminal-toolbar'&&row.variant==='row'));
  assert.ok(record.fields.some(row=>row.spec.label==='源极 · S'&&row.control.value==='GNDU'));
  assert.ok(record.fields.some(row=>row.spec.label==='漏极 · D'&&row.control.value==='SMU1'));
@@ -302,20 +302,21 @@ const ctx={
  assert.equal(record.fullReads,1);
  record.listItems.find(row=>row.title==='I–V 扫描').onInvoke();
  assert.equal(record.plots[0].getCurves().length,1,'test scope exposes its own run');
+ const historyRow=id=>record.listItems.findLast(row=>(row.attributes||{})['data-dkts-history-id']===id);
  showNative=true;
  assert.deepEqual(Array.from(record.plots[0].getCurves(),curve=>curve.artifactId),[rawId]);
  assert.equal(record.plots[1].getCurves().length,0,'other frames require an explicitly selected result');
- assert.ok(record.listItems.findLast(row=>row.title==='Raw IV'),'prior data remains in history');
+ assert.ok(historyRow('a1'),'prior data remains in history');
  nativeMeta.metadata.excluded=true;
  assert.deepEqual(Array.from(record.plots[0].getCurves(),curve=>curve.artifactId),['a1']);
  showNative=false;
 
  assert.deepEqual(Array.from(record.actions.find(row=>row.id==='dkts-frame-kind-1').items(),row=>row.id),
-  ['kind-iv','kind-it','kind-raw']);
+  ['kind-iv','kind-it','kind-raw','kind-custom']);
  const historyAction=()=>record.actions.findLast(row=>row.id==='dkts-history-plot');
  assert.equal(historyAction().variant,'quiet');
  assert.equal(historyAction().enabled,false);
- record.listItems.findLast(row=>row.title==='Raw IV').onInvoke();
+ historyRow('a1').onInvoke();
  assert.equal(historyAction().enabled,true);
  historyAction().items()[1].onInvoke();
  assert.equal(state.ui.scopedGraphs['page-1'].sources[1],'a1');
@@ -324,7 +325,7 @@ const ctx={
  record.actions.findLast(row=>row.id==='library-retention').onInvoke();
  assert.ok(record.fields.some(row=>row.spec.attributes?.['data-dkts-timing-field']==='firstS'));
  assert.deepEqual(Array.from(record.actions.find(row=>row.id==='dkts-frame-kind-1').items(),row=>row.id),
-  ['kind-rt','kind-it','kind-vt','kind-raw']);
+  ['kind-rt','kind-it','kind-vt','kind-raw','kind-custom']);
  record.actions.findLast(row=>row.id==='library-pulse').onInvoke();
  const pulseType=()=>record.fields.findLast(row=>row.spec.attributes?.['data-dkts-dc-field']==='preset');
  const pulseTiming=()=>state.pages.find(page=>page.id===state.activeId).timing;
@@ -343,7 +344,11 @@ const ctx={
  pulseType().spec.onChange({target:{value:'pulse'}});
  assert.equal(arbitraryField('smu.onMs').control.value,'5');
  assert.equal(pulseTiming().arb.segments[1].measureStartUs,'2');
+ const pulseRoleFields=record.fields.length;
  setPort('D','PMU1-1');
+ // With the drain on a PMU, a gate on an SMU is a fixed bias and has no scan role.
+ assert.ok(!record.fields.slice(pulseRoleFields).some(row=>row.spec.attributes?.['data-dkts-dc-field']==='pulse-role-G'));
+ setPort('G','PMU1-2');
  const gatePulseRole=()=>record.fields.findLast(row=>row.spec.attributes?.['data-dkts-dc-field']==='pulse-role-G');
  assert.deepEqual(Array.from(gatePulseRole().spec.options,row=>row.value),['off','x','psweep','condition']);
  gatePulseRole().spec.onChange({target:{value:'condition'}});
@@ -351,9 +356,9 @@ const ctx={
  assert.equal(pulseTiming().secondary.terminal,'G');
  assert.equal(pulseTiming().secondary.conditionV,'1.2');
  const run=()=>record.actions.findLast(row=>row.id==='dkts-run-'+state.activeId).element;
- assert.equal(run().disabled,true);
- assert.match(run().title,/G · SMU 2 为独立 SMU/);
+ assert.equal(run().disabled,false,'a gate on its own PMU channel may run');
  gatePulseRole().spec.onChange({target:{value:'psweep'}});
+ setPort('G','SMU2');
  setPort('D','SMU1');
  assert.equal(run().disabled,true);
  assert.match(run().title,/伴随扫描.*需要 4225/);
@@ -478,7 +483,8 @@ const ctx={
  assert.equal(currentTime().integrationPreset,'short');
  const beforeTimeTarget=record.fields.length;
  record.tabs.at(-1).onChange('target');
- assert.ok(!record.fields.slice(beforeTimeTarget).some(row=>row.spec.attributes?.['data-dkts-parameter-path']==='events.0.points'));
+ // Each signal has its own points (P1-04).
+ assert.ok(record.fields.slice(beforeTimeTarget).some(row=>row.spec.attributes?.['data-dkts-parameter-path']==='events.0.points'));
  record.actions.findLast(row=>row.id==='add-time-event').onInvoke();
  assert.deepEqual(Array.from(currentTime().events,event=>event.points),['12','12']);
  record.tabs.at(-1).onChange('sweep');
