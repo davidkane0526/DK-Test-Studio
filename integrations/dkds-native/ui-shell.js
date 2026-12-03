@@ -3,7 +3,7 @@
  // SDK 1.19 Unit-only navigation. DKDS loads ui-shell.css from manifest.styles.
  // No document queries, private host bridge, scheduler or replacement renderer.
  const translations=Object.freeze({
- "C–V 扫描": ["C–V 扫描", "C–V Sweep"],
+ "C–V 扫描": ["C–V 扫描", "C–V"],
  "Info": [
   "信息",
   "Info"
@@ -262,7 +262,7 @@
  ],
  "导航": [
   "导航",
-  "Navigator"
+  "Nav"
  ],
  "打开或收起工程导航": [
   "打开或收起工程导航",
@@ -570,7 +570,7 @@
  ],
  "时间扫描": [
   "时间扫描",
-  "Time Sweep"
+  "Time"
  ],
  "脉冲扫描": [
   "脉冲扫描",
@@ -616,5 +616,5 @@
   return Object.freeze({setCollapsed,toggle,collapse:()=>setCollapsed(true),expand:()=>setCollapsed(false),
    isCollapsed:()=>collapsed,setOpen:value=>setCollapsed(!value),close:()=>{},dispose:()=>{}});
  }
- window.DKDSPluginModules.define('com.dkts.keithley-4200','uiShell',Object.freeze({attach,translate}),{replace:true});
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','uiShell',Object.freeze({attach,translate,table:Object.freeze(Object.fromEntries(Object.values(translations)))}),{replace:true});
 })();

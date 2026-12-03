@@ -1,20 +1,25 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.106","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.106","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,sameHost,updateInstrument,
    disconnectInstrument,closeTimeTimingTip,createFramePlot,frameCsv,copyFrameText,openAxisPicker,
    exportFrameImage,frameDataMenu,applyFrameLayout,updateEditorLayout,render,scanPorts,connectFromToolbar,
-   connectionLabel,instrumentIdle,instrumentButtonEnabled,languageTitle,openSmuIntegration,
+   connectionLabel,instrumentIdle,instrumentButtonEnabled,openSmuIntegration,
    runStatusPresentation,stopOrReviewShutdown,pluginInstaller,checkPluginUpdate,installPluginForAutomation}=late;
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
    uiShell=ctx.modules.require('uiShell'),aiModule=ctx.modules.require('aiWorkflow');
   if(typeof measurementData?.publishRaw!=='function')throw Error('KXCI Data Center publisher missing');
   const ACTIVITY='dkts-keithley-4200',PAGE='dktsKeithley4200Page';
-  const preferences=ctx.ui.settings.define('workspace-language',{defaults:{language:'zh-CN'}});
-  ws.language=preferences.get('language')==='en'?'en':'zh-CN';
+  // The language belongs to the framework; a choice made in an older 4200A moves there once.
+  const language=ctx.ui.parts.language;
+  const preferences=ctx.ui.settings.define('workspace-language',{defaults:{language:''}});
+  if(preferences.get('language')==='en'&&!language.chosen())language.set('en');
+  if(preferences.get('language'))preferences.set({language:''});
+  ws.language=language.current();
+  language.register(manifest.id,{...ctx.modules.require('languageEn'),...uiShell.table});
   const wiringPreferences=ctx.ui.settings.define('instrument-wiring',{defaults:{profile:''}});
   const navigationPreferences=ctx.ui.settings.define('workspace-navigation',{defaults:{templatesCollapsed:false,templateGroups:{}}});
   ws.templatesCollapsed=navigationPreferences.get('templatesCollapsed')===true;
@@ -232,9 +237,8 @@
   for(const name of ['results','edit','connection','run','numericPad','fields','pulse','preview','waveform',
    'planCheck','dc','time','settings','plots','history','navigation','render','editor','update'])
    ctx.modules.require(name+'Panel').attach({ctx,app,late,ws});
-  function toggleLanguage(){
-   ws.language=ws.language==='en'?'zh-CN':'en';
-   preferences.set({language:ws.language});
+  const stopLanguage=language.subscribe(next=>{
+   ws.language=next;
    defineConnectionSettings();
    const scroll=ws.parameters.scrollTop;
    render();
@@ -242,7 +246,7 @@
    for(let index=0;index<ws.frameKinds.length;index++)createFramePlot(index);
    ws.updateGraphLanguage();
    if(measurementRuntime.status().connection.phase==='disconnected')showOfflineStatus();
-  }
+  });
   const instrumentCommands=[
    {id:'dkts-workspace-connect',order:8,label:connectionLabel,
     enabled:instrumentButtonEnabled,
@@ -251,8 +255,7 @@
     title:()=>tr('扫描并查看 4200A 实装端口','Scan and view installed 4200A ports'),
     onInvoke:({button}={})=>void scanPorts(button)},
    {id:'dkts-workspace-smu-integration',order:10,label:()=>tr('积分','Integration'),title:()=>tr('SMU 积分档','SMU integration'),enabled:instrumentButtonEnabled,
-    onInvoke:({button}={})=>openSmuIntegration(button)},
-   {id:'dkts-workspace-language',order:11,label:()=>tr('EN','中文'),title:languageTitle,onInvoke:toggleLanguage}
+    onInvoke:({button}={})=>openSmuIntegration(button)}
   ].map(action=>({variant:'quiet',...action}));
   const desktopInstrumentButtons=instrumentCommands.map(action=>units.toolbar.contribute({
    id:action.id,order:action.order,label:action.label(),activity:ACTIVITY,section:'instrument',
@@ -388,8 +391,8 @@
     label:()=>ICON_SPACER,title:tr('选择测试记录或导出原始 CSV','Choose a run or export original CSV'),
     menu:true,variant:'quiet',items:()=>frameDataMenu(index)
    });
-   frameKind?.element?.setAttribute?.('data-dkts-icon-action','view');
-   frameData?.element?.setAttribute?.('data-dkts-icon-action','data');
+   ctx.ui.parts.plotIcon(frameKind,'view');
+   ctx.ui.parts.plotIcon(frameData,'data');
    graphUpdates.push(()=>{
     if(graphicHeader.title)graphicHeader.title.textContent=tr('图窗 ','Plot ')+(index+1);
     frameKind?.actionGroup?.update?.();
@@ -571,6 +574,7 @@
    const safe=await measurementRuntime.dispose().catch(()=>false);
    if(!safe)ctx.status.set(shutdownWarning());
    for(const stop of stopListening)stop?.();
+   stopLanguage();
 ws.stopDialogPad?.();ws.routineSettings?.close();closeTimeTimingTip();ws.treeMenu?.dispose?.();ws.projectSurface?.dispose();ws.disposeTimePreview?.();
    ws.pad?.close?.();ws.portPopover?.close?.();ws.portScanPopover?.close();ws.smuIntegrationPopover?.close?.();off?.();offProjectRestore?.();offTcp?.();stopConnectionCheck?.();cancelFirstPluginCheck?.();stopPluginUpdateCheck?.();
    for(const item of ws.plots)item?.dispose?.();

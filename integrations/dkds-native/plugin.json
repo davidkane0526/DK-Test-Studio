@@ -15,6 +15,7 @@
     "measurement-runtime.js",
     "ai-workflow.js",
     "workspace-recovery.js",
+    "language-en.js",
     "ui-shell.js",
     "panel-context.js",
     "panel-results.js",

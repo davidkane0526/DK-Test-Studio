@@ -14,10 +14,10 @@ const sandbox={
 };
 for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.js',
  'measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js',
- 'measurement-runtime.js','ai-workflow.js','workspace-recovery.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js'])
+ 'measurement-runtime.js','ai-workflow.js','workspace-recovery.js','language-en.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js'])
  vm.runInNewContext(fs.readFileSync(dir+'/'+file,'utf8'),sandbox,{filename:file});
 // The real framework parts, not a mock of them.
-for(const file of ['ui/look.js','ui/parts-runtime.js','project/recovery-runtime.js','plugins/package-check-runtime.js'])
+for(const file of ['ui/language-translate.js','ui/language-runtime.js','ui/look.js','ui/parts-runtime.js','project/recovery-runtime.js','plugins/package-check-runtime.js'])
  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../framework/files/src/core',file),'utf8'),sandbox,{filename:file});
 assert.equal(definitions.length,1);
 const record={actions:[],fields:[],panels:[],plots:[],plotViews:[],headers:[],layoutSpecs:[],dividers:[],summaries:[],metrics:[],
@@ -198,7 +198,7 @@ const ctx={
  assert.ok(record.fields.some(row=>row.spec.label==='漏极 · D'&&row.control.value==='SMU1'));
  assert.ok(record.fields.some(row=>row.spec.label==='栅极 · G'&&row.control.value==='SMU2'));
  assert.ok(record.fields.some(row=>row.spec.label==='体端 · B'&&row.control.value==='None'));
- assert.deepEqual(record.toolbar.map(row=>row.spec.id),['dkts-workspace-connect','dkts-workspace-scan','dkts-workspace-smu-integration','dkts-workspace-language']);
+ assert.deepEqual(record.toolbar.map(row=>row.spec.id),['dkts-workspace-connect','dkts-workspace-scan','dkts-workspace-smu-integration']);
  assert.equal(record.runStatus.id,'dkts-run-status');
  assert.equal(record.runStatus.side,'right');
  assert.equal(record.runStatus.hidden,true);

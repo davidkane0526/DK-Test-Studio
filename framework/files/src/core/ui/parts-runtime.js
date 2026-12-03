@@ -457,6 +457,8 @@
   return /^rgba\(0, 0, 0, 0\)$/.test(paper)?'white':paper;
  }
  const part=name=>window.DKDSLook.part(name);
- const api=Object.freeze({part,plotImage,pageColor,openActivity,setShown,fitOrFold,markRowButton,markHeader,createCompactField,createNumericPad,createPopoverToggle,attachBandSelect,createTree,createRailDrawer,showCompactAlert,createGroupedList});
+ // The two plot icons a plugin may add beside placement and file: "view" and "data".
+ const plotIcon=(action,name)=>action?.element?.setAttribute?.('data-dkds-plot-icon',name);
+ const api=Object.freeze({language:window.DKDSLanguage,plotIcon,part,plotImage,pageColor,openActivity,setShown,fitOrFold,markRowButton,markHeader,createCompactField,createNumericPad,createPopoverToggle,attachBandSelect,createTree,createRailDrawer,showCompactAlert,createGroupedList});
  window.DKDSUIParts=api;
 })();

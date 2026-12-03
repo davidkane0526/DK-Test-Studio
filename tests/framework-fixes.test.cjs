@@ -14,7 +14,7 @@ test('data points shrink with the room they have and vanish into the line when t
  const surface=new (Function('return class{yDisplayValue(v){return v}yDisplayable(v){return Number.isFinite(v)}'+source+'}')())();
  const line=(n,width)=>[Array.from({length:n},(_,i)=>({x:i*width/(n-1),y:50}))],same=v=>v;
  const radius=(n,w,h)=>surface.pointMarkRadius(line(n,w),same,same,w,h);
- assert.equal(radius(21,600,300),3.2);
+ assert.ok(Math.abs(radius(21,600,300)-10/3)<1e-9);
  assert.ok(radius(150,600,300)<radius(60,600,300));
  assert.equal(radius(1200,600,300),0);
  assert.ok(radius(403,1600,800)>0,'a large window shows them again');

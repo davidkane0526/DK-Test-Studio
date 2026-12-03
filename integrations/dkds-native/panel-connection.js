@@ -238,7 +238,6 @@
    return !ws.instrumentBusy&&!run.running&&!closing&&!saving&&!shutdownUnknown;
   };
   const instrumentButtonEnabled=()=>ws.portScanPending||instrumentIdle();
-  const languageTitle=()=>tr('Switch to English','切换为简体中文');
   function openSmuIntegration(anchor){
    if(!instrumentIdle())return;
    if(popoverShouldSkip('smu-integration',anchor,ws.smuIntegrationPopover))return;
@@ -310,7 +309,7 @@
    });
    if(result==='verified')measurementRuntime.acknowledgeShutdown(true);
   }
-  Object.assign(app,{sameHost,connectionLabel,instrumentIdle,instrumentButtonEnabled,languageTitle});
+  Object.assign(app,{sameHost,connectionLabel,instrumentIdle,instrumentButtonEnabled});
  }
  window.DKDSPluginModules.define('com.dkts.keithley-4200','connectionPanel',Object.freeze({attach}),{replace:true});
 })();

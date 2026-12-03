@@ -100,4 +100,4 @@ function copyFiles(root){
 module.exports={...require('./page-styles.cjs'),FILES,copyFiles,hookDesktopTcp,hookAndroidTcp,hookTcpPanel,hookTcpPanelManifest,hookDesktopQuit,hookDesktopMain,
  AI_STYLES:path.join(__dirname,'ai/presence.css'),
  ...require('./ai/kernel.cjs'),...require('./ai/mobile.cjs'),...require('./mobile-plugin-override.cjs'),
- ...require('./update.cjs'),...require('./fixes.cjs'),...require('./shell.cjs'),...require('./unit.cjs'),...require('./plugin-services.cjs')};
+ ...require('./update.cjs'),...require('./fixes.cjs'),...require('./language.cjs'),...require('./shell.cjs'),...require('./unit.cjs'),...require('./plugin-services.cjs')};

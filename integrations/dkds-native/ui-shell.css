@@ -972,29 +972,6 @@
  #dktsKeithley4200Page [data-dkts-bias-row] :dkds(field-control){width:100%;max-inline-size:none;min-inline-size:0}
 }
 
-/* R-20261202-008 · plot-window icons: one 16 px grid, one 1.25 stroke, lines on
-   half pixels, one shared caret. Add new plot icons here only. */
-#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions){--dkts-plot-action-gap:2px;--dkts-plot-action-width:36px;--dkts-plot-icon-size:16px}
-#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is(:dkds(portable-controls),.dkts-frame-actions){gap:2px}
-#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is([data-dkts-icon-action]>button,:dkds(portable-placement-trigger),:dkds(plot-view-menu-trigger)){
- display:inline-flex;align-items:center;justify-content:flex-start;gap:4px;box-sizing:border-box;
- --dkds-look:w-36 min-w-36 max-w-36;flex:0 0 36px;--dkds-look:h-26 min-h-26 pad-0-4
-}
-#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is(:dkds(portable-location-icon),[data-dkts-icon-action] :dkds(action-label)){
- display:block;flex:0 0 16px;--dkds-look:w-16 h-16 min-w-16;overflow:hidden;
- --dkds-look:no-text icon-current lead-0;-webkit-mask:var(--dkds-unit-icon) 0 0/16px 16px no-repeat;mask:var(--dkds-unit-icon) 0 0/16px 16px no-repeat
-}
-#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is(:dkds(portable-location-icon),[data-dkts-icon-action] :dkds(action-label))::before{content:none;display:none}
-#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is(:dkds(portable-location-icon),[data-dkts-icon-action] :dkds(action-label))>svg{display:none}
-#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :dkds(portable-location-icon){--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='2.5' width='11' height='11' rx='1.5'/%3E%3Cpath d='M8.5 2.5v11'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) [data-dkts-icon-action="view"] :dkds(action-label){--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 2.5v11h11'/%3E%3Cpath d='M5 10.5l2.5-3 2.2 1.7 3.8-4.7'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) [data-dkts-icon-action="data"] :dkds(action-label){--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cellipse cx='8' cy='4.5' rx='5.5' ry='2'/%3E%3Cpath d='M2.5 4.5v7c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-7'/%3E%3Cpath d='M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :dkds(plot-view-menu-icon){--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 2.5h6l3 3v8h-9z'/%3E%3Cpath d='M9.5 2.5v3h3'/%3E%3C/svg%3E")}
-#dktsKeithley4200Page :dkds(plot-view-actions):dkds(plot-view-actions):dkds(plot-view-actions) :is(:dkds(portable-caret),:dkds(action-caret)){
- display:block;flex:0 0 8px;width:8px;height:8px;margin:0;
- --dkds-look:no-text icon-current lead-0;opacity:.8;
- -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='2.5' d='M3 6l5 5 5-5'/%3E%3C/svg%3E") 0 0/8px 8px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='2.5' d='M3 6l5 5 5-5'/%3E%3C/svg%3E") 0 0/8px 8px no-repeat
-}
 .dkts-axis-picker{inline-size:min(320px,calc(100vw - 16px));max-block-size:min(460px,calc(100dvh - 40px));overflow:auto}
 .dkts-axis-picker>:dkds(popover-body-any){display:grid;gap:10px;padding:10px}
 .dkts-axis-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}

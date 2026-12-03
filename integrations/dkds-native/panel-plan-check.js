@@ -13,7 +13,6 @@
   }).body;
   function planMessage(error){
    const message=String(error.message||error);
-   if(ws.language==='en')return message;
    if(message.startsWith('Invalid numeric input'))return '请输入有效数值。';
    if(message.startsWith('Enter an expression'))return '请输入有效的数值或表达式。';
    if(message.includes('must be a positive integer'))return '请输入正整数。';

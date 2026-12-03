@@ -16,7 +16,7 @@
    const header=units.header.create(card.body,{kind:'plot',variant:'plot',title,actionHost:true});
    const actions=dcLayout(header.actions,'dkts-frame-actions');
    const viewAction=units.action.create(actions,{id:'dkts-plan-display',label:()=>ICON_SPACER,title:tr('显示','View'),menu:true,variant:'quiet',items:displayItems});
-   viewAction?.element?.setAttribute?.('data-dkts-icon-action','view');
+   ctx.ui.parts.plotIcon(viewAction,'view');
    const dataAction=units.action.create(actions,{id:'dkts-plan-data',label:()=>ICON_SPACER,title:t('数据'),menu:true,variant:'quiet',items:()=>{
     const rows=getData().rows;
     return [
@@ -28,7 +28,7 @@
      {id:'dkts-plan-measured',label:tr('打开实测图窗','Open measured plots'),onInvoke:()=>showPageGraphs(page.id)}
     ];
    }});
-   dataAction?.element?.setAttribute?.('data-dkts-icon-action','data');
+   ctx.ui.parts.plotIcon(dataAction,'data');
    renderControls?.(card.body);
    const plotHost=dcLayout(card.body,'dkts-plan-plot');
    const view=units.plotView.adopt('dkts-plan-'+page.id,card.element,{

@@ -261,3 +261,55 @@ button[data-dkds-row-button="add"]::before{
  background:linear-gradient(var(--surface-primary,white),var(--surface-primary,white)),var(--app-bg,white);opacity:1;
  box-shadow:none
 }
+/* The icons of a data plot: one 16px grid, one line width, one dim colour, no arrows, equal spacing.
+   Placement and file come from Core; a plugin adds "view" and "data" with ctx.ui.parts.plotIcon. */
+.dkds-plot-view-actions.dkds-plot-view-actions,.dkds-plot-view-actions.dkds-plot-view-actions .dkds-portable-controls,.dkds-plot-view-actions.dkds-plot-view-actions :has(>[data-dkds-plot-icon]){
+ gap:2px
+}
+.dkds-plot-view-actions.dkds-plot-view-actions>span:empty{
+ display:none
+}
+.dkds-plot-view-actions.dkds-plot-view-actions :is([data-dkds-plot-icon]>button,button[data-dkds-plot-icon],.dkds-portable-placement-trigger,.dkds-plot-view-menu-trigger){
+ display:inline-flex;align-items:center;justify-content:center;gap:0;box-sizing:border-box;
+ flex:0 0 28px;width:28px;min-width:28px;max-width:28px;padding:0;margin:0
+}
+.dkds-plot-view-actions.dkds-plot-view-actions :is([data-dkds-plot-icon]>button,button[data-dkds-plot-icon],.dkds-portable-placement-trigger,.dkds-plot-view-menu-trigger):not(:hover,[aria-expanded="true"]),
+.dkds-plot-view-actions.dkds-plot-view-actions :is(.dkds-portable-location-icon,[data-dkds-plot-icon] .dkds-action-label){
+ color:inherit
+}
+.dkds-plot-view-actions.dkds-plot-view-actions :is(.dkds-portable-location-icon,[data-dkds-plot-icon] .dkds-action-label){
+ display:block;flex:0 0 16px;width:16px;min-width:16px;height:16px;overflow:hidden;margin:0;padding:0;
+ font-size:0;line-height:0;background:currentColor;opacity:.58;
+ -webkit-mask:var(--dkds-unit-icon) 0 0/16px 16px no-repeat;mask:var(--dkds-unit-icon) 0 0/16px 16px no-repeat
+}
+.dkds-plot-view-actions.dkds-plot-view-actions :is([data-dkds-plot-icon]>button,button[data-dkds-plot-icon],.dkds-portable-placement-trigger,.dkds-plot-view-menu-trigger):is(:hover,[aria-expanded="true"]) :is(.dkds-portable-location-icon,[data-dkds-plot-icon] .dkds-action-label){
+ opacity:.9
+}
+.dkds-plot-view-actions.dkds-plot-view-actions :is(.dkds-portable-location-icon,[data-dkds-plot-icon] .dkds-action-label)::before{
+ content:none
+}
+.dkds-plot-view-actions.dkds-plot-view-actions :is(.dkds-portable-location-icon,[data-dkds-plot-icon] .dkds-action-label)>svg,
+.dkds-plot-view-actions.dkds-plot-view-actions :is([data-dkds-plot-icon]>button,button[data-dkds-plot-icon],.dkds-portable-placement-trigger,.dkds-plot-view-menu-trigger) :is(.dkds-portable-caret,.dkds-action-caret){
+ display:none
+}
+.dkds-plot-view-actions.dkds-plot-view-actions .dkds-portable-location-icon{
+ --dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='2.5' width='11' height='11' rx='1.5'/%3E%3Cpath d='M8.5 2.5v11'/%3E%3C/svg%3E")
+}
+.dkds-plot-view-actions.dkds-plot-view-actions .dkds-portable-location-icon.dkds-plot-view-menu-icon{
+ --dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 2.5h6l3 3v8h-9z'/%3E%3Cpath d='M9.5 2.5v3h3'/%3E%3C/svg%3E")
+}
+.dkds-plot-view-actions.dkds-plot-view-actions [data-dkds-plot-icon="view"] .dkds-action-label{
+ --dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 2.5v11h11'/%3E%3Cpath d='M5 10.5l2.5-3 2.2 1.7 3.8-4.7'/%3E%3C/svg%3E")
+}
+.dkds-plot-view-actions.dkds-plot-view-actions [data-dkds-plot-icon="data"] .dkds-action-label{
+ --dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cellipse cx='8' cy='4.5' rx='5.5' ry='2'/%3E%3Cpath d='M2.5 4.5v7c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-7'/%3E%3Cpath d='M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2'/%3E%3C/svg%3E")
+}
+/* The upright lines of the file icon on the pixel grid of the tablet (2.625 per CSS pixel). */
+@media (pointer:coarse){
+ .dkds-plot-view-actions.dkds-plot-view-actions .dkds-plot-view-menu-trigger .dkds-plot-view-menu-icon{
+  --dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 2.5h6.6l3 3v8h-9.6z'/%3E%3Cpath d='M9.8 2.5v3h3'/%3E%3C/svg%3E")
+ }
+}
+.dkds-scientific-surface-host,.dkds-d3-chart-host{
+ touch-action:pan-x pan-y
+}

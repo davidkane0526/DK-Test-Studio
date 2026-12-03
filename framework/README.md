@@ -56,4 +56,6 @@
 
 控件大小和行高也用这些名字，数值以 DKTS 现在的界面为准。框架内部组件用公开名字引用：样式里写 `:dkds(list-item)`，脚本里写 `ctx.ui.parts.part('list-item')`；框架以后改内部类名，只改 `look.js` 一处。打开别的功能用 `openActivity`，导出图窗用 `plotImage` 和 `pageColor`。
 
-`fixes.cjs`: Core corrections (explicit data assignment, presses in menus without an anchor, empty charts, `curve.pointMarks`).
+`fixes.cjs`: Core corrections (explicit data assignment, presses in menus without an anchor, empty charts, `curve.pointMarks`, two-finger zoom of every data plot).
+
+`language.cjs`: interface language as a Core service (`ctx.ui.parts.language`: current, toggle, subscribe, register); tables of {Chinese: English} with `§` for values; the Android shell shares the translator.

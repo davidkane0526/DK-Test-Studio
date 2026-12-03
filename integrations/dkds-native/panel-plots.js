@@ -14,8 +14,7 @@
   }
   function targetPlotKey(page,kind){try{return JSON.stringify(model.targetForAxis(model.dcTargetColumns(page),kind));}catch{return 'null';}}
   // R-20261201-015: axis titles carry one SI prefix ("电流 (fA)") so ticks are
-  // plain numbers; the view gets 5 % margin around the data; two-finger pinch
-  // zooms (Core only offers box/wheel zoom). Display only — data untouched.
+  // plain numbers; the view gets 5 % margin around the data. Display only — data untouched.
   const SI_PREFIXES=[[1e9,'G'],[1e6,'M'],[1e3,'k'],[1,''],[1e-3,'m'],[1e-6,'µ'],[1e-9,'n'],[1e-12,'p'],[1e-15,'f'],[1e-18,'a']];
   function siScale(values){
    const max=Math.max(0,...values.filter(Number.isFinite).map(Math.abs));
@@ -37,41 +36,6 @@
    let lo=Math.min(...v),hi=Math.max(...v);const span=hi-lo||Math.abs(hi)||1;
    return [lo-span*share,hi+span*share];
   }
-  function attachPinchZoom(host,instance){
-   if(!host?.addEventListener||!instance?.zoomBy)return ()=>false;
-   host.style.touchAction='pan-x pan-y';
-   // Each move is measured from the start of the pinch: moves that arrive
-   // between two drawn frames then cost nothing and lose no zoom.
-   let start=null,held=[];
-   const distance=touches=>Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY);
-   const move=event=>{
-    if(event.touches.length!==2||!start)return;
-    event.preventDefault();event.stopPropagation();
-    const now=distance(event.touches);if(!now)return;
-    const factor=start.gap/now,log=instance.displayYAxisType==='log',[y0,y1]=start.y.map(Number);
-    instance.setView({xDomain:instance.scaleDomainAround(start.x,(start.x[0]+start.x[1])/2,factor),
-     yDomain:instance.scaleDomainAround(start.y,log?Math.sqrt(y0*y1):(y0+y1)/2,factor,log?1e-6:1e-12,log?'log':'linear')},{reason:'dkts-pinch'});
-   };
-   const end=event=>{if(event.touches.length<2)stop();};
-   const EVENTS=[['touchmove',move],['touchend',end],['touchcancel',end]];
-   function stop(){
-    for(const node of held)for(const [name,handler] of EVENTS)node.removeEventListener(name,handler);
-    const pinched=held.length>0;held=[];start=null;
-    if(pinched)instance.requestRender?.('dkts-pinch-end');
-   }
-   host.addEventListener('touchstart',event=>{
-    if(event.touches.length!==2)return;
-    event.preventDefault();stop();
-    const shown=instance.lastRender,gap=distance(event.touches);
-    if(!shown||!gap)return;
-    start={gap,x:shown.x.domain(),y:shown.y.domain()};
-    // A redraw replaces what is under the fingers; the browser goes on sending the moves to those
-    // removed nodes, where they no longer reach the plot window. So listen on the nodes themselves.
-    held=[...new Set([...event.touches].map(touch=>touch.target))];
-    for(const node of held)for(const [name,handler] of EVENTS)node.addEventListener(name,handler,{passive:false});
-   },{passive:false});
-   return ()=>start!==null;
-  }
   function createFramePlot(index){
    const host=ws.framePlotHosts[index];if(!host)return null;
    ws.plots[index]?.dispose?.();
@@ -83,12 +47,8 @@
    // and the toolbar +/−/home work; the default view is the padded data range.
    const scale={x:1,y:1};let instance=null,padded={},userView=null;
    const baseTitles={};
-   // The data stay as they were until the fingers leave; only the view changes meanwhile.
-   let pinching=()=>false,shownCurves=null;
    const curvesWithAxes=()=>{
-    if(shownCurves&&pinching())return shownCurves;
     const list=frameCurves(index)||[];
-    shownCurves=list;
     const xs=list.flatMap(curve=>(curve.points||[]).map(p=>p.x)),ys=list.flatMap(curve=>(curve.points||[]).map(p=>p.y));
     const [sx,px]=siScale(xs),[sy,py]=xyUnits.length>1?[1,'']:siScale(ys);scale.x=sx;scale.y=sy;
     if(instance?.spec){instance.spec.xTitle=prefixedTitle(baseTitles.x,px);instance.spec.yTitle=prefixedTitle(baseTitles.y,py);}
@@ -110,7 +70,6 @@
     setView:next=>{const merged={...(userView||{}),...(next||{})};userView=Object.values(merged).some(Array.isArray)?merged:null;
      (instance?.requestRender||instance?.render)?.call(instance,'dkts-view');}
     });
-   pinching=attachPinchZoom(host,instance);
    ws.plots[index]=instance;
    targetPlotKeys[index]=isTargetPlot(kind)?JSON.stringify(target):null;
    return instance;

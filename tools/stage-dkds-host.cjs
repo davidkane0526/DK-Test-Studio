@@ -164,6 +164,7 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  framework.hookPageStyles(tmp,replaceExact);
  framework.hookUnitParts(tmp,replaceExact);
  framework.hookFixes(tmp,replaceExact);
+ framework.hookLanguage(tmp,replaceExact);
  const motionStyles=path.join(tmp,'src/styles/motion/recipes.css');
  if(fs.existsSync(motionStyles))fs.appendFileSync(motionStyles,
   '\n'+fs.readFileSync(framework.AI_STYLES,'utf8'),'utf8');
