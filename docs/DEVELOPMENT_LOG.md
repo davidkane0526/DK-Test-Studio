@@ -1977,3 +1977,4 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 
 - DKDS：绿点的位置和大小留在 `structure/analysis-shell.css`，颜色和圆角移到 `presentation/shell.css`；`validate-styles.js` 通过；测试加上对主题层的检查。本地跑了 Actions 用的 `npm run check`：527 项中只有已知不稳定的 `test-v36878-column-access-benchmark.js`（性能计时）失败，单独重跑两次都通过。真 DKDS Electron 截图确认绿点外观不变。
 - DKTS：`follow-dkds.cjs apply a256cdec…`，V0.3.74 → V0.3.75（versionCode 67）。npm test 407 项全过，两个插件专项通过。带 `[DKTS-FINAL-BUILD]` 推送 `main`。
+- 结果：DKDS Windows、Android（47325255179、47325255191）成功，Release `v3.72.13`（a1065）；DKTS 统一编译与网页预览（47325343525、47325343549）成功，Release `dkts-v0.3.75-a333`。
