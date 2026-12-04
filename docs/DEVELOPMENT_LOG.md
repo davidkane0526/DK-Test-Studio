@@ -1916,3 +1916,9 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 更新对话框留白：DKDS `src/styles/structure/analysis-shell.css` 把 `.update-panel` 写死 `height:610px`；「本次跳过」在 DKDS `src/index.html` 与 `src/app/modules/floating-docks.js`。属 DKDS 框架，本轮未改，等用户同意再改 DKDS。
 - 测试：npm test 405 项全过；`test-dkds-native-plugin.cjs`、`test-dkds-native-host.cjs` 通过；`npm run plugin:native` 生成 0.8.108 插件包。
 - 未验证：未在真的 DKDS 桌面插件窗口里打开过（本机未运行 DKDS 桌面版），插件窗口里其余部分是否还有别的不兼容需实装确认；未编译 EXE/APK；未操作 4200A。
+
+## 2026-12-04 · R-20261204-010 ③ 更新对话框（用户同意改 DKDS：「去吧」）
+
+- DKDS 本地提交 `cf5a7dcd`（基于 `dev` 的 `481ca2e5`，**未推送**）：`.update-panel` 高度跟随内容（`height:auto`，最大 `100vh-120px`，竖向排列，内容区可滚动）；删去桌面「本次跳过」按钮、样式与英文翻译，点 × 关闭即记作本次启动不再自动弹出；安卓更新框按钮统一为「关闭」；测试 `test-dkds-startup-update-ui.js` 改为要求没有「本次跳过」、高度不写死；版本 V3.72.7 → V3.72.8，CHANGELOG 与 README_CN 已写。
+- 验证：DKDS 全量 548 项中 546 项通过；失败的 `test-v371115-plot-export-desktop-lifecycle-brand.js`（主窗口关闭写法已改、测试过时）和 `test-v36878-column-access-benchmark.js`（性能计时）在未改动的 `dev` 上同样失败。浏览器打开 DKDS 页面实测：对话框高 226 px（原 610 px），没有「本次跳过」，展开「局域网更新」后高 624 px 未超出窗口，× 能关闭。
+- 未推送原因：推送 DKDS `dev` 会自动编译并发布 DKDS V3.72.8 的 EXE/APK，发布需用户另行确认。DKTS 跟随该版本也要等 DKDS 发布后再走自动跟随。
