@@ -1929,3 +1929,4 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - DKTS：`node tools/follow-dkds.cjs apply cf5a7dcd…` 换到 DKDS V3.72.8，版本 V0.3.69 → V0.3.70（Android versionCode 62），内置插件 0.8.108（含插件窗口修复）。用户直接要求发布，带 `[DKTS-FINAL-BUILD]` 推送 `main`。
 - 测试：npm test 405 项全过；`test-dkds-native-plugin.cjs`、`test-dkds-native-host.cjs` 通过；`test-staged-core-updater.cjs` 本地缺暂存构建（改动前同样报 MODULE_NOT_FOUND），交给 Actions。
 - 未验证：真 Windows、真平板、从旧版更新、在原版 DKDS 插件窗口里装 0.8.108、4200A 实机。
+- 结果：DKDS Actions Windows 47290570618、Android 47290571594 成功，Release `v3.72.8`（a1060）。DKTS 统一编译 47290689899 成功，Release `dkts-v0.3.70-a324`；网页预览 47292833898 成功。
