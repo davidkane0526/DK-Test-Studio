@@ -1955,3 +1955,11 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 验证：在真 DKDS Electron（打补丁后）独立插件窗口装 0.8.110 实测：端口行显示，积分框出现在按钮下方（1053,47），点外面与 Esc 都能关；1381px 窗口工具栏为 [11,1371]、图表右边距 7px、无滚动条预留；820×560 最小窗口不溢出；DC 测试编辑页与收起导航截图正常。DKTS npm test 407 项全过；DKDS 全量 550 项中 549 项通过，仅改动前已失败的 `test-v371115-plot-export-desktop-lifecycle-brand.js` 失败；旧测试 `test-v36847` 改为接受带按钮的调用。DKTS 跟随：V0.3.71 → V0.3.72（versionCode 64），带 `[DKTS-FINAL-BUILD]` 推送 `main`。
 - 未验证：安卓平板上 `contained` 后长页面能否滚到底；真 Windows 安装包；4200A 实机。
 - 结果：DKDS Windows 47311142199 成功；Android 47311142402 第一次因 Gradle 插件仓库下载失败（foojay-resolver 1.0.0，与代码无关），重跑成功；Release `v3.72.10`（a1062）。DKTS 统一编译 47311286425 成功，Release `dkts-v0.3.72-a328`；网页预览 47311286427 成功。DKDS 提交里顺带带上了测试重新生成的 `assets/dkds-icon.ico`，编译时 `brand:assets` 会从同一源图重新生成，不影响安装包。
+
+## 2026-12-04 · R-20261204-015 更新对话框：拉伸手柄、局域网更新、下载进度（DKDS V3.72.11 `7e898b09`，DKTS V0.3.73）
+
+- 原因：①DKDS 所有浮动面板默认 `resize:both`，更新对话框沿用；②局域网更新（局域网服务器发现、electron-updater 安装、`tools/windows/publish-artifact-to-lan.ps1`）在代码里存在，但只能安装 Setup 安装版，DKDS 在 GitHub 只发布 Portable EXE，Portable 只能「发现」不能安装，实验室也没有局域网更新服务器；③主进程 `desktop/native-update.js` 一直记录下载百分比，界面点「下载并安装」后只等最终结果，从不读中间状态。
+- 用户选择：从对话框去掉局域网更新（代码保留）。
+- DKDS：`index.html` 删去局域网更新整块，`foundation.js`、`floating-docks.js`、`startup.js` 删去对应界面代码，主进程局域网客户端保留（局域网插件推送仍用它）；`analysis-shell.css` 更新对话框 `resize:none`、`min-height:0`；安装期间每 400 ms 读取更新状态，显示下载百分比、「正在校验下载文件」（`native-update.js` 新增 `verifying` 状态）、「正在关闭旧版并安装」，检查与安装按钮在进行中禁用；`test-dkds-startup-update-ui.js` 随之更新。全量 550 项中 549 项通过，仅改动前已失败的 `test-v371115-plot-export-desktop-lifecycle-brand.js` 失败。真 DKDS Electron 打开更新对话框：高 190 px，`resize:none`，无局域网一节。
+- DKTS：`follow-dkds.cjs apply 7e898b09…`，V0.3.72 → V0.3.73（versionCode 65），插件仍 0.8.110。npm test 407 项全过，两个插件专项通过。带 `[DKTS-FINAL-BUILD]` 推送 `main`。
+- 未验证：开发环境不能做应用内替换，下载进度只按代码和测试核对，未在已安装的 Portable 版上实际下载一次更新。
