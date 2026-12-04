@@ -71,11 +71,15 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Stage shared-core DKDS plugin
         run: npm run plugin:build
+      - name: Read the DKDS commit from tools/dkds-pin.json
+        id: dkds
+        shell: bash
+        run: echo "commit=$(jq -r .commit tools/dkds-pin.json)" >> "$GITHUB_OUTPUT"
       - name: Checkout DK Data Studio SDK
         uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 2b2c868a47e9f476e3dd288b29ed28c76a4dbb0c
+          ref: ${{ steps.dkds.outputs.commit }}
           path: compat/dkds
           persist-credentials: false
       - name: Verify the DKDS package uses the external installation path

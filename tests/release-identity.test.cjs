@@ -25,7 +25,8 @@ test('the canonical sequence and one unified Release share the same V/a identity
   const full=read('.github/workflows/dkts-framework-contract.yml')+read('tools/create-dkts-release.sh');
   const pkg=JSON.parse(read('package.json'));
   assert.match(ui,/DKTS canonical release sequence/);
-  assert(ui.includes('run-name: DKTS V'+pkg.version+' a${{ github.run_number }}'));
+  // No version in the run name: the GitHub bot that follows DKDS may not edit workflow files.
+  assert(ui.includes('run-name: DKTS a${{ github.run_number }}'));
   assert.match(read('tools/resolve-core-build-identity.cjs'),/GITHUB_STEP_SUMMARY/);
   assert.match(ui,/DKTS_BUILD_NUMBER/);
   assert.doesNotMatch(ui,/gh release create/);

@@ -93,11 +93,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Read the DKDS commit from tools/dkds-pin.json
+        id: dkds
+        shell: bash
+        run: echo "commit=$(jq -r .commit tools/dkds-pin.json)" >> "$GITHUB_OUTPUT"
       - name: Checkout DKDS as a pinned read-only framework source
         uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 2b2c868a47e9f476e3dd288b29ed28c76a4dbb0c
+          ref: ${{ steps.dkds.outputs.commit }}
           path: upstream/dkds
           persist-credentials: false
       - name: Verify full host capabilities and classify plugins
@@ -206,11 +210,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Read the DKDS commit from tools/dkds-pin.json
+        id: dkds
+        shell: bash
+        run: echo "commit=$(jq -r .commit tools/dkds-pin.json)" >> "$GITHUB_OUTPUT"
       - name: Checkout pinned DKDS without credentials
         uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 2b2c868a47e9f476e3dd288b29ed28c76a4dbb0c
+          ref: ${{ steps.dkds.outputs.commit }}
           path: upstream/dkds
           persist-credentials: false
       - name: Stage DKTS Core Build from real DKDS source
@@ -295,11 +303,15 @@ jobs:
         run: |
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Read the DKDS commit from tools/dkds-pin.json
+        id: dkds
+        shell: bash
+        run: echo "commit=$(jq -r .commit tools/dkds-pin.json)" >> "$GITHUB_OUTPUT"
       - name: Checkout pinned DKDS without credentials
         uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 2b2c868a47e9f476e3dd288b29ed28c76a4dbb0c
+          ref: ${{ steps.dkds.outputs.commit }}
           path: upstream/dkds
           persist-credentials: false
       - name: Stage DKTS Android Core source from genuine DKDS host

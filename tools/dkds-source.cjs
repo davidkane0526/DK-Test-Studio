@@ -2,7 +2,7 @@
 'use strict';
 // The DKDS that DKTS is built from: one commit of DKDS main, recorded in dkds-pin.json.
 // node tools/dkds-source.cjs           print the folder of that commit (fetched once, never edited)
-// node tools/dkds-source.cjs update    move to the newest DKDS main, here and in the workflows
+// node tools/dkds-source.cjs update    move to the newest DKDS main (workflows read dkds-pin.json when they run)
 // node tools/dkds-source.cjs update <commit>    move to that DKDS commit (used to follow a DKDS release)
 const fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');
 const ROOT=path.resolve(__dirname,'..'),PIN_FILE=path.join(__dirname,'dkds-pin.json');
@@ -37,11 +37,6 @@ function update(commit){
  const next=commit||git(['ls-remote',URL,'refs/heads/'+pin.branch]).split(/\s/)[0];
  if(!/^[0-9a-f]{40}$/.test(next))throw Error('Cannot read '+pin.branch+' of '+pin.repository);
  if(next===pin.commit)return 'Already at '+next;
- const folder=path.join(ROOT,'.github/workflows');
- for(const name of fs.readdirSync(folder)){
-  const at=path.join(folder,name),text=fs.readFileSync(at,'utf8');
-  if(text.includes(pin.commit))fs.writeFileSync(at,text.replaceAll(pin.commit,next).replaceAll(pin.commit.slice(0,7),next.slice(0,7)));
- }
  const previous=pin.commit;pin.commit=next;
  pin.version=JSON.parse(fs.readFileSync(file('package.json'),'utf8')).version;
  fs.writeFileSync(PIN_FILE,JSON.stringify(pin,null,1)+'\n');

@@ -53,7 +53,7 @@ function bump(){
  const code=Number(/versionCode (\d+)/.exec(gradle)?.[1]);
  if(!code||!gradle.includes("versionName '"+old+"'"))throw Error('android/app/build.gradle does not match package.json');
  write('android/app/build.gradle',gradle.replace('versionCode '+code,'versionCode '+(code+1)).replace("versionName '"+old+"'","versionName '"+next+"'"));
- for(const file of ['.github/workflows/ui-update.yml','README.md','BUILD-INFO.md','web/index.html']){
+ for(const file of ['README.md','BUILD-INFO.md','web/index.html']){
   const text=read(file);
   if(!text.includes('V'+old))throw Error(file+' does not mention V'+old);
   write(file,text.replaceAll('V'+old,'V'+next));

@@ -1881,3 +1881,10 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - `.github/workflows/publish-held-build.yml`：只能手动运行，运行就是确认。检查编号对应的是成功的等待中编译，下载那次的安装包（不重新编译），建 Release，更新更新通道，关掉 Issue。建 Release 的步骤移到 `tools/create-dkts-release.sh`，两条路线共用。
 - 测试：版本号不再写死在测试里，改查各文件一致；发布规则测试改为检查「跟随流程绝不发布、发布流程只能手动启动、等待中编译不建 Release」。npm test 405 项全过；在临时副本上把版本号从 0.3.67 自动升到 0.3.68 后再跑，405 项全过。
 - 未验证：完整路线要等 DKDS 发布 V3.72.7 后才会真正跑一次（发布 DKDS 要用户同意）。本轮只在 GitHub 上运行了「查新版」这一步。
+
+## 2026-12-04 · R-20261204-006 第一次真跑：修正
+
+- 用户同意后发布 DKDS V3.72.7（`fb44c8b8`，Actions Windows 47273253022、Android 47273253032 成功；EXE SHA-256 `140b867f345e6df425e8d28b39b2aa1ba0526a9c476ddbdf747adc076e5d53f7`，APK SHA-256 `f75f13a534c25ebe1e03b965efeb041b37dbb0eea2179d13336226462aa23111`）。
+- 手动启动跟随（run 47274313904）：找到 V3.72.7、换版本、测试都通过，但推送被拒：GitHub 机器人不许改工作流文件，而换 DKDS 会改 5 个工作流里写死的 DKDS 提交号和 `ui-update.yml` 标题里的版本号。失败处理按设计开了 Issue #27，没有推送也没有发布。
+- 修正：工作流运行时从 `tools/dkds-pin.json` 读 DKDS 提交号（`jq -r .commit`），不再写死；`ui-update.yml` 标题不再带版本号；`tools/dkds-source.cjs update` 不再改工作流。测试改为要求工作流里没有写死的提交号。
+- 在临时副本上模拟机器人：只改 6 个普通文件（不含工作流），换到 V3.72.7 后 npm test 405 项全过。

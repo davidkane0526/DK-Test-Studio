@@ -23,9 +23,11 @@ test('every build uses the one DKDS main commit recorded here; no upstream DKDS 
  const workflows=path.join(root,'.github/workflows');
  for(const name of ['ci','core-pages','dkts-framework-contract','source-zip']){
   const text=fs.readFileSync(path.join(workflows,name+'.yml'),'utf8');
-  const commits=text.match(/\b[0-9a-f]{40}\b/g)||[];
-  assert.ok(commits.length,name);
-  for(const commit of commits)assert.equal(commit,pin.commit,name);
+  // The commit is read from tools/dkds-pin.json when the workflow runs, never written in it:
+  // the GitHub bot that follows DKDS may not edit workflow files.
+  assert.deepEqual(text.match(/\b[0-9a-f]{40}\b/g)||[],[],name);
+  assert.ok(text.includes('jq -r .commit tools/dkds-pin.json'),name);
+  assert.ok(text.includes('ref: ${{ steps.dkds.outputs.commit }}'),name);
  }
  assert.equal(JSON.parse(fs.readFileSync(path.join(source(),'package.json'),'utf8')).version,pin.version);
  for(const name of ['launch-core-mainline','dev-preview','build-same-source-preview'])
