@@ -3,8 +3,22 @@
 **Authoritative project:** `davidkane0526/DK-Test-Studio`.
 **Upstream framework only:** `davidkane0526/DK-Data-Studio`.
 
+## 改哪里：DKDS 还是 DKTS（2026-12-04，R-20261204-005）
+
+DKTS = DKDS 的一次提交 + 4200A 插件 + `product.json`。框架只有一份，在 DKDS。
+
+| 要改的东西 | 去哪里 |
+|---|---|
+| 界面框架、部件、主题、绘图、数据中心、工程文件、插件管理、通信、AI、更新器、Electron 和安卓外壳 | DKDS `main`（`davidkane0526/DK-Data-Studio`），再用 `node tools/dkds-source.cjs update` 让 DKTS 换到新提交 |
+| 4200A 测试界面、KXCI 通信、测量计划、仪器安全限值 | `integrations/dkds-native/`（插件） |
+| 实验室版的名称、图标、包名、更新地址、默认工作区 | `product.json` |
+
+- `.dkts-cache/` 里的 DKDS 是只读副本，改了也不会进安装包。
+- `tests/repo-boundary.test.cjs` 拦下框架文件夹和从 DKDS 复制来的文件；DKDS 的 `tests/test-dkds-no-product-code.js` 拦下进入 DKDS 的仪器和 DKTS 代码。
+- 实验室版需要框架新能力时，在 DKDS 做成通用功能，不写死实验室版的名字。
+
 ## Non-negotiable ownership
-1. Do NOT write any DKDS source, manifests, plugins, version files, CI, or branches without a new, explicit user instruction authorizing that specific DKDS work. A request to "继续" does not authorize DKDS changes.
+1. Framework fixes go to DKDS `main` (see "改哪里" below); never patch the framework inside DKTS. Publishing a DKDS release (pushing `dev`, which builds and releases) still needs the user's yes. Superseded 2026-12-04 by R-20261204-005; the old rule required a new user instruction for every DKDS change.
 2. DKDS must remain a generic framework with generic communications, UI hot updates, and local full-package updater. No bundled, auto-installed, or instrument-specific 4200/Keithley/DKTS plugin. Do not confuse an already installed external plugin with a built-in.
 3. All 4200A UI, measurement, KXCI domain logic, capability models, tests and releases belong to DKTS. DKTS must be based on the full DKDS host, not a visually similar independent shell. Retain all upstream non-analysis plugins, including Data Center, theme, memory, SMB, AI, history and LAN web services.
 4. Target FS-Pro/LabExpress hierarchy and parameter organization. References: `docs/ARCHITECTURE_TARGET.md`, `docs/USER_REQUIREMENTS.md`. Treat screenshots/manual hierarchy as acceptance specifications, not styling inspiration.
@@ -24,7 +38,7 @@ A progress report must state an actual GitHub SHA, what changed, validation outc
 
 ## 2026-11-17 UI 阶段开发规则
 12. 以用户指定的 LabExpress 2022.01 原厂手册及其工程归档为结构依据。扫描／目标／策略为主标签，限值、变量与关联规格归于扫描下方。见 R-20261117-004。
-13. 若 DKDS Unit 组件/API 不满足 FS-Pro 的结构、控件事件或布局要求，先扩展 DKTS 自有 Unit adapter/Unit variant，必要时在 DKTS 派生 Core 构建中修补 Unit；严禁通过改变 FS-Pro 信息架构来迁就现有 Unit。DKDS 上游仓库仍保持只读。
+13. 若 DKDS Unit 组件/API 不满足 FS-Pro 的结构、控件事件或布局要求，先在插件里扩展自有 Unit adapter/Unit variant；需要框架支持时在 DKDS 里做成通用功能（2026-12-04 起不再在 DKTS 派生构建中修补 Unit）。严禁通过改变 FS-Pro 信息架构来迁就现有 Unit。
 14. UI 采用统一共享实现，Web/Windows/Android 不得分别维护两套视觉结构。宿主适配不得改变页面层级、字段顺序、控件尺寸和交互语义。
 15. 开发按完整阶段推进：集中完成一组功能后再运行全量测试、构建一次同源预览并统一截图验收。每轮通过验证后提交至 main，由 Actions 同步网页预览和源码归档。EXE/APK 只在最终签收阶段构建。
 

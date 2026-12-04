@@ -12,6 +12,8 @@ const {verifyUpdaterParity}=require('./verify-dkds-updater-parity.cjs');
 const {buildIdentity}=require('./core-build-identity.cjs');
 const {hookUpdates}=require('./dkts-update.cjs');
 const product=require('./dkts-product.cjs');
+// A single-quoted JavaScript string, as DKDS writes its own source.
+const quote=value=>"'"+String(value).replace(/[\\']/g,'\\$&')+"'";
 function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpdater=verifyUpdaterParity,patchUpdaters=true}={}){
  const upstream=path.resolve(source),output=path.resolve(target);
  if(output===upstream||output.startsWith(upstream+path.sep)||
@@ -35,26 +37,23 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  const pkgFile=path.join(tmp,'package.json'),pkg=JSON.parse(fs.readFileSync(pkgFile,'utf8'));
  const dktsPackage=JSON.parse(fs.readFileSync(path.join(dktsRoot,'package.json'),'utf8'));
  const identity=buildIdentity();
- pkg.name='dk-test-studio-host';pkg.productName='DK Test Studio';
- // Preview is a separate app identity: never overwrite the installed stable
- // studio.dk.test package before real-host visual and update validation.
- const appId='studio.dk.test';
+ pkg.name=product.packageName+'-host';pkg.productName=product.name;
+ const appId=product.appId;
  pkg.version=dktsPackage.version;pkg.dktsBuildId=identity.buildId;
  if(pkg.build&&typeof pkg.build==='object'){
-  pkg.build.productName='DK Test Studio';
+  pkg.build.productName=product.name;
   pkg.build.appId=appId;
-  pkg.build.productName='DK Test Studio';
   pkg.build.win={...(pkg.build.win||{}),
-   icon:'assets/dkds-icon.ico',executableName:'DK Test Studio'};
+   icon:'assets/dkds-icon.ico',executableName:product.name};
   pkg.build.portable={...(pkg.build.portable||{}),
-   artifactName:'DKTS-Windows-V'+dktsPackage.version+'-'+identity.buildId+'.${ext}'};
+   artifactName:product.update.windowsAsset+dktsPackage.version+'-'+identity.buildId+'.${ext}'};
   delete pkg.build.publish; // No DKDS update origin can leak into DKTS release. 
  }
  fs.writeFileSync(pkgFile,JSON.stringify(pkg,null,2)+'\n');
  const mobileFile=path.join(tmp,'mobile/app.json');
  if(fs.existsSync(mobileFile)){
   const mobile=JSON.parse(fs.readFileSync(mobileFile,'utf8'));
-  mobile.expo.name='DK Test Studio';mobile.expo.slug='dk-test-studio';
+  mobile.expo.name=product.name;mobile.expo.slug=product.packageName;
   mobile.expo.version=dktsPackage.version;
   if(mobile.expo.android){
    mobile.expo.android.package=appId;
@@ -65,17 +64,17 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  const mobilePkg=path.join(tmp,'mobile/package.json');
  if(fs.existsSync(mobilePkg)){
   const p=JSON.parse(fs.readFileSync(mobilePkg,'utf8'));
-  p.name='dk-test-studio-mobile';p.version=dktsPackage.version;
+  p.name=product.packageName+'-mobile';p.version=dktsPackage.version;
   fs.writeFileSync(mobilePkg,JSON.stringify(p,null,2)+'\n');
  }
  // DKTS is the owning app. The FS-Pro/4200A workspace is a DKTS-owned
  // built-in ONLY in the derived DKTS copy. It is NOT installed into DKDS.
- const nativePlugin=path.join(dktsRoot,'integrations/dkds-native');
- const hostPlugin=path.join(tmp,'src/plugins/dkts-4200a');
+ const nativePlugin=path.join(dktsRoot,product.plugin.source);
+ const hostPlugin=path.join(tmp,'src/plugins',product.plugin.folder);
  if(fs.existsSync(hostPlugin))throw Error('Upstream unexpectedly contains DKTS plugin');
  fs.cpSync(nativePlugin,hostPlugin,{recursive:true});
  const manifest=JSON.parse(fs.readFileSync(path.join(hostPlugin,'plugin.json'),'utf8'));
- if(manifest.id!=='com.dkts.keithley-4200')throw Error('Unexpected DKTS workspace plugin identity');
+ if(manifest.id!==product.plugin.id)throw Error('Unexpected DKTS workspace plugin identity');
  // Keep manifest byte-compatible with its runtime-embedded declaration.
  // The upstream validator requires exact matching name/order/description.
  // Never reuse a generated catalog with removed analysis plugins.
@@ -91,9 +90,9 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
   fs.writeFileSync(target,value.replace(search,replace),'utf8');
  };
  replaceExact('desktop/main.js',"const APP_NAME = 'DK Data Studio';",
-  "const APP_NAME = 'DK Test Studio';");
+  'const APP_NAME = '+quote(product.name)+';');
  replaceExact('desktop/main.js',"const APP_ID = 'com.dk.datastudio';",
-  "const APP_ID = 'studio.dk.test';");
+  'const APP_ID = '+quote(product.appId)+';');
  // Plugins up to 0.8.106 answer only the older name of the close check.
  replaceExact('desktop/main.js',"preparePrimaryWindowClose(primaryWindow,['dkds:prepare-to-close'])",
   "preparePrimaryWindowClose(primaryWindow,"+JSON.stringify(['dkds:prepare-to-close',...product.olderCloseEvents]).replace(/"/g,"'")+")");
@@ -102,21 +101,21 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  // Center. Existing explicit SUPER preferences still override this default.
  replaceExact('src/core/plugins/kernel/modules/workspace/top.js',
   "const selected=String(saved||preferredId||defaultSuperCandidate()||'').trim();",
-  "const selected=String(saved||preferredId||'com.dkts.keithley-4200'||defaultSuperCandidate()||'').trim();");
+  'const selected=String(saved||preferredId||'+quote(product.defaultWorkspace)+"||defaultSuperCandidate()||'').trim();");
  const hostMain=path.join(tmp,'desktop/main.js');
  fs.appendFileSync(hostMain,"\nif(process.env.DKTS_CORE_BOOT_SMOKE==='1')require('./dkts-core-boot-smoke.cjs')({app,BrowserWindow,APP_ROOT});\n");
  fs.copyFileSync(path.join(dktsRoot,'tools/dkts-core-boot-smoke.cjs'),
   path.join(tmp,'desktop/dkts-core-boot-smoke.cjs'));
  const htmlPath=path.join(tmp,'src/index.html');
  let html=fs.readFileSync(htmlPath,'utf8');
- html=html.replaceAll('DK Data Studio','DK Test Studio')
+ html=html.replaceAll('DK Data Studio',product.name)
   .replace('v'+profile.upstream.version+'</span>','V'+dktsPackage.version+'</span>')
   .replace('../assets/dkds-mark.svg','../assets/dkds-icon.png');
  fs.writeFileSync(htmlPath,html,'utf8');
 
  // Use DKTS's pre-existing canonical icon generator, not the upstream icon.
  fs.mkdirSync(path.join(tmp,'tools'),{recursive:true});
- fs.copyFileSync(path.join(dktsRoot,'tools/generate-app-icons.cjs'),
+ fs.copyFileSync(path.join(dktsRoot,product.icon),
   path.join(tmp,'tools/dkts-icon-generator.cjs'));
  fs.copyFileSync(path.join(dktsRoot,'tools/dkts-core-brand.cjs'),
   path.join(tmp,'tools/dkts-core-brand.cjs'));
@@ -128,10 +127,10 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
   .update(fs.readFileSync(path.join(upstream,'package.json'))).digest('hex');
  const staging={...profile,updaterSafety,upstream:{...profile.upstream,packageSha256:sourceHash},
   dktsVersion:dktsPackage.version,buildId:identity.buildId,androidVersionCode:identity.versionCode,derivedDistribution:true,
-  instrumentPlugin:'src/plugins/dkts-4200a (DKTS build only; absent upstream)',
+  instrumentPlugin:'src/plugins/'+product.plugin.folder+' (DKTS build only; absent upstream)',
   appId,hostRenderer:'src/index.html',
   singleApplicationIdentity:true,outputReady:false,
-  updaterOrigin:'davidkane0526/DK-Test-Studio (single V/a release; DKDS upstream read-only)',
+  updaterOrigin:product.update.repository+' (single V/a release; DKDS upstream read-only)',
   blockingGates:['End-to-end Core UI/native updater, cache verification and rollback tests on both platforms',
    'FS-Pro Edit Page visual acceptance on real Windows/Android hosts and production 4200A controller',
    'real Windows/Android host rendering and measurement verification']};

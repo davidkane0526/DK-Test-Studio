@@ -1863,3 +1863,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 未验证：真平板、真 Windows、4200A 实机、真实更新安装。
 
 发布结果：V0.3.67 a311（提交 `52a97228`，Actions 47245939131 成功，标记为预发布）。EXE SHA-256 `90f5d18f89df4686eb138ea2c3dafdee8668394caae4cae96af84e7ced74194b`，APK SHA-256 `03c5c34372e31474a4f234fc35e5266e4706b9625bf9cdaf5dac9ac0aae19341`；从更新通道下载后核对，与 GitHub 登记值一致。APK 固定签名由 Actions 核对通过。插件 0.8.107 与 V0.3.66 的文件完全相同。
+
+## 2026-12-04 · R-20261204-005 一份框架、两个产品（第一步）
+
+- 实验室版设置集中到 `product.json`：名称、图标、包名、默认工作区、插件位置、更新地址。`tools/stage-dkds-host.cjs` 不再写死这些值。改动前后用同一个 DKDS 生成的 DKTS 目录逐文件比对，完全相同。
+- `tests/repo-boundary.test.cjs`：DKTS 里不许有 DKDS 框架文件夹，不许有从 DKDS 复制来的文件；已试过放一个复制文件和一个框架文件夹，都被拦下。旧外壳和旧网页还用着 8 个复制的绘图文件（`web/vendor/dkds/`），先列在名单里，以后随旧外壳一起删除，名单只能减少。
+- AGENTS.md：加「改哪里」对照表；第 1 条改为框架问题去 DKDS `main` 改，发布 DKDS 仍需用户同意；第 13 条不再在 DKTS 派生构建中修补 Unit。
+- DKDS V3.72.7（`fb44c8b8`，只推 `main`，未推 `dev`，所以没有发布）：新测试 `tests/test-dkds-no-product-code.js` 拦下进入 DKDS 的仪器和 DKTS 代码；修正 SUPER 页说明里写死的产品名（原来 DKDS 的英文翻译因此对不上）；AGENTS.md 加「改哪里」。DKDS 检查 527 项通过；完整测试除已知失败 `test-v371115-plot-export-desktop-lifecycle-brand` 外全过，`test-v36878-column-access-benchmark` 偶发失败，单独重跑两次通过。
+- DKTS npm test 405 项全过。DKTS 仍固定 DKDS V3.72.6，未编译。
+- 未做：自动跟随 DKDS（等用户决定自动发布还是确认后发布）；删除旧外壳和旧网页。

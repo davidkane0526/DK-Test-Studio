@@ -4,9 +4,10 @@ const fs=require('node:fs'),path=require('node:path');
 const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
 
 test('Windows and Android share one stable DKTS application identity',()=>{
- const stage=['tools/stage-dkds-host.cjs','tools/dkts-product.cjs','tools/dkts-update.cjs'].map(read).join('\n');
+ const stage=['tools/stage-dkds-host.cjs','product.json','tools/dkts-update.cjs'].map(read).join('\n');
  const flow=read('.github/workflows/dkts-framework-contract.yml');
- assert.ok(stage.includes("const appId='studio.dk.test'"));
+ assert.ok(stage.includes('const appId=product.appId'));
+ assert.equal(JSON.parse(read('product.json')).appId,'studio.dk.test');
  assert.ok(stage.includes('pkg.build.appId=appId'));
  assert.ok(stage.includes('mobile.expo.android.package=appId'));
  assert.ok(stage.includes('DKTS-Windows-V'));
@@ -52,7 +53,7 @@ test('DKTS keeps the external-plugin and read-only DKDS ownership boundary',()=>
  assert.equal(native.id,legacy.id);
  assert.equal(native.pluginType,'workbench');
  assert.equal(legacy.pluginType,'developer');
- assert.ok(read('AGENTS.md').includes('Do NOT write any DKDS source'));
+ assert.ok(read('AGENTS.md').includes('never patch the framework inside DKTS'));
  assert.ok(read('docs/ARCHITECTURE_TARGET.md').includes('DKDS Core host'));
 });
 

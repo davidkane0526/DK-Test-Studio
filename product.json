@@ -1,0 +1,27 @@
+{
+  "about": "Lab edition settings. DK Test Studio is DKDS plus the 4200A plugin and these settings. Framework changes go to DKDS.",
+  "name": "DK Test Studio",
+  "shortName": "DKTS",
+  "packageName": "dk-test-studio",
+  "appId": "studio.dk.test",
+  "icon": "tools/generate-app-icons.cjs",
+  "defaultWorkspace": "com.dkts.keithley-4200",
+  "plugin": {
+    "id": "com.dkts.keithley-4200",
+    "source": "integrations/dkds-native",
+    "folder": "dkts-4200a"
+  },
+  "olderCloseEvents": ["dkts:prepare-to-close"],
+  "update": {
+    "repository": "davidkane0526/DK-Test-Studio",
+    "channel": "https://davidkane0526.github.io/DK-Test-Studio/app/",
+    "channelHost": "davidkane0526.github.io",
+    "channelPath": "/DK-Test-Studio/app/",
+    "tag": "dkts-v",
+    "windowsAsset": "DKTS-Windows-V",
+    "androidAsset": "DKTS-Android-V",
+    "fileName": "DKTS",
+    "buildIdField": "dktsBuildId",
+    "hotStyles": "src/plugins/dkts-4200a/ui-shell.css"
+  }
+}
