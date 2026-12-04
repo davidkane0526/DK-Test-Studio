@@ -22,7 +22,7 @@ test('package version and a-number are separate synchronized identities',()=>{
 });
 test('the canonical sequence and one unified Release share the same V/a identity',()=>{
   const ui=read('.github/workflows/ui-update.yml');
-  const full=read('.github/workflows/dkts-framework-contract.yml');
+  const full=read('.github/workflows/dkts-framework-contract.yml')+read('tools/create-dkts-release.sh');
   const pkg=JSON.parse(read('package.json'));
   assert.match(ui,/DKTS canonical release sequence/);
   assert(ui.includes('run-name: DKTS V'+pkg.version+' a${{ github.run_number }}'));

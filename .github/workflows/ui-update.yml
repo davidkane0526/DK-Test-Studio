@@ -3,6 +3,8 @@ run-name: DKTS V0.3.67 a${{ github.run_number }}
 on:
   push:
     branches: [main]
+  # follow-dkds.yml starts this for its own commits (its push does not start workflows).
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

@@ -1,0 +1,70 @@
+name: Publish held lab build
+# Publishes a lab edition that follow-dkds.yml built and held for approval.
+# Running this workflow is the approval. It does not compile anything again.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Build number from the approval Issue (the number in the build link)
+        required: true
+permissions:
+  contents: write
+  actions: write
+  issues: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Find the held build
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::The build number must be digits"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+            --jq '"sha=\(.head_sha)\nworkflow=\(.path)\nevent=\(.event)\nconclusion=\(.conclusion)"' | tee -a "$GITHUB_OUTPUT"
+      - name: Check it is a finished held build
+        run: |
+          [ "${{ steps.run.outputs.workflow }}" = ".github/workflows/dkts-framework-contract.yml" ] || { echo "::error::Not a lab edition build"; exit 1; }
+          [ "${{ steps.run.outputs.event }}" = "workflow_dispatch" ] || { echo "::error::Not a held build"; exit 1; }
+          [ "${{ steps.run.outputs.conclusion }}" = "success" ] || { echo "::error::The build did not succeed"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.run.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download the verified packages of that build
+        id: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "DKTS-Core-Verified-Packages-*" --dir held
+          dir="$(find held -mindepth 1 -maxdepth 1 -type d | head -1)"
+          rev="$(basename "$dir" | sed -E 's/^DKTS-Core-Verified-Packages-(a[0-9]+)-run[0-9]+$/\1/')"
+          [[ "$rev" =~ ^a[0-9]+$ ]] || { echo "::error::Cannot read the build identity from $dir"; exit 1; }
+          signer="$(sed -n 's/^Android signer: //p' "$dir/PROVENANCE.txt")"
+          grep -q "^Build source: ${{ steps.run.outputs.sha }}$" "$dir/PROVENANCE.txt"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "rev=$rev" >> "$GITHUB_OUTPUT"
+          echo "signer=$signer" >> "$GITHUB_OUTPUT"
+      - name: Publish the Release
+        env:
+          GH_TOKEN: ${{ secrets.DKTS_RELEASE_TOKEN || github.token }}
+        run: bash tools/create-dkts-release.sh "${{ steps.packages.outputs.dir }}" "${{ steps.run.outputs.sha }}" "${{ steps.packages.outputs.rev }}" "${{ steps.packages.outputs.signer }}"
+      - name: Update the update channel and close the approval Issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run core-pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+          app="$(node -p "require('./package.json').version")"
+          for n in $(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "实验室版 V$app in:title" --json number --jq '.[].number'); do
+            gh issue close "$n" --repo "$GITHUB_REPOSITORY" --comment "已发布 V$app ${{ steps.packages.outputs.rev }}。"
+          done

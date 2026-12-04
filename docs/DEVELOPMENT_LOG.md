@@ -1872,3 +1872,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - DKDS V3.72.7（`fb44c8b8`，只推 `main`，未推 `dev`，所以没有发布）：新测试 `tests/test-dkds-no-product-code.js` 拦下进入 DKDS 的仪器和 DKTS 代码；修正 SUPER 页说明里写死的产品名（原来 DKDS 的英文翻译因此对不上）；AGENTS.md 加「改哪里」。DKDS 检查 527 项通过；完整测试除已知失败 `test-v371115-plot-export-desktop-lifecycle-brand` 外全过，`test-v36878-column-access-benchmark` 偶发失败，单独重跑两次通过。
 - DKTS npm test 405 项全过。DKTS 仍固定 DKDS V3.72.6，未编译。
 - 未做：自动跟随 DKDS（等用户决定自动发布还是确认后发布）；删除旧外壳和旧网页。
+
+## 2026-12-04 · R-20261204-006 实验室版自动跟随 DKDS，确认后发布
+
+- `tools/follow-dkds.cjs`：`check` 找比当前更新的 DKDS 正式版（`vX.Y.Z` 且同时有 EXE 和 APK）；`apply <commit>` 换到那个 DKDS 提交，DKTS 版本号加一、安卓 versionCode 加一。`tools/dkds-source.cjs update <commit>` 可指定提交。
+- `.github/workflows/follow-dkds.yml`：每小时运行。有新版就换版本、跑测试、推送 `main`，再启动编号流程和编译（hold=true）。GitHub 机器人推送不会自动启动其他流程，所以由它手动启动。失败时开 Issue，同一版本有未关闭 Issue 就不再重试。
+- 编译流程 `dkts-framework-contract.yml`：可由跟随流程启动；hold=true 时只编译、签名、保存安装包，不建 Release，改为开 Issue「实验室版 Vx 等你确认发布」。原来带 `[DKTS-FINAL-BUILD]` 的推送照旧直接发布。
+- `.github/workflows/publish-held-build.yml`：只能手动运行，运行就是确认。检查编号对应的是成功的等待中编译，下载那次的安装包（不重新编译），建 Release，更新更新通道，关掉 Issue。建 Release 的步骤移到 `tools/create-dkts-release.sh`，两条路线共用。
+- 测试：版本号不再写死在测试里，改查各文件一致；发布规则测试改为检查「跟随流程绝不发布、发布流程只能手动启动、等待中编译不建 Release」。npm test 405 项全过；在临时副本上把版本号从 0.3.67 自动升到 0.3.68 后再跑，405 项全过。
+- 未验证：完整路线要等 DKDS 发布 V3.72.7 后才会真正跑一次（发布 DKDS 要用户同意）。本轮只在 GitHub 上运行了「查新版」这一步。

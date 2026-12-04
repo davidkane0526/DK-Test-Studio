@@ -5,7 +5,7 @@ const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
 
 test('Windows and Android share one stable DKTS application identity',()=>{
  const stage=['tools/stage-dkds-host.cjs','product.json','tools/dkts-update.cjs'].map(read).join('\n');
- const flow=read('.github/workflows/dkts-framework-contract.yml');
+ const flow=read('.github/workflows/dkts-framework-contract.yml')+read('tools/create-dkts-release.sh');
  assert.ok(stage.includes('const appId=product.appId'));
  assert.equal(JSON.parse(read('product.json')).appId,'studio.dk.test');
  assert.ok(stage.includes('pkg.build.appId=appId'));
@@ -34,7 +34,7 @@ test('the existing pinned Android signing identity is mandatory for a releasable
 });
 
 test('CSS-only changes still build full native packages and attach the hot bundle to the same Release',()=>{
- const flow=read('.github/workflows/dkts-framework-contract.yml');
+ const flow=read('.github/workflows/dkts-framework-contract.yml')+read('tools/create-dkts-release.sh');
  const sequence=read('.github/workflows/ui-update.yml');
  assert.ok(flow.includes("update_channel == 'ui-hot'"));
  assert.ok(flow.includes("hot_update_available == 'true'"));
@@ -59,7 +59,7 @@ test('DKTS keeps the external-plugin and read-only DKDS ownership boundary',()=>
 
 test('one Release contains the portable EXE, pinned APK, checksums and optional CSS bundle',()=>{
  const flow=read('.github/workflows/dkts-framework-contract.yml');
- const publisher=flow.slice(flow.indexOf('  publish-core-preview:'));
+ const publisher=flow.slice(flow.indexOf('  publish-core-preview:'))+read('tools/create-dkts-release.sh');
  assert.ok(publisher.includes('DKTS-Windows-V'));
  assert.ok(publisher.includes('DKTS-Android-V'));
  assert.ok(publisher.includes('sha256sum *.exe *.apk *.json'));

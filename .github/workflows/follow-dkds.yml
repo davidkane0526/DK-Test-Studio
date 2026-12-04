@@ -1,0 +1,81 @@
+name: Follow DKDS releases
+# Every hour: when DKDS has a new release (tag vX.Y.Z with EXE and APK), move DKTS to it,
+# raise the DKTS version, run the tests, push to main and build the lab edition.
+# The build waits for approval; nothing is published until publish-held-build.yml runs.
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+  issues: write
+concurrency:
+  group: follow-dkds
+  cancel-in-progress: false
+jobs:
+  follow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Look for a newer DKDS release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/follow-dkds.cjs check | tee -a "$GITHUB_OUTPUT"
+      - name: Skip a version that already has an open Issue
+        id: open
+        if: steps.check.outputs.newer == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          count=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "DKDS V$VERSION in:title" --json number --jq length)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          [ "$count" = 0 ] || echo "An open Issue already covers DKDS V$VERSION; nothing to do." >> "$GITHUB_STEP_SUMMARY"
+      - name: Move to the DKDS release and raise the DKTS version
+        id: apply
+        if: steps.check.outputs.newer == 'true' && steps.open.outputs.count == '0'
+        run: node tools/follow-dkds.cjs apply "${{ steps.check.outputs.commit }}"
+      - name: Install and test
+        if: steps.apply.outcome == 'success'
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+      - name: Push to main and start the held build
+        if: steps.apply.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          app="$(node -p "require('./package.json').version")"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package.json android/app/build.gradle README.md BUILD-INFO.md web/index.html tools/dkds-pin.json .github/workflows
+          git commit -q -m "Follow DKDS V$VERSION: DKTS V$app, waiting for approval to publish"
+          git push origin HEAD:main
+          sha="$(git rev-parse HEAD)"
+          # A push by this workflow does not start other workflows, so start them here.
+          gh workflow run ui-update.yml --repo "$GITHUB_REPOSITORY" --ref main
+          for i in $(seq 1 30); do
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ui-update.yml/runs?head_sha=$sha&event=workflow_dispatch" --jq '.workflow_runs|length')
+            [ "$n" -gt 0 ] && break; sleep 5
+          done
+          [ "$n" -gt 0 ] || { echo "::error::ui-update.yml did not start"; exit 1; }
+          gh workflow run dkts-framework-contract.yml --repo "$GITHUB_REPOSITORY" --ref main -f hold=true
+          gh workflow run core-pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "DKTS V$app follows DKDS V$VERSION ($sha). Build started; it will open an Issue when ready." >> "$GITHUB_STEP_SUMMARY"
+      - name: Report a failed follow
+        if: failure() && steps.check.outputs.newer == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "跟随 DKDS V$VERSION 失败" --body "自动跟随 DKDS V$VERSION 没有通过，没有推送，也没有发布。记录：https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID 。修好后关掉这个 Issue，下一小时会重试。"

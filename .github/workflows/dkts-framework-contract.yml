@@ -5,13 +5,21 @@ on:
   # single-main commit carrying [DKTS-FINAL-BUILD] may invoke the release job.
   push:
     branches: [main]
+  # Started by follow-dkds.yml after DKTS moves to a new DKDS release.
+  # hold=true: build and keep the packages, publish only after approval (publish-held-build.yml).
+  workflow_dispatch:
+    inputs:
+      hold:
+        description: Keep the packages and wait for approval before publishing
+        type: boolean
+        default: true
 permissions:
   actions: read
   contents: read
 jobs:
   change-scope:
     name: Classify native-package versus CSS-only hot-update changes
-    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[DKTS-FINAL-BUILD]') }}
+    if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[DKTS-FINAL-BUILD]')) || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     outputs:
       update_channel: ${{ steps.scope.outputs.update_channel }}
@@ -54,11 +62,11 @@ jobs:
         run: |
           set -euo pipefail
           revision="$CORE_RUN_NUMBER"
-          if [[ "$EVENT_NAME" == "push" ]]; then
+          if [[ "$EVENT_NAME" == "push" || "$EVENT_NAME" == "workflow_dispatch" ]]; then
             revision=""
             for attempt in $(seq 1 30); do
               revision="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ui-update.yml/runs" \
-                -f head_sha="$CORE_SHA" -f event=push -f per_page=30 \
+                -f head_sha="$CORE_SHA" -f event="$EVENT_NAME" -f per_page=30 \
                 --jq '.workflow_runs | sort_by(.created_at) | last | .run_number // empty' || true)"
               if [[ "$revision" =~ ^[1-9][0-9]*$ ]]; then break; fi
               sleep 2
@@ -416,7 +424,7 @@ jobs:
     needs: [change-scope, resolve-build-identity, android-core-preview]
     env:
       DKTS_BUILD_NUMBER: ${{ needs.resolve-build-identity.outputs.build_number }}
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.change-scope.outputs.update_channel == 'full-app' || needs.change-scope.outputs.update_channel == 'ui-hot') && needs.android-core-preview.result == 'success' }}
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && (needs.change-scope.outputs.update_channel == 'full-app' || needs.change-scope.outputs.update_channel == 'ui-hot') && needs.android-core-preview.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     # The stable package ID is only releasable with the existing pinned signer.
@@ -497,10 +505,11 @@ jobs:
 
   publish-core-preview:
     needs: [change-scope, resolve-build-identity, framework-readonly-check, windows-core-preview, android-core-preview, android-core-fixed-sign-preview]
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.change-scope.result == 'success' && (needs.change-scope.outputs.update_channel == 'full-app' || needs.change-scope.outputs.update_channel == 'ui-hot') && needs.framework-readonly-check.result == 'success' && needs.windows-core-preview.result == 'success' && needs.android-core-preview.result == 'success' && needs.android-core-fixed-sign-preview.result == 'success' }}
+    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.change-scope.result == 'success' && (needs.change-scope.outputs.update_channel == 'full-app' || needs.change-scope.outputs.update_channel == 'ui-hot') && needs.framework-readonly-check.result == 'success' && needs.windows-core-preview.result == 'success' && needs.android-core-preview.result == 'success' && needs.android-core-fixed-sign-preview.result == 'success' }}
     permissions:
       actions: read
       contents: write
+      issues: write
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -606,40 +615,32 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish one DKTS V/a Release
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.hold) }}
         env:
           # Optional fine-grained token scoped to DK-Test-Studio Releases.
           # GitHub's inherited workflow_run GITHUB_TOKEN may be denied 403
           # even though Actions artifacts remain downloadable.
           GH_TOKEN: ${{ secrets.DKTS_RELEASE_TOKEN || github.token }}
-          CORE_SHA: ${{ steps.identity.outputs.core_sha }}
+        shell: bash
+        run: bash tools/create-dkts-release.sh out "${{ steps.identity.outputs.core_sha }}" "${{ steps.identity.outputs.ui_revision }}" "${{ steps.identity.outputs.android_signing }}"
+      - name: Wait for approval before publishing
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.hold }}
+        env:
+          GH_TOKEN: ${{ github.token }}
           UI_REV: ${{ steps.identity.outputs.ui_revision }}
-          SIGNING_STATUS: ${{ steps.identity.outputs.android_signing }}
         shell: bash
         run: |
           set -euo pipefail
           app_version="$(node -p "require('./package.json').version")"
-          tag="dkts-v${app_version}-$UI_REV"
-          title="DK Test Studio V${app_version} $UI_REV"
-          cat > release-notes.txt <<EOF
-          Source commit: $CORE_SHA
-          Version: V${app_version} $UI_REV
-          Build identity: $UI_REV
-          Android versionCode: $((100000+${UI_REV#a}))
-          Revision counter source: ui-update.yml run_number for this exact source commit.
-          Architecture: Genuine DKDS Core, staged read-only and branded by DKTS.
-          Windows: DKTS portable package with the stable application identity.
-          Android: studio.dk.test, signed with the pinned DKTS certificate ($SIGNING_STATUS).
-          Capability database: DKTS-4200A-Hardware-Capability-Database-v1.json (SHA-256 verified).
-          Includes the complete Git source archive and standalone DKDS plugin for this commit.
-          A CSS-only change includes this complete package and a verified CSS bundle in this same Release when available.
-          Real 4200A output and physical-device measurement remain unaccepted.
-          UI and native updater code paths are SHA/signature/version guarded; end-to-end physical-device rollback acceptance remains pending.
+          dkds="$(node -p "require('./tools/dkds-pin.json').version")"
+          run_url="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          cat > approval.md <<EOF
+          实验室版 V${app_version} ${UI_REV} 已编译好，基于 DKDS V${dkds}。测试和编译都通过，还没有发布，更新通道没变。
+
+          - 编译记录：$run_url
+          - 发布：打开 Actions 里的「Publish held lab build」，点 Run workflow，填编译编号 $GITHUB_RUN_ID；或者告诉 AI「发布」。
+          - 不发布：关掉这个 Issue。安装包保留 30 天。
           EOF
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" out/* --clobber --repo "$GITHUB_REPOSITORY"
-            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file release-notes.txt
-          else
-            gh release create "$tag" out/* --repo "$GITHUB_REPOSITORY" --target "$CORE_SHA" \
-              --title "$title" --notes-file release-notes.txt --prerelease --latest=false
-          fi
-          echo "Published DKTS Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
+          sed -i 's/^          //' approval.md
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "实验室版 V${app_version} 等你确认发布" --body-file approval.md
+          echo "Held for approval: V${app_version} ${UI_REV}" >> "$GITHUB_STEP_SUMMARY"

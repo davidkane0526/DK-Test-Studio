@@ -16,6 +16,7 @@ DKTS = DKDS 的一次提交 + 4200A 插件 + `product.json`。框架只有一份
 - `.dkts-cache/` 里的 DKDS 是只读副本，改了也不会进安装包。
 - `tests/repo-boundary.test.cjs` 拦下框架文件夹和从 DKDS 复制来的文件；DKDS 的 `tests/test-dkds-no-product-code.js` 拦下进入 DKDS 的仪器和 DKTS 代码。
 - 实验室版需要框架新能力时，在 DKDS 做成通用功能，不写死实验室版的名字。
+- 跟随 DKDS（R-20261204-006）：`follow-dkds.yml` 每小时查一次 DKDS 正式版（`vX.Y.Z` 且有 EXE 和 APK）。有新版就自动换过去、DKTS 版本号加一、跑测试、推送 `main`、编译，然后开 Issue 等用户确认；用户确认后由 `publish-held-build.yml` 发布。这条路线不用 `[DKTS-FINAL-BUILD]`，也绝不自动发布。用户在对话里说「发布」时，AI 运行 `publish-held-build.yml` 并填 Issue 里的编译编号。
 
 ## Non-negotiable ownership
 1. Framework fixes go to DKDS `main` (see "改哪里" below); never patch the framework inside DKTS. Publishing a DKDS release (pushing `dev`, which builds and releases) still needs the user's yes. Superseded 2026-12-04 by R-20261204-005; the old rule required a new user instruction for every DKDS change.
