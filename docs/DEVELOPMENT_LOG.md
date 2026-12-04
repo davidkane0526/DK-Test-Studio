@@ -1895,3 +1895,9 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 
 用户确认后运行 `publish-held-build.yml`（run 47277606933，成功，未重新编译）。Release `dkts-v0.3.68-a317`（提交 `2e45a252`，DKDS V3.72.7）。EXE SHA-256 `940316d6da2b094b5d077bad2615f96e9b9c7ad67789234bb67237fe7d5e28c2`，APK SHA-256 `379c3f71e6a85dc410f480f87cbf294bdda41bb794d6b49148d5e2571dae37ec`；更新通道 `/app/` 已指向 a317，从通道下载后核对一致。Issue #28 已自动关闭。插件仍为 0.8.107。
 未验证：真平板、真 Windows、从旧版更新、4200A 实机。
+
+## 2026-12-04 · R-20261204-008 更换 DKTS 应用图标（方案 3A）
+
+- 改动：`tools/generate-app-icons.cjs` 改为零依赖纯 Node.js 渲染方案 3A（深蓝钛金属超椭圆外框、内凹蓝宝石表盘、渐隐坐标网格、极光青绿阶跃响应主曲线与双参考曲线、拐点准星虚线与光环节点），内部渲染 512×512 主图并以面积加权缩放生成各尺寸，保持 `{ build, png, icon }` 导出接口不变；重新生成 `build/icon.ico`、`build/icon.png` 及 `android/app/src/main/res/mipmap-*/ic_launcher*.png`；DKDS 上游未改，插件与程序版本不变。
+- 验证：目视核对 256×256 `build/icon.png` 与 48×48 `mipmap-mdpi/ic_launcher.png`；独立验证 `tools/dkts-core-brand.cjs` 在临时目录生成 `assets/dkds-icon.png`、`assets/dkds-icon.ico`、`mobile/assets/icon.png` 与 `adaptive-icon.png`；`native-icon.test.cjs`、`dkds-framework-contract.test.cjs`、`requirements-governance.test.cjs`、`final-only-build-policy.test.cjs`、`release-identity.test.cjs` 共 15 项全过（沙盒无外网与本地环回限制，完整 CI 与 Pages 部署由推送 `main` 后 GitHub Actions 核验）。
+- 未验证：未触发 EXE/APK 正式编译（不含 `[DKTS-FINAL-BUILD]`），Windows 任务栏/安装包与真平板桌面实机效果需待下次正式构建验收；未操作 4200A 仪器。

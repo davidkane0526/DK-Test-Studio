@@ -1309,3 +1309,9 @@ PR #8 旧宿主分支安全功能应与新 Core 验证一致后由归档记录�
 原文：「发布」（针对 Issue #28「实验室版 V0.3.68 等你确认发布」）
 
 验收：运行 `publish-held-build.yml` 发布编译 47274871843 的安装包，建 Release，更新通道指向 V0.3.68 a317，关闭 Issue #28。
+
+### R-20261204-008 · 2026-12-04 · 更换 DKTS 应用图标为方案 3A（深色精密仪表阶跃响应精工版）
+
+原文：「你知道我的github对吧 我有个dkts项目，我觉得图标有点丑，你能帮我画个图标么？只画图就行」「方案三再精致一点」「方案 3A 你能直接去我的项目帮我换么？」
+
+验收：①在 `tools/generate-app-icons.cjs` 中用零依赖确定性绘制实现方案 3A（连续超椭圆深蓝金属外框、内凹表盘、渐隐坐标网格、极光青绿阶跃响应主曲线与双参考曲线、拐点准星虚线与光环节点），保持 `build/png/icon` 导出接口与 `dkts-core-brand.cjs` / `stage-dkds-host.cjs` 兼容；②重新生成 `build/icon.ico`、`build/icon.png` 及全部 Android `mipmap-*` 图标并目视核对；③通过测试后推送 `main`（本轮未要求编译 EXE/APK，不加 `[DKTS-FINAL-BUILD]`）。
