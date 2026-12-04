@@ -1339,3 +1339,9 @@ PR #8 旧宿主分支安全功能应与新 Core 验证一致后由归档记录�
 原文：（截图）「插件加载失败且自动回滚失败……Error: Plugin module already defined: com.dkts.keithley-4200/dkts-capabilities」
 
 验收：①在已装旧版 4200 插件的 DKDS 里直接安装新版插件包（不重启），新版能加载；失败回滚时旧版也能重新加载；②插件所有模块注册都允许同一插件重新注册自己的模块；③测试拦住没有 `replace:true` 的模块注册；④说明 DKDS 替换插件时不清理旧模块是框架问题，改 DKDS 需用户同意。
+
+### R-20261204-013 · 2026-12-04 · DKDS 换插件时清理旧模块，发布 DKTS V0.3.71
+
+原文：「去改 DKDS然后发 DKTS V0.3.71」
+
+验收：①DKDS 替换、卸载、回滚插件时清掉该插件登记过的模块，任何插件不重启换版都不再报「Plugin module already defined」；清理只限宿主内核，插件不能清别的插件；②DKDS 测试覆盖并推送 `dev`、发布新版；③DKTS 换到该 DKDS 提交，V0.3.70 → V0.3.71，带插件 0.8.109，`[DKTS-FINAL-BUILD]` 发布；④回报两边 Actions 与 Release。

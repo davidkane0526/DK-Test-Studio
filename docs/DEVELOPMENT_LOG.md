@@ -1938,3 +1938,9 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - DKDS 侧：替换插件时清理旧插件模块是框架该做的，本轮未改 DKDS（需用户同意）。
 - 测试：npm test 407 项全过；两个插件专项通过；`npm run plugin:native` 生成 0.8.109。
 - 未验证：未在 DKDS 桌面版里实际替换安装过；未编译 EXE/APK。
+
+## 2026-12-04 · R-20261204-013 DKDS 换插件时清理旧模块，发布 DKTS V0.3.71
+
+- DKDS `fea956ae`（V3.72.9，推送 `dev`）：`src/core/plugins/module-runtime.js` 增加 `release(pluginId)`，只以一次性句柄 `DKDSPluginModuleHost` 交给插件内核，内核加载时取走并删除，公开的 `DKDSPluginModules` 接口不变；`removeDefinition` 移到 `kernel/modules/context.js`（`package-runtime.js` 原本只差 2 字节就超出 DKDS 单文件上限），移除插件定义时同时清掉它的模块，覆盖替换、回滚、卸载、加载失败清理。新增 `tests/test-dkds-plugin-module-release.js`。DKDS 全量 549 项中仅 `test-v371115-plot-export-desktop-lifecycle-brand.js` 失败（改动前已失败）。浏览器打开 DKDS 页面：句柄已被内核取走，公开接口仍是 6 项，17 个内置插件全部启用。
+- DKTS：`follow-dkds.cjs apply fea956ae…`，V0.3.70 → V0.3.71（versionCode 63），内置插件 0.8.109。npm test 407 项全过，两个插件专项通过。带 `[DKTS-FINAL-BUILD]` 推送 `main`。
+- 未验证：未在桌面版里实际不重启替换插件；真机安装、旧版更新、4200A 实机。
