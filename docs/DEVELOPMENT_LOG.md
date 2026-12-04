@@ -1954,3 +1954,4 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 插件 0.8.110：工作台整体不滚动（导航、图表、参数各自滚动），`workspace.create` 与主区域都设 `contained`、右侧内边距用 `content`，不再预留滚动条和 12px；`panel-connection.js` 在拿不到按钮（旧版 DKDS）时把积分、端口框放到标题栏右侧下方。
 - 验证：在真 DKDS Electron（打补丁后）独立插件窗口装 0.8.110 实测：端口行显示，积分框出现在按钮下方（1053,47），点外面与 Esc 都能关；1381px 窗口工具栏为 [11,1371]、图表右边距 7px、无滚动条预留；820×560 最小窗口不溢出；DC 测试编辑页与收起导航截图正常。DKTS npm test 407 项全过；DKDS 全量 550 项中 549 项通过，仅改动前已失败的 `test-v371115-plot-export-desktop-lifecycle-brand.js` 失败；旧测试 `test-v36847` 改为接受带按钮的调用。DKTS 跟随：V0.3.71 → V0.3.72（versionCode 64），带 `[DKTS-FINAL-BUILD]` 推送 `main`。
 - 未验证：安卓平板上 `contained` 后长页面能否滚到底；真 Windows 安装包；4200A 实机。
+- 结果：DKDS Windows 47311142199 成功；Android 47311142402 第一次因 Gradle 插件仓库下载失败（foojay-resolver 1.0.0，与代码无关），重跑成功；Release `v3.72.10`（a1062）。DKTS 统一编译 47311286425 成功，Release `dkts-v0.3.72-a328`；网页预览 47311286427 成功。DKDS 提交里顺带带上了测试重新生成的 `assets/dkds-icon.ico`，编译时 `brand:assets` 会从同一源图重新生成，不影响安装包。
