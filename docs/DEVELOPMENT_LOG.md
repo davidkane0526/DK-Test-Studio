@@ -1964,3 +1964,10 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - DKTS：`follow-dkds.cjs apply 7e898b09…`，V0.3.72 → V0.3.73（versionCode 65），插件仍 0.8.110。npm test 407 项全过，两个插件专项通过。带 `[DKTS-FINAL-BUILD]` 推送 `main`。
 - 未验证：开发环境不能做应用内替换，下载进度只按代码和测试核对，未在已安装的 Portable 版上实际下载一次更新。
 - 结果：DKDS Windows 47316540867、Android 47316540871 成功，Release `v3.72.11`（a1063）；DKTS 统一编译与网页预览（47316629073、47316628898）成功，Release `dkts-v0.3.73-a330`。
+
+## 2026-12-04 · R-20261204-016 启动不弹更新框、版本号绿点、按钮提示不残留（DKDS V3.72.12 `50e3e708`，DKTS V0.3.74）
+
+- 原因（提示残留）：DKDS Core 提示框在按钮获得焦点时也会显示。点「安装插件」后按钮保持焦点，弹出系统选文件窗口；回到窗口时焦点事件再次显示提示，鼠标已不在按钮上，只有点空白处让按钮失焦才隐藏。
+- DKDS：`tooltip/group-plot.js` 只在键盘焦点（`:focus-visible`）时因焦点显示提示，按下任意位置或窗口失去焦点时立即隐藏；桌面 `floating-docks.js` 启动只后台检查，不再打开更新对话框，有程序更新时给版本号加 `data-dkds-update="available"`，`analysis-shell.css` 在版本号右上角画绿点；安卓 `App.tsx` 同样不再自动弹出，`ShellActionSheet.tsx` 在抽屉版本号右上角显示绿点。界面热更新仍在启动时后台检查并应用（原有行为）。`test-dkds-startup-update-ui.js` 随之更新。DKDS 全量 550 项中 549 项通过（仅改动前已失败的 lifecycle 测试）。真 DKDS Electron：启动后更新对话框未打开；悬停「安装插件」出提示，按下即消失，按钮重新获得焦点（等同从选文件窗口返回）不再出提示，键盘切到按钮仍显示；绿点位置截图确认。
+- DKTS：`follow-dkds.cjs apply 50e3e708…`，V0.3.73 → V0.3.74（versionCode 66），插件 0.8.110。npm test 407 项全过，两个插件专项通过。用户确认发布，带 `[DKTS-FINAL-BUILD]` 推送 `main`。
+- 未验证：安卓抽屉绿点未在平板上看过（本机无 TypeScript 检查，靠 Actions 编译）；真实有新版时的绿点（开发环境不能检查程序更新，绿点外观用手动设置属性确认）。
