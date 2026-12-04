@@ -1907,3 +1907,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 用户明确授权「编译发布」。基于 `d7224f54`（方案 3A 图标）使用 `tools/follow-dkds.cjs` 的 `bump()` 将版本从 `V0.3.68` 递增至 `V0.3.69`（Android Gradle `versionCode` 递增 1），固定 DKDS 仍为 V3.72.7（`fb44c8b8`），内置插件仍为 `0.8.107`。
 - 带 `[DKTS-FINAL-BUILD]` 推送 `main`，交由 GitHub Actions `DKTS Unified Core Release` 统一编译、固定签名、校验并发布 Windows Portable EXE 与 Android APK。
 - 未验证：真平板、真 Windows 实机安装与图标显示、从旧版更新、4200A 实机。
+
+## 2026-12-04 · R-20261204-010 原版 DKDS 桌面版装 4200 插件报错
+
+- 原因：原版 DKDS（V3.72.7）把带 `window` 声明的插件放进独立插件窗口打开。插件窗口没有主窗口的上下文工具栏（`#pluginToolbarAnalysis`），插件启动时向它加「连接／端口／积分」按钮，DKDS 报「Toolbar mount not found: analysis」，整个工作台停在启动失败。DKTS 自己的程序把插件放在主窗口，所以以前没碰到。
+- 改动：`integrations/dkds-native/plugin.js` 加按钮时，宿主回答「没有工具栏」就跳过这三个按钮（同样的操作仍交给 SDK 的原生按钮组），其它错误照常抛出。插件版本 0.8.107 → 0.8.108（`plugin.json`、`plugin.js`、两个测试、构建脚本、`BUILD-INFO.md`）。
+- SFeRT Model Studio 的报错（`MOVABLE_PRIME_WITHOUT_CANONICAL_CHROME: inspector`）：是本地安装的第三方插件，不是 DKDS 自带，也不在本仓库；DKDS 新版要求可移动面板声明标准外框（`chrome:'auto'` 或 `handle`+`controlsHost`），需该插件自己更新。
+- 更新对话框留白：DKDS `src/styles/structure/analysis-shell.css` 把 `.update-panel` 写死 `height:610px`；「本次跳过」在 DKDS `src/index.html` 与 `src/app/modules/floating-docks.js`。属 DKDS 框架，本轮未改，等用户同意再改 DKDS。
+- 测试：npm test 405 项全过；`test-dkds-native-plugin.cjs`、`test-dkds-native-host.cjs` 通过；`npm run plugin:native` 生成 0.8.108 插件包。
+- 未验证：未在真的 DKDS 桌面插件窗口里打开过（本机未运行 DKDS 桌面版），插件窗口里其余部分是否还有别的不兼容需实装确认；未编译 EXE/APK；未操作 4200A。
