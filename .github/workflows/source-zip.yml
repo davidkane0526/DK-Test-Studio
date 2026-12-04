@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 277295ab66552917df755220d04f946dbc14e365
+          ref: 2b2c868a47e9f476e3dd288b29ed28c76a4dbb0c
           path: upstream/dkds
           persist-credentials: false
       - name: Create and verify clean source archives
@@ -30,14 +30,14 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/dkts-source"
           git archive --format=zip --prefix=DK-Test-Studio/ HEAD > "$RUNNER_TEMP/dkts-source/DK-Test-Studio-main-$GITHUB_SHA.zip"
-          git -C upstream/dkds archive --format=zip --prefix=DK-Data-Studio/ 277295ab66552917df755220d04f946dbc14e365 > "$RUNNER_TEMP/dkts-source/DK-Data-Studio-pinned-277295a.zip"
+          git -C upstream/dkds archive --format=zip --prefix=DK-Data-Studio/ 2b2c868a47e9f476e3dd288b29ed28c76a4dbb0c > "$RUNNER_TEMP/dkts-source/DK-Data-Studio-pinned-2b2c868.zip"
           unzip -t "$RUNNER_TEMP/dkts-source/DK-Test-Studio-main-$GITHUB_SHA.zip"
-          unzip -t "$RUNNER_TEMP/dkts-source/DK-Data-Studio-pinned-277295a.zip"
+          unzip -t "$RUNNER_TEMP/dkts-source/DK-Data-Studio-pinned-2b2c868.zip"
           {
             echo "DKTS repository: $GITHUB_REPOSITORY"
             echo "DKTS commit: $GITHUB_SHA"
             echo "DKDS repository: davidkane0526/DK-Data-Studio"
-            echo "DKDS pinned commit: 277295ab66552917df755220d04f946dbc14e365"
+            echo "DKDS pinned commit: 2b2c868a47e9f476e3dd288b29ed28c76a4dbb0c"
             echo "Archive method: git archive (tracked source only; no .git directory or local build cache)"
           } > "$RUNNER_TEMP/dkts-source/SOURCE-MANIFEST.txt"
           cd "$RUNNER_TEMP/dkts-source"

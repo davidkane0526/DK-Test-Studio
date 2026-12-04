@@ -89,7 +89,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 277295ab66552917df755220d04f946dbc14e365
+          ref: 2b2c868a47e9f476e3dd288b29ed28c76a4dbb0c
           path: upstream/dkds
           persist-credentials: false
       - name: Verify full host capabilities and classify plugins
@@ -202,7 +202,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 277295ab66552917df755220d04f946dbc14e365
+          ref: 2b2c868a47e9f476e3dd288b29ed28c76a4dbb0c
           path: upstream/dkds
           persist-credentials: false
       - name: Stage DKTS Core Build from real DKDS source
@@ -291,7 +291,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 277295ab66552917df755220d04f946dbc14e365
+          ref: 2b2c868a47e9f476e3dd288b29ed28c76a4dbb0c
           path: upstream/dkds
           persist-credentials: false
       - name: Stage DKTS Android Core source from genuine DKDS host
