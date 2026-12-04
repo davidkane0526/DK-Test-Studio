@@ -1963,3 +1963,4 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - DKDS：`index.html` 删去局域网更新整块，`foundation.js`、`floating-docks.js`、`startup.js` 删去对应界面代码，主进程局域网客户端保留（局域网插件推送仍用它）；`analysis-shell.css` 更新对话框 `resize:none`、`min-height:0`；安装期间每 400 ms 读取更新状态，显示下载百分比、「正在校验下载文件」（`native-update.js` 新增 `verifying` 状态）、「正在关闭旧版并安装」，检查与安装按钮在进行中禁用；`test-dkds-startup-update-ui.js` 随之更新。全量 550 项中 549 项通过，仅改动前已失败的 `test-v371115-plot-export-desktop-lifecycle-brand.js` 失败。真 DKDS Electron 打开更新对话框：高 190 px，`resize:none`，无局域网一节。
 - DKTS：`follow-dkds.cjs apply 7e898b09…`，V0.3.72 → V0.3.73（versionCode 65），插件仍 0.8.110。npm test 407 项全过，两个插件专项通过。带 `[DKTS-FINAL-BUILD]` 推送 `main`。
 - 未验证：开发环境不能做应用内替换，下载进度只按代码和测试核对，未在已安装的 Portable 版上实际下载一次更新。
+- 结果：DKDS Windows 47316540867、Android 47316540871 成功，Release `v3.72.11`（a1063）；DKTS 统一编译与网页预览（47316629073、47316628898）成功，Release `dkts-v0.3.73-a330`。
