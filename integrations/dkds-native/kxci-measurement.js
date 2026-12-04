@@ -1431,6 +1431,6 @@ function parseStatusByte(raw){
   }
   const api=Object.freeze({kxciLastError,compileSweep,compileNativeSequence,executeNativeSequence,points,parseTi,parseTv,voltageTrigger,parseStatusByte,createRunner,compileSystemPlan,parseSystemValues,systemRows,executeSystemTask,systemNumber,acquiredColumnPrefix,compilePulse,compilePulsePair,compileSegmentArb,compileSegmentArbPair,parsePulseBlock,executePulseTask});
   if(typeof window!=='undefined'&&window.DKDSPluginModules)
-    window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-kxci-measurement',api);
+    window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-kxci-measurement',api,{replace:true});
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })();

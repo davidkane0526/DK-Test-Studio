@@ -291,6 +291,6 @@ function parseSystemInfo(value,serial){
  return Object.freeze({serial:fields.serialno,softwareVersion:fields.swver,platformVersion:fields.platformver,clariusVersion:fields.clariusver,raw});
 }
   const api=Object.freeze({SYSTEM_INFO_REQUEST,portCatalog,topologySignature,confirmTopology,planSmURoutes,resolvePulseResource,parseSystemInfo,IDN_REQUEST,OPTIONS_REQUEST,UL_REQUEST,INSTRUMENT_INFO_REQUEST,REMOTE_MODULE_INFO_REQUEST,GN_RESULT_REQUEST,GP_RESULT_REQUEST,DE_REQUEST,SP_REQUEST,parseIdentity,parseOptions,parseInstrumentInfo,parseRemoteModuleInfo,parseHardwareInventory});
-  if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-kxci',api);
+  if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-kxci',api,{replace:true});
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })();

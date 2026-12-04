@@ -82,5 +82,5 @@
  }
  const api=Object.freeze({createJournal,schema});
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
- if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','acquisitionJournal',api);
+ if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','acquisitionJournal',api,{replace:true});
 })();

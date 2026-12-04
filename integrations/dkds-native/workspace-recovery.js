@@ -10,5 +10,5 @@
   indexedDbStorage:(factory,name='dkts-workspace-recovery-v1')=>host.indexedDbStorage(factory,name)});
  const api=Object.freeze({attach});
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
- if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','workspaceRecovery',api);
+ if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','workspaceRecovery',api,{replace:true});
 })();

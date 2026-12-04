@@ -303,6 +303,6 @@
     return Object.freeze({connect,inspectModules,verifyLiveConnection,disconnect,status,dispose,measurementExchange,measurementTrace,exchangeRecords,clearMeasurementTrace,beginSystemProgram,endSystemProgram});
   }
   const api=Object.freeze({createIdentityController,normalizeSettings,summarizeError});
-  if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-identity-core',api);
+  if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-identity-core',api,{replace:true});
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })();

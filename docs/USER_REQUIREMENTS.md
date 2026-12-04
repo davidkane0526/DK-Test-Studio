@@ -1333,3 +1333,9 @@ PR #8 旧宿主分支安全功能应与新 Core 验证一致后由归档记录�
 原文：「推送，另外拆件问题改完也推送，DKDS版本变了，DKTS是不是也要重新编译？也推送」
 
 验收：①DKDS `cf5a7dcd`（V3.72.8，更新对话框）推送 `dev`，由 Actions 编译发布；②插件 0.8.108 的修复已在 `main`（`54b650c`）；③DKTS 换到 DKDS `cf5a7dcd`，版本 V0.3.69 → V0.3.70，带 `[DKTS-FINAL-BUILD]` 推送 `main`，由 Actions 编译发布 EXE/APK（用户已直接要求发布，不走等待确认）；④回报两边的 Actions 结果与 Release。
+
+### R-20261204-012 · 2026-12-04 · 在 DKDS 里替换安装 4200 插件报「Plugin module already defined」
+
+原文：（截图）「插件加载失败且自动回滚失败……Error: Plugin module already defined: com.dkts.keithley-4200/dkts-capabilities」
+
+验收：①在已装旧版 4200 插件的 DKDS 里直接安装新版插件包（不重启），新版能加载；失败回滚时旧版也能重新加载；②插件所有模块注册都允许同一插件重新注册自己的模块；③测试拦住没有 `replace:true` 的模块注册；④说明 DKDS 替换插件时不清理旧模块是框架问题，改 DKDS 需用户同意。

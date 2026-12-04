@@ -458,6 +458,6 @@
     return Object.freeze({ status, begin, run });
   }
   const api = Object.freeze({ normalizePlan, previewPlan, normalizeSweepProgram, previewSweepProgram, formatCurrentRange, detectedSmUClass, createExecutionCoordinator });
-  if (typeof window !== 'undefined' && window.DKDSPluginModules) window.DKDSPluginModules.define('com.dkts.keithley-4200', 'dkts-plan', api);
+  if (typeof window !== 'undefined' && window.DKDSPluginModules) window.DKDSPluginModules.define('com.dkts.keithley-4200', 'dkts-plan',api,{replace:true});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

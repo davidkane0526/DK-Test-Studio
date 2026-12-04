@@ -43,5 +43,5 @@
  }
  const api=Object.freeze({openChunkJournal,createBatchPump,schema});
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
- if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','acquisitionChunks',api);
+ if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','acquisitionChunks',api,{replace:true});
 })();

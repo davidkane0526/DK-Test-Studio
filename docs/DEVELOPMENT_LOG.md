@@ -1930,3 +1930,11 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 测试：npm test 405 项全过；`test-dkds-native-plugin.cjs`、`test-dkds-native-host.cjs` 通过；`test-staged-core-updater.cjs` 本地缺暂存构建（改动前同样报 MODULE_NOT_FOUND），交给 Actions。
 - 未验证：真 Windows、真平板、从旧版更新、在原版 DKDS 插件窗口里装 0.8.108、4200A 实机。
 - 结果：DKDS Actions Windows 47290570618、Android 47290571594 成功，Release `v3.72.8`（a1060）。DKTS 统一编译 47290689899 成功，Release `dkts-v0.3.70-a324`；网页预览 47292833898 成功。
+
+## 2026-12-04 · R-20261204-012 替换安装插件报「Plugin module already defined」
+
+- 原因：DKDS 替换插件（不重启直接装新版、或失败后回滚旧版）时会停用并移除旧插件，但不清理旧插件登记的模块（`src/core/plugins/module-runtime.js` 没有清理入口）。新包再登记同名模块就报错，回滚加载旧包也同样报错。插件里有 8 个文件登记模块时没写 `{replace:true}`（另外十几个早已写了）。
+- 改动：`acquisition-chunks.js`、`acquisition-journal.js`、`hardware-capabilities.js`、`identity-core.js`、`kxci-measurement.js`、`kxci-protocol.js`、`measurement-plan.js`、`workspace-recovery.js` 的模块登记都加 `{replace:true}`（只覆盖本插件自己的名字空间）。新增 `tests/dkds-plugin-module-replace.test.cjs`：扫出插件全部模块登记（含跨行），要求都允许重新登记，并模拟连续加载两次。插件 0.8.108 → 0.8.109。`src/shared/*` 是旧插件 ID 的副本，不进插件包，未改。
+- DKDS 侧：替换插件时清理旧插件模块是框架该做的，本轮未改 DKDS（需用户同意）。
+- 测试：npm test 407 项全过；两个插件专项通过；`npm run plugin:native` 生成 0.8.109。
+- 未验证：未在 DKDS 桌面版里实际替换安装过；未编译 EXE/APK。
