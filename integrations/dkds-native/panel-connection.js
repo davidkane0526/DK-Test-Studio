@@ -139,6 +139,10 @@
     }});
    pop.reposition();
   }
+  // Older hosts invoke title-bar actions without the clicked button. Open such
+  // popovers under the right end of the title bar, where those buttons are,
+  // instead of the window's top-left corner.
+  const fallbackPoint=anchor=>anchor?.isConnected?undefined:{x:globalThis.innerWidth||0,y:48};
   async function scanPorts(anchor){
    if(anchor&&popoverShouldSkip('port-scan',anchor,ws.portScanPopover))return;
    if(!ws.portScanPending&&measurementRuntime.status().connection.phase!=='connected'){
@@ -150,7 +154,7 @@
    if(!ws.portScanPopover){
     const title=tr('4200A 端口扫描','4200A port scan');
     const pop=units.popover.create(null,{variant:'picker',className:'dkts-port-scan-popover',
-     title,anchor,point:anchor?undefined:{x:8,y:48},placement:'bottom-start',offset:4,dismissOnOutside:true,
+     title,anchor,point:fallbackPoint(anchor),placement:'bottom-start',offset:4,dismissOnOutside:true,
      onClose:()=>{popoverClosed('port-scan');if(ws.portScanPopover===pop)ws.portScanPopover=null;}});
     ws.portScanPopover=pop;popoverOpened('port-scan',anchor);
     pop.element.addEventListener('keydown',event=>{if(event.key==='Escape')pop.close();});
@@ -243,7 +247,7 @@
    if(popoverShouldSkip('smu-integration',anchor,ws.smuIntegrationPopover))return;
    ws.smuIntegrationPopover?.close?.();
    const title=tr('SMU 积分档','SMU integration'),s=state(),p=s.pages.find(row=>row.id===s.activeId);
-   const pop=units.popover.create(null,{variant:'picker',className:'dkts-smu-integration-popover',title,role:'dialog',ariaLabel:title,anchor,placement:'bottom-start',
+   const pop=units.popover.create(null,{variant:'picker',className:'dkts-smu-integration-popover',title,role:'dialog',ariaLabel:title,anchor,point:fallbackPoint(anchor),placement:'bottom-start',
     dismissOnOutside:true,offset:4,onClose:()=>{popoverClosed('smu-integration');if(ws.smuIntegrationPopover===pop)ws.smuIntegrationPopover=null;}});
    ws.smuIntegrationPopover=pop;popoverOpened('smu-integration',anchor);
    const form=units.layout.create(pop.body,{variant:'stack-compact'});

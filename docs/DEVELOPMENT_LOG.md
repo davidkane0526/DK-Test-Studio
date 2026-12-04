@@ -1944,3 +1944,13 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - DKDS `fea956ae`（V3.72.9，推送 `dev`）：`src/core/plugins/module-runtime.js` 增加 `release(pluginId)`，只以一次性句柄 `DKDSPluginModuleHost` 交给插件内核，内核加载时取走并删除，公开的 `DKDSPluginModules` 接口不变；`removeDefinition` 移到 `kernel/modules/context.js`（`package-runtime.js` 原本只差 2 字节就超出 DKDS 单文件上限），移除插件定义时同时清掉它的模块，覆盖替换、回滚、卸载、加载失败清理。新增 `tests/test-dkds-plugin-module-release.js`。DKDS 全量 549 项中仅 `test-v371115-plot-export-desktop-lifecycle-brand.js` 失败（改动前已失败）。浏览器打开 DKDS 页面：句柄已被内核取走，公开接口仍是 6 项，17 个内置插件全部启用。
 - DKTS：`follow-dkds.cjs apply fea956ae…`，V0.3.70 → V0.3.71（versionCode 63），内置插件 0.8.109。npm test 407 项全过，两个插件专项通过。带 `[DKTS-FINAL-BUILD]` 推送 `main`。
 - 未验证：未在桌面版里实际不重启替换插件；真机安装、旧版更新、4200A 实机。
+
+## 2026-12-04 · R-20261204-014 独立插件窗口里的 4200 界面（DKDS V3.72.10 `23a8c654`，DKTS V0.3.72）
+
+- 原因（问题 1、2、5、6）：DKDS 独立插件窗口（`src/plugin-window/runtime.js`）加载已安装插件的样式时不分层，`*-page.css` 落到主题下面，被主题盖掉：端口行被隐藏、映射按钮回到旧样式、+ 按钮尺寸和页签外框不对、收起后的导航被裁切且没有抽屉效果。主窗口和 DKTS 按文件名选层，所以没有这些问题。
+- 原因（问题 4）：标题栏点插件按钮时 DKDS 没把被点的按钮交给插件，且每次刷新都重建按钮，积分框找不到锚点就落到左上角；弹出框也不响应 Esc。
+- 原因（问题 3，右侧约 30px）：DKDS 工作区右侧默认留 12px，再给可能出现的竖向滚动条预留约 10px，加上插件自身 8px，共约 30px；左侧几乎为 0。独立窗口的标题栏按钮一直排到窗口边缘，对比之下留白特别显眼。DKTS 主窗口里同样存在，只是不显眼。
+- DKDS（推送 `dev`，V3.72.10）：`runtime.js` 插件样式按 `DKDSLook.layerOf(file)` 进层；`chrome.js` 点击时把按钮传入 `DKDSUI.actions.invoke`，按钮内容不变时不重建；`host/api.js`、`interaction/context-actions.js` 把按钮作为 `ctx.button` 交给插件动作；`unit-template-foundation.js` 弹出框按 Esc 关闭。新增 `tests/test-dkds-plugin-window-ui.js`。
+- 插件 0.8.110：工作台整体不滚动（导航、图表、参数各自滚动），`workspace.create` 与主区域都设 `contained`、右侧内边距用 `content`，不再预留滚动条和 12px；`panel-connection.js` 在拿不到按钮（旧版 DKDS）时把积分、端口框放到标题栏右侧下方。
+- 验证：在真 DKDS Electron（打补丁后）独立插件窗口装 0.8.110 实测：端口行显示，积分框出现在按钮下方（1053,47），点外面与 Esc 都能关；1381px 窗口工具栏为 [11,1371]、图表右边距 7px、无滚动条预留；820×560 最小窗口不溢出；DC 测试编辑页与收起导航截图正常。DKTS npm test 407 项全过；DKDS 全量 550 项中 549 项通过，仅改动前已失败的 `test-v371115-plot-export-desktop-lifecycle-brand.js` 失败；旧测试 `test-v36847` 改为接受带按钮的调用。DKTS 跟随：V0.3.71 → V0.3.72（versionCode 64），带 `[DKTS-FINAL-BUILD]` 推送 `main`。
+- 未验证：安卓平板上 `contained` 后长页面能否滚到底；真 Windows 安装包；4200A 实机。
