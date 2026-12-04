@@ -1971,3 +1971,9 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - DKDS：`tooltip/group-plot.js` 只在键盘焦点（`:focus-visible`）时因焦点显示提示，按下任意位置或窗口失去焦点时立即隐藏；桌面 `floating-docks.js` 启动只后台检查，不再打开更新对话框，有程序更新时给版本号加 `data-dkds-update="available"`，`analysis-shell.css` 在版本号右上角画绿点；安卓 `App.tsx` 同样不再自动弹出，`ShellActionSheet.tsx` 在抽屉版本号右上角显示绿点。界面热更新仍在启动时后台检查并应用（原有行为）。`test-dkds-startup-update-ui.js` 随之更新。DKDS 全量 550 项中 549 项通过（仅改动前已失败的 lifecycle 测试）。真 DKDS Electron：启动后更新对话框未打开；悬停「安装插件」出提示，按下即消失，按钮重新获得焦点（等同从选文件窗口返回）不再出提示，键盘切到按钮仍显示；绿点位置截图确认。
 - DKTS：`follow-dkds.cjs apply 50e3e708…`，V0.3.73 → V0.3.74（versionCode 66），插件 0.8.110。npm test 407 项全过，两个插件专项通过。用户确认发布，带 `[DKTS-FINAL-BUILD]` 推送 `main`。
 - 未验证：安卓抽屉绿点未在平板上看过（本机无 TypeScript 检查，靠 Actions 编译）；真实有新版时的绿点（开发环境不能检查程序更新，绿点外观用手动设置属性确认）。
+- 结果（V3.72.12 / V0.3.74）：DKDS 安卓 47321823381 成功（Release `dkds-android-v3.72.12-a1064`）；DKDS Windows 47321823485 失败，DKTS 网页预览 47321898032 失败，原因相同：DKDS 样式架构检查 `validate-styles.js` 不允许在 structure 层写颜色和圆角（绿点的 `background`、`border-radius`）。本地 `npm test` 不跑这项检查，所以没提前发现。DKTS 统一编译 47321898128 成功（Release `dkts-v0.3.74-a332`），但所带 DKDS 仍是有问题的 V3.72.12，以 V0.3.75 为准。
+
+## 2026-12-04 · R-20261204-016 补发：绿点样式移到主题层（DKDS V3.72.13 `a256cdec`，DKTS V0.3.75）
+
+- DKDS：绿点的位置和大小留在 `structure/analysis-shell.css`，颜色和圆角移到 `presentation/shell.css`；`validate-styles.js` 通过；测试加上对主题层的检查。本地跑了 Actions 用的 `npm run check`：527 项中只有已知不稳定的 `test-v36878-column-access-benchmark.js`（性能计时）失败，单独重跑两次都通过。真 DKDS Electron 截图确认绿点外观不变。
+- DKTS：`follow-dkds.cjs apply a256cdec…`，V0.3.74 → V0.3.75（versionCode 67）。npm test 407 项全过，两个插件专项通过。带 `[DKTS-FINAL-BUILD]` 推送 `main`。
