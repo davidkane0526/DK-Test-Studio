@@ -46,6 +46,8 @@
   const ensureProject=()=>projectKey()??fail('请先打开 DKTS 工程');
   const projectName=()=>ctx.project.current()?.title||'DKTS';
   const update=patch=>{store.patch(patch);ctx.project.capture?.();};
+  // The MCP settings window shows the grant: tell it whenever the grant changes.
+  const changed=()=>{options.refresh?.();try{ctx.events.emit('studio:workflow-authorization',{});}catch(error){console.warn('DKTS AI grant event',error);}};
   const append=(field,row,limit)=>update({[field]:[...snapshot()[field],stamped(row)].slice(-limit)});
   let grant=null,expiryCancel=null,serial=0,live=null;
   const pending=new Map(),pendingTurns=new Map(),projectTokens=new Map();
@@ -94,7 +96,7 @@
   function revoke(stopActive=true){
    expiryCancel?.();expiryCancel=null;
    if(stopActive&&grant&&live?.grantId===grant.id&&runtime.status().run.running)runtime.stop();
-   grant=null;options.refresh?.();
+   grant=null;changed();
   }
   async function authorize(request,runCount,minutes){
    const project=ensureProject();
@@ -137,7 +139,7 @@
    grant={id:grantId,project,targetId,serial:next.identity.serial,
     sessionId:next.sessionId,targets,maxPoints,remaining:runCount,expiresAt:Date.now()+minutes*60000};
    expiryCancel=ctx.ui.dom.timeout(()=>{if(grant?.id===grantId)revoke();},minutes*60000);
-   options.refresh?.();
+   changed();
    return true;
   }
   function plan(request){
@@ -175,7 +177,7 @@
     runtime.start(spec.page,true);
    grant.remaining--;
    live={...ticket,id:run.runId};
-   options.refresh?.();
+   changed();
    return {runId:run.runId,planId,points:prepared.points,remaining:grant.remaining};
   }
   function recordFinish(update){
@@ -364,8 +366,56 @@
   for(const [name,[readOnly,description,inputSchema,handler]] of Object.entries(actions)){
    ctx.commands.register('dkts.'+name,handler,{domainCommand:{domain:'dkts',description,inputSchema,replayable:false,destructive:!readOnly}});
   }
+  // --- Grant from the DKDS "AI Agent / MCP" window (R-20261207-004) ---
+  // The window only offers the place. The test or routine is the one selected here, and the
+  // wiring confirmation is this plugin's own dialog. Automation cannot reach these methods.
+  function selection(){
+   let request=null;
+   try{request=options.selection?.()||null;}catch{request=null;}
+   const s=state();
+   if(request?.routineId){const row=s.routines.find(item=>item.id===request.routineId);return row?{request:{routineId:row.id},name:row.name}:null;}
+   if(request?.pageId){const row=s.pages.find(item=>item.id===request.pageId);return row?{request:{pageId:row.id},name:row.name}:null;}
+   return null;
+  }
+  function targetNames(ids){
+   const s=state();
+   return ids.map(id=>s.pages.find(row=>row.id===id)?.name||s.routines.find(row=>row.id===id)?.name).filter(Boolean);
+  }
+  function authorization(){
+   if(projectKey()===null)return null;
+   const g=grantStatus(),picked=selection(),status=runtime.status();
+   if(g.active){
+    const names=targetNames([g.targetId]);
+    return {title:'AI 测量授权',target:names.join('、'),active:true,owned:true,remaining:g.remaining,expiresAt:g.expiresAt,
+     canAuthorize:false,reason:'',detail:'4200A '+g.serial+(names.length?' · '+names.join('、'):'')};
+   }
+   const reason=!status.connection?.identity?.serial?'未授权 · 请先连接 4200A':
+    !picked?'未授权 · 请先在测试树里选一个测试或流程':
+    status.run.running||options.busy?.()?'未授权 · 仪器正忙':'';
+   return {title:'AI 测量授权',target:picked?.name||'',active:false,owned:g.owned===true,remaining:0,expiresAt:null,
+    canAuthorize:!reason,reason,detail:'授权当前选中的测试或流程。确认接线后，AI 和 MCP 可在次数和时长内发起该测试；到期或用完自动失效。'};
+  }
+  async function authorizeSelected(args){
+   const picked=selection()||fail('请先在测试树里选一个测试或流程');
+   return authorize(picked.request,Number(args?.runs),Number(args?.minutes));
+  }
+  // Where the AI touch point goes for each command: plan points at the test, start presses its run button.
+  function presenceTarget(commandId,input){
+   const id=String(commandId||'');
+   if(!id.startsWith('dkts.'))return undefined;
+   const at=(request,press)=>request?.routineId?{target:'routine:'+request.routineId,press}:
+    request?.pageId?{target:(press?'run:':'')+request.pageId,press}:null;
+   if(id==='dkts.plan')return at(input,false);
+   if(id==='dkts.start')return at(snapshot().plans.find(row=>row.id===input?.planId),true);
+   if(id==='dkts.stop'){
+    const plan=live?snapshot().plans.find(row=>row.id===live.planId):null;
+    return plan?.pageId?{target:'run:'+plan.pageId,press:true}:at(plan,true);
+   }
+   return null;
+  }
   ctx.capabilities.register(WORKFLOW,{kind:'measurement.workflow',title:'DKTS AI measurement workflow',
-   methods:{tools,guide:()=>GUIDE,history,context:()=>journal(),conversation,appendTurn,scopeMatches}});
+   methods:{tools,guide:()=>GUIDE,history,context:()=>journal(),conversation,appendTurn,scopeMatches,
+    authorization,authorize:authorizeSelected,revokeAuthorization:()=>{revoke();return true;},presenceTarget}});
   return Object.freeze({authorize,revoke,grantStatus,recordFinish,recordRestore,flush,history,journal,projectKey,exportPatch,
    inherit,lastPatch:()=>snapshot().patches.at(-1),countPatches:()=>snapshot().patches.length});
  }

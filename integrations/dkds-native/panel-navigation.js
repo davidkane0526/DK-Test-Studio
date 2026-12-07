@@ -219,6 +219,7 @@
    const routineHost=tree.group(treeHost);
    routineHost?.setAttribute?.('data-dkts-routine',routine.id);
    const routineRow=tree.row(routineHost);
+   routineRow?.setAttribute?.('data-dkds-ai-target','routine:'+routine.id);
    const routineItem=units.list.create(routineRow,{variant:'compact'}).item({leading:ICON_SPACER,title:routine.name,attributes:{'data-dkts-test-icon':'routine',title:routine.name},
     selected:ws.plotScope==='routine'&&routine.id===s.activeRoutineId,
     onInvoke:()=>showRoutine(routine.id)});

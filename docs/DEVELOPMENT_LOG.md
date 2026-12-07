@@ -1985,3 +1985,11 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 新增 `install-DKTSsmu.cmd`／`.ps1`：KULT 命令行 `kult new_lib`、写入 src、`kult bld_lib`；已有库先备份到 usrlib 外；Clarius／KXCI 在运行时停下；去掉 PATH 中含 `sh.exe` 的目录（否则 KULT 的 CMake 拒绝构建）；以新 DLL 判定成败（`kult.exe` 失败也返回 0）；写日志。
 - 验证：本开发机装有 Clarius 离线版 KULT，脚本实跑：`new_lib` 成功，`bld_lib` 构建成功生成 `DKTSsmu.dll`；KULT 生成的 `kitt_src/w_Smupulselist.c` 参数映射与插件一致（levels 输入数组 + points，三个输出数组各带长度，receipt 为 `long *`）；`help/*.hlp` 含两个 ABI 字符串。之后 `kult del_lib` 删除测试库，本机恢复原状。
 - 未验证：4200A 实机上安装、KXCI `GD` 读出的描述、SMU 脉冲实际运行。
+
+## 2026-12-07 · R-20261207-004 AI 测量授权放回 MCP 设置窗口；AI 光点对应真实操作（DKDS V3.72.21 `ee16e4f8`，插件 0.8.111）
+
+- 起因：用户在 4200A（10.87.21.198）装好 DKTS，经 MCP（token 由用户提供）远程检验：连接、识别（KI4200A 1498377，KXCI 127.0.0.1:1225）、用户手动跑的两次 DC 测试（11、101 点，0→1 V，开路约 −1.17×10⁻¹⁰ A，全部状态 N）正常；两页预检通过。`dkts_start` 因授权入口在 R-20261201-003 随「AI 测量」按钮删除而无法获得本机授权；另发现 `dkts_plan` 的光点会在 ▶ 上「按下」而 `dkts_start` 不动。
+- DKDS：「AI Agent / MCP」窗口 MCP Server 一节加通用授权区，内容由 `studio.workflow` 的 `authorization/authorize/revokeAuthorization` 提供，状态变化听 `studio:workflow-authorization`；`ai-presence.js` 先问 `presenceTarget(commandId,input)`，`press:false` 只指向不按下，按下类命令等光点落下再执行，停止不等待；安卓光效页重新生成。`npm run check`：526/527 通过；`test-v36878-column-access-benchmark.js`（堆分配烟测）只在全量顺序中失败，单独运行在本改动和未改动的 DKDS 上都通过，与本改动无关。
+- DKTS 插件 0.8.111：`ai-workflow.js` 提供上述方法，授权对象为测试树当前选中的测试或流程，沿用原有「确认接线并授权」对话框和 1–50 次、1–240 分钟限制；`dkts.plan` 指向测试行（不按下），`dkts.start` 按该测试 ▶（流程为流程行），`dkts.stop` 指向运行按钮；流程行加 `data-dkds-ai-target`。新增测试覆盖授权窗口流程与光点目标；npm test 408 项全过。
+- 本地同源预览（固定 DKDS + 本次 DKDS 改动）：授权区显示在 MCP Server 下，无仪器时显示「未授权 · 请先连接 4200A」且按钮禁用；`dkts.plan` 光点落在测试行无按下圈，`dkts.start` 等光点落到 ▶（194,279）并出现按下圈后才执行。
+- 未验证：4200A 实机上的授权点击和 AI 发起的测试；等 DKDS V3.72.21 发布、DKTS 跟上并经用户确认发布后安装，再按低压规则实测。

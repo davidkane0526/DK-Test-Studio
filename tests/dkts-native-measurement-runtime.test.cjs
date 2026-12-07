@@ -1546,3 +1546,55 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
   assert.throws(()=>call('start',{planId:first.id}),/开启该工程/);
  }finally{workflow.revoke();await runtime.dispose();}
 });
+test('R-20261207-004: the MCP window grants the selected test and the AI touch follows plan, start and stop',async()=>{
+ const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules);
+ const pageState=model.add(model.validate(model.initial()),'retention');
+ const page=pageState.pages.at(-1);
+ Object.assign(page.timing,{firstS:'0',lastS:'0.002',points:'2',spacing:'linear'});
+ const commands=new Map(),caps=new Map(),events=[];
+ let journalState,confirmed=0,picked={pageId:page.id};
+ mock.ctx.project.current=()=>({id:'a',title:'设备 A'});
+ mock.ctx.state={create(value){journalState=value;return {get:()=>journalState,patch:patch=>Object.assign(journalState,patch)};}};
+ mock.ctx.commands={register:(id,handler)=>commands.set(id,handler)};
+ mock.ctx.capabilities.register=(id,spec)=>caps.set(id,spec.methods);
+ mock.ctx.events={...(mock.ctx.events||{}),emit:name=>events.push(name)};
+ let workflow;
+ const runtime=modules.get('measurementRuntime').createRuntime(mock.ctx,{onChange:update=>{
+  if(update.event==='measurement-finished')workflow.recordFinish(update);
+ }});
+ workflow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>pageState,
+  selection:()=>picked,confirm:async()=>{confirmed++;return true;}});
+ const flow=caps.get('studio.workflow'),plain=value=>JSON.parse(JSON.stringify(value));
+ const call=(id,args={})=>commands.get('dkts.'+id)(args,{source:'studio-mcp'});
+ try{
+  assert.match(flow.authorization().reason,/连接 4200A/);
+  await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+  picked=null;
+  assert.match(flow.authorization().reason,/选一个测试/);
+  await assert.rejects(flow.authorize({runs:2,minutes:5}),/选一个测试/);
+  picked={pageId:page.id};
+  const idle=flow.authorization();
+  assert.equal(idle.canAuthorize,true);
+  assert.equal(idle.target,page.name);
+  await assert.rejects(flow.authorize({runs:0,minutes:5}),/1–50/);
+  assert.equal(await flow.authorize({runs:2,minutes:5}),true);
+  assert.equal(confirmed,1);
+  assert.ok(events.includes('studio:workflow-authorization'));
+  const granted=flow.authorization();
+  assert.equal(granted.active,true);
+  assert.equal(granted.remaining,2);
+  const plan=call('plan',{pageId:page.id,reason:'授权窗口'});
+  assert.deepEqual(plain(flow.presenceTarget('dkts.plan',{pageId:page.id})),{target:page.id,press:false});
+  assert.deepEqual(plain(flow.presenceTarget('dkts.start',{planId:plan.id})),{target:'run:'+page.id,press:true});
+  assert.deepEqual(plain(flow.presenceTarget('dkts.plan',{routineId:'r1'})),{target:'routine:r1',press:false});
+  assert.equal(flow.presenceTarget('dkts.status',{}),null);
+  assert.equal(flow.presenceTarget('project.list',{}),undefined);
+  const started=call('start',{planId:plan.id});
+  assert.deepEqual(plain(flow.presenceTarget('dkts.stop',{runId:started.runId})),{target:'run:'+page.id,press:true});
+  await call('wait',{runId:started.runId});
+  assert.equal(flow.authorization().remaining,1);
+  assert.equal(flow.revokeAuthorization(),true);
+  assert.equal(flow.authorization().active,false);
+  assert.throws(()=>call('start',{planId:plan.id}),/开启该工程/);
+ }finally{workflow.revoke();await runtime.dispose();}
+});
