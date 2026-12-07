@@ -187,6 +187,7 @@ jobs:
             dist/dkts-framework-staging/DKTS_FRAMEWORK_STAGING.json
             dist/dkts-framework-staging/dist/DKDS-UI-bundle.json
           if-no-files-found: error
+          retention-days: 1
       - name: Retain CSS hot bundle for the unified release
         if: needs.change-scope.outputs.hot_update_available == 'true'
         uses: actions/upload-artifact@v4
@@ -194,7 +195,7 @@ jobs:
           name: DKTS-Core-UI-a${{ needs.resolve-build-identity.outputs.build_number }}
           path: dist/dkts-framework-staging/dist/DKDS-UI-bundle.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
 
   windows-core-preview:
     needs: [change-scope, resolve-build-identity]
@@ -264,20 +265,26 @@ jobs:
         working-directory: dist/dkts-framework-staging
         run: |
           npx electron-builder --win portable --x64 --publish never
-      - name: Upload DKTS Windows smoke evidence (PR validation only)
-        if: always()
+      # Artifacts count against the private-repository storage quota
+      # (R-20261207-002): packages are only passed to later jobs of this run,
+      # and screenshots are kept only when the job fails.
+      - name: Upload DKTS Windows portable for the release job of this run
         uses: actions/upload-artifact@v4
         with:
           name: DKTS-Core-Windows-V${{ needs.resolve-build-identity.outputs.app_version }}-PR${{ github.run_number }}-${{ github.sha }}
           path: |
             dist/core-smoke-evidence/report.json
-            dist/core-smoke-evidence/core-host.png
-            dist/core-smoke-evidence/core-host-narrow.png
-            dist/core-smoke-evidence/core-host-page.png
-            dist/core-smoke-evidence/core-host-diagnostic.png
             dist/dkts-framework-staging/dist/*.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Keep Windows smoke screenshots when the job fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DKTS-Evidence-Windows-V${{ needs.resolve-build-identity.outputs.app_version }}-run${{ github.run_id }}
+          path: dist/core-smoke-evidence/*
           if-no-files-found: warn
-          retention-days: 15
+          retention-days: 7
 
   android-core-preview:
     needs: [change-scope, resolve-build-identity]
@@ -407,14 +414,14 @@ jobs:
         if: failure()
         run: |
           echo "::notice title=Disk at failure::$(df -h / | tail -n 1)"
-      - name: Retain Android emulator screenshot and crash diagnostics
-        if: always()
+      - name: Keep Android emulator screenshot and crash diagnostics when the job fails
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: DKTS-Core-Android-Emulator-V${{ needs.resolve-build-identity.outputs.app_version }}-PR${{ github.run_number }}
+          name: DKTS-Evidence-Android-Emulator-V${{ needs.resolve-build-identity.outputs.app_version }}-run${{ github.run_id }}
           path: dist/core-android-smoke/*
           if-no-files-found: warn
-          retention-days: 15
+          retention-days: 7
       - name: Confirm DKDS upstream source untouched
         working-directory: upstream/dkds
         run: test -z "$(git status --porcelain)"
@@ -427,7 +434,7 @@ jobs:
             dist/dkts-core-android-badging.txt
             dist/dkts-framework-staging/DKTS_FRAMEWORK_STAGING.json
           if-no-files-found: error
-          retention-days: 15
+          retention-days: 1
 
   android-core-fixed-sign-preview:
     name: Sign DKTS APK with pinned application identity
@@ -513,7 +520,7 @@ jobs:
           name: DKTS-Fixed-Signed-Android-V${{ needs.resolve-build-identity.outputs.app_version }}-PR${{ github.run_number }}-${{ github.sha }}
           path: fixed-signed/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
 
   publish-core-preview:
     needs: [change-scope, resolve-build-identity, framework-readonly-check, windows-core-preview, android-core-preview, android-core-fixed-sign-preview]
@@ -625,7 +632,9 @@ jobs:
           name: DKTS-Core-Verified-Packages-${{ steps.identity.outputs.ui_revision }}-run${{ github.run_id }}
           path: out/
           if-no-files-found: error
-          retention-days: 30
+          # A held build waits here for the user's approval (publish-held-build.yml);
+          # a build that publishes right away only needs it for this run.
+          retention-days: ${{ (github.event_name == 'workflow_dispatch' && inputs.hold) && 14 || 1 }}
       - name: Publish one DKTS V/a Release
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.hold) }}
         env:

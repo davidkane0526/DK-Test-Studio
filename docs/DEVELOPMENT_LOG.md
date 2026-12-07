@@ -2002,3 +2002,9 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 实机（开路，≤1 V，限流 1 mA，固定 1 mA 档）：`pulse-smu-kult-smu3` 单段 0.1–0.5 V 5 点、`pulse-smu-kult-list-smu3` 两段 6 点（0.1/0.2/0.3/0.5/0.75/1 V）、`pulse-smu-kult-gate-smu4` 漏极 SMU3 + 栅 SMU4 固定 0.5 V 3 点，全部 completed，回执与任务标识一致，结束后 `DE/SS/ZE` 关断。实测 Vd 与设定差 < 0.3 mV；开路 Id 约 65 nA（1 mA 档的偏移）。仪器计时每点约 0.22 s，远大于设定的 5 ms 导通 + 20 ms 关断，开销来自 `mpulse` 本身，待查。
 - npm test 408 项全过，插件专项通过。插件版本号未变（另一会话同时在改 0.8.111），本修复随下一个插件版本进平板。
 - 未验证：平板应用内运行 SMU 脉冲（需新插件）；有负载时的读数与波形；中途停止。
+
+## 2026-12-07 · R-20261207-001／002 Actions 构件额度（另一会话的改动，由本会话复核提交）
+
+- R-20261207-002：`dkts-framework-contract.yml` 中只在同一次运行内传递的构件（Windows 便携包、安卓未签名/固定签名包、CSS 热更新包、框架暂存）保留 1 天；Windows 冒烟截图和安卓模拟器截图/崩溃诊断只在任务失败时上传（改名 `DKTS-Evidence-*`，保留 7 天，不再被发布任务的 `DKTS-Core-Android-*` 模式误收）；`DKTS-Core-Verified-Packages-*` 在 `hold=true`（跟随 DKDS 的等待确认编译）时保留 14 天，供 `publish-held-build.yml` 下载，其余 1 天；`source-zip.yml` 30→7 天。
+- 复核：同次运行内的下载（`DKTS-Core-Windows-*`、`DKTS-Core-Android-*`、`DKTS-Fixed-Signed-Android-*`、`DKTS-Core-UI-a*`）名称未变；发布步骤不依赖被移出的截图。`android-shell`、`requirements-governance` 测试 17 项通过。
+- R-20261207-001：V0.3.77 尚未发布（Release 列表最新仍为 V0.3.75）；构件额度重算后需重新编译并按用户确认发布。

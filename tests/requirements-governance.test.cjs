@@ -35,7 +35,7 @@ test('DKTS development is restricted to one main branch and clean ZIP snapshots'
  assert.match(req,/R-20261113-001/);
  assert.match(req,/R-20261103-002/);
  assert.match(sourceZip,/git archive/);
- assert.match(sourceZip,/retention-days: 30/);
+ assert.match(sourceZip,/retention-days: 7/);
  assert.match(branchPolicy,/branches: \[main\]/);
  assert.equal(fs.existsSync(path.resolve(__dirname,'../.github/workflows/main-only-branch-policy.yml')),false);
  assert.match(branchPolicy,/b\.protected.*activeHeads\.has\(b\.name\)/);

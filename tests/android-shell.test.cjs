@@ -256,7 +256,7 @@ test('Core Android builds real DKDS scientific plotting and records emulator evi
   assert.match(plugin,/frameGroup\.adoptPlot/);
   assert.match(plugin,/units\.scientificPlot\.create/);
   assert.match(coreCI,/Launch real DKDS-derived Android Core Build on API 36 emulator/);
-  assert.match(coreCI,/Retain Android emulator screenshot and crash diagnostics/);
+  assert.match(coreCI,/Keep Android emulator screenshot and crash diagnostics when the job fails\r?\n\s+if: failure\(\)/);
 });
 test('Android updater accepts current GitHub Release tags and never hot-swaps native versions',()=>{
   const java=fs.readFileSync(path.join(root,'android/app/src/main/java/studio/dk/test/UiUpdateManager.java'),'utf8');
