@@ -87,8 +87,12 @@ function makeInstrumentContext(modules,options={}){
      if(/^:PMU:(?:INIT |LOAD |LLEC:CONFIGURE |SOURCE:RANGE |MEASURE:(?:RANGE|MODE|PIV) |SAMPLE:RATE |PULSE:(?:BURST:COUNT|TIMES|TRAIN) |SWEEP:PULSE:AMPLITUDE |TIMES:PIV |SARB:|OUTPUT:STATE |ABORT\0)/.test(command))return reply('ACK\0');
     }
     if(options.smuPulse){
-     if(command==='GD DKTSsmu Smupulse\0')return reply((options.missingKult?'ACK':'DKTS_SMU_PULSE_ABI_1')+'\0');
-     if(command==='GD DKTSsmu Smupulselist\0')return reply((options.kultList?'DKTS_SMU_PULSE_LIST_ABI_1':'DKTS_SMU_PULSE_ABI_1')+'\0');
+     // GD replies as captured from a real 4200A (Clarius V1.14) after install-DKTSsmu.cmd: the parameter list.
+     const io='onms, long, input, 5, 5, 20000;offms, long, input, 5, 5, 20000;gatev, double, input, 0, -21, 21;dlim, double, input, 1e-3, 0, 1;dvr, double, input, 20, 0, 20;dir, double, input, 1e-3, 0, 1;glim, double, input, 0, 0, 1;gvr, double, input, 0, 0, 20;gir, double, input, 0, 0, 1;token, long, input, 1, 1, 2147483647;vd, double array, output, , , ;vdsize, int, input, 1, 1, 256;id, double array, output, , , ;idsize, int, input, 1, 1, 256;elapsed, double array, output, , , ;elapsedsize, int, input, 1, 1, 256;receipt, long *, output, , , ';
+     const single='drain, long, input, 1, 1, 8;gate, long, input, 0, 0, 8;start, double, input, 0, -21, 21;stop, double, input, 0, -21, 21;points, long, input, 1, 1, 256;'+io;
+     const list='drain, long, input, 1, 1, 8;gate, long, input, 0, 0, 8;levels, double array, input, , , ;points, int, input, 1, 1, 256;'+io;
+     if(command==='GD DKTSsmu Smupulse\0')return reply((options.missingKult?'ACK':single)+'\0');
+     if(command==='GD DKTSsmu Smupulselist\0')return reply((options.kultList?list:single)+'\0');
      if(command.startsWith('EX DKTSsmu Smupulselist(')){
       const args=command.slice(command.indexOf('(')+1,-2).split(',');
       assert.equal(args.length,21);

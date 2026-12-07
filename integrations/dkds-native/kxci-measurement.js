@@ -785,6 +785,20 @@ function compileSegmentArbPair(input,hardware){
  const pulse={...x,setup,reads:[x.statusQuery,x.countQuery,y.countQuery],cleanup:[x.offCommand,y.offCommand,':PMU:ABORT'],channels:[x,y],resources:[x.resource,y.resource],peak:Math.max(x.peak,y.peak),estimatedRecords:x.estimatedRecords+y.estimatedRecords};
  return {...a,pulse,channels:{...a.channels,...b.channels},active:[...a.active,...b.active],totalPoints:pulse.estimatedRecords,requiresInterlock:a.requiresInterlock||b.requiresInterlock,canExecute:a.canExecute&&b.canExecute};
 }
+// KXCI "GD <lib> <module>" returns the module's parameter list ("name, type, direction, default, min, max;..."),
+// not its description, so the installed DKTSsmu module is verified by its exact signature.
+const SMU_PULSE_OUTPUTS='vd:double array:output;vdsize:int:input;id:double array:output;idsize:int:input;'+
+ 'elapsed:double array:output;elapsedsize:int:input;receipt:long *:output';
+const SMU_PULSE_TAIL='onms:long:input;offms:long:input;gatev:double:input;dlim:double:input;dvr:double:input;dir:double:input;'+
+ 'glim:double:input;gvr:double:input;gir:double:input;token:long:input;'+SMU_PULSE_OUTPUTS;
+const SMU_PULSE_SIGNATURES=Object.freeze({
+ Smupulse:'drain:long:input;gate:long:input;start:double:input;stop:double:input;points:long:input;'+SMU_PULSE_TAIL,
+ Smupulselist:'drain:long:input;gate:long:input;levels:double array:input;points:int:input;'+SMU_PULSE_TAIL
+});
+function kultSignature(reply){
+ return String(reply).trim().replace(/;\s*$/,'').split(';')
+  .map(item=>item.split(',').slice(0,3).map(part=>part.trim().toLowerCase().replace(/\s+/g,' ')).join(':')).join(';');
+}
 function compileSmuPulse(input,hardware){
  const {inventory,capabilities}=hardware,v=input.settings;
  const check=(valid,message)=>{if(!valid)throw Error(message);};
@@ -826,7 +840,7 @@ function compileSmuPulse(input,hardware){
  const numerics=inputs.map(systemNumber);
  check([8,11].every(i=>Number(numerics[i])<=inputs[i]),'限流无法按 KXCI 数值格式无上调地表示');
  const module=listed?'Smupulselist':'Smupulse',description='GD DKTSsmu '+module;
- const abi=listed?'DKTS_SMU_PULSE_LIST_ABI_1':'DKTS_SMU_PULSE_ABI_1';
+ const signature=SMU_PULSE_SIGNATURES[module];
  if(listed){
   levels.forEach((point,i)=>{point.voltage=Number(voltages[i]);});
   numerics.splice(2,2,voltages.join(';'));
@@ -834,7 +848,7 @@ function compileSmuPulse(input,hardware){
  const moduleExecute='EX DKTSsmu '+module+'('+[...numerics,'',points,'',points,'',points,''].join(',')+')';
  const reads=['GN receipt',...['vd','id','elapsed'].map(name=>'GN '+name+' '+points)];
  const smuPulse={setup:['UL',moduleExecute],reads:[description,...reads],cleanup:['AB','DE','SS','ZE'],rdNames:[],count:points,
-  module,description,abi,moduleExecute,receipt:reads[0],columns:reads.slice(1),token,levels,listed,gateV:gate?gateV:null,
+  module,description,signature,moduleExecute,receipt:reads[0],columns:reads.slice(1),token,levels,listed,gateV:gate?gateV:null,
   resources:[input.drain,...(gate?[input.gate]:[])],peak:Math.max(drainPeak,gate?Math.abs(gateV):0),
   currentPeak:Math.max(drainLimitA,gate?gateLimitA:0)};
  const physicalVerified=inventory?.physicalModelsVerified===true&&inventory.hardwareLimitsVerified===true;
@@ -873,7 +887,7 @@ async function executeSmuPulseTask(p,io){
   await command('UL');await status();
   const installHint='请在 4200A 上用 KULT 安装并构建 DKTSsmu/'+p.module+'。';
   const description=await command(p.description,true).catch(()=>{throw Error('未读到仪器模块。'+installHint);});
-  if(!description.split(/\W+/).includes(p.abi))throw Error('仪器模块版本或接口未核验。'+installHint);
+  if(kultSignature(description)!==p.signature)throw Error('仪器模块版本或接口未核验。'+installHint);
   if(!cancelled()){
    attempted=true;
    await command(p.moduleExecute);

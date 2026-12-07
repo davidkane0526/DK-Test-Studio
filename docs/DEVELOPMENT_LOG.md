@@ -1993,3 +1993,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - DKTS 插件 0.8.111：`ai-workflow.js` 提供上述方法，授权对象为测试树当前选中的测试或流程，沿用原有「确认接线并授权」对话框和 1–50 次、1–240 分钟限制；`dkts.plan` 指向测试行（不按下），`dkts.start` 按该测试 ▶（流程为流程行），`dkts.stop` 指向运行按钮；流程行加 `data-dkds-ai-target`。新增测试覆盖授权窗口流程与光点目标；npm test 408 项全过。
 - 本地同源预览（固定 DKDS + 本次 DKDS 改动）：授权区显示在 MCP Server 下，无仪器时显示「未授权 · 请先连接 4200A」且按钮禁用；`dkts.plan` 光点落在测试行无按下圈，`dkts.start` 等光点落到 ▶（194,279）并出现按下圈后才执行。
 - 未验证：4200A 实机上的授权点击和 AI 发起的测试；等 DKDS V3.72.21 发布、DKTS 跟上并经用户确认发布后安装，再按低压规则实测。
+
+## 2026-12-07 · R-20261207-003 实机：DKTSsmu 已装上 4200A，SMU 脉冲首次跑通
+
+- 用户在 4200A 上运行 `install-DKTSsmu.cmd`，KULT 构建成功（Clarius V1.14）。经平板中继 `GD DKTSsmu Smupulse／Smupulselist` 读到两模块。
+- 发现：KXCI `GD` 返回的是参数列表（`名称, 类型, 方向, 默认, 最小, 最大;…`），不是模块描述，原来按描述里的 `DKTS_SMU_PULSE_ABI_1` 核验会一直拒绝运行。改为逐项核对参数签名（名称、类型、方向、顺序）：`kxci-measurement.js` 新增 `SMU_PULSE_SIGNATURES`／`kultSignature`；测试替身改用真机抓到的 `GD` 回复。
+- `tools/bench-scenarios.cjs` 新增漏极接 SMU3（无 RPM，才会走 KULT 而不是 PMU）的三个场景。原 `pulse-smu-sweep-D` 漏极在 RPM 的 SMU1 上，实际走 PMU。
+- 实机（开路，≤1 V，限流 1 mA，固定 1 mA 档）：`pulse-smu-kult-smu3` 单段 0.1–0.5 V 5 点、`pulse-smu-kult-list-smu3` 两段 6 点（0.1/0.2/0.3/0.5/0.75/1 V）、`pulse-smu-kult-gate-smu4` 漏极 SMU3 + 栅 SMU4 固定 0.5 V 3 点，全部 completed，回执与任务标识一致，结束后 `DE/SS/ZE` 关断。实测 Vd 与设定差 < 0.3 mV；开路 Id 约 65 nA（1 mA 档的偏移）。仪器计时每点约 0.22 s，远大于设定的 5 ms 导通 + 20 ms 关断，开销来自 `mpulse` 本身，待查。
+- npm test 408 项全过，插件专项通过。插件版本号未变（另一会话同时在改 0.8.111），本修复随下一个插件版本进平板。
+- 未验证：平板应用内运行 SMU 脉冲（需新插件）；有负载时的读数与波形；中途停止。
