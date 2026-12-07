@@ -1,9 +1,19 @@
 # 在 Keithley 4200A 安装 DKTS SMU 脉冲用户模块
 
+## 一键安装（推荐）
+
+1. 把本文件夹的 `install-DKTSsmu.cmd`、`install-DKTSsmu.ps1`、`Smupulse.c`、`Smupulselist.c` 四个文件拷到 4200A 上的同一个文件夹。
+2. 关闭 Clarius 和 KXCI，双击 `install-DKTSsmu.cmd`。
+3. 看到 `OK. DKTSsmu ... is installed.` 后重新打开 KXCI。失败时把同目录的 `install-DKTSsmu-*.log` 发回来。
+
+脚本用 KULT 命令行（`kult new_lib`、`kult bld_lib`）建库并构建，不打开 KULT 界面，不驱动任何输出。它只写 `C:\s4200\kiuser\usrlib\DKTSsmu`；已有同名库先备份到 `C:\s4200\kiuser\DKTSsmu-backup-<时间>`。两个 `.c` 文件已是完整的 KULT 模块源文件，参数表和描述都写在文件头注释里。`kult.exe` 构建失败时也返回 0，脚本以是否生成新的 `DKTSsmu.dll` 判断成败。PATH 里有 Git／MSYS 的 `sh.exe` 时 KULT 的 CMake 会拒绝构建，脚本会先把这些目录移出 PATH。
+
+## 手动安装
+
 Windows DKTS 的「类型 → Pulse I–V」匹配直连 SMU 时，单段调用 `DKTSsmu/Smupulse`，分段调用 `DKTSsmu/Smupulselist`。仪器端两个模块可装在同一个 `DKTSsmu` 用户库。已有 `Smupulse` 的仪器只需为多段添加 `Smupulselist`。
 
 1. 在 4200A 上，用与实装 Clarius 配套的 KULT 打开或创建用户库 `DKTSsmu`。新建所需模块，返回类型为 `int`。使用以下顺序添加参数。
-2. 保留 KULT 自动生成的函数声明和 `keithley.h`。按模块名把 [Smupulse.c](Smupulse.c) 或 [Smupulselist.c](Smupulselist.c) 最外层花括号之间的函数体复制到代码区。`Smupulse` 的 Description 写 `DKTS_SMU_PULSE_ABI_1`，`Smupulselist` 写 `DKTS_SMU_PULSE_LIST_ABI_1`。
+2. 保留 KULT 自动生成的函数声明和 `keithley.h`。按模块名把 [Smupulse.c](Smupulse.c) 或 [Smupulselist.c](Smupulselist.c) 中 `USRLIB MODULE CODE` 与 `USRLIB MODULE END` 之间的代码复制到代码区。`Smupulse` 的 Description 写 `DKTS_SMU_PULSE_ABI_1`，`Smupulselist` 写 `DKTS_SMU_PULSE_LIST_ABI_1`。
 3. 保存后执行 KULT 的「Build Library」，确认无构建错误。重新启动仪器上的 KXCI。在 Windows DKTS 装入 0.8.53 插件并重启。核验 4200A 型号及接线后打开对应测试，单项运行前由 DKTS 查询模块描述。
 4. 实机验收时记录漏极和栅极的物理波形、实际保持时间、不同量程下的读数、正常结束和停止后的关断。初次验收用已知负载。记录 `GD`、`EX`、`SP`、`GN`、`AB` 和关断的实际响应，方便核对该固件的 KXCI 行为。
 

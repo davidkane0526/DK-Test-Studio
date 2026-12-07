@@ -1,13 +1,45 @@
-/* KULT library DKTSsmu, module Smupulselist. Description: DKTS_SMU_PULSE_LIST_ABI_1. */
-#include <keithley.h>
+/* USRLIB MODULE INFORMATION
 
-int Smupulselist(long drain, long gate, double *levels, int points,
-                 long onms, long offms, double gatev,
-                 double dlim, double dvr, double dir,
-                 double glim, double gvr, double gir, long token,
-                 double *vd, int vdsize, double *id, int idsize,
-                 double *elapsed, int elapsedsize, long *receipt)
+	MODULE NAME: Smupulselist
+	MODULE RETURN TYPE: int
+	NUMBER OF PARMS: 21
+	ARGUMENTS:
+		drain,	long,	Input,	1,	1,	8
+		gate,	long,	Input,	0,	0,	8
+		levels,	D_ARRAY_T,	Input,	,	,
+		points,	int,	Input,	1,	1,	256
+		onms,	long,	Input,	5,	5,	20000
+		offms,	long,	Input,	5,	5,	20000
+		gatev,	double,	Input,	0,	-21,	21
+		dlim,	double,	Input,	1e-3,	0,	1
+		dvr,	double,	Input,	20,	0,	20
+		dir,	double,	Input,	1e-3,	0,	1
+		glim,	double,	Input,	0,	0,	1
+		gvr,	double,	Input,	0,	0,	20
+		gir,	double,	Input,	0,	0,	1
+		token,	long,	Input,	1,	1,	2147483647
+		vd,	D_ARRAY_T,	Output,	,	,
+		vdsize,	int,	Input,	1,	1,	256
+		id,	D_ARRAY_T,	Output,	,	,
+		idsize,	int,	Input,	1,	1,	256
+		elapsed,	D_ARRAY_T,	Output,	,	,
+		elapsedsize,	int,	Input,	1,	1,	256
+		receipt,	long *,	Output,	,	,
+	INCLUDES:
+#include "keithley.h"
+	END USRLIB MODULE INFORMATION
+*/
+/* USRLIB MODULE HELP DESCRIPTION
+DKTS_SMU_PULSE_LIST_ABI_1
+
+DKTS multi-segment SMU pulse I-V (library DKTSsmu). Called by DK Test Studio over KXCI EX.
+	END USRLIB MODULE HELP DESCRIPTION */
+/* USRLIB MODULE PARAMETER LIST */
+#include "keithley.h"
+
+int Smupulselist( long drain, long gate, double *levels, int points, long onms, long offms, double gatev, double dlim, double dvr, double dir, double glim, double gvr, double gir, long token, double *vd, int vdsize, double *id, int idsize, double *elapsed, int elapsedsize, long *receipt )
 {
+/* USRLIB MODULE CODE */
     int d, g = 0, result = -1;
     char name[] = "SMU0";
     long n;
@@ -61,4 +93,5 @@ close_outputs:
     if (devint()) return -4;
     if (result == 0) *receipt = token;
     return result;
-}
+/* USRLIB MODULE END  */
+} 		/* End Smupulselist.c */

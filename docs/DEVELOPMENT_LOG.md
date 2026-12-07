@@ -1978,3 +1978,10 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - DKDS：绿点的位置和大小留在 `structure/analysis-shell.css`，颜色和圆角移到 `presentation/shell.css`；`validate-styles.js` 通过；测试加上对主题层的检查。本地跑了 Actions 用的 `npm run check`：527 项中只有已知不稳定的 `test-v36878-column-access-benchmark.js`（性能计时）失败，单独重跑两次都通过。真 DKDS Electron 截图确认绿点外观不变。
 - DKTS：`follow-dkds.cjs apply a256cdec…`，V0.3.74 → V0.3.75（versionCode 67）。npm test 407 项全过，两个插件专项通过。带 `[DKTS-FINAL-BUILD]` 推送 `main`。
 - 结果：DKDS Windows、Android（47325255179、47325255191）成功，Release `v3.72.13`（a1065）；DKTS 统一编译与网页预览（47325343525、47325343549）成功，Release `dkts-v0.3.75-a333`。
+
+## 2026-12-07 · R-20261207-003 4200A 一键安装 DKTSsmu
+
+- `integrations/4200a-kult/Smupulse.c`、`Smupulselist.c` 改为完整的 KULT 模块源文件：文件头写参数表（顺序、类型与插件 `EX DKTSsmu …` 一致）和描述（`DKTS_SMU_PULSE_ABI_1`／`DKTS_SMU_PULSE_LIST_ABI_1`），函数体不变；`Smupulse` 的数组长度参数由 `long` 改为 KULT 生成的 `int`，补 `receipt`／数组空指针检查。
+- 新增 `install-DKTSsmu.cmd`／`.ps1`：KULT 命令行 `kult new_lib`、写入 src、`kult bld_lib`；已有库先备份到 usrlib 外；Clarius／KXCI 在运行时停下；去掉 PATH 中含 `sh.exe` 的目录（否则 KULT 的 CMake 拒绝构建）；以新 DLL 判定成败（`kult.exe` 失败也返回 0）；写日志。
+- 验证：本开发机装有 Clarius 离线版 KULT，脚本实跑：`new_lib` 成功，`bld_lib` 构建成功生成 `DKTSsmu.dll`；KULT 生成的 `kitt_src/w_Smupulselist.c` 参数映射与插件一致（levels 输入数组 + points，三个输出数组各带长度，receipt 为 `long *`）；`help/*.hlp` 含两个 ABI 字符串。之后 `kult del_lib` 删除测试库，本机恢复原状。
+- 未验证：4200A 实机上安装、KXCI `GD` 读出的描述、SMU 脉冲实际运行。
