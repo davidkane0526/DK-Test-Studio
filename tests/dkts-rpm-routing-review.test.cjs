@@ -6,3 +6,11 @@ test('dual RPM wiring binds to actual module identities',()=>{const profile=p.co
 test('PMU busy prevents any hardware switching',async()=>{const profile=p.confirmTopology(inventory,'mock',links),program=k.compileSystemPlan(base,{rpmRoutes:p.planSmURoutes(inventory,'mock',profile,['SMU2','SMU3'])},inventory),commands=[];const result=await k.executeSystemTask(program,{command:async c=>{commands.push(c);return c===':PMU:TEST:STATUS?'?'1':'0'},wait:async()=>{},cancelled:()=>false,onBatch:()=>{},onPreview:()=>{}});assert.equal(result.state,'failed');assert.deepEqual(commands,['SP',':PMU:TEST:STATUS?']);});
 
 test('pulse planning resolves a confirmed SMU connection without changing shared ports',()=>{const profile=p.confirmTopology(inventory,'mock',links);assert.equal(p.resolvePulseResource(inventory,'mock',profile,'SMU2',2),'PMU1-1');assert.equal(p.resolvePulseResource(inventory,'mock',profile,'SMU3',1),'PMU1-2');assert.equal(p.resolvePulseResource(inventory,'other',profile,'SMU3',1),'SMU3');assert.equal(p.resolvePulseResource(inventory,'mock',profile,'PMU1-2',1),'PMU1-2');});
+test('R-20261207-006: RPM wiring is chosen from a list of free SMUs, not typed',()=>{
+ const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../integrations/dkds-native/panel-connection.js'),'utf8');
+ const wiring=source.slice(source.indexOf('async function configureWiring'),source.indexOf('function instrumentRecords'));
+ assert.match(wiring,/input:\{type:'select'/);
+ assert.match(wiring,/const free=smus\.filter\(smu=>!taken\.has\(smu\)\)/);
+ assert.match(wiring,/\{value:'None',label:tr\('未接 SMU'/);
+ assert.doesNotMatch(wiring,/toUpperCase\(\)/);
+});

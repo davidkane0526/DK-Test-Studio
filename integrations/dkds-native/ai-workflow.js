@@ -90,7 +90,8 @@
   const assertExecutable=result=>{if(!result.canExecute)fail(result.reason||'执行校验未通过');return result;};
   function grantStatus(){
    const active=Boolean(grant&&grant.project===projectKey()&&grant.expiresAt>Date.now()&&grant.remaining>0);
-   return active?{active,remaining:grant.remaining,maxPoints:grant.maxPoints,expiresAt:grant.expiresAt,
+   const finite=value=>Number.isFinite(value)?value:null;
+   return active?{active,remaining:finite(grant.remaining),maxPoints:grant.maxPoints,expiresAt:finite(grant.expiresAt),
     targetId:grant.targetId,approvedTargets:[...grant.targets.keys()],serial:grant.serial}:{active:false,owned:!!grant&&grant.project===projectKey()};
   }
   function revoke(stopActive=true){
@@ -102,8 +103,9 @@
    const project=ensureProject();
    if(runtime.status().run.running||options.busy?.())fail('请在仪器空闲时授权');
    if(grantStatus().owned||grantStatus().active)fail('请先结束当前 AI 测量授权');
-   if(!Number.isSafeInteger(runCount)||runCount<1||runCount>50||
-      !Number.isSafeInteger(minutes)||minutes<1||minutes>240)fail('授权使用 1–50 次和 1–240 分钟');
+   // null = unlimited (R-20261207-005): no run count, or no expiry; it still ends on revoke, project or connection change.
+   if(runCount!==null&&(!Number.isSafeInteger(runCount)||runCount<1||runCount>50)||
+      minutes!==null&&(!Number.isSafeInteger(minutes)||minutes<1||minutes>240))fail('授权使用 1–50 次或不限，1–240 分钟或不限');
    if(typeof ctx.ui.dom?.timeout!=='function')fail('宿主缺少授权期的受控定时器');
    const spec=target(request),connection=runtime.status().connection;
    const targetId=request.pageId||request.routineId;
@@ -137,8 +139,8 @@
    revoke(false);
    const grantId=unique('grant');
    grant={id:grantId,project,targetId,serial:next.identity.serial,
-    sessionId:next.sessionId,targets,maxPoints,remaining:runCount,expiresAt:Date.now()+minutes*60000};
-   expiryCancel=ctx.ui.dom.timeout(()=>{if(grant?.id===grantId)revoke();},minutes*60000);
+    sessionId:next.sessionId,targets,maxPoints,remaining:runCount??Infinity,expiresAt:minutes===null?Infinity:Date.now()+minutes*60000};
+   if(minutes!==null)expiryCancel=ctx.ui.dom.timeout(()=>{if(grant?.id===grantId)revoke();},minutes*60000);
    changed();
    return true;
   }
@@ -178,7 +180,7 @@
    grant.remaining--;
    live={...ticket,id:run.runId};
    changed();
-   return {runId:run.runId,planId,points:prepared.points,remaining:grant.remaining};
+   return {runId:run.runId,planId,points:prepared.points,remaining:Number.isFinite(grant.remaining)?grant.remaining:null};
   }
   function recordFinish(update){
    const active=live;
@@ -381,23 +383,26 @@
    const s=state();
    return ids.map(id=>s.pages.find(row=>row.id===id)?.name||s.routines.find(row=>row.id===id)?.name).filter(Boolean);
   }
+  const CHOICES=Object.freeze({runs:[1,5,10,20,50,null],minutes:[10,30,60,120,240,null]});
   function authorization(){
    if(projectKey()===null)return null;
    const g=grantStatus(),picked=selection(),status=runtime.status();
    if(g.active){
     const names=targetNames([g.targetId]);
-    return {title:'AI 测量授权',target:names.join('、'),active:true,owned:true,remaining:g.remaining,expiresAt:g.expiresAt,
+    return {title:'AI 测量授权',target:names.join('、'),active:true,owned:true,remaining:g.remaining,expiresAt:g.expiresAt,choices:CHOICES,defaults:{runs:5,minutes:30},
      canAuthorize:false,reason:'',detail:'4200A '+g.serial+(names.length?' · '+names.join('、'):'')};
    }
    const reason=!status.connection?.identity?.serial?'未授权 · 请先连接 4200A':
     !picked?'未授权 · 请先在测试树里选一个测试或流程':
     status.run.running||options.busy?.()?'未授权 · 仪器正忙':'';
    return {title:'AI 测量授权',target:picked?.name||'',active:false,owned:g.owned===true,remaining:0,expiresAt:null,
-    canAuthorize:!reason,reason,detail:'授权当前选中的测试或流程。确认接线后，AI 和 MCP 可在次数和时长内发起该测试；到期或用完自动失效。'};
+    canAuthorize:!reason,reason,choices:CHOICES,defaults:{runs:5,minutes:30},
+    detail:'授权当前选中的测试或流程。确认接线后，AI 和 MCP 可在次数和时长内发起该测试；到期或用完自动失效。选「不限」时只在结束授权、换工程或换仪器连接时失效。'};
   }
   async function authorizeSelected(args){
    const picked=selection()||fail('请先在测试树里选一个测试或流程');
-   return authorize(picked.request,Number(args?.runs),Number(args?.minutes));
+   const limit=value=>value===null||value===undefined||value===''?null:Number(value);
+   return authorize(picked.request,limit(args?.runs),limit(args?.minutes));
   }
   // Where the AI touch point goes for each command: plan points at the test, start presses its run button.
   function presenceTarget(commandId,input){

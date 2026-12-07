@@ -2008,3 +2008,11 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - R-20261207-002：`dkts-framework-contract.yml` 中只在同一次运行内传递的构件（Windows 便携包、安卓未签名/固定签名包、CSS 热更新包、框架暂存）保留 1 天；Windows 冒烟截图和安卓模拟器截图/崩溃诊断只在任务失败时上传（改名 `DKTS-Evidence-*`，保留 7 天，不再被发布任务的 `DKTS-Core-Android-*` 模式误收）；`DKTS-Core-Verified-Packages-*` 在 `hold=true`（跟随 DKDS 的等待确认编译）时保留 14 天，供 `publish-held-build.yml` 下载，其余 1 天；`source-zip.yml` 30→7 天。
 - 复核：同次运行内的下载（`DKTS-Core-Windows-*`、`DKTS-Core-Android-*`、`DKTS-Fixed-Signed-Android-*`、`DKTS-Core-UI-a*`）名称未变；发布步骤不依赖被移出的截图。`android-shell`、`requirements-governance` 测试 17 项通过。
 - R-20261207-001：V0.3.77 尚未发布（Release 列表最新仍为 V0.3.75）；构件额度重算后需重新编译并按用户确认发布。
+
+## 2026-12-07 · R-20261207-005／006 授权「不限」、设置窗口不超出界面、RPM 接线改下拉（DKDS V3.72.22 `e877cf4f`，插件 0.8.112）
+
+- R-005 DKDS：授权次数、时长改为下拉，选项由插件的 `authorization().choices/defaults` 提供，`null` 显示「不限」；状态显示「次数不限／时长不限」。「AI Agent / MCP」窗口原来没有前景层（z 920），在 800×600 下标题栏被工程标签栏（z 1300）盖住；改为与 SMB 窗口相同的 `data-dkds-overlay-stack="foreground"`（z 1600）。预览核对：800×600 窗口 36–564 px、标题栏可见、内容区内部滚动；平板模式 960×640 同样。下拉元素用 `dom.create` 生成（插件边界检查）。`npm run check` 527 项全部通过。
+- R-005 DKTS：`authorize` 接受 `null`（次数 Infinity、不设到期计时器），状态与 `dkts_start` 的剩余次数以 `null` 返回；选项 次数 1/5/10/20/50/不限、分钟 10/30/60/120/240/不限，默认 5 次、30 分钟；确认接线对话框写「不限」。不限授权仍在结束授权、换工程、换仪器连接、测试失败或关断未确认时失效（沿用原逻辑）。
+- R-006：「端口 → RPM 接线」每个 RPM 通道改为下拉选择 SMU（含「未接 SMU」），前面通道已选的 SMU 不再出现；已保存的接线预选；保存格式不变（`None` 仍写入 `None`）。
+- 测试：新增不限授权测试、RPM 下拉源码检查；npm test 见下。
+- 未验证：4200A 实机上的下拉与授权；RPM 下拉在无仪器的预览中无法打开，只做了代码与单元检查。

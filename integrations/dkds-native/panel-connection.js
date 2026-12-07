@@ -57,14 +57,23 @@
    let prior=null;try{prior=JSON.parse(wiringPreferences.get('profile')||'null');}catch{}
    const valid=prior?.signature===protocol.topologySignature(connection.inventory,connection.identity.serial);
    const links=[];
+   // R-20261207-006: choose each RPM channel's SMU from a list; an SMU already
+   // taken by an earlier channel is left out, so no SMU can be chosen twice.
    for(const port of rpms){
-    const answer=await ctx.ui.dialogs.prompt({title:port.id+' · RPM',message:tr('请按实际接线或 KCon 确认与该 RPM 连接的 SMU。未连接 SMU 时填 None。可选：','Confirm the SMU connected to this RPM in KCon or at the instrument. Enter None when no SMU is connected. Options: ')+smus.join(', ')+', None',input:{label:tr('连接的 SMU','Connected SMU'),value:valid?prior.links.find(l=>l.pmu===port.id)?.smu||'':''},cancelLabel:t('取消'),confirmLabel:tr('下一步','Next')});
+    const taken=new Set(links.map(link=>link.smu).filter(smu=>smu!=='None'));
+    const free=smus.filter(smu=>!taken.has(smu));
+    const saved=valid?prior.links.find(link=>link.pmu===port.id)?.smu:'';
+    const options=[...free.map(smu=>({value:smu,label:smu})),{value:'None',label:tr('未接 SMU','No SMU')}];
+    const answer=await ctx.ui.dialogs.prompt({title:port.id+' · RPM',
+     message:tr('请按实际接线或 KCon 选择与该 RPM 连接的 SMU。','Choose the SMU connected to this RPM, as wired or shown in KCon.'),
+     input:{type:'select',label:tr('连接的 SMU','Connected SMU'),options,value:options.some(row=>row.value===saved)?saved:'None'},
+     cancelLabel:t('取消'),confirmLabel:tr('下一步','Next')});
     if(answer==null)return;
-    const smu=answer.trim().toUpperCase()==='NONE'?'None':answer.trim().toUpperCase();
-    if(![...smus,'None'].includes(smu))throw Error(tr('请选择实际存在的 SMU 或 None。','Enter an installed SMU or None.'));
+    const smu=String(answer);
+    if(![...free,'None'].includes(smu))throw Error(tr('请选择实际存在的 SMU 或「未接 SMU」。','Choose an installed SMU or No SMU.'));
     links.push({pmu:port.id,smu});
    }
-   const ok=await ctx.ui.dialogs.confirm({title:tr('确认实际接线','Confirm physical wiring'),message:links.map(l=>l.pmu+' ↔ '+l.smu).join('\n'),detail:tr('这里只保存接线记录，不改变硬件输出。','This saves wiring only; it does not change instrument outputs.'),confirmLabel:t('保存'),cancelLabel:t('取消')});
+   const ok=await ctx.ui.dialogs.confirm({title:tr('确认实际接线','Confirm physical wiring'),message:links.map(l=>l.pmu+' ↔ '+(l.smu==='None'?tr('未接 SMU','No SMU'):l.smu)).join('\n'),detail:tr('这里只保存接线记录，不改变硬件输出。','This saves wiring only; it does not change instrument outputs.'),confirmLabel:t('保存'),cancelLabel:t('取消')});
    if(!ok)return;
    const profile=measurementRuntime.confirmWiring(links);
    wiringPreferences.set({profile:JSON.stringify(profile)});

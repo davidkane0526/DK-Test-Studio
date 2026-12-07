@@ -1602,3 +1602,46 @@ test('R-20261207-004: the MCP window grants the selected test and the AI touch f
   assert.throws(()=>call('start',{planId:plan.id}),/开启该工程/);
  }finally{workflow.revoke();await runtime.dispose();}
 });
+test('R-20261207-005: an unlimited grant has no run count or expiry and still ends on revoke',async()=>{
+ const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules);
+ const pageState=model.add(model.validate(model.initial()),'retention');
+ const page=pageState.pages.at(-1);
+ Object.assign(page.timing,{firstS:'0',lastS:'0.002',points:'2',spacing:'linear'});
+ const commands=new Map(),caps=new Map(),timers=[];
+ let journalState,details=null;
+ mock.ctx.project.current=()=>({id:'a',title:'设备 A'});
+ mock.ctx.state={create(value){journalState=value;return {get:()=>journalState,patch:patch=>Object.assign(journalState,patch)};}};
+ mock.ctx.commands={register:(id,handler)=>commands.set(id,handler)};
+ mock.ctx.capabilities.register=(id,spec)=>caps.set(id,spec.methods);
+ const timeout=mock.ctx.ui.dom.timeout;
+ mock.ctx.ui.dom.timeout=(fn,ms)=>{timers.push(ms);return timeout?timeout(fn,ms):()=>{};};
+ let workflow;
+ const runtime=modules.get('measurementRuntime').createRuntime(mock.ctx,{onChange:update=>{
+  if(update.event==='measurement-finished')workflow.recordFinish(update);
+ }});
+ workflow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>pageState,
+  selection:()=>({pageId:page.id}),confirm:async row=>{details=row;return true;}});
+ const flow=caps.get('studio.workflow'),call=(id,args={})=>commands.get('dkts.'+id)(args,{source:'studio-mcp'});
+ try{
+  await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+  assert.deepEqual(JSON.parse(JSON.stringify(flow.authorization().choices)),{runs:[1,5,10,20,50,null],minutes:[10,30,60,120,240,null]});
+  await assert.rejects(flow.authorize({runs:51,minutes:null}),/1–50/);
+  assert.equal(await flow.authorize({runs:null,minutes:null}),true);
+  assert.equal(details.runCount,null);
+  assert.equal(details.minutes,null);
+  assert.deepEqual(timers,[]);
+  const granted=flow.authorization();
+  assert.equal(granted.active,true);
+  assert.equal(granted.remaining,null);
+  assert.equal(granted.expiresAt,null);
+  const plan=call('plan',{pageId:page.id});
+  for(let i=0;i<3;i++){
+   const started=call('start',{planId:plan.id});
+   assert.equal(started.remaining,null);
+   await call('wait',{runId:started.runId});
+  }
+  assert.equal(flow.authorization().active,true);
+  flow.revokeAuthorization();
+  assert.throws(()=>call('start',{planId:plan.id}),/开启该工程/);
+ }finally{workflow.revoke();await runtime.dispose();}
+});
