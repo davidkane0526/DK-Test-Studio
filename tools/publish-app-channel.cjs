@@ -9,6 +9,7 @@ const REPO='davidkane0526/DK-Test-Studio';
 const BASE='https://davidkane0526.github.io/DK-Test-Studio/app/';
 const TAG=/^dkts-v(\d+)\.(\d+)\.(\d+)-a(\d+)$/;
 const UI_BUNDLE='DKDS-UI-bundle.json',LIMIT=180*1024*1024;
+// Releases before R-20261207-007 have no Setup package; it is listed when present.
 function selectRelease(releases){
  const rows=[];
  for(const release of releases){
@@ -19,7 +20,7 @@ function selectRelease(releases){
   const find=name=>(release.assets||[]).find(a=>a.name===name);
   const exe=find(`DKTS-Windows-V${version}-${buildId}.exe`),apk=find(`DKTS-Android-V${version}-${buildId}.apk`);
   if(!exe||!apk)continue;
-  const assets=[exe,apk,find(UI_BUNDLE)].filter(Boolean);
+  const assets=[exe,apk,find(`DKTS-Windows-Setup-V${version}-${buildId}.exe`),find(UI_BUNDLE)].filter(Boolean);
   if(assets.some(a=>!/^sha256:[a-f0-9]{64}$/i.test(a.digest||'')||!Number.isSafeInteger(a.size)||a.size<1||a.size>LIMIT))continue;
   rows.push({release,order:match.slice(1).map(Number),version,buildId,assets});
  }

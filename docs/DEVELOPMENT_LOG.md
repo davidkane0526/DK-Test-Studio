@@ -2016,3 +2016,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - R-006：「端口 → RPM 接线」每个 RPM 通道改为下拉选择 SMU（含「未接 SMU」），前面通道已选的 SMU 不再出现；已保存的接线预选；保存格式不变（`None` 仍写入 `None`）。
 - 测试：新增不限授权测试、RPM 下拉源码检查；npm test 见下。
 - 未验证：4200A 实机上的下拉与授权；RPM 下拉在无仪器的预览中无法打开，只做了代码与单元检查。
+
+## 2026-12-07 · R-20261207-007／008 Windows 安装版与自签证书签名（DKDS V3.72.23）
+
+- 发布：V0.3.78 a342（跟随 DKDS V3.72.22）已按用户「发布」运行 `publish-held-build.yml`（编译 47829409986），Issue #29 关闭，网页更新通道 `app/releases.json` 指向 `dkts-v0.3.78-a342`。之前网页预览与源码快照失败的原因是账号级构件额度已满（两个仓库改为公开后要等 GitHub 重新计算），重跑后通过。
+- R-008 证书：本机生成自签代码签名证书 `CN=DK Studio`（RSA 3072，到 2036 年，指纹 `1A4C0243E07E5F26E19E2ACACD2589A855D683B6`），私钥以 `WINDOWS_SIGNING_PFX`／`WINDOWS_SIGNING_PASSWORD` 存入 DKDS 和 DKTS 的 GitHub 加密密钥后，本机的 pfx 与证书存储里的私钥已删除。公钥 `tools/windows/dk-studio-signing.cer` 和导入脚本 `trust-dk-studio-certificate.ps1`（当前用户的根证书和受信任的发布者）在 DKDS。本机核对：未导入时 `Get-AuthenticodeSignature` 为 UnknownError 且指纹正确，改动一个字节后为 HashMismatch。
+- R-007 DKDS（框架、通用）：更新器识别 NSIS 安装（程序旁有 `Uninstall *.exe`），安装版只取下一版的 Setup 包，核对 SHA-256 和固定签名指纹后以 `/S --updated --force-run` 静默安装并重开；便携版照旧。启动 30 秒后删掉已下载的更新包和便携版回退副本 `*.dkds-previous`。Windows 工作流在编译和测试之后用 signtool 签安装版和便携版，并上传 `DK-Data-Studio-Setup-*` 资产。
+- R-007 DKTS：`product.json` 加 `windowsSetupAsset`、`windowsSigner`；暂存时安装版文件名为 `DKTS-Windows-Setup-V<版本>-a<编号>.exe`；编译改为 `--win nsis portable`；签名放在可信的发布任务里（ubuntu，osslsigncode，编译任务拿不到密钥），签后核对签名证书指纹；Release 和网页更新通道带上安装版（旧版没有安装版也照常可选）；更新器替换表跟上 DKDS 新代码。
+- 测试：DKDS 新增 `test-dkds-windows-setup-update.js`；DKTS 更新 release-identity、final-only-build-policy、app-update-channel、test-staged-core-updater。用本地 DKDS 工作副本模拟暂存，安装版／签名相关检查通过。
+- 未验证：GitHub 上的签名步骤尚未实际跑过；安装版首次安装、从便携版换装、应用内静默更新都没有在用户电脑上试过；没导入证书的电脑从浏览器下载仍会有 SmartScreen 提示。

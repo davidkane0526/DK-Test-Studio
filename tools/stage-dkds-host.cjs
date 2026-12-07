@@ -47,6 +47,8 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
    icon:'assets/dkds-icon.ico',executableName:product.name};
   pkg.build.portable={...(pkg.build.portable||{}),
    artifactName:product.update.windowsAsset+dktsPackage.version+'-'+identity.buildId+'.${ext}'};
+  pkg.build.nsis={...(pkg.build.nsis||{}),
+   artifactName:product.update.windowsSetupAsset+dktsPackage.version+'-'+identity.buildId+'.${ext}'};
   delete pkg.build.publish; // No DKDS update origin can leak into DKTS release. 
  }
  fs.writeFileSync(pkgFile,JSON.stringify(pkg,null,2)+'\n');

@@ -260,15 +260,16 @@ jobs:
         run: |
           $status=git -C upstream/dkds status --porcelain
           if ($status) { throw "Upstream DKDS checkout was modified: $status" }
-      - name: Build isolated Windows Core Build portable executable
+      # Setup (installs for the current user) and portable; both are signed later in the release job.
+      - name: Build isolated Windows Core Build Setup and portable executables
         shell: pwsh
         working-directory: dist/dkts-framework-staging
         run: |
-          npx electron-builder --win portable --x64 --publish never
+          npx electron-builder --win nsis portable --x64 --publish never
       # Artifacts count against the private-repository storage quota
       # (R-20261207-002): packages are only passed to later jobs of this run,
       # and screenshots are kept only when the job fails.
-      - name: Upload DKTS Windows portable for the release job of this run
+      - name: Upload DKTS Windows Setup and portable for the release job of this run
         uses: actions/upload-artifact@v4
         with:
           name: DKTS-Core-Windows-V${{ needs.resolve-build-identity.outputs.app_version }}-PR${{ github.run_number }}-${{ github.sha }}
@@ -553,6 +554,38 @@ jobs:
             --pattern "DKTS-Fixed-Signed-Android-*" --dir signed-artifacts
           find artifacts signed-artifacts -maxdepth 12 -type f -print
           find artifacts signed-artifacts -maxdepth 12 -type f -print
+      # The signing key is only given to this trusted job, after the untrusted build has finished.
+      - name: Sign Windows packages with the pinned certificate
+        env:
+          WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$WINDOWS_SIGNING_PFX" || { echo "::error::WINDOWS_SIGNING_PFX secret is missing"; exit 1; }
+          sudo apt-get install -y --no-install-recommends osslsigncode >/dev/null
+          pfx="$RUNNER_TEMP/signing.pfx"
+          trap 'rm -f "$pfx"' EXIT
+          printf '%s' "$WINDOWS_SIGNING_PFX" | base64 -d > "$pfx"
+          expected="$(node -p "require('./product.json').update.windowsSigner")"
+          name="$(node -p "require('./product.json').name")"
+          mapfile -d '' exes < <(find artifacts -type f -iname '*.exe' -print0)
+          test "${#exes[@]}" -eq 2
+          for exe in "${exes[@]}"; do
+            signed=""
+            for tsa in http://timestamp.digicert.com http://timestamp.sectigo.com; do
+              if osslsigncode sign -pkcs12 "$pfx" -pass "$WINDOWS_SIGNING_PASSWORD" -n "$name" -h sha256 \
+                -ts "$tsa" -in "$exe" -out "$exe.signed" >/dev/null; then signed=yes; break; fi
+              rm -f "$exe.signed"
+            done
+            test -n "$signed" || { echo "::error::Signing failed: $exe"; exit 1; }
+            mv "$exe.signed" "$exe"
+            osslsigncode extract-signature -in "$exe" -out "$RUNNER_TEMP/signature.der" >/dev/null
+            actual="$(openssl pkcs7 -inform DER -in "$RUNNER_TEMP/signature.der" -print_certs \
+              | openssl x509 -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')"
+            [ "$actual" = "$expected" ] || { echo "::error::Windows signer mismatch: $actual"; exit 1; }
+            echo "Signed $(basename "$exe") by $actual"
+          done
       - name: Download same-build CSS hot bundle for CSS-only changes
         if: needs.change-scope.outputs.hot_update_available == 'true'
         uses: actions/download-artifact@v4
@@ -587,16 +620,21 @@ jobs:
           [[ "$revision" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Invalid Core build identity"; exit 1; }
           echo "ui_revision=a$revision" >> "$GITHUB_OUTPUT"
           echo "core_sha=$CORE_SHA" >> "$GITHUB_OUTPUT"
-          mapfile -d '' exes < <(find artifacts -type f -iname '*.exe' -print0)
+          app_version="$(node -p "require('./package.json').version")"
+          mapfile -d '' exes < <(find artifacts -type f -name "DKTS-Windows-V${app_version}-a$revision.exe" -print0)
+          mapfile -d '' setups < <(find artifacts -type f -name "DKTS-Windows-Setup-V${app_version}-a$revision.exe" -print0)
           mapfile -d '' apks < <(find artifacts -type f -name 'app-release.apk' -print0)
           test "${#exes[@]}" -eq 1
+          test "${#setups[@]}" -eq 1
           test "${#apks[@]}" -eq 1
           test "$(stat -c%s "${exes[0]}")" -gt 100000
+          test "$(stat -c%s "${setups[0]}")" -gt 100000
           test "$(stat -c%s "${apks[0]}")" -gt 100000
           file -b "${exes[0]}" | grep -q 'PE32'
+          file -b "${setups[0]}" | grep -q 'PE32'
           unzip -Z1 "${apks[0]}" | grep -Fxq 'assets/index.android.bundle'
-          app_version="$(node -p "require('./package.json').version")"
           cp "${exes[0]}" "out/DKTS-Windows-V${app_version}-a$revision.exe"
+          cp "${setups[0]}" "out/DKTS-Windows-Setup-V${app_version}-a$revision.exe"
           mapfile -d '' fixed < <(find signed-artifacts -type f -name 'app-core-fixed-signed.apk' -print0)
           test "${#fixed[@]}" -eq 1
           cert_file="$(dirname "${fixed[0]}")/certificate.sha256"

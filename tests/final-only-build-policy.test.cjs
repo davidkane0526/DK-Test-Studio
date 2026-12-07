@@ -12,7 +12,7 @@ test('unified Windows and Android release is gated by an explicit final main com
   assert.match(content, /branches: \[main\]/);
   assert.match(content, /contains\(github\.event\.head_commit\.message, '\[DKTS-FINAL-BUILD\]'\)/);
   assert.match(content, /github\.event_name == 'push'/);
-  assert.match(content, /npx electron-builder --win portable/);
+  assert.match(content, /npx electron-builder --win nsis portable/);
   assert.match(content, /app-core-fixed-signed\.apk/);
   assert.match(content, /publish-core-preview:/);
   // Only follow-dkds.yml starts it by hand, and such a build waits for approval before publishing.

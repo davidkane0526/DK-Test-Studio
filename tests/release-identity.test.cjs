@@ -75,7 +75,7 @@ test('Windows and Android hot-update verifiers persist the same a-number and pac
   assert.match(android,/meta\.put\("packageVersion",bundle\.getString\("packageVersion"\)\)/);
 });
 
-test('Core Windows mainline uses the stable DKTS portable application identity',()=>{
+test('Core Windows mainline builds the signed Setup and portable packages with the stable identity',()=>{
   const pkg=JSON.parse(read('package.json'));
   const coreCI=read('.github/workflows/dkts-framework-contract.yml');
   const release=read('.github/workflows/dkts-framework-contract.yml');
@@ -83,10 +83,18 @@ test('Core Windows mainline uses the stable DKTS portable application identity',
   assert.equal(pkg.scripts.start,'node tools/launch-core-mainline.cjs');
   assert.match(pkg.scripts['dist:win:legacy'],/electron-builder --win portable$/);
   assert.match(coreCI,/Actual DKDS Core Electron boot/);
-  assert.match(coreCI,/npx electron-builder --win portable --x64 --publish never/);
+  assert.match(coreCI,/npx electron-builder --win nsis portable --x64 --publish never/);
   assert.match(release,/DKTS-Windows-V/);
   assert.ok(release.includes('studio.dk.test'));
   assert.match(release,/file -b/);
   assert.match(release,/SHA256SUMS\.txt/);
-  assert.doesNotMatch(release,/Setup.*\.exe|--win nsis/);
+  // R-20261207-007/008: Setup next to the portable EXE; both signed in the trusted release job only.
+  assert.match(release,/DKTS-Windows-Setup-V\$\{app_version\}-a\$revision\.exe/);
+  const build=release.slice(release.indexOf('windows-core-preview:'),release.indexOf('android-core-preview:'));
+  assert.doesNotMatch(build,/WINDOWS_SIGNING/);
+  const publish=release.slice(release.indexOf('  publish-core-preview:'));
+  assert.match(publish,/WINDOWS_SIGNING_PFX: \$\{\{ secrets\.WINDOWS_SIGNING_PFX \}\}/);
+  assert.match(publish,/osslsigncode sign/);
+  assert.match(publish,/Windows signer mismatch/);
+  assert.match(JSON.parse(read('product.json')).update.windowsSigner,/^[0-9A-F]{40}$/);
 });

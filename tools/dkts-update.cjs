@@ -36,13 +36,16 @@ function hookUpdates(replace,product){
  replaceExact('desktop/native-update.js',
   "const PORTABLE=/^DK-Data-Studio-Portable-(\\d+\\.\\d+\\.\\d+)-(a\\d{4,})-x64\\.exe$/;",
   "const PORTABLE=/^{{windowsAsset}}(\\d+\\.\\d+\\.\\d+)-(a\\d+)\\.exe$/;");
+ replaceExact('desktop/native-update.js',
+  "const SETUP=/^DK-Data-Studio-Setup-(\\d+\\.\\d+\\.\\d+)-(a\\d{4,})-x64\\.exe$/;",
+  "const SETUP=/^{{windowsSetupAsset}}(\\d+\\.\\d+\\.\\d+)-(a\\d+)\\.exe$/;");
  // The native package updater compares the full V/a identity, not semver alone.
  replaceExact('desktop/native-update.js',
   "const x=/^a(\\d{4,})$/.exec(String(a||'')),y=/^a(\\d{4,})$/.exec(String(b||''));",
   "const x=/^a(\\d+)$/.exec(String(a||'')),y=/^a(\\d+)$/.exec(String(b||''));");
  replaceExact('desktop/native-update.js',
-  'function pickRelease(releases,currentVersion){',
-  "function pickRelease(releases,currentVersion,currentBuildId='a0'){");
+  "function pickRelease(releases,currentVersion,kind='portable'){",
+  "function pickRelease(releases,currentVersion,currentBuildId='a0',kind='portable'){");
  replaceExact('desktop/native-update.js',
   'const releaseVersion=releaseMatch[1],releaseBuildId=releaseMatch[2];',
   'const releaseVersion=releaseMatch[1],releaseBuildId=releaseMatch[2];\n    const expectedVersionCode=100000+Number(releaseBuildId.slice(1));\n    const releaseNotes=String(release.body||\'\');\n    if(!releaseNotes.includes(\'Build identity: \'+releaseBuildId)||!releaseNotes.includes(\'Android versionCode: \'+expectedVersionCode))continue;');
@@ -56,8 +59,8 @@ function hookUpdates(replace,product){
   'const status=()=>({status:state,version:candidate?.version||currentVersion,error,progress,',
   'const status=()=>({status:state,version:candidate?.version||currentVersion,buildId:candidate?.buildId||currentBuildId,installedVersion:currentVersion,installedBuildId:currentBuildId,error,progress,');
  replaceExact('desktop/native-update.js',
-  'const next=pickRelease(releases,currentVersion);',
-  'const next=pickRelease(releases,currentVersion,currentBuildId);');
+  'const next=pickRelease(releases,currentVersion,mode);',
+  'const next=pickRelease(releases,currentVersion,currentBuildId,mode);');
  replaceExact('desktop/native-update.js',
   "state=file&&file.version===next.version&&file.digest===next.digest?'ready':'available';",
   "state=file&&file.version===next.version&&file.buildId===next.buildId&&file.digest===next.digest?'ready':'available';");
@@ -65,8 +68,8 @@ function hookUpdates(replace,product){
   "if(!newer(candidate.version,currentVersion))throw Error('更新版本必须高于本地版本');",
   "if(!newer(candidate.version,currentVersion)&&!(candidate.version===currentVersion&&compareBuildIds(candidate.buildId,currentBuildId)>0))throw Error('更新版本必须高于本地版本');");
  replaceExact('desktop/native-update.js',
-  "staged=path.join(folder,'DKDS-portable-'+candidate.version+'.exe');",
-  "staged=path.join(folder,'{{fileName}}-portable-'+candidate.version+'-'+candidate.buildId+'.exe');");
+  "staged=path.join(folder,'DKDS-'+mode+'-'+candidate.version+'.exe');",
+  "staged=path.join(folder,'{{fileName}}-'+mode+'-'+candidate.version+'-'+candidate.buildId+'.exe');");
  replaceExact('desktop/native-update.js',
   'const downloadNeeded=file?.version!==candidate.version||',
   'const downloadNeeded=file?.version!==candidate.version||file?.buildId!==candidate.buildId||');

@@ -28,6 +28,17 @@ test('app channel publishes installers without source and rejects changed files'
  assert.throws(()=>publish(selected,(tag,name,folder)=>fs.writeFileSync(path.join(folder,name),'changed'),out),/check failed/);
 });
 
+test('app channel lists the Setup package when the release has one (R-20261207-007)',t=>{
+ const out=fs.mkdtempSync(path.join(os.tmpdir(),'dkts-app-'));
+ t.after(()=>fs.rmSync(out,{recursive:true,force:true}));
+ const plain=release('0.3.79',350);
+ const withSetup={...plain,assets:[...plain.assets,{name:'DKTS-Windows-Setup-V0.3.79-a350.exe',size:bytes.length,digest}]};
+ const row=publish(selectRelease([withSetup]),(tag,name,folder)=>fs.writeFileSync(path.join(folder,name),bytes),out);
+ assert.deepEqual(row.assets.map(a=>a.name),['DKTS-Windows-V0.3.79-a350.exe','DKTS-Android-V0.3.79-a350.apk','DKTS-Windows-Setup-V0.3.79-a350.exe']);
+ // Older releases without Setup stay publishable.
+ assert.equal(selectRelease([plain]).assets.length,2);
+});
+
 test('Pages keeps installers on every deploy and redeploys after a final build',()=>{
  const read=name=>fs.readFileSync(path.join(__dirname,'../.github/workflows',name),'utf8');
  assert.match(read('core-pages.yml'),/publish-app-channel\.cjs dist\/web-ui-demo\/app/);

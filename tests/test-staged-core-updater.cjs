@@ -34,6 +34,13 @@ assert.equal(windows.pickRelease([release('0.3.14','a1')],'0.3.13','a999').versi
 assert.equal(windows.pickRelease([release('0.3.14','a194')],'0.3.13','a193').buildId,'a194');
 assert.equal(windows.pickRelease([release('0.3.13','a185',{assetName:'wrong.exe'})],'0.3.13','a184'),null);
 assert.equal(windows.pickRelease([release('0.3.13','a185',{digest:'sha256:bad'})],'0.3.13','a184'),null);
+// R-20261207-007: the installed edition only takes the Setup package, the portable edition only the portable one.
+const setupRelease=release('0.3.13','a186',{assetName:'DKTS-Windows-Setup-V0.3.13-a186.exe'});
+assert.equal(windows.pickRelease([setupRelease],'0.3.13','a184'),null);
+assert.equal(windows.pickRelease([setupRelease],'0.3.13','a184','setup').buildId,'a186');
+assert.equal(windows.pickRelease([a185],'0.3.13','a184','setup'),null);
+assert.ok(windowsSource.includes("staged=path.join(folder,'DKTS-'+mode+'-'+candidate.version+'-'+candidate.buildId+'.exe');"));
+assert.ok(windows.WINDOWS_SIGNERS.includes(require(path.resolve(__dirname,'../product.json')).update.windowsSigner));
 assert.equal(windows.RELEASES,'https://davidkane0526.github.io/DK-Test-Studio/app/releases.json');
 for(const [url,ok] of [
  [windows.RELEASES,true],['https://davidkane0526.github.io/DK-Test-Studio/app/dkts-v1.0.0-a1/x.exe',true],

@@ -19,6 +19,8 @@
     "channelPath": "/DK-Test-Studio/app/",
     "tag": "dkts-v",
     "windowsAsset": "DKTS-Windows-V",
+    "windowsSetupAsset": "DKTS-Windows-Setup-V",
+    "windowsSigner": "1A4C0243E07E5F26E19E2ACACD2589A855D683B6",
     "androidAsset": "DKTS-Android-V",
     "fileName": "DKTS",
     "buildIdField": "dktsBuildId",

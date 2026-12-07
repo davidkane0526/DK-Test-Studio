@@ -9,6 +9,7 @@ app_version="$(node -p "require('./package.json').version")"
 tag="dkts-v${app_version}-$UI_REV"
 title="DK Test Studio V${app_version} $UI_REV"
 test -f "$out/DKTS-Windows-V${app_version}-$UI_REV.exe"
+test -f "$out/DKTS-Windows-Setup-V${app_version}-$UI_REV.exe"
 test -f "$out/DKTS-Android-V${app_version}-$UI_REV.apk"
 (cd "$out" && sha256sum -c SHA256SUMS.txt)
 cat > release-notes.txt <<EOF
@@ -18,7 +19,7 @@ Build identity: $UI_REV
 Android versionCode: $((100000+${UI_REV#a}))
 Revision counter source: ui-update.yml run_number for this exact source commit.
 Architecture: Genuine DKDS Core, staged read-only and branded by DKTS.
-Windows: DKTS portable package with the stable application identity.
+Windows: DKTS Setup (installs for the current user) and portable package with the stable application identity, both signed by the DK Studio certificate.
 Android: studio.dk.test, signed with the pinned DKTS certificate ($SIGNING_STATUS).
 Capability database: DKTS-4200A-Hardware-Capability-Database-v1.json (SHA-256 verified).
 Includes the complete Git source archive and standalone DKDS plugin for this commit.
