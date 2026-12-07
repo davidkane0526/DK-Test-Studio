@@ -77,11 +77,15 @@ assert.match(windowsSource,/file\?\.buildId!==candidate\.buildId/);
 assert.match(windowsSource,/A cached EXE is not trusted merely because it passed verification earlier/);
 assert.match(windowsSource,/verifiedSize!==candidate\.size/);
 assert.match(windowsSource,/verifiedHash\.digest\('hex'\)!==candidate\.digest/);
-assert.match(windowsSource,/Windows 便携更新缓存校验失败/);
+assert.match(windowsSource,/Windows 更新缓存校验失败/);
+assert.ok(windowsSource.includes('try{await verifyWindowsSigner(staged);}'));
 const windowsCacheCheck=windowsSource.indexOf('A cached EXE is not trusted');
-const windowsInstaller=windowsSource.indexOf("spawn('powershell.exe'");
-assert.ok(windowsCacheCheck>0&&windowsCacheCheck<windowsInstaller,
- 'Windows cached EXE integrity must be checked before launching the updater');
+// Both launches (Setup installer, portable replacement script) come after the cache and signer checks.
+const windowsSigner=windowsSource.indexOf('try{await verifyWindowsSigner(staged);}');
+const windowsSetup=windowsSource.indexOf("spawn(staged,['/S','--updated','--force-run']");
+const windowsInstaller=windowsSource.indexOf("'-File',preparedScript");
+assert.ok(windowsCacheCheck>0&&windowsCacheCheck<windowsSigner&&windowsSigner<windowsSetup&&windowsSetup<windowsInstaller,
+ 'Windows cached EXE integrity and signer must be checked before launching the updater');
 assert.match(android,/!candidate\.buildId\.equals\(found\.buildId\)/);
 assert.match(android,/verifyDownloaded\(apk,selected\)/);
 assert.match(android,/APK 缓存大小不匹配/);
