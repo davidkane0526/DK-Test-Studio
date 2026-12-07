@@ -580,7 +580,9 @@ jobs:
             done
             test -n "$signed" || { echo "::error::Signing failed: $exe"; exit 1; }
             mv "$exe.signed" "$exe"
-            osslsigncode extract-signature -in "$exe" -out "$RUNNER_TEMP/signature.der" >/dev/null
+            # osslsigncode does not overwrite an existing output file.
+            rm -f "$RUNNER_TEMP/signature.der"
+            osslsigncode extract-signature -in "$exe" -out "$RUNNER_TEMP/signature.der"
             actual="$(openssl pkcs7 -inform DER -in "$RUNNER_TEMP/signature.der" -print_certs \
               | openssl x509 -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')"
             [ "$actual" = "$expected" ] || { echo "::error::Windows signer mismatch: $actual"; exit 1; }
