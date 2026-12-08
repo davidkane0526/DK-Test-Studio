@@ -24,7 +24,7 @@
 | AI 工作流 | `integrations/dkds-native/ai-workflow.js`；宿主侧在 DKDS `src/core/host/ai-presence.js` | 内置 AI 测量授权、MCP 工具 |
 | 工程恢复 | `integrations/dkds-native/workspace-recovery.js`；宿主侧在 DKDS `src/core/project/recovery-runtime.js` | 工作区恢复 |
 | UI 外壳 | `integrations/dkds-native/ui-shell.js`、`ui-shell.css`；派生主题 `integrations/dkds-native/ui-page.css` | 与 DKDS Unit 主题配合；不得改变 FS-Pro 信息架构（AGENTS.md 第 13 条） |
-| 仪器端用户模块 | `integrations/4200a-kult/Smupulse.c`、`Smupulselist.c`、`install-DKTSsmu.cmd` | 4200A KULT 的 SMU 脉冲模块（完整 KULT 源文件）及一键安装脚本，见同目录 README |
+| 仪器端用户模块 | `integrations/4200a-kult/Smupulse.c`、`Smupulselist.c`、`Smutimed.c`、`install-DKTSsmu.cmd`、`diag/` | 4200A KULT 的 SMU 脉冲与按段时长时间偏置模块（完整 KULT 源文件）及一键安装脚本，见同目录 README |
 
 `integrations/dkds/` 是更早的 DKDS 集成（`plugin.js`、`frame-bridge.js`、`presentation.js`），非当前主线。
 
