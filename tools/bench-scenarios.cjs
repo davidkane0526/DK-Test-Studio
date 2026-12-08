@@ -56,6 +56,23 @@ module.exports=function scenarios(model){
   {name:'timed-current-source',page:timedPage([['0.1','0'],['0.1','0']],p=>{only(p,'D');const t=p.timing;t.sourceModes.D='current';t.voltageLimitsV.D='1';t.segments[1].currentBias.D='1e-9';t.events=[signal('D','Voltage')];})},
   {name:'timed-64-segments',page:timedPage(Array.from({length:64},(_,i)=>['0.025',i%2?'0.2':'0']),p=>only(p,'D'))},
   {name:'timed-4096-readings',page:timedPage([['0.02','0'],['0.02','0.2']],p=>{only(p,'D');p.timing.cycles='2048';})},
+  // Reading time per fixed current range (compliance sets the range). The sampling interval picks the
+  // integration: 12 ms → 0.01 PLC, 21 ms → 0.1 PLC, 100 ms → 1 PLC (auto setting).
+  ...[['SMU1','1e-10'],['SMU1','1e-9'],['SMU1','1e-7'],['SMU1','1e-5'],['SMU3','1e-7']].flatMap(([smu,limit])=>
+   [['0.012','0.01'],['0.021','0.1'],['0.1','1']].map(([step,plc])=>({name:'timed-range-'+smu+'-'+limit+'-plc'+plc,
+    page:timedPage([['0.3','0'],['0.3','0.5'],['0.3','0']],p=>{only(p,'D');p.terminals.find(t=>t.logical==='D').resource=smu;
+     p.terminals.find(t=>t.logical==='D').compliance=limit;p.timing.sampleStepS=step;})}))),
+  // Second pass (2026-12-08): ranges not covered above, 0.01 and 1 PLC; long segments for the lowest ranges.
+  ...[['SMU1','1e-12'],['SMU1','1e-11'],['SMU1','1e-8'],['SMU1','1e-6'],['SMU3','1e-6'],['SMU3','1e-5'],['SMU3','1e-3']].flatMap(([smu,limit])=>
+   [['0.012','0.01'],['0.1','1']].map(([step,plc])=>({name:'timed-range2-'+smu+'-'+limit+'-plc'+plc,
+    page:timedPage(Number(limit)<1e-10?[['2','0'],['2','0.5'],['2','0']]:[['0.3','0'],['0.3','0.5'],['0.3','0']],p=>{only(p,'D');p.terminals.find(t=>t.logical==='D').resource=smu;
+     p.terminals.find(t=>t.logical==='D').compliance=limit;p.timing.sampleStepS=step;})}))),
+  // Short settling (delay factor 0.1) on low ranges.
+  ...['1e-10','1e-8'].map(limit=>({name:'timed-min2-0.012-'+limit,
+   page:timedPage([['0.6','0'],['0.012','0.5'],['0.6','0']],p=>{only(p,'D');p.terminals.find(t=>t.logical==='D').compliance=limit;})})),
+  // Calibrated minimum segments (D only): 16 ms normal settling, 12 ms short settling.
+  ...[['0.016','1e-3'],['0.012','1e-3'],['0.016','1e-9'],['0.012','1e-9']].map(([w,limit])=>({name:'timed-min-'+w+'-'+limit,
+   page:timedPage([['0.1','0'],[w,'0.5'],['0.1','0'],[w,'0.5'],['0.1','0']],p=>{only(p,'D');p.terminals.find(t=>t.logical==='D').compliance=limit;})})),
   {name:'stop-timed-midrun',stopAfterMs:4000,page:timedPage([['10','0.1']],p=>{only(p,'D');p.timing.sampleStepS='0.5';})},
   {name:'time-fixed-current-source',page:timePage(p=>{p.timing.mode='native-fixed';p.timing.sourceModes.D='current';p.timing.voltageLimitsV.D='1';p.timing.segments[0].currentBias.D='1e-9';Object.assign(p.timing.events[0],{quantity:'Voltage',points:'5'});})},
   {name:'dc-pointbypoint-no-gate',page:dcPage(p=>{p.dc.preset='point-by-point';p.terminals.find(t=>t.logical==='G').resource='None';})},

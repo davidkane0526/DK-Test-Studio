@@ -139,8 +139,41 @@
  // steady 7.4 + 59.9 × PLC (0.01 PLC 8.0, 0.1 PLC 13.4, 1 PLC 67.3); the first reading of a run
  // is slower (0.01 PLC 10.9, 0.1 PLC 19.9). Estimate = the larger of steady + 20 % and first reading.
  // Delay factor 0.1 at 0.01 PLC: steady 3.8, first 6.4.
- const smuTimedReadMs=(plc,delayFactor=1)=>delayFactor<1?6.5:
-  Math.ceil(Math.max(1.2*(7.4+59.9*plc),plc<=0.1?10.9+100*(plc-0.01):0));
+ // Low fixed current ranges settle longer before each reading. Extra time at delay factor 1 (ms),
+ // measured 2026-12-08 (open circuit); it scales with the delay factor (1 nA: 66 ms at 1, 6.6 ms at 0.1).
+ // pa: SMU with preamplifier (10 nA and above add nothing; 10 pA and 1 pA are not measured and
+ // set high on purpose); plain: without preamplifier (10 µA and above add nothing).
+ const SMU_TIMED_RANGE_MS=Object.freeze({pa:Object.freeze({'-9':66,'-10':385,'-11':1500,'-12':4000}),plain:Object.freeze({'-7':15,'-6':7})});
+ function smuTimedRangeMs(range){
+  if(!range)return 0;
+  const exp=Math.round(Math.log10(range.rangeA)),pick=table=>table[exp]??0;
+  return range.preamp===true?pick(SMU_TIMED_RANGE_MS.pa):range.preamp===false?pick(SMU_TIMED_RANGE_MS.plain):
+   Math.max(pick(SMU_TIMED_RANGE_MS.pa),pick(SMU_TIMED_RANGE_MS.plain));
+ }
+ const smuTimedReadMs=(plc,delayFactor=1,range=null)=>Math.ceil((delayFactor<1?6.5:
+  Math.max(1.2*(7.4+59.9*plc),plc<=0.1?10.9+100*(plc-0.01):0))+1.2*delayFactor*smuTimedRangeMs(range));
+ // Current-source edge into an open circuit: 73 ms on 1 mA … 10 nA, up to 250 ms on 1 nA.
+ const smuTimedCurrentEdgeMs=range=>!range||range.rangeA>=1e-8*0.999?SMU_TIMED_CURRENT_EDGE_MS:
+  range.rangeA>=1e-9*0.999?300:1000;
+ // Fixed range per SMU: the smallest decade that covers the compliance (voltage source) or the
+ // largest current bias (current source); a SMU without preamplifier starts at 100 nA.
+ function smuTimedRange(needA,preamp){
+  if(!(needA>0))return null;
+  const rangeA=Math.max(10**Math.ceil(Math.log10(needA)-1e-9),preamp===false?1e-7:1e-12);
+  return {rangeA:Number(rangeA.toPrecision(3)),preamp:typeof preamp==='boolean'?preamp:null};
+ }
+ // Context for smuTimedPlan from a page: mapped SMUs and their fixed ranges. preampFor(resource)
+ // returns true/false when the instrument is known; otherwise the slower case is assumed.
+ function smuTimedContext(page,preampFor=()=>null){
+  const v=page.timing,terminals=smuTimedTerminals(v,page),ranges={};
+  for(const key of terminals){
+   const term=page.terminals.find(row=>row.logical===key);
+   const need=v.sourceModes?.[key]==='current'?Math.max(0,...v.segments.map(segment=>Math.abs(Number(segment.currentBias?.[key])||0))):Number(term?.compliance);
+   const range=smuTimedRange(need,preampFor(term?.resource));
+   if(range)ranges[key]=range;
+  }
+  return {terminals,ranges};
+ }
  function wholeMs(value,field,label){
   const ms=atField(field,()=>numeric(value,label))*1000,whole=Math.round(ms);
   if(!(whole>=1&&whole<=3600000)||Math.abs(ms-whole)>1e-6)invalidField(field,label+' must be whole milliseconds from 1 ms to 3600 s');
@@ -154,7 +187,7 @@
   for(const key of ['D','G','S'])if(v.segments.some(segment=>Number(timeBias(v,segment,key))!==0))used.add(key);
   return [...used];
  }
- function smuTimedPlan(v,{terminals,lenient=false}={}){
+ function smuTimedPlan(v,{terminals,ranges={},lenient=false}={}){
   if(!Array.isArray(v.segments)||!v.segments.length||v.segments.length>64)invalidField('segments','Use 1–64 time segments');
   if(!Array.isArray(v.events)||!v.events.length||v.events.length>6)invalidField('events','Use 1–6 measured signals');
   const keys=terminals??smuTimedTerminals(v),signals=v.events.length;
@@ -162,16 +195,18 @@
   const requestedStepMs=wholeMs(v.sampleStepS,'sampleStepS','Sampling interval');
   // Only outputs that change are reprogrammed; the first edge sets every output.
   const level=(i,key)=>Number(timeBias(v,v.segments[i],key));
-  const edgeMs=key=>v.sourceModes?.[key]==='current'?SMU_TIMED_CURRENT_EDGE_MS:SMU_TIMED_EDGE_MS;
+  const edgeMs=key=>v.sourceModes?.[key]==='current'?smuTimedCurrentEdgeMs(ranges[key]):SMU_TIMED_EDGE_MS;
   const edges=durations.map((_,i)=>Math.max(SMU_TIMED_EDGE_MS,(i?keys.filter(key=>level(i,key)!==level(i-1,key)):keys).reduce((sum,key)=>sum+edgeMs(key),0)));
-  const span=({plc,delayFactor})=>signals*smuTimedReadMs(plc,delayFactor);
+  // Each signal reads on the fixed range of its own SMU.
+  const span=({plc,delayFactor})=>v.events.reduce((sum,event)=>sum+smuTimedReadMs(plc,delayFactor,ranges[event.terminal]),0);
   const fits=setting=>durations.every((duration,i)=>edges[i]+span(setting)+SMU_TIMED_MARGIN_MS<=duration);
   const fixed=v.integrationPreset==='instrument'?null:SMU_INTEGRATION_PLC[v.integrationPreset];
   if(fixed===undefined)invalidField('integrationPreset','Select a supported SMU integration preset');
   const choices=fixed===null?SMU_TIMED_SETTINGS:[{plc:fixed,delayFactor:1}];
   const normal=choices.filter(item=>item.delayFactor===1);
-  const setting=normal.find(item=>fits(item)&&span(item)<=requestedStepMs)??normal.find(fits)??choices.find(fits)??choices.at(-1);
-  const {plc,delayFactor}=setting,readMs=smuTimedReadMs(plc,delayFactor),readSpan=span(setting);
+  const setting=normal.find(item=>fits(item)&&span(item)<=requestedStepMs)??[...normal].reverse().find(fits)??choices.find(fits)??choices.at(-1);
+  const {plc,delayFactor}=setting,readSpan=span(setting),readMs=Math.ceil(readSpan/signals);
+  if(readMs>=1000)invalidField('sampleStepS','This current range reads too slowly for time bias; raise the compliance');
   const minimum=edges.map(edge=>Math.ceil(edge+readSpan+SMU_TIMED_MARGIN_MS));
   if(!lenient)durations.forEach((duration,i)=>{if(duration<minimum[i])invalidField('segments.'+i+'.durationS','Segment duration must be at least '+minimum[i]+' ms');});
   // A shorter interval than one reading set means "as fast as possible".
@@ -185,6 +220,7 @@
    return row;
   });
   return {plc,delayFactor,readMs,marginMs:SMU_TIMED_MARGIN_MS,stepMs,requestedStepMs,minSegmentMs:Math.max(...minimum),terminals:keys,channels:keys.length,signals,
+   ranges:Object.fromEntries(keys.filter(key=>ranges[key]).map(key=>[key,ranges[key]])),
    segments,cycleMs:at,readsPerCycle:reads};
  }
  function migrateTimeMode(v){
@@ -205,11 +241,11 @@
   }catch{}
   return out;
  }
- function timeGrid(v,{allowLegacySampleGrid=false,terminals}={}){
+ function timeGrid(v,{allowLegacySampleGrid=false,terminals,ranges}={}){
   if(v.mode!==undefined&&!['linear-step','native-fixed','native-list',SMU_TIMED_MODE].includes(v.mode))invalidField('mode','Select a supported time sweep mode');
   if(v.mode===SMU_TIMED_MODE){
    // Saved projects with too-short segments still open for repair.
-   const plan=smuTimedPlan(v,{terminals,lenient:allowLegacySampleGrid});
+   const plan=smuTimedPlan(v,{terminals,ranges,lenient:allowLegacySampleGrid});
    return {starts:plan.segments.map(row=>row.startMs/1000),durationS:plan.cycleMs/1000,segmentCount:plan.segments.length,
     samplePoints:plan.readsPerCycle,sampleStep:plan.stepMs/1000,smuTimed:plan};
   }
@@ -257,8 +293,8 @@
    invalidField('sampleStepS','The planned sampling grid needs at least one point per cycle');
   return {starts,durationS,segmentCount,samplePoints,sampleStep};
  }
- function timePreviewGrid(settings,axis){
-  const grid=timeGrid(settings);
+ function timePreviewGrid(settings,axis,context){
+  const grid=timeGrid(settings,context);
   if(grid.smuTimed){
    const {segments,stepMs}=grid.smuTimed;
    const readings=segments.flatMap((row,segment)=>Array.from({length:row.readings},(_,k)=>({at:(row.startMs+row.firstReadMs+k*stepMs)/1000,segment})));
@@ -1293,7 +1329,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     p.timing=timingSettings(p.kind,p.kind==='time'?migrateTimeMode(p.timing):p.timing);
     // Older projects may contain a finite but oversized linear sampling grid.
     // Let them reopen for repair. A changed plan still has to pass the current limit.
-    timedSummary(p.kind,p.timing,{allowLegacySampleGrid:true,...(p.kind==='time'?{terminals:smuTimedTerminals(p.timing,p)}:{})});
+    timedSummary(p.kind,p.timing,{allowLegacySampleGrid:true,...(p.kind==='time'?smuTimedContext(p):{})});
    }
   }
   // UI plot layout is canonical project state and survives Core workspace reopening.
@@ -1624,7 +1660,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   if(!defaults||!changes||Object.keys(changes).some(key=>!Object.hasOwn(defaults,key)&&!(p.kind==='pulse'&&key==='windowStopUs')))
    throw Error('Invalid timing parameter');
   p.timing={...p.timing,...changes};
-  if(p.kind==='time')timedSummary(p.kind,p.timing,{terminals:smuTimedTerminals(p.timing,p)});
+  if(p.kind==='time')timedSummary(p.kind,p.timing,smuTimedContext(p));
   return validate(s);
  }
  function editDevice(s,changes,id){
@@ -1912,6 +1948,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   }
   return out;
  }
- const api=Object.freeze({KINDS,PLOT_KINDS,XY_SIGNALS,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({KINDS,PLOT_KINDS,XY_SIGNALS,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

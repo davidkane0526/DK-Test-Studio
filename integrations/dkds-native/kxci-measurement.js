@@ -888,6 +888,11 @@ function compileSmuTimed(input,hardware){
   if(!current)check(c.limit>=limits.minComplianceA&&c.limit<=limits.maxComplianceA,c.resource+' 限流超出该 SMU 范围');
   const irange=limits.availableCurrentRangesA?.find(range=>range>=need-1e-15&&(current||need>=range*electrical.complianceMinFractionOfRange-1e-15));
   check(irange,c.resource+' 没有能覆盖'+(current?'电流偏置':'限流')+'的固定电流档');
+  // The plan's reading times assume this range (and preamplifier when known); a plan made for a
+  // different range could overrun its readings and delay the next edge.
+  const assumed=plan.ranges?.[{drain:'D',gate:'G',source:'S'}[c.role]];
+  check(assumed&&Math.abs(assumed.rangeA/irange-1)<1e-6&&(assumed.preamp===null||assumed.preamp===limits.preamplifier),
+   c.resource+' 的计划电流档与仪器不符，请重新打开时间页让计划按实际量程计算');
   const route=routes.find(r=>r.smu===c.resource),m=route&&/^PMU([1-9])-([12])$/.exec(route.pmu);
   return {...c,channel,irange,vrange:limits.voltageRangeNominalV,rpm:m?Number(m[1])*10+Number(m[2]):0};
  });

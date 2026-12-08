@@ -1476,7 +1476,23 @@ test('R-20261207-009: SMU time bias plans readings inside each segment and keeps
  // Only a segment too short for normal settling uses the short settling delay.
  assert.equal(plan.delayFactor,1);
  const quick=model.smuTimedPlan({...timing,segments:[segment('0.015','0'),segment('0.015','0.5')]},{terminals:['D']});
- assert.deepEqual([quick.plc,quick.delayFactor,quick.readMs],[0.01,0.1,6.5]);
+ assert.deepEqual([quick.plc,quick.delayFactor,quick.readMs],[0.01,0.1,7]);
+ // Low fixed current ranges read slower (measured 2026-12-08): the plan uses the SMU's own range.
+ const nA=range=>({D:model.smuTimedRange(1e-9,range)});
+ const lowPlan=model.smuTimedPlan({...timing,segments:[segment('0.3','0'),segment('0.3','0.5')]},{terminals:['D'],ranges:nA(true)});
+ assert.deepEqual([lowPlan.plc,lowPlan.readMs,lowPlan.ranges.D.rangeA],[0.01,91,1e-9]);
+ assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.05','0')]},{terminals:['D'],ranges:{D:model.smuTimedRange(1e-10,true)}}),/at least 58 ms/);
+ assert.deepEqual({...model.smuTimedRange(2e-7,false)},{rangeA:1e-6,preamp:false});
+ assert.deepEqual(model.smuTimedRange(1e-9,false).rangeA,1e-7);
+ // 100 nA: +15 ms without preamplifier, nothing with; unknown takes the slower one.
+ const at100n=preamp=>{const p=model.smuTimedPlan({...timing,sampleStepS:'0.012',segments:[segment('0.3','0'),segment('0.3','0.5')]},{terminals:['D'],ranges:{D:model.smuTimedRange(1e-7,preamp)}});return [p.plc,p.readMs];};
+ assert.deepEqual([at100n(true),at100n(false),at100n(null)].map(x=>[...x]),[[0.01,11],[0.01,29],[0.01,29]]);
+ // The page context takes the compliance of each SMU (or the largest current bias).
+ const page=model.validate(model.initial()).pages.find(row=>row.kind==='time');
+ {
+  const ctx=model.smuTimedContext({...page,timing,terminals:page.terminals.map(t=>t.logical==='D'?{...t,resource:'SMU1',compliance:'1e-9'}:t)},()=>true);
+  assert.deepEqual({...ctx.ranges.D},{rangeA:1e-9,preamp:true});
+ }
  assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.011','0')]},{terminals:['D']}),/at least 12 ms/);
  assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.0175','0')]},{terminals:['D']}),/whole milliseconds/);
  // Longer segments get a longer integration automatically.

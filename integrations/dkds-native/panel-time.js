@@ -92,7 +92,7 @@
    const timeValue=value=>Number.isFinite(value)?String(Number(value.toPrecision(12))):'—';
    function refreshPlan(){
     let plan=null,grid=null;
-    const context=timed?{terminals:smus.map(term=>term.logical)}:undefined;
+    const context=timed?{terminals:smus.map(term=>term.logical),ranges:model.smuTimedContext({...p,timing:settings},resource=>app.measurementRuntime?.smuPreamp?.(resource)??null).ranges}:undefined;
     try{grid=model.timeGrid(settings,context);}catch{}
     try{plan=model.timedSummary('time',settings,context);}catch{}
     const mapped=settings.events.every(event=>smus.some(term=>term.logical===event.terminal));
@@ -106,7 +106,7 @@
      status.hidden=!(plan&&mapped);
     }
     let previewGrid=null;
-    try{previewGrid=timed?model.timePreviewGrid(settings):model.timePreviewGrid(settings,draft.previewAxis);}catch{}
+    try{previewGrid=timed?model.timePreviewGrid(settings,undefined,context):model.timePreviewGrid(settings,draft.previewAxis);}catch{}
     plotData=smuTimePlotData(settings,displayTerminals,plan?previewGrid:null);
     plot?.requestRender?.('timing-plan');
    }

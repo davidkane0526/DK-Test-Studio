@@ -39,7 +39,7 @@ function pageToRetentionProgram(page,model,globalIntegration){
  const input=pageToBasicProgram(synthetic,model,globalIntegration);
  return {...input,pageKind:'retention',requestedOutputs:['Vd','Id'],retentionSchedule:summary.schedule};
 }
-function pageToBasicProgram(page, model, globalIntegration='medium'){
+function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
  const check=(x,m)=>{if(!x)throw Error(m);};
  const n=(x,label)=>{check(x!==null&&x!==undefined&&String(x).trim()!==''&&Number.isFinite(Number(x)),label+' 数值无效');return Number(x);};
  const roles={D:'drain',G:'gate',S:'source',B:'body'},ports=Object.fromEntries(page.terminals.map(t=>[t.logical,t]));
@@ -130,7 +130,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   check(model.timeGroundNodes(page).includes(model.timeReference(page,t)),'参考节点必须是 GND 或已接到 GNDU 的端子');
   check(ports.B?.resource==='None','B 端尚未接入');
   check(t.events.every(e=>active.includes(e.terminal)),'测量事件必须对应实装 SMU');
-  const keys=active.filter(k=>k!=='B'),summary=model.timedSummary('time',t,{terminals:keys});
+  // Plan on the fixed current range of each SMU (R-20261207-009); slower reads on low ranges.
+  const keys=active.filter(k=>k!=='B'),summary=model.timedSummary('time',t,{terminals:keys,ranges:model.smuTimedContext(page,preampFor).ranges});
   for(const k of Object.keys(roles))if(!keys.includes(k))
    check(t.segments.every(s=>n(s.bias[k]??0,k+' 偏置')===0&&n(s.currentBias?.[k]??0,k+' 电流偏置')===0),'接地或未映射端不得施加偏置');
   const channels=keys.map(k=>{
@@ -181,9 +182,9 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
  }
  throw Error('测试类型尚未接入');
 }
- function pageToSweepProgram(page,model,globalIntegration='medium'){
+ function pageToSweepProgram(page,model,globalIntegration='medium',preampFor){
   if(page?.kind==='retention')return pageToRetentionProgram(page,model,globalIntegration);
-  if(page?.kind==='dc'||page?.kind==='time')return pageToBasicProgram(page,model,globalIntegration);
+  if(page?.kind==='dc'||page?.kind==='time')return pageToBasicProgram(page,model,globalIntegration,preampFor);
   if(!page||!['iv','transfer','output'].includes(page.kind))
    throw Error('当前原生 KXCI 执行器仅支持 I–V、转移特性和输出特性');
   if(Array.isArray(page.targets)&&page.targets.length!==1)
@@ -360,6 +361,10 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    }
    return {resources,issues};
   }
+  function smuPreamp(connection,resource){
+   const slot=/^SMU[1-8]$/.test(resource||'')?connection?.inventory?.slots?.find(item=>item.family==='SMU'&&item.channel===Number(resource.slice(3))):null;
+   return slot?.physicalIdentityVerified===true&&typeof slot.preamplifier==='boolean'?slot.preamplifier:null;
+  }
   function confirmWiring(links){const c=controller.status();if(runner.status(0).running||c.phase!=='connected')throw Error('请在仪器空闲时确认接线');const profile=protocol.confirmTopology(c.inventory,c.identity.serial,links);setTopologyProfile(profile);return profile;}
   // DKDS owns DOM timers and cancels them with the plugin lifecycle. Never
   // create raw setTimeout/setInterval resources inside a plugin.
@@ -451,7 +456,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
       input.secondary={settings,summary:model.timedSummary('pulse',settings),resource:companion,wiringConfirmed:true};
      }
     }else{
-     input=pageToSweepProgram(page,model,options.getSmuIntegration?.());
+     input=pageToSweepProgram(page,model,options.getSmuIntegration?.(),resource=>smuPreamp(connection,resource));
      const routes=protocol.planSmURoutes(connection.inventory,connection.identity.serial,topologyProfile,Object.values(input.sweepProgram.terminals));
      // User mode switches these RPMs to SMU itself (R-20261201-008).
      input.rpmRoutes=routes;
@@ -699,7 +704,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
    disposed=true;
    return true;
   }
-  return Object.freeze({flushPendingResults,prepareToClose,acknowledgeShutdown,connect,inspectModules,connectAndInspect,checkConnection,disconnect,
+  return Object.freeze({smuPreamp:resource=>smuPreamp(controller.status(),resource),flushPendingResults,prepareToClose,acknowledgeShutdown,connect,inspectModules,connectAndInspect,checkConnection,disconnect,
    currentTcp:()=>hasShared()?shared('current'):null,
    prepare,prepareRoutine,start,startRoutine,stop,status,telemetry,waitForCompletion,dispose,setTopologyProfile,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
    currentRanges:(resource,voltagePeaks)=>hardwareCapabilities.verifiedCurrentRanges(
