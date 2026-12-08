@@ -133,7 +133,8 @@
     for(const r of run.liveRows){
      if(r.source==='4200A-KXCI-PMU'&&kind==='transfer')continue;
      const loop=r.routineCycle||run.currentStage?.routineCycle;
-     const segment=[loop,r.cycle,r.pPoint||1,r.pRepeat||1,r.xRepeat||1,...(r.pulseResource?[r.xSegment||1]:[])].join(':');
+     const timeAxis=['it','vt','rt'].includes(kind)||xy?.x==='timeS';
+     const segment=[loop,timeAxis?1:r.cycle,r.pPoint||1,r.pRepeat||1,r.xRepeat||1,...(r.pulseResource?[r.xSegment||1]:[])].join(':');
      for(const signal of signals){
       const key=[signal?.signal,r.pulseResource,segment].filter(Boolean).join(' · ');
       const x=xy?r[xy.x]:['it','vt','rt'].includes(kind)?r.timeS:kind==='transfer'?r.gateVoltageV:r.pulseVoltageV??r.drainVoltageV;

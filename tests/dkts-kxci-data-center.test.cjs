@@ -94,6 +94,24 @@ test('canonical KXCI column labels match independent I-V, transfer and I-t chart
  }
 });
 
+test('R-20261208-014: a time plot keeps all cycles of one run as one continuous curve; an I-V plot still splits them',()=>{
+ let model;const modelSource=fs.readFileSync(path.join(root,'model.js'),'utf8');
+ vm.runInNewContext(modelSource,{window:{DKDSPluginModules:{define:(id,key,value)=>{if(key==='model')model=value;}}}});
+ const refs=[{artifactId:'dkts:kxci:time-1',name:'时间扫描'}];
+ const columns=[
+  {id:'t',key:'timeS',role:'x',length:4,values:[0.017,0.117,0.217,0.317]},
+  {id:'vd',key:'drainVoltageV',role:'raw',length:4,values:[2,2,0.1,0.1]},
+  {id:'c',key:'cycle',role:'index',length:4,values:[1,1,2,2]},
+  {id:'id',key:'drainCurrentA',role:'y',length:4,values:[3e-3,3e-3,7e-5,7e-5]}
+ ];
+ const store={columnMetadata:()=>columns.map(({values,...meta})=>meta),
+  readColumnRange:(_id,key,{start,limit})=>({values:columns.find(c=>c.id===key||c.key===key).values.slice(start,start+limit)})};
+ const time=model.curvesFromArtifacts(refs,store,{axis:'it'});
+ assert.equal(time.length,1);
+ assert.equal(time[0].points.length,4);
+ assert.equal(model.curvesFromArtifacts(refs,store,{axis:'iv'}).length,2);
+});
+
 test('Rev F 5-2 per-point status letters become flat per-port columns, a compliance flag and a run summary',()=>{
  const {ctx,record}=context();
  const rows=[frame(1,{measurementStatusByRole:{drain:'N',gate:'N'}}),

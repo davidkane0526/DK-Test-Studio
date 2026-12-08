@@ -1869,7 +1869,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     choose(['draincurrenta','id','current','ids','i','draincurrent','y'],'y',axis!=='it');
       if(!x||!y||(axis!=='target'&&x===y))continue;
    const total=Math.min(...(targetCols?Object.values(targetCols):[x,y]).map(c=>Number(c.length)||0));
-   const groupCols=Object.fromEntries((target?.needsVector?[...TARGET_GROUP_KEYS,'sequence']:['cycle','pPoint','pVoltageV','pRepeat','xRepeat',...(pulse?['xSegment']:[])]).map(k=>[k,cols.find(c=>norm(c)===k.toLowerCase()&&Number(c.length)>=total)]).filter(([,c])=>c));
+   // R-20261208-014: against time, the cycles of one run follow each other; split them and the curve looks broken.
+   const timeAxis=['it','vt','rt'].includes(axis)||norm(x||{})==='times';
+   const groupCols=Object.fromEntries((target?.needsVector?[...TARGET_GROUP_KEYS,'sequence']:[...(timeAxis?[]:['cycle']),'pPoint','pVoltageV','pRepeat','xRepeat',...(pulse?['xSegment']:[])]).map(k=>[k,cols.find(c=>norm(c)===k.toLowerCase()&&Number(c.length)>=total)]).filter(([,c])=>c));
    if(!Number.isSafeInteger(total)||total<=0)continue;
    // Span the entire raw table, not just the first 65536 rows. All accesses
    // use the DKDS Data Center bounded column-read interface; no artifacts.get().
