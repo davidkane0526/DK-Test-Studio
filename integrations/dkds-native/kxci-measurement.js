@@ -906,7 +906,7 @@ function compileSmuTimed(input,hardware){
  const limitText=chans.map(c=>systemNumber(c.limit));
  check(chans.every((c,i)=>Number(limitText[i])<=c.limit),'限值无法按 KXCI 数值格式无上调地表示');
  const segs=plan.segments.flatMap((row,i)=>[row.durationMs,row.firstReadMs,row.readings,...chans.map(c=>c.levels[i])]);
- const opts=[chans.length,t.cycles,plan.plc,1,plan.readMs,plan.stepMs];
+ const opts=[chans.length,t.cycles,plan.plc,plan.delayFactor??1,plan.readMs,plan.stepMs];
  const sizes={rv:reads*signals.length,rt:reads,rd:reads,et:edges,ed:edges};
  const moduleExecute='EX DKTSsmu Smutimed('+[list(chcfg),chcfg.length,list(segs),segs.length,list(signals.map(s=>s.code)),signals.length,
   list(opts),opts.length,token,...Object.values(sizes).flatMap(n=>['',n]),'',''].join(',')+')';

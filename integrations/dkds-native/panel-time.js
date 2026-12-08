@@ -100,7 +100,7 @@
     if(samplePoints)samplePoints.value=String(grid?.samplePoints??'—');
     if(status){
      const timing=plan?.smuTimed;
-     status.textContent=plan&&mapped?tr('单循环 ','Per cycle ')+timeValue(plan.durationS)+' s · '+(timing?timing.plc+' PLC · ':'')+plan.cycles+
+     status.textContent=plan&&mapped?tr('单循环 ','Per cycle ')+timeValue(plan.durationS)+' s · '+(timing?timing.plc+' PLC · '+(timing.delayFactor<1?tr('快速稳定 · ','Short settling · '):''):'')+plan.cycles+
       tr(' 循环 · ',' cycles · ')+plan.points+tr(' 次计划读数',' planned event readings'):'';
      status.setAttribute('data-dkts-time-valid',String(Boolean(plan&&mapped)));
      status.hidden=!(plan&&mapped);

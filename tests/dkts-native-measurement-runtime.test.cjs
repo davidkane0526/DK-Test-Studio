@@ -1470,8 +1470,13 @@ test('R-20261207-009: SMU time bias plans readings inside each segment and keeps
  // A constant gate output is set once by the first edge and then left alone.
  const gated=model.smuTimedPlan({...timing,segments:[segment('0.03','0'),...timing.segments.slice(1)]},{terminals:['D','G']});
  assert.deepEqual([...gated.segments.map(row=>row.edgeMs)],[10,5,5]);
- assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.02','0')]},{terminals:['D','G']}),
-  error=>error.field==='segments.0.durationS'&&/at least 23 ms/.test(error.message));
+ assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.015','0')]},{terminals:['D','G']}),
+  error=>error.field==='segments.0.durationS'&&/at least 18 ms/.test(error.message));
+ // Only a segment too short for normal settling uses the short settling delay.
+ assert.equal(plan.delayFactor,1);
+ const quick=model.smuTimedPlan({...timing,segments:[segment('0.015','0'),segment('0.015','0.5')]},{terminals:['D']});
+ assert.deepEqual([quick.plc,quick.delayFactor,quick.readMs],[0.01,0.1,6]);
+ assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.012','0')]},{terminals:['D']}),/at least 13 ms/);
  assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.0175','0')]},{terminals:['D']}),/whole milliseconds/);
  // Longer segments get a longer integration automatically.
  const slow=model.smuTimedPlan({...timing,sampleStepS:'0.2',segments:[segment('1','0'),segment('1','1')]},{terminals:['D']});

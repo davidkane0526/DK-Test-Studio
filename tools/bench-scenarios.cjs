@@ -45,7 +45,8 @@ module.exports=function scenarios(model){
   {name:'time-fixed-gate-bias',page:timePage(p=>{p.timing.mode='native-fixed';p.timing.segments[0].bias.D='0.1';p.timing.segments[0].bias.G='0.5';Object.assign(p.timing.events[0],{points:'5'});})},
   {name:'time-list',page:timePage(p=>{p.timing.mode='native-list';p.timing.segments=[{durationS:'0.5',listPoints:'3',bias:{S:'0',D:'0.1',G:'0',B:'0'},currentBias:{S:'0',D:'0',G:'0',B:'0'}},{durationS:'0.5',listPoints:'3',bias:{S:'0',D:'0.3',G:'0',B:'0'},currentBias:{S:'0',D:'0',G:'0',B:'0'}}];})},
   // --- R-20261207-009 bench list: segment widths, readings and limits ---
-  ...['0.02','0.05','0.1'].map(w=>({name:'timed-pulse-'+w+'-D',page:timedPage([['0.1','0'],[w,'0.5'],['0.1','0']],p=>only(p,'D'))})),
+  // 0.015 s needs the short settling delay (0.1); 0.02 s uses the normal one: compare read time and noise.
+  ...['0.015','0.02','0.05','0.1'].map(w=>({name:'timed-pulse-'+w+'-D',page:timedPage([['0.1','0'],[w,'0.5'],['0.1','0']],p=>only(p,'D'))})),
   {name:'timed-pulse-0.02-D-smu3',page:timedPage([['0.1','0'],['0.02','0.5'],['0.1','0']],p=>{only(p,'D');p.terminals.find(t=>t.logical==='D').resource='SMU3';})},
   {name:'timed-pulse-0.05-D-gate-bias',page:timedPage([['0.1','0','0.5'],['0.05','0.5','0.5'],['0.1','0','0.5']],p=>{p.timing.events=[signal('D','Current'),signal('G','Current')];})},
   {name:'timed-cycles-5',page:timedPage([['0.03','0.5'],['0.03','0']],p=>{only(p,'D');p.timing.cycles='5';})},

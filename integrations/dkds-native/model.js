@@ -129,10 +129,13 @@
  // Edges run on the instrument timer and have priority; readings sit at the
  // end of each segment on a fixed current range.
  const SMU_TIMED_MODE='smu-timed';
- const SMU_TIMED_EDGE_MS=5,SMU_TIMED_MARGIN_MS=2,SMU_TIMED_MAX_ROWS=4096,SMU_TIMED_PLC=Object.freeze([1,0.1,0.01]);
- // Per-reading conversion estimate (ms) from 4200A 1498377 timings at delay
- // factor 1 (0.01 PLC ≈ 9 ms, 1 PLC ≈ 88 ms) plus 20 %.
- const smuTimedReadMs=plc=>Math.ceil(12*(8.2+79.8*plc))/10;
+ const SMU_TIMED_EDGE_MS=5,SMU_TIMED_MARGIN_MS=2,SMU_TIMED_MAX_ROWS=4096;
+ // Automatic reading settings, slowest (least noise, fullest settling) first.
+ // Shorter settling (delay factor 0.1) is the last resort for short segments.
+ const SMU_TIMED_SETTINGS=Object.freeze([[1,1],[0.1,1],[0.01,1],[0.01,0.1]].map(([plc,delayFactor])=>Object.freeze({plc,delayFactor})));
+ // Per-reading time estimate (ms) from 4200A 1498377 timings plus 20 %:
+ // delay factor 1: 0.01 PLC ≈ 9 ms, 1 PLC ≈ 88 ms; delay factor 0.1: 0.01 PLC ≈ 5 ms.
+ const smuTimedReadMs=(plc,delayFactor=1)=>delayFactor<1?6:Math.ceil(12*(8.2+79.8*plc))/10;
  function wholeMs(value,field,label){
   const ms=atField(field,()=>numeric(value,label))*1000,whole=Math.round(ms);
   if(!(whole>=1&&whole<=3600000)||Math.abs(ms-whole)>1e-6)invalidField(field,label+' must be whole milliseconds from 1 ms to 3600 s');
@@ -155,12 +158,14 @@
   // Only outputs that change are reprogrammed; the first edge sets every output.
   const level=(i,key)=>Number(timeBias(v,v.segments[i],key));
   const edges=durations.map((_,i)=>SMU_TIMED_EDGE_MS*Math.max(1,i?keys.filter(key=>level(i,key)!==level(i-1,key)).length:keys.length));
-  const span=plc=>signals*smuTimedReadMs(plc);
-  const fits=plc=>durations.every((duration,i)=>edges[i]+span(plc)+SMU_TIMED_MARGIN_MS<=duration);
+  const span=({plc,delayFactor})=>signals*smuTimedReadMs(plc,delayFactor);
+  const fits=setting=>durations.every((duration,i)=>edges[i]+span(setting)+SMU_TIMED_MARGIN_MS<=duration);
   const fixed=v.integrationPreset==='instrument'?null:SMU_INTEGRATION_PLC[v.integrationPreset];
   if(fixed===undefined)invalidField('integrationPreset','Select a supported SMU integration preset');
-  const plc=fixed??SMU_TIMED_PLC.find(plc=>fits(plc)&&span(plc)<=requestedStepMs)??SMU_TIMED_PLC.find(fits)??SMU_TIMED_PLC.at(-1);
-  const readMs=smuTimedReadMs(plc),readSpan=span(plc);
+  const choices=fixed===null?SMU_TIMED_SETTINGS:[{plc:fixed,delayFactor:1}];
+  const normal=choices.filter(item=>item.delayFactor===1);
+  const setting=normal.find(item=>fits(item)&&span(item)<=requestedStepMs)??normal.find(fits)??choices.find(fits)??choices.at(-1);
+  const {plc,delayFactor}=setting,readMs=smuTimedReadMs(plc,delayFactor),readSpan=span(setting);
   const minimum=edges.map(edge=>Math.ceil(edge+readSpan+SMU_TIMED_MARGIN_MS));
   if(!lenient)durations.forEach((duration,i)=>{if(duration<minimum[i])invalidField('segments.'+i+'.durationS','Segment duration must be at least '+minimum[i]+' ms');});
   // A shorter interval than one reading set means "as fast as possible".
@@ -173,7 +178,7 @@
    at+=durationMs;reads+=readings;
    return row;
   });
-  return {plc,readMs,marginMs:SMU_TIMED_MARGIN_MS,stepMs,requestedStepMs,minSegmentMs:Math.max(...minimum),terminals:keys,channels:keys.length,signals,
+  return {plc,delayFactor,readMs,marginMs:SMU_TIMED_MARGIN_MS,stepMs,requestedStepMs,minSegmentMs:Math.max(...minimum),terminals:keys,channels:keys.length,signals,
    segments,cycleMs:at,readsPerCycle:reads};
  }
  function migrateTimeMode(v){
