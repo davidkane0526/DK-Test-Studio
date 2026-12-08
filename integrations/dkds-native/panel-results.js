@@ -11,8 +11,17 @@
   // Frame sources: '' = automatic (frame 1 current run, others empty), 'latest'
   // = current run in any frame, otherwise newline-separated Artifact ids.
   const LATEST='latest';
-  const selectedIds=index=>{const value=ws.frameSelections[index]||'';return value&&value!==LATEST?value.split('\n'):[];};
-  const followsRun=index=>ws.frameSelections[index]===LATEST||!ws.frameSelections[index]&&index===0;
+  // R-20261208-013: a frame can follow the current run and show chosen records at once ('latest\nid…').
+  const sourceParts=index=>String(ws.frameSelections[index]||'').split('\n').filter(Boolean);
+  const selectedIds=index=>sourceParts(index).filter(id=>id!==LATEST);
+  const followsRun=index=>sourceParts(index).includes(LATEST)||!ws.frameSelections[index]&&index===0;
+  // The saved source for chosen records: a frame that follows the run keeps following it.
+  function sourceWith(index,ids){
+   const list=[...new Set(ids)].filter(id=>id&&id!==LATEST);
+   // Keep the live curves while a run is going, or where the user chose 「当前轮结果」 with them.
+   const keepRun=sourceParts(index).includes(LATEST)||followsRun(index)&&measurementRuntime.status().run.running;
+   return (keepRun&&list.length?[LATEST,...list]:list).join('\n');
+  }
   function runInScope(s=state()){
    if(!ws.runPageId)return false;
    if(ws.plotScope==='page')return s.activeId===ws.runPageId;
@@ -71,9 +80,11 @@
     entries:items.slice().sort((a,b)=>(a.run.routineCycle||0)-(b.run.routineCycle||0))}))}));
   }
   function frameSources(index,available=sources()){
-   const ids=selectedIds(index);
-   if(ids.length)return available.filter(ref=>ids.includes(ref.artifactId));
-   if(!followsRun(index))return [];
+   const ids=selectedIds(index),picked=ids.length?available.filter(ref=>ids.includes(ref.artifactId)):[];
+   if(!followsRun(index))return picked;
+   return [...runSources(available).filter(ref=>!ids.includes(ref.artifactId)),...picked];
+  }
+  function runSources(available){
    const status=measurementRuntime.status();
    // A new round hides the previous one as soon as it starts.
    const focused=ws.foregroundRun&&status.activeProjectRun&&status.runId===ws.foregroundRun.id&&
@@ -100,7 +111,11 @@
     page.kind==='time'&&page.timing?.mode===model.TIME_PMU_MODE?'iv':pagePlots[page.kind]?.[0]||'raw';
    // Keep axes the user chose for this view; drop every previous-round curve.
    if(!savedView||!frameOptions(s).includes(settings.kinds[0])&&!model.parseXyKind(settings.kinds[0]))settings.kinds[0]=preferred;
-   settings.sources=settings.sources.map((source,index)=>index&&source?LATEST:'');
+   // Records the user chose to compare stay next to the new run (R-20261208-013).
+   settings.sources=settings.sources.map((source,index)=>{
+    const kept=String(source||'').split('\n').filter(id=>id&&id!==LATEST);
+    return kept.length?[LATEST,...kept].join('\n'):index&&source?LATEST:'';
+   });
    historyChoices.delete(ws.foregroundRun.scope);
    s.ui.scopedGraphs[ws.foregroundRun.scope]=settings;
    persist(s);
@@ -204,7 +219,20 @@
    if(ws.historyHost)renderHistory(state());
    for(const item of ws.plots)item?.requestRender?.('data-artifacts');
   }
-  Object.assign(app,{LATEST,selectedIds,followsRun});
+  // Put chosen records in a frame. A frame whose plot type cannot draw them (Id–Vg for a
+  // drain-only sweep, R-20261208-013) switches to the first type that can.
+  function showRecords(index,ids){
+   saveGraphSetting(index,'source',sourceWith(index,ids));
+   const kind=ws.frameKinds[index];
+   if(!ids.length||kind==='raw')return true;
+   const refs=sources().filter(ref=>ids.includes(ref.artifactId));
+   if(!refs.length||curves(kind,refs).length)return true;
+   const better=frameOptions(state()).find(option=>option!=='raw'&&!isTargetPlot(option)&&curves(option,refs).length);
+   if(!better)return false;
+   saveGraphSetting(index,'kind',better);
+   return better;
+  }
+  Object.assign(app,{LATEST,selectedIds,followsRun,sourceWith,showRecords});
  }
  window.DKDSPluginModules.define('com.dkts.keithley-4200','resultsPanel',Object.freeze({attach}),{replace:true});
 })();

@@ -4,7 +4,7 @@
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
   const {tr,t,xyName,xyTitle,isTargetPlot,state,active,artifactMetadata,acquisition,sources,selectedIds,
-   followsRun,runInScope,historyRuns,frameSources,curves,saveGraphSetting,exportOriginalCsv}=late;
+   followsRun,sourceWith,runInScope,historyRuns,frameSources,curves,saveGraphSetting,exportOriginalCsv}=late;
   const {model,units,targetPlotKeys,measurementRuntime,LATEST}=app;
   Object.assign(app,{scopedSource,targetPlotKey,createFramePlot,frameCsv,copyFrameText,openAxisPicker,
    exportFrameImage,frameDataMenu});
@@ -208,7 +208,7 @@
   function frameDataMenu(index){
    const runs=historyRuns().flatMap(group=>group.runs),selected=selectedIds(index);
    const same=ids=>ids.length===selected.length&&ids.every(id=>selected.includes(id));
-   const item=(id,label,ids)=>({id,label:(same(ids)?'✓ ':'')+label,onInvoke:()=>saveGraphSetting(index,'source',ids.join('\n'))});
+   const item=(id,label,ids)=>({id,label:(same(ids)?'✓ ':'')+label,onInvoke:()=>app.showRecords(index,ids)});
    // The DKDS Action Menu owns source choices and export instead of
    // squeezing two full-width fields into the mobile PlotView titlebar.
    return [

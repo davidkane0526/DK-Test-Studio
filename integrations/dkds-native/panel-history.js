@@ -3,7 +3,7 @@
  // History list: filters, selection and export.
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
-  const {tr,plotLabel,state,scopeId,sources,selectedIds,historyRuns,saveGraphSetting,scopedSource,
+  const {tr,plotLabel,state,scopeId,sources,selectedIds,sourceWith,historyRuns,saveGraphSetting,scopedSource,
    exportFrameImage}=late;
   const {units,ICON_SPACER,historyChoices,historyFilters}=app;
   Object.assign(app,{renderHistory,exportOriginalCsv});
@@ -13,7 +13,7 @@
   function chooseHistory(ids){
    const scope=scopeId(state())||'project',list=[...new Set(ids)].slice(0,100);
    historyChoices.set(scope,new Set(list));
-   saveGraphSetting(0,'source',list.join('\n'));
+   app.showRecords(0,list);
   }
   // R-20261202-010: each history column is a button with its filter and sort order.
   const HISTORY_DAY=86400000;
@@ -127,8 +127,9 @@
     variant:'quiet',menu:true,enabled:selected.size>0,items:()=>ws.frameKinds.slice(0,Number(ws.frameLayout))
      .map((kind,index)=>({id:'history-frame-'+index,label:tr('图窗 ','Plot ')+(index+1)+' · '+plotLabel(kind),
       onInvoke:()=>{
-       saveGraphSetting(index,'source',[...selected].join('\n'));
-       ctx.status.set(tr('已将历史数据放入图窗 ','History shown in plot ')+(index+1));
+       const shown=app.showRecords(index,[...selected]);
+       ctx.status.set(shown===false?tr('图窗 ','Plot ')+(index+1)+tr(' 的图类型画不出所选数据，请换 X / Y','\'s plot type cannot draw the selection; choose X / Y'):
+        tr('已将历史数据放入图窗 ','History shown in plot ')+(index+1)+(typeof shown==='string'?tr('，图类型改为 ',' as ')+plotLabel(shown):''));
       }}))});
    const columns=grouped.columns(panel.body,{id:'dkts-history',layout:[
     {key:'name',width:2,title:true},{key:'time',width:1.2},{key:'state',width:.55},{key:'rows',width:.4}]});
