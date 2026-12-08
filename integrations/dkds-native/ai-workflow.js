@@ -393,12 +393,13 @@
     return {title:'AI 测量授权',target:names.join('、'),active:true,owned:true,remaining:g.remaining,expiresAt:g.expiresAt,choices:CHOICES,defaults:{runs:5,minutes:30},
      canAuthorize:false,reason:'',detail:'4200A '+g.serial+(names.length?' · '+names.join('、'):'')};
    }
-   const reason=!status.connection?.identity?.serial?'未授权 · 请先连接 4200A':
-    !picked?'未授权 · 请先在测试树里选一个测试或流程':
+   // R-20261208-005: AI and MCP handle data and debugging without any grant; the grant only covers measuring.
+   const reason=!status.connection?.identity?.serial?'处理数据无需授权':
+    !picked?'测量授权：先选测试':
     status.run.running||options.busy?.()?'未授权 · 仪器正忙':'';
    return {title:'AI 测量授权',target:picked?.name||'',active:false,owned:g.owned===true,remaining:0,expiresAt:null,
     canAuthorize:!reason,reason,choices:CHOICES,defaults:{runs:5,minutes:30},
-    detail:'授权当前选中的测试或流程。确认接线后，AI 和 MCP 可在次数和时长内发起该测试；到期或用完自动失效。选「不限」时只在结束授权、换工程或换仪器连接时失效。'};
+    detail:'AI 和 MCP 调试、处理数据、画图都不需要授权，没连 4200A 也能用。授权只管让 AI 操作仪器测量：连上 4200A、选中测试或流程并确认接线后，AI 可在次数和时长内发起该测试；到期或用完自动失效。选「不限」时只在结束授权、换工程或换仪器连接时失效。'};
   }
   async function authorizeSelected(args){
    const picked=selection()||fail('请先在测试树里选一个测试或流程');

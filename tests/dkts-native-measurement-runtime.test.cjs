@@ -1735,10 +1735,10 @@ test('R-20261207-004: the MCP window grants the selected test and the AI touch f
  const flow=caps.get('studio.workflow'),plain=value=>JSON.parse(JSON.stringify(value));
  const call=(id,args={})=>commands.get('dkts.'+id)(args,{source:'studio-mcp'});
  try{
-  assert.match(flow.authorization().reason,/连接 4200A/);
+  assert.match(flow.authorization().reason,/处理数据无需授权/);
   await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
   picked=null;
-  assert.match(flow.authorization().reason,/选一个测试/);
+  assert.match(flow.authorization().reason,/先选测试/);
   await assert.rejects(flow.authorize({runs:2,minutes:5}),/选一个测试/);
   picked={pageId:page.id};
   const idle=flow.authorization();

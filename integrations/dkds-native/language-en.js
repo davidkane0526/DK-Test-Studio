@@ -1442,6 +1442,8 @@
   "工程恢复数据读取失败，本次不会覆盖：":"Recovery data unreadable; it will not be overwritten:",
   "DK Test Studio · 4200A 离线":"DK Test Studio · 4200A offline",
   "演示":"Demo",
-  "直流扫描":"DC sweep"
+  "直流扫描":"DC sweep",
+  "处理数据无需授权":"No grant needed for data work",
+  "测量授权：先选测试":"Measurement grant: select a test first"
  }),{replace:true});
 })();
