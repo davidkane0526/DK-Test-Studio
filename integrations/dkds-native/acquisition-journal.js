@@ -5,7 +5,7 @@
  const copy=v=>JSON.parse(JSON.stringify(v));
  const validId=v=>typeof v==='string'&&v.trim().length>0&&v.length<=256;
  const validRow=(r,n)=>r&&r.sequence===n&&Number.isFinite(r.timeS)&&
-  ['4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD','4200A-KXCI-PMU','4200A-KXCI-SMU-PULSE'].includes(r.source)&&
+  ['4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD','4200A-KXCI-PMU','4200A-KXCI-SMU-PULSE','4200A-KXCI-SMU-TIMED'].includes(r.source)&&
   typeof r.rawKxciResponse==='string'&&r.rawKxciResponse.length>0&&
   ['complete','partial'].includes(r.measurementCompleteness);
  // Adapter contract: transact(id, update) serializes read/modify/write for one

@@ -34,6 +34,7 @@
 DKTS_SMU_PULSE_ABI_1
 
 DKTS single-segment SMU pulse I-V (library DKTSsmu). Called by DK Test Studio over KXCI EX.
+Range 0 (dir, gir) selects autorange; any other value fixes the current range.
 	END USRLIB MODULE HELP DESCRIPTION */
 /* USRLIB MODULE PARAMETER LIST */
 #include "keithley.h"
@@ -56,10 +57,10 @@ int Smupulse( long drain, long gate, double start, double stop, long points, lon
         points * (onms + offms) > 120000 ||
         !(start >= -21.0 && start <= 21.0 && stop >= -21.0 && stop <= 21.0) ||
         (points == 1 && start != stop) ||
-        !(dlim > 0.0 && dlim <= dir && dir <= 1.0 && dvr > 0.0 && dvr <= 20.0))
+        !(dlim > 0.0 && dlim <= 1.0 && (dir == 0.0 || (dlim <= dir && dir <= 1.0)) && dvr > 0.0 && dvr <= 20.0))
         return -1;
     if (gate && !(gatev >= -21.0 && gatev <= 21.0 &&
-        glim > 0.0 && glim <= gir && gir <= 1.0 && gvr > 0.0 && gvr <= 20.0))
+        glim > 0.0 && glim <= 1.0 && (gir == 0.0 || (glim <= gir && gir <= 1.0)) && gvr > 0.0 && gvr <= 20.0))
         return -1;
 
     name[3] = (char)('0' + drain);
@@ -70,9 +71,9 @@ int Smupulse( long drain, long gate, double start, double stop, long points, lon
     }
 
     /* EX initializes the system. Select ranges and program limits before bias. */
-    if (rangev(d, dvr) || rangei(d, dir) || limiti(d, dlim))
+    if ((dir == 0.0 ? setauto(d) : 0) || rangev(d, dvr) || (dir > 0.0 && rangei(d, dir)) || limiti(d, dlim))
         goto close_outputs;
-    if (gate && (rangev(g, gvr) || rangei(g, gir) || limiti(g, glim) ||
+    if (gate && ((gir == 0.0 ? setauto(g) : 0) || rangev(g, gvr) || (gir > 0.0 && rangei(g, gir)) || limiti(g, glim) ||
                  forcev(g, gatev) || delay(offms)))
         goto close_outputs;
     if (enable(TIMER1)) goto close_outputs;

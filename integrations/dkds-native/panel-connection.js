@@ -271,9 +271,9 @@
    const presets=smuIntegrationPresets();
    fsproField(form,{kind:'select',label:tr('工程默认','Project default'),value:s.smuIntegration,options:presets,
     onChange:event=>change(value=>model.editSmuIntegration(state(),value),event,s.smuIntegration)});
-   if(p.kind==='time'&&['native-fixed','native-list'].includes(p.timing.mode)){
+   if(p.kind==='time'&&p.timing.mode===model.SMU_TIMED_MODE){
     const value=p.timing.integrationS?'legacy':p.timing.integrationPreset;
-    const options=[{value:'instrument',label:tr('继承工程默认','Use project default')},...presets];
+    const options=[{value:'instrument',label:tr('自动（按段时长）','Auto (fits the segments)')},...presets];
     if(value==='legacy')options.push({value:'legacy',label:p.timing.integrationS+' s · '+tr('旧方案','Legacy plan')});
     fsproField(form,{kind:'select',label:tr('当前时间扫描','Current time sweep'),value,options,onChange:event=>{
      if(event.target.value==='legacy')return;

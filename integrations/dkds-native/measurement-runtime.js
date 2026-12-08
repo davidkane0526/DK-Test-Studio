@@ -125,6 +125,24 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   }
   return {kind:'iv',pageKind:'dc',executionMode:dc.preset==='optimized'?'system':'user',systemHoldS:hold,systemIntegration:integration,requestedOutputs:info.outputs,plotSignals,dcList,sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,generators,listFollowers:followers,loops:n(page.sweep.loops,'循环'),xSweep:axes.X,pSweep:axes.P?{...axes.P,enabled:true}:disabled}};
  }
+ if(page.kind==='time'&&page.timing.mode===model.SMU_TIMED_MODE){
+  const t=page.timing;
+  check(model.timeGroundNodes(page).includes(model.timeReference(page,t)),'参考节点必须是 GND 或已接到 GNDU 的端子');
+  check(ports.B?.resource==='None','B 端尚未接入');
+  check(t.events.every(e=>active.includes(e.terminal)),'测量事件必须对应实装 SMU');
+  const keys=active.filter(k=>k!=='B'),summary=model.timedSummary('time',t,{terminals:keys});
+  for(const k of Object.keys(roles))if(!keys.includes(k))
+   check(t.segments.every(s=>n(s.bias[k]??0,k+' 偏置')===0&&n(s.currentBias?.[k]??0,k+' 电流偏置')===0),'接地或未映射端不得施加偏置');
+  const channels=keys.map(k=>{
+   const current=t.sourceModes[k]==='current';
+   return {role:roles[k],resource:ports[k].resource,mode:current?'current':'voltage',
+    limit:current?n(t.voltageLimitsV?.[k],k+' 限压'):n(ports[k].compliance,k+' 限流'),
+    levels:t.segments.map(s=>n((current?s.currentBias:s.bias)[k],k+' 偏置'))};
+  });
+  return {kind:'iv',pageKind:'time',executionMode:'smu-timed',requestedOutputs:t.events.map(e=>(e.quantity==='Current'?'I':'V')+e.terminal.toLowerCase()),
+   smuTimed:{plan:summary.smuTimed,cycles:summary.cycles,channels,signals:t.events.map(({terminal,quantity})=>({terminal,quantity}))},
+   sweepProgram:{terminals}};
+ }
  if(page.kind==='time'){
   const t=page.timing,summary=model.timedSummary('time',t);
   check(['native-fixed','native-list'].includes(t.mode),'请选择仪器固定偏置或偏置列表；旧线性时间计划不自动改变时钟语义');
@@ -459,8 +477,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium'){
   }
   function prepareRoutine(pages,repeat){
    if(!Array.isArray(pages)||!pages.length||runner.status(0).running)return {ready:false,canExecute:false,reason:'流程为空或仪器正在执行'};
-   try{const stages=pages.map(page=>{const p=prepare(page);if(!p.canExecute)throw Error(page.name+'：'+(p.reason||'执行前检查失败'));if(p.compiled.smuPulse)throw Error(page.name+'：SMU 脉冲请单项运行');
-    if(!p.compiled.system&&!p.compiled.pulse)throw Error(page.name+'：流程当前仅支持仪器原生执行');return {input:p.input,scope:measurementScope(page,p)};});
+   try{const stages=pages.map(page=>{const p=prepare(page);if(!p.canExecute)throw Error(page.name+'：'+(p.reason||'执行前检查失败'));const timed=Boolean(p.compiled.smuPulse?.timed);if(p.compiled.smuPulse&&!timed)throw Error(page.name+'：SMU 脉冲请单项运行');
+    if(!p.compiled.system&&!p.compiled.pulse&&!timed)throw Error(page.name+'：流程当前仅支持仪器原生执行');return {input:timed?{...p.input,token:(Date.now()+(++runSequence))%2147483646+1}:p.input,scope:measurementScope(page,p)};});
     const input={executionMode:'routine',repeat,stages},c=controller.status(),compiled=measurement.compileSweep(input,{inventory:c.inventory,capabilities:hardwareCapabilities});return {ready:true,canExecute:compiled.canExecute,pointCount:compiled.totalPoints,input,compiled};
    }catch(e){return {ready:false,canExecute:false,reason:String(e.message||e)};}
   }

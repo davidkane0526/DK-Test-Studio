@@ -63,11 +63,12 @@
     limitKeys(adjustments,['firstS','lastS','points','spacing']);
     for(const [key,value] of Object.entries(adjustments))t[key]=String(value);
     model.timedSummary('retention',t);
-   }else if(copy.kind==='time'&&t.mode==='native-fixed'){
-    limitKeys(adjustments,['startS','intervalS','points']);
-    for(const [key,value] of Object.entries(adjustments))t.events[0][key]=String(value);
+   }else if(copy.kind==='time'&&t.mode===model.SMU_TIMED_MODE){
+    // Only the sampling interval: segment durations (bias time) stay as authorized.
+    limitKeys(adjustments,['sampleStepS']);
+    t.sampleStepS=String(adjustments.sampleStepS);
     model.timedSummary('time',t);
-   }else fail('此类型可使用已保存的模板。只有保持和 SMU 固定偏置时间扫描允许调整读出计划');
+   }else fail('此类型可使用已保存的模板。只有保持和 SMU 时间偏置允许调整读出计划');
    return copy;
   }
   function target(request){
@@ -339,9 +340,9 @@
      routines:p.routines.map(({id,name,loops})=>({id,name,loops})),authorization:grantStatus()};
    }],
    status:[true,'Read connection, buffered rows and shutdown state',object(),status],
-   plan:[false,'Draft and preflight the next test. Adjust only read schedule on retention or SMU fixed-bias time. Use captured artifact IDs as evidence.',object({
+   plan:[false,'Draft and preflight the next test. Adjust only the read schedule: retention firstS/lastS/points/spacing, or SMU time-bias sampleStepS. Use captured artifact IDs as evidence.',object({
     pageId:str,routineId:str,reason:str,evidence:ids,continueOnFinish:{type:'boolean'},
-    adjustments:object({firstS:num,lastS:num,startS:num,intervalS:num,points:int,spacing:{type:'string',enum:['linear','log']}})
+    adjustments:object({firstS:num,lastS:num,sampleStepS:num,points:int,spacing:{type:'string',enum:['linear','log']}})
    }),plan],
    start:[false,'Start a plan through the existing guarded DKTS executor. Requires a local operator grant.',object({planId:str},['planId']),(args,context)=>start(args.planId,context.source)],
    stop:[false,'Request instrument shutdown for the current project run',object({runId:str},['runId']),({runId})=>{

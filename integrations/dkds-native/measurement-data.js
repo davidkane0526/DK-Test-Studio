@@ -3,14 +3,17 @@
  // Converts only real, completed/stopped KXCI TI responses into a canonical
  // DKDS DataTable. No planned/simulated values can cross this write boundary.
  const OWNER='com.dkts.keithley-4200';
+ const TIMED_SIGNALS=['drainCurrentA','drainVoltageV','gateCurrentA','gateVoltageV','sourceCurrentA','sourceVoltageV'];
  const ALWAYS_KEPT=new Set(['sequence','timeS','complianceFlag','drainVoltageV','drainCurrentA']);
  const FIELDS=[
   ['sequence','序号','','index'],['routineSequence','流程接收顺序','','index'],['routineCycle','流程循环','','index'],['stageIndex','流程阶段','','index'],['timeSegment','时间偏置段','','index'],['timeS','测量时间','s','x'],
   ['plannedTimeS','计划采样时间','s','raw'],
+  ['segmentStartS','段实际起始时间','s','raw'],['plannedSegmentStartS','段计划起始时间','s','raw'],['segmentWidthS','段实际时长','s','raw'],['readDurationS','读数耗时','s','raw'],
   ['retentionTriggerS','读出触发时间','s','raw'],['retentionInstrumentTimeS','仪器读出内部时间','s','raw'],
   ['retentionResistanceOhm','阻态保持电阻','Ω','derived'],['sampleStartS','主机采样起点','s','raw'],['sampleWindowOverrun','采样窗口超时','','raw'],
   ['plannedXCurrentA','Xsweep 设定电流','A','raw'],['plannedPCurrentA','Psweep 设定电流','A','raw'],['xCurrentA','Xsweep 实测电流','A','raw'],['pCurrentA','Psweep 实测电流','A','raw'],
   ['plannedSourceVoltageV','源极设定电压','V','raw'],['plannedDrainVoltageV','漏极设定电压','V','raw'],['plannedGateVoltageV','栅极设定电压','V','raw'],
+  ['plannedSourceCurrentA','源极设定电流','A','raw'],['plannedDrainCurrentA','漏极设定电流','A','raw'],['plannedGateCurrentA','栅极设定电流','A','raw'],
   ['plannedXVoltageV','Xsweep 设定电压','V','raw'],['plannedPVoltageV','Psweep 设定电压','V','raw'],
   ['plannedPBaseV','Psweep 基线设定','V','raw'],['plannedPPeakV','Psweep 峰值设定','V','raw'],
   ['pulseChannelSequence','通道原始点序','','index'],['pulseRunSequence','任务接收顺序','','index'],
@@ -85,18 +88,20 @@
    throw Error('No actual KXCI samples to publish');
   for(let i=0;i<rows.length;i++){
    const row=rows[i];
-   const pulse=row?.source==='4200A-KXCI-PMU',smuPulse=row?.source==='4200A-KXCI-SMU-PULSE';
+   const pulse=row?.source==='4200A-KXCI-PMU',smuPulse=row?.source==='4200A-KXCI-SMU-PULSE',timed=row?.source==='4200A-KXCI-SMU-TIMED';
    const partial=row?.measurementCompleteness==='partial';
-   const hasSmuValues=(Number.isFinite(row?.drainCurrentA)||smuPulse&&partial&&row?.drainCurrentA===null)&&
+   // Time bias rows carry only the selected signals; a skipped reading stays empty.
+   const hasSmuValues=timed?(partial||TIMED_SIGNALS.some(key=>Number.isFinite(row?.[key]))):(Number.isFinite(row?.drainCurrentA)||smuPulse&&partial&&row?.drainCurrentA===null)&&
     (Number.isFinite(row?.drainVoltageV)||partial&&['4200A-KXCI-TI','4200A-KXCI-SMU-PULSE'].includes(row?.source));
-   if(!['4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD','4200A-KXCI-PMU','4200A-KXCI-SMU-PULSE'].includes(row?.source)||row.sequence!==i+1||
+   if(!['4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD','4200A-KXCI-PMU','4200A-KXCI-SMU-PULSE','4200A-KXCI-SMU-TIMED'].includes(row?.source)||row.sequence!==i+1||
       !Number.isFinite(row.timeS)||!(pulse?Number.isFinite(row.pulseVoltageV)&&Number.isFinite(row.pulseCurrentA):hasSmuValues)||!row.rawKxciResponse||
       !['complete','partial'].includes(row.measurementCompleteness))
     throw Error('Malformed/mixed/synthetic KXCI original record at '+(i+1));
   }
   const pulseRun=rows[0].source==='4200A-KXCI-PMU';
   if(rows.some(row=>(row.source==='4200A-KXCI-PMU')!==pulseRun||
-    (row.source==='4200A-KXCI-SMU-PULSE')!==(rows[0].source==='4200A-KXCI-SMU-PULSE')))
+    (row.source==='4200A-KXCI-SMU-PULSE')!==(rows[0].source==='4200A-KXCI-SMU-PULSE')||
+    (row.source==='4200A-KXCI-SMU-TIMED')!==(rows[0].source==='4200A-KXCI-SMU-TIMED')))
    throw Error('Mixed pulse acquisition sources require separate tables');
   if(pulseRun&&rows.some(row=>row.pulseResource!==rows[0].pulseResource||row.pulseMode!==rows[0].pulseMode||row.pulseProgram!==rows[0].pulseProgram))throw Error('Mixed pulse channels or acquisition modes require separate tables');
   // Numeric acquisition channels stay in original units. Missing measurements

@@ -23,6 +23,8 @@
    if(message.includes('Ref must lead'))return '参考链须经已映射的电压端子接地，且不能形成循环。';
    if(message.includes('requires a positive'))return '请填写正数的保护限值。';
    if(message.includes('requires a single method'))return '此端子的所有扫描段须使用同一方法。';
+   const shortest=/^Segment duration must be at least (\d+) ms/.exec(message);
+   if(shortest)return '每段至少 '+shortest[1]+' ms（含切换与读数时间）。';
    // Pulse, time and retention plan checks (model.js) that users can reach from the editor.
    for(const [prefix,zh] of [
     ['Enter the fixed absolute peak voltage','多点基线扫描须填写固定的绝对峰值电压。'],
@@ -45,6 +47,10 @@
     ['Use 1–64 bias segments','偏置段须为 1–64 段。'],
     ['Use 1–64 time segments','时间段须为 1–64 段。'],
     ['Use 1–16 measurement events','测量事件须为 1–16 个。'],
+    ['Use 1–6 measured signals','采集信号须为 1–6 个。'],
+    ['Segment duration must be whole','段时长请填 1 ms 至 3600 s 的整毫秒。'],
+    ['Sampling interval must be whole','采样间隔请填 1 ms 至 3600 s 的整毫秒。'],
+    ['At most 4096 readings per run','单次最多 4096 次读数，请减少循环次数或加大采样间隔。'],
     ['Native fixed bias requires one bias segment','仪器固定偏置只能有一个偏置段。'],
     ['Events share one instrument averaging window','各测量事件须使用同一平均窗口（一次仪器任务只有一个积分设置）。'],
     ['Combined event grid exceeds 4096','各事件合并后的仪器采样点超过 4096，请让各事件的起点和间隔互为整数倍。'],

@@ -835,8 +835,9 @@ function compileSmuPulse(input,hardware){
  const drain=selected(input.drain,drainPeak,drainLimitA);
  const gate=v.gate?selected(input.gate,gateV,gateLimitA):null;
  check(!gate||gate.channel!==drain.channel,'SMU 脉冲漏极和栅极须使用不同端口');
+ // R-20261207-009: Pulse I–V may change range; 0 selects autorange in the module.
  const inputs=[drain.channel,gate?.channel||0,start,stop,points,onMs,offMs,gate?gateV:0,
-  drainLimitA,drain.rangeV,drain.rangeA,gate?gateLimitA:0,gate?.rangeV||0,gate?.rangeA||0,token];
+  drainLimitA,drain.rangeV,0,gate?gateLimitA:0,gate?.rangeV||0,0,token];
  const numerics=inputs.map(systemNumber);
  check([8,11].every(i=>Number(numerics[i])<=inputs[i]),'限流无法按 KXCI 数值格式无上调地表示');
  const module=listed?'Smupulselist':'Smupulse',description='GD DKTSsmu '+module;
@@ -855,6 +856,105 @@ function compileSmuPulse(input,hardware){
  const channels={drain:drain.channel,...(gate?{gate:gate.channel}:{})};
  return {plan:{kind:'pulse'},smuPulse,channels,active:Object.keys(channels),totalPoints:points,physicalVerified,
   capabilityVerified:true,requiresInterlock:false,canExecute:physicalVerified,commandMode:'KXCI-SMU-PULSE-KULT'};
+}
+// R-20261207-009: SMU time bias by segment duration (DKTSsmu/Smutimed).
+const SMU_TIMED_SIGNATURE=['chcfg','segs','sense','opts'].map(name=>name+':double array:input;n'+name+':int:input').join(';')+
+ ';token:long:input;'+['rv','rt','rd','et','ed'].map(name=>name+':double array:output;n'+name+':int:input').join(';')+
+ ';skipped:long *:output;receipt:long *:output';
+const SMU_TIMED_FIELD={Current:'CurrentA',Voltage:'VoltageV'};
+function compileSmuTimed(input,hardware){
+ const {inventory,capabilities}=hardware,t=input.smuTimed;
+ const check=(valid,message)=>{if(!valid)throw Error(message);};
+ const token=input.token??1;
+ check(Number.isInteger(token)&&token>=1&&token<=2147483647,'时间偏置回执无效');
+ const plan=t?.plan;
+ check(plan&&Array.isArray(plan.segments)&&plan.segments.length>=1&&plan.segments.length<=64&&
+  Number.isInteger(t.cycles)&&t.cycles>=1&&Array.isArray(t.channels)&&t.channels.length>=1&&t.channels.length<=4&&
+  plan.channels===t.channels.length,'时间偏置计划无效');
+ const roles=t.channels.map(c=>c.role);
+ const routes=checkUserRpmRoutes(input.rpmRoutes||[],roles,Object.fromEntries(t.channels.map(c=>[c.role,channelNumber(c.resource)])),inventory);
+ const chans=t.channels.map(c=>{
+  const channel=/^SMU[1-8]$/.test(c.resource)?channelNumber(c.resource):null;
+  const slot=inventory?.slots?.find(item=>item.family==='SMU'&&item.channel===channel);
+  check(channel&&slot?.physicalIdentityVerified===true&&slot.ratingsVerified===true,c.resource+' 需要实装 SMU 身份与额定值核验');
+  check(c.levels.length===plan.segments.length&&c.levels.every(Number.isFinite)&&Number.isFinite(c.limit)&&c.limit>0,c.role+' 偏置或保护限值无效');
+  const current=c.mode==='current',peak=Math.max(...c.levels.map(Math.abs));
+  const limits=capabilities.getSmuLimits(slot,current?c.limit:peak);
+  const electrical=capabilities.getModuleCapability(limits.moduleType)?.electrical;
+  check(limits.known&&!limits.requiresInterlock,c.resource+' 额定值未知或需要高压互锁');
+  // Fixed current range: the smallest that covers the compliance (or the current bias).
+  const need=current?peak:c.limit;
+  if(!current)check(c.limit>=limits.minComplianceA&&c.limit<=limits.maxComplianceA,c.resource+' 限流超出该 SMU 范围');
+  const irange=limits.availableCurrentRangesA?.find(range=>range>=need-1e-15&&(current||need>=range*electrical.complianceMinFractionOfRange-1e-15));
+  check(irange,c.resource+' 没有能覆盖'+(current?'电流偏置':'限流')+'的固定电流档');
+  const route=routes.find(r=>r.smu===c.resource),m=route&&/^PMU([1-9])-([12])$/.exec(route.pmu);
+  return {...c,channel,irange,vrange:limits.voltageRangeNominalV,rpm:m?Number(m[1])*10+Number(m[2]):0};
+ });
+ check(new Set(chans.map(c=>c.channel)).size===chans.length,'时间偏置端口重复');
+ const index=Object.fromEntries(chans.map((c,i)=>[c.role,i]));
+ const ROLE={D:'drain',G:'gate',S:'source'};
+ const signals=t.signals.map(s=>{
+  const role=ROLE[s.terminal];
+  check(index[role]!==undefined&&SMU_TIMED_FIELD[s.quantity],'采集信号必须对应实装 SMU');
+  return {role,quantity:s.quantity,code:index[role]*2+(s.quantity==='Voltage'?1:0)};
+ });
+ check(signals.length===plan.signals&&new Set(signals.map(s=>s.code)).size===signals.length,'采集信号重复');
+ const reads=plan.readsPerCycle*t.cycles,edges=plan.segments.length*t.cycles+1;
+ check(reads>=1&&reads<=4096,'时间偏置单次最多 4096 次读数');
+ const list=values=>values.map(systemNumber).join(';');
+ const chcfg=chans.flatMap(c=>[c.channel,c.mode==='current'?1:0,c.rpm,c.limit,c.vrange,c.irange]);
+ const limitText=chans.map(c=>systemNumber(c.limit));
+ check(chans.every((c,i)=>Number(limitText[i])<=c.limit),'限值无法按 KXCI 数值格式无上调地表示');
+ const segs=plan.segments.flatMap((row,i)=>[row.durationMs,row.firstReadMs,row.readings,...chans.map(c=>c.levels[i])]);
+ const opts=[chans.length,t.cycles,plan.plc,1,plan.readMs,plan.stepMs];
+ const sizes={rv:reads*signals.length,rt:reads,rd:reads,et:edges,ed:edges};
+ const moduleExecute='EX DKTSsmu Smutimed('+[list(chcfg),chcfg.length,list(segs),segs.length,list(signals.map(s=>s.code)),signals.length,
+  list(opts),opts.length,token,...Object.values(sizes).flatMap(n=>['',n]),'',''].join(',')+')';
+ const columns=Object.entries(sizes).map(([name,count])=>({query:'GN '+name+' '+count,count}));
+ const smuPulse={setup:[...routes.map(r=>':PMU:OUTPUT:STATE '+r.pulseChannel+',0'),'UL',moduleExecute],reads:['GD DKTSsmu Smutimed','GN receipt','GN skipped',...columns.map(c=>c.query)],
+  cleanup:['AB','DE','SS','ZE',...routes.map(r=>'RP '+r.pmu+', 0')],rdNames:[],count:reads,
+  module:'Smutimed',description:'GD DKTSsmu Smutimed',signature:SMU_TIMED_SIGNATURE,moduleExecute,receipt:'GN receipt',
+  columns:columns.map(c=>c.query),columnCounts:columns.map(c=>c.count),token,timed:Object.freeze({plan,cycles:t.cycles,signals,
+   channels:chans.map(({role,mode,levels})=>({role,mode,levels}))}),
+  rpmRoutes:Object.freeze(routes.slice()),resources:chans.map(c=>c.resource),
+  peak:Math.max(...chans.map(c=>c.mode==='current'?c.limit:Math.max(...c.levels.map(Math.abs)))),
+  currentPeak:Math.max(...chans.map(c=>c.mode==='current'?Math.max(...c.levels.map(Math.abs)):c.limit))};
+ const physicalVerified=inventory?.physicalModelsVerified===true&&inventory.hardwareLimitsVerified===true;
+ const channels=Object.fromEntries(chans.map(c=>[c.role,c.channel]));
+ return {plan:{kind:'time'},smuPulse,channels,active:Object.keys(channels),totalPoints:reads,physicalVerified,
+  capabilityVerified:true,requiresInterlock:false,canExecute:physicalVerified,commandMode:'KXCI-SMU-TIMED-KULT'};
+}
+function smuTimedRows(p,[values,times,durations,edgeStarts],skippedCount){
+ const {plan,cycles,signals,channels}=p.timed,perCycle=plan.readsPerCycle,nseg=plan.segments.length;
+ const located=plan.segments.flatMap((row,segment)=>Array.from({length:row.readings},(_,k)=>({segment,k})));
+ const finite=v=>Math.abs(v.value)<1e20?v.value:null;
+ const rows=[];let skipped=0;
+ for(let r=0;r<perCycle*cycles;r++){
+  const cycle=Math.floor(r/perCycle),{segment,k}=located[r%perCycle],row=plan.segments[segment];
+  const edge=cycle*nseg+segment,start=edgeStarts[edge].value,next=edgeStarts[edge+1].value;
+  if(start<0||next<start)throw Error('时间偏置边沿时间无效');
+  const time=times[r].value,missed=time<0;
+  if(missed)skipped++;
+  const out={sequence:r+1,cycle:cycle+1,point:r%perCycle+1,timeSegment:segment+1,
+   timeS:missed?(cycle*plan.cycleMs+row.startMs+row.firstReadMs+k*plan.stepMs)/1000:time/1000,
+   plannedTimeS:(cycle*plan.cycleMs+row.startMs+row.firstReadMs+k*plan.stepMs)/1000,
+   segmentStartS:start/1000,plannedSegmentStartS:(cycle*plan.cycleMs+row.startMs)/1000,segmentWidthS:(next-start)/1000,
+   readDurationS:missed?null:durations[r].value/1000,timeOrigin:'instrument-timer',source:'4200A-KXCI-SMU-TIMED',
+   measurementCompleteness:'complete',measurementStatus:'unknown',
+   rawKxciResponse:[times[r].literal,...signals.map((_,m)=>values[r*signals.length+m].literal)].join(';')};
+  for(const [m,s] of signals.entries()){
+   const value=missed?null:finite(values[r*signals.length+m]);
+   out[s.role+SMU_TIMED_FIELD[s.quantity]]=value;
+   if(value===null)out.measurementCompleteness='partial';
+  }
+  for(const c of channels){
+   const key='planned'+c.role[0].toUpperCase()+c.role.slice(1)+(c.mode==='current'?'CurrentA':'VoltageV');
+   out[key]=c.levels[segment];
+  }
+  rows.push(out);
+ }
+ if(skipped!==skippedCount)throw Error('时间偏置跳过读数计数不一致');
+ return rows;
 }
 function smuPulseValues(raw,count){
  const values=String(raw).trim().replace(/;\s*$/,'').split(';').map(literal=>parseSystemValues(literal));
@@ -882,10 +982,15 @@ async function executeSmuPulseTask(p,io){
  };
  try{
   if((await status()).busy)throw Error('4200A 正在执行其他测试');
+  if(p.rpmRoutes?.length){
+   const pulse=String(await command(':PMU:TEST:STATUS?',true)).trim().replace(/,\s*$/,'');
+   if(pulse!=='0')throw Error('PMU 正在测量或状态无法确认；未切换 RPM');
+   for(const route of p.rpmRoutes)await command(':PMU:OUTPUT:STATE '+route.pulseChannel+',0');
+  }
   if(cancelled())return {state:'stopped',shutdown,error};
   switched=true;
   await command('UL');await status();
-  const installHint='请在 4200A 上用 KULT 安装并构建 DKTSsmu/'+p.module+'。';
+  const installHint='请在 4200A 上运行 install-DKTSsmu.cmd 安装并构建 DKTSsmu/'+p.module+'。';
   const description=await command(p.description,true).catch(()=>{throw Error('未读到仪器模块。'+installHint);});
   if(kultSignature(description)!==p.signature)throw Error('仪器模块版本或接口未核验。'+installHint);
   if(!cancelled()){
@@ -895,12 +1000,14 @@ async function executeSmuPulseTask(p,io){
    if(idle&&!cancelled()){
     const [receipt]=smuPulseValues(await command(p.receipt,true),1);
     if(receipt.value!==p.token)throw Error('SMU 脉冲没有返回本次运行的关断回执');
+    const skipped=p.timed?smuPulseValues(await command('GN skipped',true),1)[0].value:0;
     const columns=[];
-    for(const query of p.columns){
+    for(const [i,query] of p.columns.entries()){
      if(cancelled())break;
-     columns.push(smuPulseValues(await command(query,true),p.count));
+     columns.push(smuPulseValues(await command(query,true),p.columnCounts?.[i]??p.count));
     }
-    if(columns.length===p.columns.length){
+    if(columns.length===p.columns.length&&p.timed)onBatch(smuTimedRows(p,columns,skipped));
+    else if(columns.length===p.columns.length){
      const [voltage,current,elapsed]=columns;
      if(elapsed.some(({value},i)=>value<0||(i&&value<elapsed[i-1].value)))throw Error('SMU 脉冲仪器时间无效');
      const rows=elapsed.map((time,i)=>{
@@ -925,7 +1032,7 @@ async function executeSmuPulseTask(p,io){
     try{await command('AB');await waitIdle(15,false);}
     catch(e){safe=false;append(e);}
    }
-   for(const cmd of ['DE','SS','ZE']){
+   for(const cmd of ['DE','SS','ZE',...(p.rpmRoutes||[]).map(r=>'RP '+r.pmu+', 0')]){
     try{await command(cmd);if((await status()).busy)throw Error('关闭 SMU 时仪器仍忙');}
     catch(e){safe=false;append(e);}
    }
@@ -943,7 +1050,7 @@ function compileNativeSequence(input,hardware){
  const repeat=Number(input.repeat),entries=input.stages;
  if(!Number.isSafeInteger(repeat)||repeat<1||repeat>10000||!Array.isArray(entries)||!entries.length)throw Error('流程循环或测试页无效');
  const seen=new Set(),stages=entries.map((entry,i)=>{
-  if(!entry?.scope?.pageId||!entry.scope.routineId||seen.has(entry.scope.pageId)||!['system','pulse'].includes(entry.input?.executionMode))throw Error('流程仅包含独立原生测试页');
+  if(!entry?.scope?.pageId||!entry.scope.routineId||seen.has(entry.scope.pageId)||!['system','pulse','smu-timed'].includes(entry.input?.executionMode))throw Error('流程仅包含独立原生测试页');
   seen.add(entry.scope.pageId);
   const compiled=compileSweep(entry.input,hardware);
   return Object.freeze({index:i+1,scope:Object.freeze({...entry.scope}),compiled});
@@ -963,9 +1070,9 @@ async function executeNativeSequence(compiled,io){
    let local=0,result,entered=false;
    try{
     io.onStage?.(stageInfo);
-    const program=stage.compiled.pulse||stage.compiled.system;
+    const program=stage.compiled.pulse||stage.compiled.smuPulse||stage.compiled.system;
     io.beginProgram(program);entered=true;
-    result=await (stage.compiled.pulse?executePulseTask:executeSystemProgram)(program,{command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
+    result=await (stage.compiled.pulse?executePulseTask:stage.compiled.smuPulse?executeSmuPulseTask:executeSystemProgram)(program,{command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
      onBatch:rows=>io.onBatch(rows.map(row=>({...row,...stageInfo,stageSequence:++local,sequence:++sequence}))),
      onPreview:rows=>io.onPreview(rows.map((row,i)=>({...row,...stageInfo,stageSequence:local+i+1,sequence:sequence+i+1})))});
    }catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}
@@ -981,6 +1088,7 @@ async function executeNativeSequence(compiled,io){
   function compileSweep(input,hardware={}){
     if(input.executionMode==='routine')return compileNativeSequence(input,hardware);
     if(input.executionMode==='smu-pulse')return compileSmuPulse(input,hardware);
+    if(input.executionMode==='smu-timed')return compileSmuTimed(input,hardware);
     if(input.executionMode==='pulse'){
       const mode=input.settings?.testMode;
       if(mode==='bias-steps')return compileSegmentArb(input,hardware);
@@ -1399,6 +1507,7 @@ function parseStatusByte(raw){
       for(const stage of stages){
         const context='流程阶段 '+stage.scope.pageName+'：';
         if(stage.compiled.pulse)checkPulsePolicy(stage.compiled.pulse,context);
+        else if(stage.compiled.smuPulse){if(!(policy.smuPulseKultManualVerified&&policy.allowSmuPulseOutput))throw Error(context+'当前策略未开放 KULT SMU 输出');}
         else if(policy.allowSystemModeOutput!==true||policy.smuSystemModeManualVerified!==true)
           throw Error(context+'当前策略未开放 System Mode 实机输出');
       }

@@ -42,7 +42,7 @@ function configuredPage(model){
 function makeInstrumentContext(modules,options={}){
  const commands=[],published=[],status=[];let closed=false;
  let lastQuery='',measurementStarted=false,syntaxPending=false,firstOutput=true,systemRun=false,pulseBusy=false,pulseReadCount=0;
- let kultBusy=false,kultToken=0,kultList=[],nativeCount=2;
+ let kultBusy=false,kultToken=0,kultList=[],nativeCount=2;const ex={};
  const instrumentInfo=[
   'slotno:1,name:SMU1,model:KISMU4200,serialno:SMU001,hwver:1.0,fwver:1.0,caldate:Jan 01, 2025,caldue:Jan 01, 2026',
   'slotno:2,name:SMU2,model:KISMU4200,serialno:SMU002,hwver:1.0,fwver:1.0,caldate:Jan 01, 2025,caldue:Jan 01, 2026',
@@ -107,6 +107,34 @@ function makeInstrumentContext(modules,options={}){
       kultToken=Number(args[14]);
       kultBusy=true;
       return reply((options.kultNumericReply?'0':'ACK')+'\0');
+     }
+     if(command==='GD DKTSsmu Smutimed\0'){
+      if(!options.smuTimed)return reply('ACK\0');
+      const arrays=(names,io)=>names.map(name=>name+', double array, '+io+', , , ;n'+name+', int, input, 1, 1, 65536').join(';');
+      return reply(arrays(['chcfg','segs','sense','opts'],'input')+';token, long, input, 1, 1, 2147483647;'+
+       arrays(['rv','rt','rd','et','ed'],'output')+';skipped, long *, output, , , ;receipt, long *, output, , , \0');
+     }
+     if(command.startsWith('EX DKTSsmu Smutimed(')){
+      const args=command.slice(command.indexOf('(')+1,-2).split(',');
+      assert.equal(args.length,21);
+      const nums=text=>text.split(';').map(Number),opts=nums(args[6]),segs=nums(args[2]),width=3+opts[0],nseg=segs.length/width;
+      kultToken=Number(args[8]);kultBusy=true;
+      const rows=[],edges=[];let at=0;
+      for(let c=0;c<opts[1];c++)for(let s=0;s<nseg;s++){
+       const [dur,first,count]=segs.slice(s*width,s*width+3);edges.push(at+0.004);
+       for(let k=0;k<count;k++)rows.push(at+first+k*opts[5]+0.003);
+       at+=dur;
+      }
+      edges.push(at+0.004);
+      if(options.smuTimedSkip!==undefined)rows[options.smuTimedSkip]=-1;
+      const fmt=list=>list.map(v=>String(Number(v.toFixed(4)))).join(';');
+      ex.timed={rt:fmt(rows),rd:fmt(rows.map(v=>v<0?0:9.7)),rv:rows.map((v,i)=>v<0?'0':(i+1)+'E-12').join(';'),et:fmt(edges),ed:fmt(edges.map(v=>v+3.3)),
+       skipped:String(rows.filter(v=>v<0).length)};
+      return reply('ACK\0');
+     }
+     if(ex.timed){
+      const m=/^GN (rv|rt|rd|et|ed|skipped)(?: \d+)?\0$/.exec(command);
+      if(m)return reply(ex.timed[m[1]]+'\0');
      }
      if(command==='AB\0'){kultBusy=false;return reply('ACK\0');}
      if(command==='SP\0'&&kultBusy){if(!options.kultPersistentBusy)kultBusy=false;return reply('16\0');}
@@ -994,7 +1022,7 @@ test('SMU Pulse I–V uses the installed LPT module and publishes only returned 
   assert.equal(prepared.canExecute,true,prepared.reason);
   assert.equal(prepared.compiled.commandMode,'KXCI-SMU-PULSE-KULT');
   assert.deepEqual({...prepared.channels},{drain:1,gate:2});
-  assert.match(prepared.compiled.smuPulse.moduleExecute,/Smupulse\(1,2,0.1,0.2,2,5,20,1.2,0.001,0.2,0.001/);
+  assert.match(prepared.compiled.smuPulse.moduleExecute,/Smupulse\(1,2,0.1,0.2,2,5,20,1.2,0.001,0.2,0,0.001,2,0,1,/,'Pulse I–V sends range 0 (autorange)');
   assert.throws(()=>runtime.start(page,false),/必须经过用户确认/);
   assert.equal(fixture.commands.some(row=>row.command.startsWith('EX DKTSsmu')),false);
   runtime.start(page,true);
@@ -1426,24 +1454,104 @@ test('PMU time keeps legacy profiles and selects auto edges for the installed ha
  assert.throws(()=>t({sampleStepUs:'0.001'}),/采样步长/);
 });
 
-test('SMU time preview uses inclusive indices and estimates programmed waits only',()=>{
+test('R-20261207-009: SMU time bias plans readings inside each segment and keeps the set pulse width',()=>{
  const {modules}=loadModules(),model=modules.get('model');
- const fixed=model.validate(model.initial()).pages.find(page=>page.kind==='time').timing;
- Object.assign(fixed.events[0],{startS:'0.2',intervalS:'0.125',points:'60'});
- const points=model.timePreviewGrid(fixed,'point');
- const timing=model.timePreviewGrid(fixed,'time');
- assert.equal(points.origin,1);
- assert.equal(points.readings.at(-1).at,60);
- assert.equal(timing.readings[0].at,0.2);
- assert.equal(timing.readings.at(-1).at,0.2+59*0.125);
- const list={...fixed,mode:'native-list',listDelayS:'0.25',segments:[
-  {...fixed.segments[0],listPoints:'60'},{...fixed.segments[0],listPoints:'2'}
- ]};
- const listPoints=model.timePreviewGrid(list,'point'),listTimes=model.timePreviewGrid(list,'time');
- assert.deepEqual(Array.from(listPoints.starts),[1,61]);
- assert.equal(listTimes.starts[1],15);
- assert.deepEqual({...listTimes.readings[60]},{at:15.25,segment:1});
- assert.equal(model.timePreviewGrid({...list,listDelayS:'0'},'time').durationS,0);
+ const base=model.validate(model.initial()).pages.find(page=>page.kind==='time').timing;
+ assert.equal(base.mode,model.SMU_TIMED_MODE);
+ const segment=(durationS,D)=>({...base.segments[0],durationS,bias:{...base.segments[0].bias,D}});
+ const timing={...base,sampleStepS:'0.01',cycles:'2',events:[{...base.events[0],terminal:'D',quantity:'Current'}],
+  segments:[segment('0.02','0'),segment('0.03','0.5'),segment('0.02','0')]};
+ const plan=model.smuTimedPlan(timing,{terminals:['D']});
+ assert.equal(plan.plc,0.01);
+ assert.equal(plan.readMs,10.8);
+ assert.equal(plan.stepMs,11,'an interval shorter than one reading runs as fast as possible');
+ assert.deepEqual([...plan.segments.map(row=>[...[row.startMs,row.durationMs,row.firstReadMs,row.readings]])],[[0,20,7.2,1],[20,30,6.2,2],[50,20,7.2,1]]);
+ assert.equal(model.timedSummary('time',timing,{terminals:['D']}).points,8);
+ // A constant gate output is set once by the first edge and then left alone.
+ const gated=model.smuTimedPlan({...timing,segments:[segment('0.03','0'),...timing.segments.slice(1)]},{terminals:['D','G']});
+ assert.deepEqual([...gated.segments.map(row=>row.edgeMs)],[10,5,5]);
+ assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.02','0')]},{terminals:['D','G']}),
+  error=>error.field==='segments.0.durationS'&&/at least 23 ms/.test(error.message));
+ assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.0175','0')]},{terminals:['D']}),/whole milliseconds/);
+ // Longer segments get a longer integration automatically.
+ const slow=model.smuTimedPlan({...timing,sampleStepS:'0.2',segments:[segment('1','0'),segment('1','1')]},{terminals:['D']});
+ assert.equal(slow.plc,1);
+ assert.deepEqual([...slow.segments.map(row=>row.readings)],[5,5]);
+ assert.throws(()=>model.timedSummary('time',{...timing,cycles:'2000'},{terminals:['D']}),/4096 readings/);
+ const preview=model.timePreviewGrid(timing);
+ assert.equal(preview.pointsAxis,false);
+ assert.deepEqual([...preview.readings.slice(0,4).map(row=>[...[Number(row.at.toFixed(4)),row.segment]])],[[0.0072,0],[0.0262,1],[0.0372,1],[0.0572,2]]);
+});
+
+test('R-20261207-009: saved native time plans open as segment durations',()=>{
+ const {modules}=loadModules(),model=modules.get('model');
+ const project=model.validate(model.initial());
+ const page=project.pages.find(row=>row.kind==='time');
+ page.timing={...page.timing,mode:'native-list',listDelayS:'0.05',segments:[
+  {...page.timing.segments[0],listPoints:'4'},{...page.timing.segments[0],listPoints:'2'}]};
+ const list=model.validate(project).pages.find(row=>row.id===page.id).timing;
+ assert.equal(list.mode,model.SMU_TIMED_MODE);
+ assert.equal(list.sampleStepS,'0.05');
+ assert.deepEqual([...list.segments.map(row=>row.durationS)],['0.2','0.1']);
+ page.timing={...page.timing,mode:'native-fixed',segments:[page.timing.segments[0]],
+  events:[{...page.timing.events[0],startS:'0.5',intervalS:'0.25',points:'4'}]};
+ const fixed=model.validate(project).pages.find(row=>row.id===page.id).timing;
+ assert.equal(fixed.mode,model.SMU_TIMED_MODE);
+ assert.equal(fixed.sampleStepS,'0.25');
+ assert.deepEqual([...fixed.segments.map(row=>row.durationS)],['1.5']);
+});
+
+test('R-20261207-009: SMU time bias runs on Smutimed and publishes only returned readings',async()=>{
+ const {modules}=loadModules(),model=modules.get('model');
+ let project=model.validate(model.initial());
+ project=model.select(project,project.pages.find(row=>row.kind==='time').id);
+ project=model.edit(project,'G',{resource:'None'});
+ const base=project.pages.find(row=>row.id===project.activeId).timing;
+ const segment=(durationS,D)=>({...base.segments[0],durationS,bias:{...base.segments[0].bias,D,G:'0'}});
+ project=model.editTiming(project,{sampleStepS:'0.01',cycles:'2',events:[{...base.events[0],terminal:'D',quantity:'Current'}],
+  segments:[segment('0.02','0'),segment('0.03','0.5'),segment('0.02','0')]});
+ const page=project.pages.find(row=>row.id===project.activeId);
+ const endpoint={host:'169.254.111.118',expectedSerial:'1498377'};
+ const fixture=makeInstrumentContext(modules,{smuPulse:true,smuTimed:true,smuTimedSkip:3});
+ const runtime=modules.get('measurementRuntime').createRuntime(fixture.ctx,{wait:async()=>{}});
+ try{
+  await runtime.connectAndInspect(endpoint);
+  const prepared=runtime.prepare(page);
+  assert.equal(prepared.canExecute,true,prepared.reason);
+  assert.equal(prepared.compiled.commandMode,'KXCI-SMU-TIMED-KULT');
+  assert.match(prepared.compiled.smuPulse.moduleExecute,
+   /^EX DKTSsmu Smutimed\(1;0;0;0\.01;\d+;0\.01,6,20;7\.2;1;0;30;6\.2;2;0\.5;20;7\.2;1;0,12,0,1,1;2;0\.01;1;10\.8;11,6,\d+,,8,,8,,8,,7,,7,,\)$/);
+  runtime.start(page,true);
+  const result=await runtime.waitForCompletion();
+  assert.equal(result.run.state,'completed',result.run.error);
+  assert.equal(result.run.shutdown,'commands-sent');
+  assert.equal(result.rows,8);
+  assert.equal(result.published?.canonical,true,result.publishError);
+  const rows=result.run.rows;
+  assert.deepEqual([...rows.map(row=>row.timeSegment)],[1,2,2,3,1,2,2,3]);
+  assert.equal(rows[0].timeS,0.0072+0.000003);
+  assert.equal(rows[0].drainCurrentA,1e-12);
+  assert.equal(rows[0].segmentWidthS,0.02);
+  assert.equal(rows[1].plannedDrainVoltageV,0.5);
+  assert.equal(rows[3].drainCurrentA,null,'a reading that would delay the next edge stays empty');
+  assert.equal(rows[3].measurementCompleteness,'partial');
+  assert.equal(rows[3].readDurationS,null);
+  assert.equal(rows.at(-1).cycle,2);
+  const commands=fixture.commands.map(row=>row.command);
+  assert.ok(commands.indexOf('GD DKTSsmu Smutimed\0')<commands.findIndex(command=>command.startsWith('EX DKTSsmu')));
+  assert.ok(commands.includes('GN skipped\0'));
+  assert.ok(commands.includes('ZE\0'));
+ }finally{await runtime.dispose();}
+ const missing=makeInstrumentContext(modules,{smuPulse:true});
+ const api=modules.get('measurementRuntime').createRuntime(missing.ctx,{wait:async()=>{}});
+ try{
+  await api.connectAndInspect(endpoint);
+  api.start(page,true);
+  const result=await api.waitForCompletion();
+  assert.equal(result.run.state,'failed');
+  assert.match(result.run.error,/install-DKTSsmu\.cmd 安装并构建 DKTSsmu\/Smutimed/);
+  assert.equal(missing.commands.some(row=>row.command.startsWith('EX DKTSsmu')),false);
+ }finally{await api.dispose();}
 });
 
 test('test and routine duplication preserve settings and order with fresh project identities',()=>{

@@ -1,17 +1,19 @@
-# Installs the DKTSsmu KULT user library (Smupulse, Smupulselist) on a Keithley 4200A.
+# Installs the DKTSsmu KULT user library (Smupulse, Smupulselist, Smutimed) on a Keithley 4200A.
 # Run on the 4200A itself via install-DKTSsmu.cmd. Writes only <usrlib>\DKTSsmu and a backup
 # folder next to usrlib; never drives any instrument output.
+# -Lib/-Modules install another library the same way (e.g. the DKTSdiag timing module).
+param([string]$Lib = 'DKTSsmu', [string[]]$Modules = @('Smupulse', 'Smupulselist', 'Smutimed'))
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$lib = 'DKTSsmu'
-$modules = @('Smupulse', 'Smupulselist')
+$lib = $Lib
+$modules = $Modules
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$log = Join-Path $here "install-DKTSsmu-$stamp.log"
+$log = Join-Path $here "install-$lib-$stamp.log"
 
 function Say($text) { Write-Host $text; Add-Content -Path $log -Value $text }
 function Fail($text) { Say ''; Say "FAILED: $text"; Say "Log: $log"; exit 1 }
 
-Say "DKTSsmu installer  $(Get-Date -Format s)"
+Say "$lib installer  $(Get-Date -Format s)"
 
 # 1. Locate KULT and the active user-library directory.
 $kult = @('C:\s4200\sys\bin\kult.exe', 'C:\S4200\sys\bin\Kult.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -31,7 +33,7 @@ if ($busy) {
   Fail ("Close these programs first, then run again: " + (($busy | Select-Object -ExpandProperty ProcessName -Unique) -join ', '))
 }
 
-# 3. Back up an existing DKTSsmu outside usrlib (a copy inside usrlib would show up as a library).
+# 3. Back up an existing library outside usrlib (a copy inside usrlib would show up as a library).
 $target = Join-Path $usrlib $lib
 if (Test-Path $target) {
   $backup = Join-Path (Split-Path -Parent $usrlib) "$lib-backup-$stamp"
@@ -79,6 +81,6 @@ if ($code -ne 0 -or -not $dll) {
 Say ''
 Say ("Built: " + (($dll | ForEach-Object { $_.FullName }) -join ', '))
 Say ''
-Say 'OK. DKTSsmu (Smupulse, Smupulselist) is installed.'
+Say "OK. $lib ($($modules -join ', ')) is installed."
 Say 'Next: start KXCI again (or restart the 4200A), then tell Claude to verify with GD.'
 Say "Log: $log"

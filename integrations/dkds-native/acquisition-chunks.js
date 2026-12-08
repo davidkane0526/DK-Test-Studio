@@ -5,7 +5,7 @@
  const clone=v=>JSON.parse(JSON.stringify(v));
  const id=v=>typeof v==='string'&&v.trim()&&v.length<=256;
  const key=(p,r)=>{if(!id(p)||!id(r))throw Error('Stable project and run IDs required');return [p,r];};
- const validRow=(r,n)=>r&&r.sequence===n&&Number.isFinite(r.timeS)&&['4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD','4200A-KXCI-PMU','4200A-KXCI-SMU-PULSE'].includes(r.source)&&typeof r.rawKxciResponse==='string'&&r.rawKxciResponse.length>0&&['complete','partial'].includes(r.measurementCompleteness);
+ const validRow=(r,n)=>r&&r.sequence===n&&Number.isFinite(r.timeS)&&['4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD','4200A-KXCI-PMU','4200A-KXCI-SMU-PULSE','4200A-KXCI-SMU-TIMED'].includes(r.source)&&typeof r.rawKxciResponse==='string'&&r.rawKxciResponse.length>0&&['complete','partial'].includes(r.measurementCompleteness);
  const req=r=>new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
  async function openChunkJournal(factory,name='dkts-raw-acquisition-v1'){
   if(!factory||typeof factory.open!=='function')throw Error('Host IndexedDB unavailable');

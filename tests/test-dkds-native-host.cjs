@@ -452,20 +452,19 @@ const ctx={
  assert.equal(timeMode.control.value,'smu-bias');
  assert.deepEqual(Array.from(timeMode.spec.options,item=>item.value),['smu-bias','pmu-segmented','linear-step']);
  const fieldAt=path=>record.fields.findLast(row=>row.spec.attributes?.['data-dkts-parameter-path']===path);
- const fixedPoints=fieldAt('events.0.points');
- assert.equal(fixedPoints.control.value,'9');
- assert.ok(!fixedPoints.spec.readOnly);
- fixedPoints.spec.onInput({target:{value:'12'}});
  const currentTime=()=>state.pages.find(row=>row.id===state.activeId).timing;
- assert.equal(currentTime().events[0].points,'12');
+ // R-20261207-009: one SMU time mode, set by segment duration and sampling interval.
+ assert.equal(currentTime().mode,'smu-timed');
+ assert.ok(!fieldAt('events.0.points'),'no reading counts in the segment-duration mode');
+ assert.ok(!record.fields.slice(beforeTime).some(row=>row.spec.attributes?.['data-dkts-dc-field']==='time-current-range'));
  const timeAction=id=>record.actions.findLast(row=>row.id===id).onInvoke();
  timeAction('add-time-segment');
- assert.equal(currentTime().mode,'native-list');
- assert.deepEqual(Array.from(currentTime().segments,segment=>segment.listPoints),['12','1']);
- fieldAt('segments.1.listPoints').spec.onInput({target:{value:'4'}});
+ assert.equal(currentTime().mode,'smu-timed');
+ assert.deepEqual(Array.from(currentTime().segments,segment=>segment.durationS),['1','1']);
+ fieldAt('segments.1.durationS').spec.onInput({target:{value:'0.02'}});
+ assert.equal(currentTime().segments[1].durationS,'0.02');
  timeAction('remove-time-segment-1');
- assert.equal(currentTime().mode,'native-fixed');
- assert.equal(currentTime().events[0].points,'12');
+ assert.equal(currentTime().segments.length,1);
  const reference=fieldAt('reference');
  assert.equal(reference.spec.kind,'select');
  assert.deepEqual(Array.from(reference.spec.options,option=>option.value),['GND','S']);
@@ -483,12 +482,10 @@ const ctx={
  assert.equal(currentTime().integrationPreset,'short');
  const beforeTimeTarget=record.fields.length;
  record.tabs.at(-1).onChange('target');
- // Each signal has its own points (P1-04).
- assert.ok(record.fields.slice(beforeTimeTarget).some(row=>row.spec.attributes?.['data-dkts-parameter-path']==='events.0.points'));
+ assert.ok(!record.fields.slice(beforeTimeTarget).some(row=>row.spec.attributes?.['data-dkts-parameter-path']==='events.0.points'));
  record.actions.findLast(row=>row.id==='add-time-event').onInvoke();
- assert.deepEqual(Array.from(currentTime().events,event=>event.points),['12','12']);
+ assert.equal(currentTime().events.length,2);
  record.tabs.at(-1).onChange('sweep');
- fieldAt('events.0.points').spec.onInput({target:{value:'9'}});
  const isSwitchStep=row=>row.spec.attributes?.['data-dkts-timing-field']==='switchStepS';
  assert.ok(!record.fields.slice(beforeTime).some(isSwitchStep));
  const beforeLinearPlan=record.fields.length;

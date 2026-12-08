@@ -2,13 +2,15 @@
 
 ## 一键安装（推荐）
 
-1. 把本文件夹的 `install-DKTSsmu.cmd`、`install-DKTSsmu.ps1`、`Smupulse.c`、`Smupulselist.c` 四个文件拷到 4200A 上的同一个文件夹。
+1. 把本文件夹的 `install-DKTSsmu.cmd`、`install-DKTSsmu.ps1`、`Smupulse.c`、`Smupulselist.c`、`Smutimed.c` 五个文件拷到 4200A 上的同一个文件夹。
 2. 关闭 Clarius 和 KXCI，双击 `install-DKTSsmu.cmd`。
 3. 看到 `OK. DKTSsmu ... is installed.` 后重新打开 KXCI。失败时把同目录的 `install-DKTSsmu-*.log` 发回来。
 
 脚本用 KULT 命令行（`kult new_lib`、`kult bld_lib`）建库并构建，不打开 KULT 界面，不驱动任何输出。它只写 `C:\s4200\kiuser\usrlib\DKTSsmu`；已有同名库先备份到 `C:\s4200\kiuser\DKTSsmu-backup-<时间>`。两个 `.c` 文件已是完整的 KULT 模块源文件，参数表和描述都写在文件头注释里。`kult.exe` 构建失败时也返回 0，脚本以是否生成新的 `DKTSsmu.dll` 判断成败。PATH 里有 Git／MSYS 的 `sh.exe` 时 KULT 的 CMake 会拒绝构建，脚本会先把这些目录移出 PATH。
 
 ## 手动安装
+
+「时间扫描 → 时间偏置 · SMU」调用 `DKTSsmu/Smutimed`：按段时长由仪器计时切换输出（边沿优先），电流固定档（按限流选），读数排在每段末尾；被下一个边沿挤掉的读数记为空，不补数。Pulse I–V 的两个模块收到电流档 0 时自动换档。
 
 Windows DKTS 的「类型 → Pulse I–V」匹配直连 SMU 时，单段调用 `DKTSsmu/Smupulse`，分段调用 `DKTSsmu/Smupulselist`。仪器端两个模块可装在同一个 `DKTSsmu` 用户库。已有 `Smupulse` 的仪器只需为多段添加 `Smupulselist`。
 

@@ -18,6 +18,16 @@ module.exports=function scenarios(model){
   if(type!=='pulse')state=model.setIvType(state,type);
   const p=state.pages.find(x=>x.id===page.id);p.terminals.find(t=>t.logical==='D').resource='PMU1-1';
   Object.assign(p.timing,{loadOhms:'1000000',currentRangeA:'1e-5',rangePolicy:'fixed'});edit?.(p);return p;};
+ // R-20261207-009 time bias by segment duration (DKTSsmu/Smutimed). Open fixture,
+ // 1 mA compliance (fixed 1 mA range). segs: [durationS, D level, G level].
+ const timedPage=(segs,edit)=>timePage(p=>{
+  const t=p.timing;t.mode=model.SMU_TIMED_MODE;t.sampleStepS='0.01';t.cycles='1';t.integrationPreset='instrument';
+  for(const term of p.terminals)if(term.logical!=='B')term.compliance='0.001';
+  t.segments=segs.map(([durationS,D,G='0'])=>({durationS,bias:{S:'0',D,G,B:'0'},currentBias:{S:'0',D:'0',G:'0',B:'0'}}));
+  t.events=[{terminal:'D',quantity:'Current',startS:'0',intervalS:'0.1',averageS:'0.02',points:'1'}];
+  edit?.(p);});
+ const signal=(terminal,quantity)=>({terminal,quantity,startS:'0',intervalS:'0.1',averageS:'0.02',points:'1'});
+ const only=(p,...ports)=>{for(const term of p.terminals)if(!ports.includes(term.logical)&&term.logical!=='S'&&term.logical!=='B')term.resource='None';};
  return [
   {name:'dc-optimized-step',page:dcPage()},
   {name:'dc-pointbypoint-step',page:dcPage(p=>{p.dc.preset='point-by-point';})},
@@ -34,6 +44,18 @@ module.exports=function scenarios(model){
   {name:'time-fixed',page:timePage(p=>{p.timing.mode='native-fixed';p.timing.segments[0].durationS='1';p.timing.segments[0].bias.D='0.1';Object.assign(p.timing.events[0],{startS:'0.1',intervalS:'0.1',averageS:'0.02',points:'5'});})},
   {name:'time-fixed-gate-bias',page:timePage(p=>{p.timing.mode='native-fixed';p.timing.segments[0].bias.D='0.1';p.timing.segments[0].bias.G='0.5';Object.assign(p.timing.events[0],{points:'5'});})},
   {name:'time-list',page:timePage(p=>{p.timing.mode='native-list';p.timing.segments=[{durationS:'0.5',listPoints:'3',bias:{S:'0',D:'0.1',G:'0',B:'0'},currentBias:{S:'0',D:'0',G:'0',B:'0'}},{durationS:'0.5',listPoints:'3',bias:{S:'0',D:'0.3',G:'0',B:'0'},currentBias:{S:'0',D:'0',G:'0',B:'0'}}];})},
+  // --- R-20261207-009 bench list: segment widths, readings and limits ---
+  ...['0.02','0.05','0.1'].map(w=>({name:'timed-pulse-'+w+'-D',page:timedPage([['0.1','0'],[w,'0.5'],['0.1','0']],p=>only(p,'D'))})),
+  {name:'timed-pulse-0.02-D-smu3',page:timedPage([['0.1','0'],['0.02','0.5'],['0.1','0']],p=>{only(p,'D');p.terminals.find(t=>t.logical==='D').resource='SMU3';})},
+  {name:'timed-pulse-0.05-D-gate-bias',page:timedPage([['0.1','0','0.5'],['0.05','0.5','0.5'],['0.1','0','0.5']],p=>{p.timing.events=[signal('D','Current'),signal('G','Current')];})},
+  {name:'timed-cycles-5',page:timedPage([['0.03','0.5'],['0.03','0']],p=>{only(p,'D');p.timing.cycles='5';})},
+  {name:'timed-current-and-voltage',page:timedPage([['0.05','0'],['0.05','0.3']],p=>{only(p,'D');p.timing.events=[signal('D','Current'),signal('D','Voltage')];})},
+  {name:'timed-long-auto-plc',page:timedPage([['1','0.1'],['1','0.3']],p=>{only(p,'D');p.timing.sampleStepS='0.2';})},
+  ...['short','medium'].map(preset=>({name:'timed-fixed-plc-'+preset,page:timedPage([['0.5','0.1'],['0.5','0.3']],p=>{only(p,'D');p.timing.integrationPreset=preset;p.timing.sampleStepS='0.1';})})),
+  {name:'timed-current-source',page:timedPage([['0.1','0'],['0.1','0']],p=>{only(p,'D');const t=p.timing;t.sourceModes.D='current';t.voltageLimitsV.D='1';t.segments[1].currentBias.D='1e-9';t.events=[signal('D','Voltage')];})},
+  {name:'timed-64-segments',page:timedPage(Array.from({length:64},(_,i)=>['0.025',i%2?'0.2':'0']),p=>only(p,'D'))},
+  {name:'timed-4096-readings',page:timedPage([['0.02','0'],['0.02','0.2']],p=>{only(p,'D');p.timing.cycles='2048';})},
+  {name:'stop-timed-midrun',stopAfterMs:4000,page:timedPage([['10','0.1']],p=>{only(p,'D');p.timing.sampleStepS='0.5';})},
   {name:'time-fixed-current-source',page:timePage(p=>{p.timing.mode='native-fixed';p.timing.sourceModes.D='current';p.timing.voltageLimitsV.D='1';p.timing.segments[0].currentBias.D='1e-9';Object.assign(p.timing.events[0],{quantity:'Voltage',points:'5'});})},
   {name:'dc-pointbypoint-no-gate',page:dcPage(p=>{p.dc.preset='point-by-point';p.terminals.find(t=>t.logical==='G').resource='None';})},
   {name:'dc-optimized-current-source-refgnd',page:dcPage(p=>{p.dc.terminals.D.mode='current';p.dc.terminals.D.ref='GND';p.dc.terminals.D.limitV='1';Object.assign(seg(p,'D'),{method:'step',start:'0',stop:'1e-9',step:'2e-10'});})},
