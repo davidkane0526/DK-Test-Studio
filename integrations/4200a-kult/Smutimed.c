@@ -40,6 +40,7 @@ sense: channel index*2 + (0=current, 1=voltage).
 opts: [channels, cycles, plc, delay factor, ms per reading, ms between readings].
 rt = -1 marks a reading skipped because it could not finish before the next edge.
 et/ed: start/end of each edge in ms; the last pair is the return to zero.
+On failure receipt stays 0, et[0] holds the return code and ed[0] the failing LPT status.
 	END USRLIB MODULE HELP DESCRIPTION */
 /* USRLIB MODULE PARAMETER LIST */
 #include "keithley.h"
@@ -47,12 +48,14 @@ et/ed: start/end of each edge in ms; the last pair is the return to zero.
 int Smutimed( double *chcfg, int nchcfg, double *segs, int nsegs, double *sense, int nsense, double *opts, int nopts, long token, double *rv, int nrv, double *rt, int nrt, double *rd, int nrd, double *et, int net, double *ed, int ned, long *skipped, long *receipt )
 {
 /* USRLIB MODULE CODE */
-    int ids[4], used[9], nchan, nseg, width, cycles, c, s, j, k, m, smu, mode, rpm, pid, result = -1;
+    int ids[4], used[9], nchan, nseg, width, cycles, c, s, j, k, m, smu, mode, rpm, pid, stat = 0, result = -1;
     long reads = 0, ri = 0, ei = 0, total;
     double plc, dfactor, readest, rdstep, cyclems = 0.0, segstart, next, at, now, t0, t1, value, limit, vrange, irange, level;
     double prev[4], first[64];
     char name[] = "SMU0";
     char pmu[] = "PMU0";
+/* LPT calls fail only with a negative status; positive values are not errors. */
+#define DKTS_LPT(call) ((stat = (call)) < 0)
 
     if (!receipt || !skipped) return -1;
     *receipt = 0;
@@ -122,28 +125,30 @@ int Smutimed( double *chcfg, int nchcfg, double *segs, int nsegs, double *sense,
 
     for (j = 0; j < nchan; ++j) {
         name[3] = (char)('0' + (int)chcfg[j*6]);
-        if (getinstid(name, &ids[j]) != 0) return -2;
+        if (getinstid(name, &ids[j]) != 0) { result = -2; goto close_outputs; }
         rpm = (int)chcfg[j*6+2];
         if (rpm) {
             pmu[3] = (char)('0' + rpm / 10);
-            if (getinstid(pmu, &pid) != 0) return -2;
-            if (rpm_config(pid, rpm % 10, KI_RPM_PATHWAY, KI_RPM_SMU)) { result = -3; goto close_outputs; }
+            if (getinstid(pmu, &pid) != 0) { result = -2; goto close_outputs; }
+            /* Manual: instr_id is the pulse card or the instrument used in the test; try both. */
+            if (DKTS_LPT(rpm_config(pid, rpm % 10, KI_RPM_PATHWAY, KI_RPM_SMU)) &&
+                DKTS_LPT(rpm_config(ids[j], 1, KI_RPM_PATHWAY, KI_RPM_SMU))) { result = -3; goto close_outputs; }
         }
     }
 
     /* EX initializes the system. Fix ranges, limits and integration before the first edge. */
     for (j = 0; j < nchan; ++j) {
         mode = (int)chcfg[j*6+1];
-        if (setmode(ids[j], KI_INTGPLC, plc) || setmode(ids[j], KI_DELAY_FACTOR, dfactor) ||
-            rangev(ids[j], chcfg[j*6+4]) || rangei(ids[j], chcfg[j*6+5]) ||
-            (mode ? limitv(ids[j], chcfg[j*6+3]) : limiti(ids[j], chcfg[j*6+3]))) {
+        if (DKTS_LPT(setmode(ids[j], KI_INTGPLC, plc)) || DKTS_LPT(setmode(ids[j], KI_DELAY_FACTOR, dfactor)) ||
+            DKTS_LPT(rangev(ids[j], chcfg[j*6+4])) || DKTS_LPT(rangei(ids[j], chcfg[j*6+5])) ||
+            DKTS_LPT(mode ? limitv(ids[j], chcfg[j*6+3]) : limiti(ids[j], chcfg[j*6+3]))) {
             result = -3;
             goto close_outputs;
         }
     }
-    if (enable(TIMER1) || meast(TIMER1, &t0)) { result = -5; goto close_outputs; }
+    if (DKTS_LPT(enable(TIMER1)) || DKTS_LPT(meast(TIMER1, &t0))) { result = -5; goto close_outputs; }
 
-#define DKTS_NOW(x) do { if (meast(TIMER1, &(x))) { result = -5; goto close_outputs; } (x) = ((x) - t0) * 1000.0; } while (0)
+#define DKTS_NOW(x) do { if (DKTS_LPT(meast(TIMER1, &(x)))) { result = -5; goto close_outputs; } (x) = ((x) - t0) * 1000.0; } while (0)
 #define DKTS_WAIT(target) do { DKTS_NOW(now); } while (now < (target))
 
     for (c = 0; c < cycles; ++c) {
@@ -155,7 +160,7 @@ int Smutimed( double *chcfg, int nchcfg, double *segs, int nsegs, double *sense,
             for (j = 0; j < nchan; ++j) {
                 level = segs[s*width+3+j];
                 if (ei && level == prev[j]) continue;
-                if (chcfg[j*6+1] ? forcei(ids[j], level) : forcev(ids[j], level)) { result = -6; goto close_outputs; }
+                if (DKTS_LPT(chcfg[j*6+1] ? forcei(ids[j], level) : forcev(ids[j], level))) { result = -6; goto close_outputs; }
                 prev[j] = level;
             }
             DKTS_NOW(t1);
@@ -175,7 +180,7 @@ int Smutimed( double *chcfg, int nchcfg, double *segs, int nsegs, double *sense,
                 rt[ri] = now;
                 for (m = 0; m < nsense; ++m) {
                     j = (int)sense[m];
-                    if (j % 2 ? intgv(ids[j/2], &value) : intgi(ids[j/2], &value)) { result = -7; goto close_outputs; }
+                    if (DKTS_LPT(j % 2 ? intgv(ids[j/2], &value) : intgi(ids[j/2], &value))) { result = -7; goto close_outputs; }
                     rv[ri*nsense+m] = value;
                 }
                 DKTS_NOW(t1);
@@ -187,7 +192,7 @@ int Smutimed( double *chcfg, int nchcfg, double *segs, int nsegs, double *sense,
     DKTS_WAIT(cycles * cyclems);
     et[ei] = now;
     for (j = 0; j < nchan; ++j)
-        if (chcfg[j*6+1] ? forcei(ids[j], 0.0) : forcev(ids[j], 0.0)) { result = -6; goto close_outputs; }
+        if (DKTS_LPT(chcfg[j*6+1] ? forcei(ids[j], 0.0) : forcev(ids[j], 0.0))) { result = -6; goto close_outputs; }
     DKTS_NOW(t1);
     ed[ei] = t1;
     result = 0;
@@ -195,8 +200,14 @@ int Smutimed( double *chcfg, int nchcfg, double *segs, int nsegs, double *sense,
 #undef DKTS_WAIT
 #undef DKTS_NOW
 close_outputs:
-    if (devint()) return -4;
+    if (devint() < 0) result = result ? result : -4;
     if (result == 0) *receipt = token;
+    else {
+        /* Failure report without a new parameter: et[0] = return code, ed[0] = LPT status. */
+        et[0] = result;
+        ed[0] = stat;
+    }
     return result;
+#undef DKTS_LPT
 /* USRLIB MODULE END  */
 } 		/* End Smutimed.c */

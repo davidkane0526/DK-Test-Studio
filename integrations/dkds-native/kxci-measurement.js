@@ -861,6 +861,7 @@ function compileSmuPulse(input,hardware){
 const SMU_TIMED_SIGNATURE=['chcfg','segs','sense','opts'].map(name=>name+':double array:input;n'+name+':int:input').join(';')+
  ';token:long:input;'+['rv','rt','rd','et','ed'].map(name=>name+':double array:output;n'+name+':int:input').join(';')+
  ';skipped:long *:output;receipt:long *:output';
+const SMU_TIMED_ERRORS={'-1':'参数未通过模块检查','-2':'找不到 SMU 或 PMU','-3':'设置量程、限流或 RPM 失败','-4':'关闭输出失败','-5':'仪器计时器失败','-6':'输出失败','-7':'测量失败'};
 const SMU_TIMED_FIELD={Current:'CurrentA',Voltage:'VoltageV'};
 function compileSmuTimed(input,hardware){
  const {inventory,capabilities}=hardware,t=input.smuTimed;
@@ -911,7 +912,7 @@ function compileSmuTimed(input,hardware){
  const moduleExecute='EX DKTSsmu Smutimed('+[list(chcfg),chcfg.length,list(segs),segs.length,list(signals.map(s=>s.code)),signals.length,
   list(opts),opts.length,token,...Object.values(sizes).flatMap(n=>['',n]),'',''].join(',')+')';
  const columns=Object.entries(sizes).map(([name,count])=>({query:'GN '+name+' '+count,count}));
- const smuPulse={setup:[...routes.map(r=>':PMU:OUTPUT:STATE '+r.pulseChannel+',0'),'UL',moduleExecute],reads:['GD DKTSsmu Smutimed','GN receipt','GN skipped',...columns.map(c=>c.query)],
+ const smuPulse={setup:[...routes.map(r=>':PMU:OUTPUT:STATE '+r.pulseChannel+',0'),'UL',moduleExecute],reads:['GD DKTSsmu Smutimed','GN receipt','GN skipped','GN et 1','GN ed 1',...columns.map(c=>c.query)],
   cleanup:['AB','DE','SS','ZE',...routes.map(r=>'RP '+r.pmu+', 0')],rdNames:[],count:reads,
   module:'Smutimed',description:'GD DKTSsmu Smutimed',signature:SMU_TIMED_SIGNATURE,moduleExecute,receipt:'GN receipt',
   columns:columns.map(c=>c.query),columnCounts:columns.map(c=>c.count),token,timed:Object.freeze({plan,cycles:t.cycles,signals,
@@ -999,6 +1000,13 @@ async function executeSmuPulseTask(p,io){
    idle=await waitIdle(180,true);
    if(idle&&!cancelled()){
     const [receipt]=smuPulseValues(await command(p.receipt,true),1);
+    if(receipt.value!==p.token&&p.timed){
+     // Smutimed reports its return code in et[0] and the failing LPT status in ed[0].
+     const code=await command('GN et 1',true).then(r=>smuPulseValues(r,1)[0].value).catch(()=>null);
+     const lpt=await command('GN ed 1',true).then(r=>smuPulseValues(r,1)[0].value).catch(()=>null);
+     const what=SMU_TIMED_ERRORS[code];
+     throw Error('时间偏置模块未完成'+(what?'：'+what:'')+(code!==null&&code<0?'（返回 '+code+(lpt?'，LPT 状态 '+lpt:'')+'）':''));
+    }
     if(receipt.value!==p.token)throw Error('SMU 脉冲没有返回本次运行的关断回执');
     const skipped=p.timed?smuPulseValues(await command('GN skipped',true),1)[0].value:0;
     const columns=[];

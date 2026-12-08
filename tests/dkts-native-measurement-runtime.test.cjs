@@ -130,6 +130,7 @@ function makeInstrumentContext(modules,options={}){
       const fmt=list=>list.map(v=>String(Number(v.toFixed(4)))).join(';');
       ex.timed={rt:fmt(rows),rd:fmt(rows.map(v=>v<0?0:9.7)),rv:rows.map((v,i)=>v<0?'0':(i+1)+'E-12').join(';'),et:fmt(edges),ed:fmt(edges.map(v=>v+3.3)),
        skipped:String(rows.filter(v=>v<0).length)};
+      if(options.smuTimedFail){ex.timed.et='-3';ex.timed.ed='-122';ex.timed.failed=true;}
       return reply('ACK\0');
      }
      if(ex.timed){
@@ -138,7 +139,7 @@ function makeInstrumentContext(modules,options={}){
      }
      if(command==='AB\0'){kultBusy=false;return reply('ACK\0');}
      if(command==='SP\0'&&kultBusy){if(!options.kultPersistentBusy)kultBusy=false;return reply('16\0');}
-     if(command==='GN receipt\0')return reply(String(options.staleKult?kultToken-1:kultToken)+'\0');
+     if(command==='GN receipt\0')return reply(String(ex.timed?.failed?0:options.staleKult?kultToken-1:kultToken)+'\0');
      if(kultList.length){
       if(command===`GN vd ${kultList.length}\0`)return reply(kultList.map(v=>(v+0.001).toFixed(3)).join(';')+'\0');
       if(command===`GN id ${kultList.length}\0`)return reply(kultList.map((_,i)=>(i+1)+'E-6').join(';')+'\0');
@@ -1557,6 +1558,18 @@ test('R-20261207-009: SMU time bias runs on Smutimed and publishes only returned
   assert.match(result.run.error,/install-DKTSsmu\.cmd 安装并构建 DKTSsmu\/Smutimed/);
   assert.equal(missing.commands.some(row=>row.command.startsWith('EX DKTSsmu')),false);
  }finally{await api.dispose();}
+ // A module failure names its return code and the LPT status instead of a bare missing receipt.
+ const failing=makeInstrumentContext(modules,{smuPulse:true,smuTimed:true,smuTimedFail:true});
+ const failed=modules.get('measurementRuntime').createRuntime(failing.ctx,{wait:async()=>{}});
+ try{
+  await failed.connectAndInspect(endpoint);
+  failed.start(page,true);
+  const result=await failed.waitForCompletion();
+  assert.equal(result.run.state,'failed');
+  assert.match(result.run.error,/设置量程、限流或 RPM 失败（返回 -3，LPT 状态 -122）/);
+  assert.equal(result.rows,0);
+  assert.ok(failing.commands.some(row=>row.command==='ZE\0'));
+ }finally{await failed.dispose();}
 });
 
 test('test and routine duplication preserve settings and order with fresh project identities',()=>{

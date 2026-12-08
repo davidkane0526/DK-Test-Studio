@@ -2045,3 +2045,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 上机清单增加 15 ms 脉冲（自动短稳定），与 20 ms（正常）对比读数耗时与噪声。
 - 测试：时间计划测试补充短稳定等待的选择与下限；npm test 413 项全过。
 - 未验证：全部实机项目；短稳定等待在接器件时的读数是否已稳定（只有开路条件）。
+
+## 2026-12-08 · R-20261207-009 上机第一轮：SMU1（经 RPM）失败的修复
+
+- 上机结果：4200A 上 GD 核对 Smutimed／Smupulse 已装好；`timed-pulse-0.02-D-smu3`（SMU3 直连）完成，17 个读数，每次读数 8.0 ms（第一次 10.9 ms），边沿耗时 1.2–3.3 ms，开路电流 3–8×10⁻⁸ A（1 mA 固定档）。`timed-pulse-0.02-D`（SMU1 经 RPM1-2）没有回执（receipt 0）。
+- 原因：Keithley 自带的 `RPM_switch.c` 只把 `rpm_config` 的负返回值当作失败，而 Smutimed 把任何非 0 都当作失败。手册中 `instr_id` 写的是「测试中所用的仪器」，Keithley 例程里两种写法都有（PMU＋通道，或 SMU＋1）。
+- 修复（`Smutimed.c`）：所有 LPT 调用只有返回负数才算失败；RPM 先按 PMU＋通道切换，失败时再按 SMU＋1 切换；失败时 `et[0]` 写返回码，`ed[0]` 写出错的 LPT 状态（参数列表不变）。插件：没有回执时读 `GN et 1`／`GN ed 1`，报告「时间偏置模块未完成：设置量程、限流或 RPM 失败（返回 -3，LPT 状态 …）」这类原因，不再只说没有回执。本机 KULT 编译三模块通过，测试库已删除。新增测试覆盖失败原因；npm test 413 项全过。
+- 事故：为查原因手动发送了一条数组长度写错的 EX（nsegs 写成 12，实际只有 4 个值），4200A 回「EX ERROR: Error parsing UTM par…」，此后 KXCI 能接受连接但不再应答任何命令，需要在 4200A 上重启 KXCI。以后手动发 EX 前必须先核对每个数组的长度参数。
+- 曾考虑给 Smupulse 也加 RPM 切换，但 Pulse I–V 的 SMU 脉冲只接受直连 SMU（接 RPM 的漏极自动改用 PMU），这个改动用不上，已撤回。
+- 待做：4200A 重启 KXCI 并重装 DKTSsmu（新 `Smutimed.c`）后，重跑全部 `timed-*`、`pulse-smu-kult-*`、`dc-optimized-step`。
