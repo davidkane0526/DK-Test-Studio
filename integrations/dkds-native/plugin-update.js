@@ -8,18 +8,28 @@
   Object.assign(app,{checkPluginUpdate,installPluginForAutomation});
   const {newerVersion,sha256Hex}=ctx.packages;
   const PLUGIN_CHANNEL='https://davidkane0526.github.io/DK-Test-Studio/plugin-2/';
-  const pluginUpdatePrefs=ctx.ui.settings.define('plugin-update',{defaults:{dismissed:''}});
+  const pluginUpdatePrefs=ctx.ui.settings.define('plugin-update',{defaults:{dismissed:'',pending:''}});
   const pluginInstaller=()=>ctx.packages.install;
   let pluginUpdateBusy=false;
+  // R-20261208-021: DKDS compares an update with the version already installed and waiting for a
+  // restart, not with the running one. Remember that version so the same package is not offered again.
+  const pendingVersion=()=>{const value=String(pluginUpdatePrefs.get('pending')||'');return value&&newerVersion(value,manifest.version)?value:'';};
+  const rememberInstalled=version=>pluginUpdatePrefs.set({dismissed:'',pending:String(version||'')});
+  const notNewerThanInstalled=error=>/PLUGIN_VERSION_NOT_NEWER|必须高于当前有效版本/.test(String(error?.message||'')+' '+String(error?.code||'')+' '+String(error?.dkdsDialog?.detail||''));
   async function checkPluginUpdate({manual=false}={}){
    if(pluginUpdateBusy)return;
    pluginUpdateBusy=true;
    try{
     if(manual)ctx.status.set(tr('正在检查 DKTS 插件更新…','Checking for DKTS plugin updates…'));
     const info=await readChannelInfo();
-    const available=newerVersion(info.version,manifest.version)?info:null;
+    const pending=pendingVersion(),baseline=pending||manifest.version;
+    const available=newerVersion(info.version,baseline)?info:null;
     ws.pluginUpdate=available;
-    if(!available){if(manual)ctx.status.set(tr('DKTS 插件已是最新版本 v','DKTS plugin is up to date: v')+manifest.version);return;}
+    if(!available){
+     if(pending)ctx.status.set(tr('DKTS 插件 v','DKTS plugin v')+pending+tr(' 已安装，重启 DKTS 后生效',' is installed; restart DKTS to use it'));
+     else if(manual)ctx.status.set(tr('DKTS 插件已是最新版本 v','DKTS plugin is up to date: v')+manifest.version);
+     return;
+    }
     ctx.status.set(tr('DKTS 插件有新版本 v','DKTS plugin update available: v')+available.version);
     if(manual||pluginUpdatePrefs.get('dismissed')!==available.version)await promptPluginUpdate(available);
    }catch(error){if(manual)ctx.status.set(tr('检查插件更新失败：','Plugin update check failed: ')+String(error.message||error));}
@@ -35,7 +45,17 @@
     actions:[{id:'later',label:tr('稍后','Later'),kind:'secondary'},{id:'install',label:tr('安装更新','Install update'),kind:'primary',autofocus:true}]});
    if(result!=='install'){pluginUpdatePrefs.set({dismissed:info.version});return;}
    try{await installPluginUpdate(info);}
-   catch(error){ctx.status.set(tr('插件更新失败：','Plugin update failed: ')+String(error.message||error));
+   catch(error){
+    // A newer or the same version is already installed and only waits for a restart.
+    if(notNewerThanInstalled(error)){
+     ws.pluginUpdate=null;
+     const waiting=(String(error?.message||'').match(/≤\s*([\w.-]+)/)||[])[1]||info.version;
+     pluginUpdatePrefs.set({dismissed:info.version,pending:newerVersion(waiting,manifest.version)?waiting:''});
+     ctx.status.set(tr('DKTS 插件 v','DKTS plugin v')+waiting+tr(' 已安装，重启 DKTS 后生效',' is installed; restart DKTS to use it'));
+     await ctx.ui.dialogs.alert({title:tr('需要重启 DKTS','Restart DKTS'),message:'v'+waiting+tr(' 已经安装好，重启 DKTS 后启用，不需要再更新。',' is already installed; restart DKTS to start it. No further update is needed.')});
+     return;
+    }
+    ctx.status.set(tr('插件更新失败：','Plugin update failed: ')+String(error.message||error));
     await ctx.ui.dialogs.alert({title:tr('插件更新失败','Plugin update failed'),message:String(error.message||error)});}
   }
   function assertPluginInstallAllowed(){
@@ -80,7 +100,7 @@
    if(allowDowngrade!==true&&!newerVersion(version,manifest.version))
     throw Error(tr('插件版本 v','Plugin v')+version+tr(' 不高于当前 v',' is not newer than v')+manifest.version);
    const result=await assertPluginInstallAllowed()(pkg,{enable:true});
-   ws.pluginUpdate=null;pluginUpdatePrefs.set({dismissed:''});
+   ws.pluginUpdate=null;rememberInstalled(version);
    ctx.status.set(tr('DKTS 插件 v','DKTS plugin v')+version+tr(' 已由 ',' installed by ')+(source||'automation')+tr(' 安装，重启后生效','; restart to use it'));
    return {ok:true,id:manifest.id,previousVersion:manifest.version,installedVersion:version,
     requiresRestart:result?.requiresRestart!==false,installationKind:result?.installationKind||null};
@@ -89,7 +109,7 @@
    const install=assertPluginInstallAllowed();
    const pkg=await fetchChannelPackage(info);
    await install(pkg,{enable:true});
-   ws.pluginUpdate=null;pluginUpdatePrefs.set({dismissed:''});
+   ws.pluginUpdate=null;rememberInstalled(info.version);
    ctx.status.set(tr('DKTS 插件 v','DKTS plugin v')+info.version+tr(' 已安装，重启 DKTS 后生效',' installed; restart DKTS to use it'));
    await ctx.ui.dialogs.alert({title:tr('插件更新已安装','Plugin update installed'),
     message:tr('请重启 DKTS，v','Restart DKTS to start v')+info.version+tr(' 将在重启后启用。',' after restart.')});

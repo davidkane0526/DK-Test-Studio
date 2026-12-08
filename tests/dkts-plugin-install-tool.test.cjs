@@ -14,7 +14,7 @@ function harness({idle=true,shutdownUnknown=false,version='0.8.61',channel=null,
   pluginInstaller:()=>async(pkg,options)=>{installs.push({pkg,options});return {requiresRestart:true,installationKind:'override'};},
   newerVersion,sha256Hex:bytes=>sha256Hex(bytes,subtle?globalThis.crypto:{}),
   ctx:{status:{set:s=>statuses.push(s)}},PLUGIN_CHANNEL:'https://example.invalid/plugin/',
-  pluginUpdatePrefs:{set(){}},
+  pluginUpdatePrefs:{set(){}},rememberInstalled:()=>{},
   fetch:async url=>{
    if(!channel)throw Error('offline');
    if(url.includes('latest.json'))return {ok:true,json:async()=>channel.info};
