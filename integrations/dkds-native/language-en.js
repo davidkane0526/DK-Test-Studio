@@ -1016,7 +1016,7 @@
   "首点保持 (s)":"Hold time (s)",
   "超限处理":"On limit",
   "停止本测试":"Stop this test",
-  "不再升压":"Do not raise further",
+  "继续并标出限流点":"Continue and flag compliance",
   "标出该点并继续":"Flag the point and continue",
   "扫描方向":"Sweep direction",
   "正向":"Forward",

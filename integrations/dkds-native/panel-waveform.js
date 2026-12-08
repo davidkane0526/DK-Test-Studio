@@ -11,6 +11,7 @@
   function renderArbTiming(host,p,values,put,panel,timeSettings){
    const draft=ws.editorPlan.draft,byBias=values.testMode==='bias-steps',path=byBias?'biasSteps':'arb';
    const partner=byBias?null:values.arbPartner,partnerActive=Boolean(partner&&draft.arbChannel===1);
+   const modeNotes=[];
    const current=()=>partnerActive?values.arbPartner:values,settings=current();
    const putChannel=(key,value)=>{if(partnerActive)put('arbPartner',{...values.arbPartner,[key]:value});else put(key,value);};
    const blockList=()=>byBias?[current().biasSteps]:current().arb.blocks||[current().arb];
@@ -195,6 +196,8 @@
      ],v=>{if(isPartner)put('arbPartner',{...values.arbPartner,mode:v});else put('mode',v);refresh();},{key:'arb-mode-'+label});
      if(byBias)timeHelp(acquisition.label,tr('采样方式','Acquisition'),tr(
       '窗口均值每窗返回一条，波形返回逐点数据。','Spot mean returns one result per window. Waveform returns each sample.'));
+     // R-20261208-023: say what the choice gives, without hovering.
+     if(byBias)modeNotes.push([units.note.create(event,{variant:'meta',text:perWindowText(config)}),isPartner]);
     }
     if(!byBias)field(event,tr('采样率 (Sa/s)','Sample rate (Sa/s)'),values.rateHz,v=>{put('rateHz',v);refresh();},'rateHz');
    }else{
@@ -205,6 +208,13 @@
      units.note.create(timing,{variant:'meta',text:'4225-PMU'});
      timeHelp(timing,'4225-PMU',tr('序列与重复次数由仪器执行。','The instrument executes the sequences and repeats.'));
     }
+   }
+   function perWindowText(config,known){
+    let s=known;
+    if(!s)try{s=model.timedSummary('pulse',config,timingContext());}catch{s=null;}
+    if(config.mode!=='waveform')return tr('窗口均值：每个测量段 1 点（逐点数据请在「目标 → 采样方式」选窗口波形）','Spot mean: 1 point per measured segment (choose Waveform under Target → Acquisition for every sample)');
+    const each=s?.records?Math.round(s.estimatedRecords/s.records):null;
+    return tr('窗口波形：每个测量段约 ','Waveform: about ')+(each??'—')+tr(' 点',' points per measured segment');
    }
    let plot=null,data=emptyPlanPlot();
    function renderPreviewFilters(body){
@@ -266,6 +276,7 @@
    const summary=dcLayout(planPanel,'dkts-plan-summary');
    function refresh(){
     draw();summary.replaceChildren();
+    for(const [note,isPartner] of modeNotes){const text=perWindowText(isPartner?values.arbPartner:values);if(note&&note.textContent!==text)note.textContent=text;}
     if(edgeDisplay)edgeDisplay.value='—';
     if(rangeDisplay||currentRangeControl){
      let range;
@@ -284,7 +295,8 @@
      const count=byBias?values.biasSteps.segments.length+' '+tr('个保持段，含过渡共 ','holds, with transitions '):'';
      const blocks=s.blocks?s.blocks.length+' '+tr('序列','sequences')+' · ':'';
      units.note.create(summary,{variant:'meta',text:blocks+count+s.segments.length+' '+tr('段','segments')+
-      (s.blocks?'':' × '+s.loops)+' · '+s.durationS+' s · '+tr('预计记录 ','Estimated records ')+(s.totalEstimatedRecords??s.estimatedRecords)});
+      (s.blocks?'':' × '+s.loops)+' · '+s.durationS+' s · '+tr('预计记录 ','Estimated records ')+(s.totalEstimatedRecords??s.estimatedRecords)+
+      (byBias&&s.records?' · '+perWindowText(values,s):'')});
      if(s.loadOhms===null||values.currentRangeA===''||s.partner&&(s.partner.loadOhms===null||partner.currentRangeA===''))
       units.note.create(summary,{variant:'warning',text:tr('请填写负载并选择固定电流档。','Enter the load and select a fixed current range.')});
      const policy=hardware.DATABASE.safetyPolicies.kxci;

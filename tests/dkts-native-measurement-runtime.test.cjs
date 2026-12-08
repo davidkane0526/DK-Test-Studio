@@ -719,16 +719,17 @@ test('U2: Point By Point on limit — Stop ends the run, Flag-and-continue finis
   }finally{await runtime.dispose();}
  }
 });
-test('R-20261208-020: on limit defaults to Hold; old saves never default to Stop; Hold applies no higher level after compliance',async()=>{
+test('R-20261208-020/022: on limit defaults to Continue (every level applied, real readings kept); Stop only when the user picks it',async()=>{
  const {modules}=loadModules(true),model=modules.get('model');
  const fresh=model.validate(model.initial()).pages.find(row=>row.kind==='dc');
- assert.equal(fresh.dc.strategy.onLimit,'hold');
- const old=model.validate(model.initial());const oldDc=old.pages.find(row=>row.kind==='dc');
- oldDc.dc.strategy.onLimit='stop';delete oldDc.dc.strategy.limitPolicy;
- assert.equal(model.validate(old).pages.find(row=>row.kind==='dc').dc.strategy.onLimit,'hold','a migrated Stop is not a user choice');
- const chosen=model.validate(model.initial());const chosenDc=chosen.pages.find(row=>row.kind==='dc');
- chosenDc.dc.strategy.onLimit='stop';
- assert.equal(model.validate(chosen).pages.find(row=>row.kind==='dc').dc.strategy.onLimit,'stop','a Stop picked by the user stays');
+ assert.equal(fresh.dc.strategy.onLimit,'skip');
+ const migrate=(onLimit,limitPolicy)=>{const s=model.validate(model.initial()),dc=s.pages.find(row=>row.kind==='dc').dc;
+  dc.strategy.onLimit=onLimit;if(limitPolicy===undefined)delete dc.strategy.limitPolicy;else dc.strategy.limitPolicy=limitPolicy;
+  return model.validate(s).pages.find(row=>row.kind==='dc').dc.strategy.onLimit;};
+ assert.equal(migrate('stop',undefined),'skip','a Stop filled in by an old migration is not a user choice');
+ assert.equal(migrate('hold',2),'skip','the removed Do-not-raise option opens as the default');
+ assert.equal(migrate('stop',2),'stop','a Stop picked under policy 2 stays');
+ assert.equal(migrate('stop',3),'stop');
  const fake=makeInstrumentContext(modules,{tiCompliance:true}),runtime=modules.get('measurementRuntime').createRuntime(fake.ctx);
  try{
   const page=model.validate(model.initial()).pages.find(row=>row.kind==='dc');
@@ -740,11 +741,13 @@ test('R-20261208-020: on limit defaults to Hold; old saves never default to Stop
   const result=await runtime.waitForCompletion();
   assert.equal(result.run.state,'completed');
   const levels=fake.commands.map(r=>r.command).filter(c=>/^DV1,0,/.test(c)).map(c=>Number(c.split(',')[2]));
-  assert.ok(levels.every(v=>Math.abs(v)<=1e-12),'compliance at 0 V: no higher level is ever applied, got '+levels.join(' '));
+  assert.ok(levels.some(v=>Math.abs(v-0.2)<1e-12),'the set levels are still applied after compliance: '+levels.join(' '));
   const table=fake.published.find(row=>row.kind==='data.table'||row.columns);
-  assert.equal(table.rowCount,1,'only the applied point is a sample row');
-  assert.equal(table.metadata.heldPoints.length,5,'the 5 points not applied are listed');
-  assert.ok(table.metadata.heldPoints.every(p=>p.afterSequence===1&&p.heldAtLevel===0));
+  assert.equal(table.rowCount,6,'every point is a real sample row');
+  const status=table.columns.find(c=>c.key==='measurementStatus').values;
+  assert.ok(status.every(v=>v==='C'),'compliance is flagged on each row');
+  const volts=table.columns.find(c=>c.key==='drainVoltageV').values;
+  assert.ok(volts.every(Number.isFinite),'the voltage read at compliance is recorded');
  }finally{await runtime.dispose();}
 });
 test('real time model executes fixed-bias events with selected integration and actual times',async()=>{

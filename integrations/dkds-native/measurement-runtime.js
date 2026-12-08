@@ -124,7 +124,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
     const range=x.segments[0].rangeA;axes.X={...x,segments:master.map(z=>current?{startA:z,stopA:z,stepA:0,rangeA:range,delayMs:delay}:segment(z,z,0,range,delay))};delete axes.P;
    }
   }
-  return {kind:'iv',pageKind:'dc',executionMode:dc.preset==='optimized'?'system':'user',stopOnCompliance:dc.strategy.onLimit==='stop',holdOnCompliance:dc.strategy.onLimit==='hold',systemHoldS:hold,systemIntegration:integration,requestedOutputs:info.outputs,plotSignals,dcList,sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,generators,listFollowers:followers,loops:n(page.sweep.loops,'循环'),xSweep:axes.X,pSweep:axes.P?{...axes.P,enabled:true}:disabled}};
+  return {kind:'iv',pageKind:'dc',executionMode:dc.preset==='optimized'?'system':'user',stopOnCompliance:dc.strategy.onLimit==='stop',systemHoldS:hold,systemIntegration:integration,requestedOutputs:info.outputs,plotSignals,dcList,sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,generators,listFollowers:followers,loops:n(page.sweep.loops,'循环'),xSweep:axes.X,pSweep:axes.P?{...axes.P,enabled:true}:disabled}};
  }
  if(page.kind==='time'&&page.timing.mode===model.SMU_TIMED_MODE){
   const t=page.timing;
@@ -558,7 +558,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
     let published=null,publishError='',publicationDeferred=false;
     if(rows.length){
      const connection=controller.status();
-     const result={runId,rows,serial,stageResults:current.stageResults,heldPoints:current.heldPoints||[],startedAt:current.startedAt,
+     const result={runId,rows,serial,stageResults:current.stageResults,startedAt:current.startedAt,
       finishedAt:current.finishedAt,runState:current.state,scope,
       source:{name:'KI4200A '+serial,model:'KI4200A',serial,
        firmware:connection.identity?.version||'',transport:'KXCI TCP',route}};
