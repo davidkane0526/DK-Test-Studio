@@ -159,7 +159,7 @@ function makeInstrumentContext(modules,options={}){
      await options.systemPreview();
      return reply('0.12\0');
     }
-    if(/^(?:CH[1-9](?:,.*)?|SS|ZE|SM|MD|DM2|RS 7|VC[1-9],.*|ST .+|EC 1|WT .+|IN .+|NR .+|LI .+|VR1,.+|VL[1-9],.+|DT .+|HT .+|VP .+)\0$/.test(command))return reply('ACK\0');
+    if(/^(?:CH[1-9](?:,.*)?|SS|ZE|SM|MD|DM2|RS 7|VC[1-9],.*|ST .+|EC [01]|WT .+|IN .+|NR .+|LI .+|VR1,.+|VL[1-9],.+|DT .+|HT .+|VP .+)\0$/.test(command))return reply('ACK\0');
     if(command==="DO 'V1'\0")return reply(nativeCount===1?'N0.1\0':'N0.1,N0.1\0');
     if(command==="DO 'I1'\0")return reply(nativeCount===1?'N1E-9\0':'N1E-9,N2E-9\0');
     if(command==="DO 'V2'\0")return reply(options.gateTimeSignals?'N0.5,N0.5\0':'N0,N0\0');
@@ -718,6 +718,34 @@ test('U2: Point By Point on limit — Stop ends the run, Flag-and-continue finis
    assert.match(table.name,/0→0\.1 V · 限 0\.01 A · 逐点/);
   }finally{await runtime.dispose();}
  }
+});
+test('R-20261208-020: on limit defaults to Hold; old saves never default to Stop; Hold applies no higher level after compliance',async()=>{
+ const {modules}=loadModules(true),model=modules.get('model');
+ const fresh=model.validate(model.initial()).pages.find(row=>row.kind==='dc');
+ assert.equal(fresh.dc.strategy.onLimit,'hold');
+ const old=model.validate(model.initial());const oldDc=old.pages.find(row=>row.kind==='dc');
+ oldDc.dc.strategy.onLimit='stop';delete oldDc.dc.strategy.limitPolicy;
+ assert.equal(model.validate(old).pages.find(row=>row.kind==='dc').dc.strategy.onLimit,'hold','a migrated Stop is not a user choice');
+ const chosen=model.validate(model.initial());const chosenDc=chosen.pages.find(row=>row.kind==='dc');
+ chosenDc.dc.strategy.onLimit='stop';
+ assert.equal(model.validate(chosen).pages.find(row=>row.kind==='dc').dc.strategy.onLimit,'stop','a Stop picked by the user stays');
+ const fake=makeInstrumentContext(modules,{tiCompliance:true}),runtime=modules.get('measurementRuntime').createRuntime(fake.ctx);
+ try{
+  const page=model.validate(model.initial()).pages.find(row=>row.kind==='dc');
+  page.dc.preset='point-by-point';
+  const seg=page.dc.terminals.D.segments[0];
+  page.dc.terminals.D.segments=[{...seg,start:'0',stop:'0.2',step:'0.1'},{...seg,start:'0.2',stop:'0',step:'-0.1'}];
+  await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+  runtime.start(page,true);
+  const result=await runtime.waitForCompletion();
+  assert.equal(result.run.state,'completed');
+  const levels=fake.commands.map(r=>r.command).filter(c=>/^DV1,0,/.test(c)).map(c=>Number(c.split(',')[2]));
+  assert.ok(levels.every(v=>Math.abs(v)<=1e-12),'compliance at 0 V: no higher level is ever applied, got '+levels.join(' '));
+  const table=fake.published.find(row=>row.kind==='data.table'||row.columns);
+  assert.equal(table.rowCount,1,'only the applied point is a sample row');
+  assert.equal(table.metadata.heldPoints.length,5,'the 5 points not applied are listed');
+  assert.ok(table.metadata.heldPoints.every(p=>p.afterSequence===1&&p.heldAtLevel===0));
+ }finally{await runtime.dispose();}
 });
 test('real time model executes fixed-bias events with selected integration and actual times',async()=>{
  const {modules}=loadModules(true),fake=makeInstrumentContext(modules);
@@ -1848,10 +1876,12 @@ test('R-20261208-010: MCP reads and edits page parameters; edits reach the saved
  let journalState;
  mock.ctx.state={create(value){journalState=value;return {get:()=>journalState,patch:patch=>Object.assign(journalState,patch)};}};
  mock.ctx.commands={register:(id,handler)=>commands.set(id,handler)};
- mock.ctx.capabilities.register=()=>{};
+ let flow=null;const shown=[];
+ mock.ctx.capabilities.register=(id,spec)=>{if(spec?.kind==='measurement.workflow')flow=spec.methods;};
  const runtime=modules.get('measurementRuntime').createRuntime(mock.ctx,{onChange:()=>{}});
  const workflow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>pageState,
-  save:(value,message)=>{pageState=model.validate(value);saved.push(message);}});
+  save:(value,message,pageId)=>{pageState=model.validate(value);saved.push(message);assert.equal(pageId,page.id,'the editor drafts of the edited page are dropped');},
+  presence:{step:(...args)=>shown.push(['step',...args]),arrived:(...args)=>shown.push(['arrived',...args])}});
  const call=(id,args={})=>commands.get('dkts.'+id)(args,{source:'studio-mcp'});
  try{
   const read=call('page_get',{pageId:page.id});
@@ -1862,6 +1892,12 @@ test('R-20261208-010: MCP reads and edits page parameters; edits reach the saved
   assert.equal(edited.page.dc.terminals[key].segments[0].stop,'0.5');
   assert.equal(edited.page.dc.preset,'point-by-point');
   assert.equal(saved.length,1);
+  // R-20261208-018: the touch point visits the page row, then each changed control in applied order.
+  const input={pageId:page.id,set:{'dc.terminals.D.limitI':'1e-3',type:'point-by-point'}};
+  const plan=flow.presenceTarget('dkts.page_edit',input);
+  assert.equal(JSON.stringify(plan.steps.map(step=>step.target)),JSON.stringify([page.id,'edit:1','edit:2']));
+  flow.presenceStep('dkts.page_edit',input,1);flow.presenceArrived('dkts.page_edit',input,2);flow.presenceArrived('dkts.page_edit',input,0);
+  assert.equal(JSON.stringify(shown),JSON.stringify([['step',page.id,'type',1,'type'],['arrived',page.id,'dc.terminals.D.limitI','1e-3',2,'type'],['arrived',page.id,null,null,0,'type']]));
   assert.throws(()=>call('page_edit',{pageId:page.id,set:{'dc.nope':1}}),/字段不存在/);
   assert.throws(()=>call('page_edit',{pageId:page.id,set:{'kind':'time'}}),/不能修改/);
   assert.throws(()=>call('page_edit',{pageId:page.id,set:{'dc.preset':'warp'}}));

@@ -8,7 +8,7 @@
    patchStore}=late;
   const {model,units,navigationPreferences,templateGroups,userTemplates,testIcons,ICON_SPACER,newTestKinds,
    runButtons,measurementRuntime}=app;
-  Object.assign(app,{applyFrameLayout,updateEditorLayout,openTestType,showEditor,showPageGraphs,
+  Object.assign(app,{presenceStep,presenceArrived,applyFrameLayout,updateEditorLayout,openTestType,showEditor,showPageGraphs,
    updateTreeSelection,renameDevice,addTreeMenu,useSetupTemplate,renderRoutine});
   // Phones stack the frames: two 170px columns clipped titles and hid the Data menu.
   const narrowPlots=()=>Number(globalThis.innerWidth)>0&&globalThis.innerWidth<=620;
@@ -32,6 +32,70 @@
    ws.editorOpen=true;ws.plotScope='page';
    ws.editorSection='sweep';
    persist(model.add(state(),kind));
+  }
+  // R-20261208-018: an AI parameter edit shown step by step (DKDS draws the touch point and trail).
+  // Display only: the edit is saved once, after the last step, and the editor then shows the saved values.
+  const presenceWait=ms=>new Promise(resolve=>{const timeout=ctx.ui?.dom?.timeout;if(typeof timeout==='function')timeout(resolve,ms);else resolve();});
+  const presenceTab=(page,path)=>page?.kind!=='dc'||!path?'sweep':/^dc\.strategy\./.test(path)?'strategy':/^dc\.target\./.test(path)?'target':'sweep';
+  function presenceKeys(path){
+   const parts=String(path).split('.');
+   const short=String(path).replace(/^dc\.(terminals|strategy)\./,'').replace(/^(dc|timing)\./,'');
+   return [...new Set([short,...parts.map((_,index)=>parts.slice(index).join('.'))])];
+  }
+  function presenceControl(path){
+   const host=ws.editor;
+   if(!host?.querySelectorAll)return null;
+   if(path==='type')return host.querySelector('[data-dkts-dc-field="preset"]');
+   const all=[...host.querySelectorAll('[data-dkts-parameter-path]')],name=node=>node.getAttribute('data-dkts-parameter-path');
+   for(const key of presenceKeys(path)){const hit=all.find(node=>name(node)===key);if(hit)return hit;}
+   // A whole list (e.g. every segment) points at its first control.
+   for(const key of presenceKeys(path)){const hit=all.find(node=>name(node).startsWith(key+'.'));if(hit)return hit;}
+   return null;
+  }
+  function presenceClear(){
+   for(const node of ws.workspace?.querySelectorAll?.('[data-dkds-ai-target^="edit:"]')||[])node.removeAttribute('data-dkds-ai-target');
+  }
+  async function presenceStep(pageId,path,index){
+   presenceClear();
+   if(path===null)return; // the page row carries its own target
+   const page=state().pages.find(row=>row.id===pageId);
+   if(!page)return;
+   const tab=presenceTab(page,path);
+   if(!ws.editorOpen||active()?.id!==pageId)showEditor(pageId,tab);
+   else if(path!=='type'&&ws.editorSection!==tab){ws.editorSection=tab;render();}
+   let control=presenceControl(path);
+   if(!control&&page.kind==='dc')
+    for(const other of ['sweep','target','strategy']){
+     if(other===ws.editorSection)continue;
+     ws.editorSection=other;render();
+     if((control=presenceControl(path)))break;
+    }
+   if(!control)return;
+   control.scrollIntoView?.({block:'nearest',inline:'nearest'});
+   control.setAttribute('data-dkds-ai-target','edit:'+index);
+   await presenceWait(60);
+  }
+  async function presenceArrived(pageId,path,value,index,firstPath){
+   if(path===null){
+    // Pressing the page row opens it on the tab of the first change.
+    const page=state().pages.find(row=>row.id===pageId);
+    if(page&&(!ws.editorOpen||active()?.id!==pageId))showEditor(pageId,presenceTab(page,firstPath));
+    await presenceWait(120);
+    return;
+   }
+   const control=ws.workspace?.querySelector?.('[data-dkds-ai-target="edit:'+index+'"]');
+   if(!control||value===null||typeof value==='object')return;
+   const text=String(value);
+   if(control.tagName==='SELECT'){
+    if([...control.options].some(option=>option.value===text))control.value=text;
+    await presenceWait(260);
+    return;
+   }
+   if(!('value' in control))return;
+   control.value='';
+   const step=Math.max(1,Math.ceil(text.length/12));
+   for(let end=step;end<text.length+step;end+=step){control.value=text.slice(0,end);await presenceWait(55);}
+   await presenceWait(200);
   }
   function showEditor(id,section){
    ws.projectSurface?.close();ws.editorOpen=true;ws.plotScope='page';ws.editorSection=section;

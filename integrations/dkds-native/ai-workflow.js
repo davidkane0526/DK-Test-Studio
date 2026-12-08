@@ -181,7 +181,7 @@
     const old=node[last];
     node[last]=typeof old==='string'&&(typeof value==='number'||typeof value==='boolean')?String(value):value;
    }
-   options.save(next,'AI 修改 '+page.name+'：'+Object.keys(set).join('、'));
+   options.save(next,'AI 修改 '+page.name+'：'+Object.keys(set).join('、'),pageId);
    return pageGet({pageId});
   }
   function recordFinish(update){
@@ -393,6 +393,21 @@
    const limit=value=>value===null||value===undefined||value===''?null:Number(value);
    return authorize(limit(args?.runs),limit(args?.minutes));
   }
+  function editPaths(input){
+   const set=input?.set&&typeof input.set==='object'?input.set:{};
+   return [...('type' in set?['type']:[]),...Object.keys(set).filter(key=>key!=='type')];
+  }
+  // Display only: opens the right part of the page and shows each new value as it is typed.
+  function presenceStep(commandId,input,index){
+   if(commandId!=='dkts.page_edit'||!input?.pageId)return;
+   const paths=editPaths(input);
+   return options.presence?.step?.(input.pageId,index?paths[index-1]:null,index,paths[0]??null);
+  }
+  function presenceArrived(commandId,input,index){
+   if(commandId!=='dkts.page_edit'||!input?.pageId)return;
+   const paths=editPaths(input),path=index?paths[index-1]:null;
+   return options.presence?.arrived?.(input.pageId,path,path===null?null:input.set[path],index,paths[0]??null);
+  }
   // Where the AI touch point goes for each command: plan points at the test, start presses its run button.
   function presenceTarget(commandId,input){
    const id=String(commandId||'');
@@ -401,7 +416,11 @@
     request?.pageId?{target:(press?'run:':'')+request.pageId,press}:null;
    if(id==='dkts.plan')return at(input,false);
    if(id==='dkts.start')return at(input?.planId?snapshot().plans.find(row=>row.id===input.planId):input,true);
-   if(id==='dkts.page_edit')return at(input,false);
+   // R-20261208-018: an edit walks the page row, then every changed control in the order it is applied.
+   if(id==='dkts.page_edit'){
+    const paths=editPaths(input);
+    return paths.length&&input?.pageId?{steps:[{target:input.pageId,press:true},...paths.map((path,index)=>({target:'edit:'+(index+1),press:true}))]}:at(input,false);
+   }
    if(id==='dkts.stop'){
     const plan=live;
     return plan?.pageId?{target:'run:'+plan.pageId,press:true}:at(plan,true);
@@ -410,7 +429,7 @@
   }
   ctx.capabilities.register(WORKFLOW,{kind:'measurement.workflow',title:'DKTS AI measurement workflow',
    methods:{tools,guide:()=>GUIDE,history,context:()=>journal(),conversation,appendTurn,scopeMatches,
-    authorization,authorize:authorizeSelected,revokeAuthorization:()=>{revoke();return true;},presenceTarget}});
+    authorization,authorize:authorizeSelected,revokeAuthorization:()=>{revoke();return true;},presenceTarget,presenceStep,presenceArrived}});
   return Object.freeze({authorize,revoke,grantStatus,recordFinish,recordRestore,flush,history,journal,projectKey,exportPatch,
    inherit,lastPatch:()=>snapshot().patches.at(-1),countPatches:()=>snapshot().patches.length});
  }

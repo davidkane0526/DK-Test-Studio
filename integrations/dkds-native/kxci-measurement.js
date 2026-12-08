@@ -193,7 +193,8 @@ function compileSystemPlan(compiled,input,inventory){
  }
  const integration=timing?.integration||input.systemIntegration||'IT2';
  assert(['IT1','IT2','IT3'].includes(integration),'测量速度无效');
- setup.push('EC 1',integration,'RS 7','SM','DM2');
+ // EC: exit the test on compliance only when the user chose Stop; the instrument default is to continue.
+ setup.push('EC '+(input.stopOnCompliance===false?0:1),integration,'RS 7','SM','DM2');
  if(timing)setup.push('WT '+fmt(timing.startS),'IN '+fmt(timing.intervalS),'NR '+count);
  const available=active.flatMap(r=>[{name:'V'+channels[r],role:r,quantity:'V'},{name:'I'+channels[r],role:r,quantity:'I'}]);
  const short={source:'s',drain:'d',gate:'g',body:'b'};
@@ -1173,7 +1174,7 @@ async function executeNativeSequence(compiled,io){
       capabilityVerified:limitRoles,requiresInterlock,
       canExecute:physicalVerified&&limitRoles&&!requiresInterlock,
       commandMode:system?'KXCI-SYSTEM-ME1':'KXCI-US-DV-TI',measurementChannel:channels.drain,
-      stopOnCompliance:input.stopOnCompliance!==false,totalPoints:schedule?.length??plan.totalPoints,integration:input.systemIntegration||'IT2',timeProgram:input.timeProgram||null});
+      stopOnCompliance:input.stopOnCompliance!==false,holdOnCompliance:input.holdOnCompliance===true,totalPoints:schedule?.length??plan.totalPoints,integration:input.systemIntegration||'IT2',timeProgram:input.timeProgram||null});
   }
 function voltageTrigger(channel){
  const ids=[1,2,3,4,7,8,9,10];
@@ -1243,7 +1244,7 @@ function parseStatusByte(raw){
         totalPoints:j.compiled.totalPoints,totalRows:j.rows.length,
         nextCursor:from+rows.length,rows,liveRows:j.state==='running'?[...j.rows.slice(-4096).filter(r=>!j.currentStage||r.stageIndex===j.currentStage.stageIndex),...(j.previewRows||[])].slice(-4096):[],currentStage:j.currentStage||null,
         timeSignals:j.currentStage?.timeSignals||(j.compiled.system?.timing||j.compiled.system?.timeList?j.compiled.system.requestedOutputs:null),
-        stageResults:j.stageResults?.slice()||[],error:j.error,
+        stageResults:j.stageResults?.slice()||[],heldPoints:j.heldPoints?.slice()||[],error:j.error,
         shutdown:j.shutdown,startedAt:j.startedAt,finishedAt:j.finishedAt};
     }
     async function command(cmd,reply=false){
@@ -1364,8 +1365,22 @@ function parseStatusByte(raw){
         if(!['IT1','IT2','IT3'].includes(integration))throw Error('测量速度无效');
         await command(integration);
         await verifyError();
+        // R-20261208-020: On limit = Hold. After compliance the sweep does not
+        // apply a larger |X| level; points beyond it are recorded as not applied
+        // until the sweep comes back below the compliance level or a new sweep starts.
+        const holdOnLimit=!timing&&j.compiled.holdOnCompliance===true;
+        let heldAt=null,heldSweep='';
         for(const point of points(plan)){
           if(j.cancelled)break;
+          const level=Math.abs(Number(point.xVoltageV)),sweepKey=[point.cycle,point.pPoint,point.pRepeat,point.xRepeat].join('/');
+          if(heldAt!==null&&(sweepKey!==heldSweep||level<heldAt-1e-12))heldAt=null;
+          if(heldAt!==null){
+            // Not applied, so no instrument reply exists: list it, never store it as a sample row.
+            (j.heldPoints||=[]).push(Object.freeze({afterSequence:j.rows.length,cycle:point.cycle,pPoint:point.pPoint,xRepeat:point.xRepeat,
+              xSegment:point.xSegment,point:point.xPoint,plannedXLevel:point.xVoltageV,heldAtLevel:heldAt}));
+            try{onProgress(publicState(0));}catch{}
+            continue;
+          }
           for(const role of j.compiled.active){
             const ch=j.compiled.channels[role];
             const voltage=point.voltages[role];
@@ -1425,11 +1440,13 @@ function parseStatusByte(raw){
             try{
              const raw=await command('TI'+channel,true),sample=parseTi(raw,channel);
              readings[role]={...sample,voltageV:null,voltageRaw:null,voltageStatus:null};
-             if(sample.status==='C'){complianceRole=role;break;}
+             if(sample.status==='C')complianceRole=role;
              if(j.cancelled)break;
              const voltage=parseTv(await command('TV'+voltageTrigger(channel),true),channel);
              Object.assign(readings[role],{voltageV:voltage.voltageV,voltageRaw:voltage.rawResponse,voltageStatus:voltage.status});
-             if(voltage.status==='C'){complianceRole=role;break;}
+             // The voltage actually across the device at compliance is real data; read it, then stop reading other ports.
+             if(voltage.status==='C')complianceRole=role;
+             if(complianceRole)break;
             }catch(e){readError=e;break;}
           }
           // Keep a partial row if cancellation arrives between channel reads,
@@ -1468,6 +1485,7 @@ function parseStatusByte(raw){
           if(timing&&Date.now()>deadline+timing.windowS*1000&&!j.cancelled)throw Error('I–T 超出采样窗口，已保留真实读数并停止');
           if(readError)throw readError;
           // U2: On limit = Skip records the compliance point (flagged C) and keeps sweeping.
+          if(complianceRole&&holdOnLimit){heldAt=Math.abs(Number(point.xVoltageV));heldSweep=[point.cycle,point.pPoint,point.pRepeat,point.xRepeat].join('/');}
           if(complianceRole&&j.compiled.stopOnCompliance!==false)
             throw Error(complianceRole+' SMU 触及电流保护（Compliance），测量已终止');
           if(j.cancelled)break;

@@ -313,9 +313,10 @@
    }
    {
     dcSelect(row,tr('超限处理','On limit'),settings.onLimit,[
-     {value:'stop',label:tr('停止本测试','Stop this test')},
-     {value:'skip',label:tr('标出该点并继续','Flag the point and continue')}
-    ],value=>{settings.onLimit=value;},{key:'onLimit',path:'onLimit'});
+     {value:'hold',label:tr('不再升压','Do not raise further')},
+     {value:'skip',label:tr('标出该点并继续','Flag the point and continue')},
+     {value:'stop',label:tr('停止本测试','Stop this test')}
+    ],value=>{settings.onLimit=value;settings.limitPolicy=2;},{key:'onLimit',path:'onLimit',help:tr('逐点：碰到限流后不再施加更高的电压，扫回限流点以下再继续测。优化：仪器整段扫描，只能继续或停止；继续时 SMU 把电流钳在限流值。','Point by point: after compliance no higher level is applied until the sweep returns below it. Optimized: the instrument runs the whole sweep and can only continue or stop; when continuing the SMU clamps current at the limit.')});
    }
    {
     dcSelect(row,tr('扫描方向','Sweep direction'),settings.direction,[
