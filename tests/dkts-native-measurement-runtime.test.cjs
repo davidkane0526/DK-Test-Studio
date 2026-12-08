@@ -130,7 +130,7 @@ function makeInstrumentContext(modules,options={}){
       const fmt=list=>list.map(v=>String(Number(v.toFixed(4)))).join(';');
       ex.timed={rt:fmt(rows),rd:fmt(rows.map(v=>v<0?0:9.7)),rv:rows.map((v,i)=>v<0?'0':(i+1)+'E-12').join(';'),et:fmt(edges),ed:fmt(edges.map(v=>v+3.3)),
        skipped:String(rows.filter(v=>v<0).length)};
-      if(options.smuTimedFail){ex.timed.et='-3';ex.timed.ed='-122';ex.timed.failed=true;}
+      if(options.smuTimedFail){ex.timed.et=options.smuTimedFail.code;ex.timed.ed=options.smuTimedFail.lpt;ex.timed.failed=true;}
       return reply('ACK\0');
      }
      if(ex.timed){
@@ -1464,20 +1464,20 @@ test('R-20261207-009: SMU time bias plans readings inside each segment and keeps
   segments:[segment('0.02','0'),segment('0.03','0.5'),segment('0.02','0')]};
  const plan=model.smuTimedPlan(timing,{terminals:['D']});
  assert.equal(plan.plc,0.01);
- assert.equal(plan.readMs,10.8);
+ assert.equal(plan.readMs,11);
  assert.equal(plan.stepMs,11,'an interval shorter than one reading runs as fast as possible');
- assert.deepEqual([...plan.segments.map(row=>[...[row.startMs,row.durationMs,row.firstReadMs,row.readings]])],[[0,20,7.2,1],[20,30,6.2,2],[50,20,7.2,1]]);
+ assert.deepEqual([...plan.segments.map(row=>[...[row.startMs,row.durationMs,row.firstReadMs,row.readings]])],[[0,20,7,1],[20,30,6,2],[50,20,7,1]]);
  assert.equal(model.timedSummary('time',timing,{terminals:['D']}).points,8);
  // A constant gate output is set once by the first edge and then left alone.
  const gated=model.smuTimedPlan({...timing,segments:[segment('0.03','0'),...timing.segments.slice(1)]},{terminals:['D','G']});
- assert.deepEqual([...gated.segments.map(row=>row.edgeMs)],[10,5,5]);
- assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.015','0')]},{terminals:['D','G']}),
-  error=>error.field==='segments.0.durationS'&&/at least 18 ms/.test(error.message));
+ assert.deepEqual([...gated.segments.map(row=>row.edgeMs)],[6,3,3]);
+ assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.012','0')]},{terminals:['D','G']}),
+  error=>error.field==='segments.0.durationS'&&/at least 15 ms/.test(error.message));
  // Only a segment too short for normal settling uses the short settling delay.
  assert.equal(plan.delayFactor,1);
  const quick=model.smuTimedPlan({...timing,segments:[segment('0.015','0'),segment('0.015','0.5')]},{terminals:['D']});
- assert.deepEqual([quick.plc,quick.delayFactor,quick.readMs],[0.01,0.1,6]);
- assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.012','0')]},{terminals:['D']}),/at least 13 ms/);
+ assert.deepEqual([quick.plc,quick.delayFactor,quick.readMs],[0.01,0.1,6.5]);
+ assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.011','0')]},{terminals:['D']}),/at least 12 ms/);
  assert.throws(()=>model.smuTimedPlan({...timing,segments:[segment('0.0175','0')]},{terminals:['D']}),/whole milliseconds/);
  // Longer segments get a longer integration automatically.
  const slow=model.smuTimedPlan({...timing,sampleStepS:'0.2',segments:[segment('1','0'),segment('1','1')]},{terminals:['D']});
@@ -1486,7 +1486,7 @@ test('R-20261207-009: SMU time bias plans readings inside each segment and keeps
  assert.throws(()=>model.timedSummary('time',{...timing,cycles:'2000'},{terminals:['D']}),/4096 readings/);
  const preview=model.timePreviewGrid(timing);
  assert.equal(preview.pointsAxis,false);
- assert.deepEqual([...preview.readings.slice(0,4).map(row=>[...[Number(row.at.toFixed(4)),row.segment]])],[[0.0072,0],[0.0262,1],[0.0372,1],[0.0572,2]]);
+ assert.deepEqual([...preview.readings.slice(0,4).map(row=>[...[Number(row.at.toFixed(4)),row.segment]])],[[0.007,0],[0.026,1],[0.037,1],[0.057,2]]);
 });
 
 test('R-20261207-009: saved native time plans open as segment durations',()=>{
@@ -1526,7 +1526,7 @@ test('R-20261207-009: SMU time bias runs on Smutimed and publishes only returned
   assert.equal(prepared.canExecute,true,prepared.reason);
   assert.equal(prepared.compiled.commandMode,'KXCI-SMU-TIMED-KULT');
   assert.match(prepared.compiled.smuPulse.moduleExecute,
-   /^EX DKTSsmu Smutimed\(1;0;0;0\.01;\d+;0\.01,6,20;7\.2;1;0;30;6\.2;2;0\.5;20;7\.2;1;0,12,0,1,1;2;0\.01;1;10\.8;11,6,\d+,,8,,8,,8,,7,,7,,\)$/);
+   /^EX DKTSsmu Smutimed\(1;0;0;0\.01;\d+;0\.01,6,20;7;1;0;30;6;2;0\.5;20;7;1;0,12,0,1,1;2;0\.01;1;11;11,6,\d+,,8,,8,,8,,7,,7,,\)$/);
   runtime.start(page,true);
   const result=await runtime.waitForCompletion();
   assert.equal(result.run.state,'completed',result.run.error);
@@ -1535,7 +1535,7 @@ test('R-20261207-009: SMU time bias runs on Smutimed and publishes only returned
   assert.equal(result.published?.canonical,true,result.publishError);
   const rows=result.run.rows;
   assert.deepEqual([...rows.map(row=>row.timeSegment)],[1,2,2,3,1,2,2,3]);
-  assert.equal(rows[0].timeS,0.0072+0.000003);
+  assert.equal(rows[0].timeS,0.007+0.000003);
   assert.equal(rows[0].drainCurrentA,1e-12);
   assert.equal(rows[0].segmentWidthS,0.02);
   assert.equal(rows[1].plannedDrainVoltageV,0.5);
@@ -1559,7 +1559,7 @@ test('R-20261207-009: SMU time bias runs on Smutimed and publishes only returned
   assert.equal(missing.commands.some(row=>row.command.startsWith('EX DKTSsmu')),false);
  }finally{await api.dispose();}
  // A module failure names its return code and the LPT status instead of a bare missing receipt.
- const failing=makeInstrumentContext(modules,{smuPulse:true,smuTimed:true,smuTimedFail:true});
+ const failing=makeInstrumentContext(modules,{smuPulse:true,smuTimed:true,smuTimedFail:{code:'-3',lpt:'-122'}});
  const failed=modules.get('measurementRuntime').createRuntime(failing.ctx,{wait:async()=>{}});
  try{
   await failed.connectAndInspect(endpoint);
@@ -1570,6 +1570,14 @@ test('R-20261207-009: SMU time bias runs on Smutimed and publishes only returned
   assert.equal(result.rows,0);
   assert.ok(failing.commands.some(row=>row.command==='ZE\0'));
  }finally{await failed.dispose();}
+ const unwired=makeInstrumentContext(modules,{smuPulse:true,smuTimed:true,smuTimedFail:{code:'-6',lpt:'-233'}});
+ const notConnected=modules.get('measurementRuntime').createRuntime(unwired.ctx,{wait:async()=>{}});
+ try{
+  await notConnected.connectAndInspect(endpoint);
+  notConnected.start(page,true);
+  const result=await notConnected.waitForCompletion();
+  assert.match(result.run.error,/输出失败（返回 -6，LPT 状态 -233）。SMU 没有接通：.*RPM 接线/);
+ }finally{await notConnected.dispose();}
 });
 
 test('test and routine duplication preserve settings and order with fresh project identities',()=>{

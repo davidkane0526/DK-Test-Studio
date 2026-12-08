@@ -861,7 +861,7 @@ function compileSmuPulse(input,hardware){
 const SMU_TIMED_SIGNATURE=['chcfg','segs','sense','opts'].map(name=>name+':double array:input;n'+name+':int:input').join(';')+
  ';token:long:input;'+['rv','rt','rd','et','ed'].map(name=>name+':double array:output;n'+name+':int:input').join(';')+
  ';skipped:long *:output;receipt:long *:output';
-const SMU_TIMED_ERRORS={'-1':'参数未通过模块检查','-2':'找不到 SMU 或 PMU','-3':'设置量程、限流或 RPM 失败','-4':'关闭输出失败','-5':'仪器计时器失败','-6':'输出失败','-7':'测量失败'};
+const SMU_TIMED_ERRORS={'-1':'参数未通过模块检查','-2':'找不到 SMU 或 PMU','-3':'设置量程、限流或 RPM 失败','-4':'关闭输出失败','-5':'仪器计时器失败','-6':'输出失败','-7':'测量失败','-8':'仪器计时停止，模块已自行关闭输出'};
 const SMU_TIMED_FIELD={Current:'CurrentA',Voltage:'VoltageV'};
 function compileSmuTimed(input,hardware){
  const {inventory,capabilities}=hardware,t=input.smuTimed;
@@ -1005,7 +1005,9 @@ async function executeSmuPulseTask(p,io){
      const code=await command('GN et 1',true).then(r=>smuPulseValues(r,1)[0].value).catch(()=>null);
      const lpt=await command('GN ed 1',true).then(r=>smuPulseValues(r,1)[0].value).catch(()=>null);
      const what=SMU_TIMED_ERRORS[code];
-     throw Error('时间偏置模块未完成'+(what?'：'+what:'')+(code!==null&&code<0?'（返回 '+code+(lpt?'，LPT 状态 '+lpt:'')+'）':''));
+     // LPT -233: the SMU is behind an RPM that was not switched to it, i.e. the RPM wiring is wrong.
+     const hint=lpt===-233?(p.rpmRoutes?.length?'。SMU 没有接通：请在 端口 → RPM 接线 里核对这个 SMU 接的是哪一路 RPM':'。SMU 没有接通：它接在 RPM 上，请在 端口 → RPM 接线 里登记'):'';
+     throw Error('时间偏置模块未完成'+(what?'：'+what:'')+(code!==null&&code<0?'（返回 '+code+(lpt?'，LPT 状态 '+lpt:'')+'）':'')+hint);
     }
     if(receipt.value!==p.token)throw Error('SMU 脉冲没有返回本次运行的关断回执');
     const skipped=p.timed?smuPulseValues(await command('GN skipped',true),1)[0].value:0;
@@ -1037,7 +1039,9 @@ async function executeSmuPulseTask(p,io){
   if(attempted){
    let safe=true;
    if(!idle){
-    try{await command('AB');await waitIdle(15,false);}
+    // Smutimed closes its outputs by itself at the latest 10 s after the planned end.
+    const limit=p.timed?Math.ceil(p.timed.cycles*p.timed.plan.cycleMs/1000)+15:15;
+    try{await command('AB');await waitIdle(limit,false);}
     catch(e){safe=false;append(e);}
    }
    for(const cmd of ['DE','SS','ZE',...(p.rpmRoutes||[]).map(r=>'RP '+r.pmu+', 0')]){

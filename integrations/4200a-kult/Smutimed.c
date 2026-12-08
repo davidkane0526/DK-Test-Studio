@@ -27,6 +27,7 @@
 		receipt,	long *,	Output,	,	,
 	INCLUDES:
 #include "keithley.h"
+#include <time.h>
 	END USRLIB MODULE INFORMATION
 */
 /* USRLIB MODULE HELP DESCRIPTION
@@ -41,9 +42,11 @@ opts: [channels, cycles, plc, delay factor, ms per reading, ms between readings]
 rt = -1 marks a reading skipped because it could not finish before the next edge.
 et/ed: start/end of each edge in ms; the last pair is the return to zero.
 On failure receipt stays 0, et[0] holds the return code and ed[0] the failing LPT status.
+-8: the run took 10 s longer than planned (timer stopped, e.g. by AB); outputs are set to 0.
 	END USRLIB MODULE HELP DESCRIPTION */
 /* USRLIB MODULE PARAMETER LIST */
 #include "keithley.h"
+#include <time.h>
 
 int Smutimed( double *chcfg, int nchcfg, double *segs, int nsegs, double *sense, int nsense, double *opts, int nopts, long token, double *rv, int nrv, double *rt, int nrt, double *rd, int nrd, double *et, int net, double *ed, int ned, long *skipped, long *receipt )
 {
@@ -51,7 +54,8 @@ int Smutimed( double *chcfg, int nchcfg, double *segs, int nsegs, double *sense,
     int ids[4], used[9], nchan, nseg, width, cycles, c, s, j, k, m, smu, mode, rpm, pid, stat = 0, result = -1;
     long reads = 0, ri = 0, ei = 0, total;
     double plc, dfactor, readest, rdstep, cyclems = 0.0, segstart, next, at, now, t0, t1, value, limit, vrange, irange, level;
-    double prev[4], first[64];
+    double prev[4], first[64], deadline;
+    clock_t c0;
     char name[] = "SMU0";
     char pmu[] = "PMU0";
 /* LPT calls fail only with a negative status; positive values are not errors. */
@@ -146,9 +150,12 @@ int Smutimed( double *chcfg, int nchcfg, double *segs, int nsegs, double *sense,
             goto close_outputs;
         }
     }
-    if (DKTS_LPT(enable(TIMER1)) || DKTS_LPT(meast(TIMER1, &t0))) { result = -5; goto close_outputs; }
+    if (enable(TIMER1) || meast(TIMER1, &t0)) { result = -5; goto close_outputs; }
+    /* Watchdog on the PC clock, independent of TIMER1 (e.g. after AB): plan + 10 s. */
+    c0 = clock();
+    deadline = cycles * cyclems + 10000.0;
 
-#define DKTS_NOW(x) do { if (DKTS_LPT(meast(TIMER1, &(x)))) { result = -5; goto close_outputs; } (x) = ((x) - t0) * 1000.0; } while (0)
+#define DKTS_NOW(x) do { if (meast(TIMER1, &(x))) { result = -5; goto close_outputs; } (x) = ((x) - t0) * 1000.0;     if ((double)(clock() - c0) * 1000.0 / CLOCKS_PER_SEC > deadline) { result = -8; goto close_outputs; } } while (0)
 #define DKTS_WAIT(target) do { DKTS_NOW(now); } while (now < (target))
 
     for (c = 0; c < cycles; ++c) {
