@@ -2025,3 +2025,4 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - R-007 DKTS：`product.json` 加 `windowsSetupAsset`、`windowsSigner`；暂存时安装版文件名为 `DKTS-Windows-Setup-V<版本>-a<编号>.exe`；编译改为 `--win nsis portable`；签名放在可信的发布任务里（ubuntu，osslsigncode，编译任务拿不到密钥），签后核对签名证书指纹；Release 和网页更新通道带上安装版（旧版没有安装版也照常可选）；更新器替换表跟上 DKDS 新代码。
 - 测试：DKDS 新增 `test-dkds-windows-setup-update.js`；DKTS 更新 release-identity、final-only-build-policy、app-update-channel、test-staged-core-updater。用本地 DKDS 工作副本模拟暂存，安装版／签名相关检查通过。
 - 未验证：GitHub 上的签名步骤尚未实际跑过；安装版首次安装、从便携版换装、应用内静默更新都没有在用户电脑上试过；没导入证书的电脑从浏览器下载仍会有 SmartScreen 提示。
+- 结果：DKDS V3.72.23（`af9f0d29`）发布，安装版和便携版由 signtool 签名，下载核对签名者 `CN=DK Studio`、指纹一致。DKTS V0.3.79 a348（编译 47843842314）按用户「发布」发布：安装版与便携版在发布任务中用 osslsigncode 签名并核对指纹，网页更新通道列出三个安装包。中途修正：暂存更新器测试仍找旧提示文字；第二个文件读取签名时被上次的临时文件挡住（osslsigncode 不覆盖已有文件）。
