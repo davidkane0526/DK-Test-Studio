@@ -396,7 +396,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    if(!entry)return '';
    const [key,row]=entry,segs=row.segments||[],first=segs[0],last=segs.at(-1);
    const unit=row.mode==='current'?'A':'V',limit=row.mode==='current'?row.limitV+' V':row.limitI+' A';
-   const range=first?.method==='list'?'列表':first?.method==='constant'?first.value+' '+unit:(first?.start??'')+'→'+(last?.stop??'')+' '+unit;
+   const range=first?.method==='list'?'列表':first?.method==='constant'?first.value+' '+unit:[first?.start??'',...segs.map(s=>s.stop??'')].join('→')+' '+unit;
    return [key+' '+range,'限 '+limit,dc.preset==='optimized'?'优化':'逐点'].join(' · ');
   }
   const measurementScope=(page,prepared)=>({
