@@ -159,8 +159,16 @@
    if(runtime.status().run.running)fail('测量运行中，停止后再改参数');
    if(!set||typeof set!=='object'||!Object.keys(set).length)fail('set 需要至少一个「路径: 值」');
    if(typeof options.save!=='function')fail('当前宿主不能保存参数');
-   const next=clone(state()),page=next.pages.find(row=>row.id===pageId)||fail('当前工程中找不到测试：'+pageId);
+   let next=clone(state());
+   // "type" switches an I–V page like the UI's 类型 menu: optimized, point-by-point, pulse, pulse-smu, pulse-sequence.
+   if(set.type!==undefined){
+    const before=next.activeId,beforeRoutine=next.activeRoutineId;
+    next=model.setIvType(model.select(next,pageId),String(set.type));
+    next.activeId=before;next.activeRoutineId=beforeRoutine;
+   }
+   const page=next.pages.find(row=>row.id===pageId)||fail('当前工程中找不到测试：'+pageId);
    for(const [path,value] of Object.entries(set)){
+    if(path==='type')continue;
     const keys=String(path).split('.').filter(Boolean);
     if(!keys.length||keys[0]==='id'||keys[0]==='kind')fail('不能修改：'+path);
     let node=page;
@@ -338,7 +346,7 @@
    }],
    status:[true,'Read connection, buffered rows and shutdown state',object(),status],
    page_get:[true,'Read every parameter of a test page (terminals, sweep segments, compliance, ranges, execution mode) and whether it can run now',object({pageId:str},['pageId']),pageGet],
-   page_edit:[false,'Edit test page parameters by path, e.g. {"pageId":"page-1","set":{"dc.preset":"point-by-point","dc.terminals.D.segments.0.stop":"0.5"}}. The UI updates at once; invalid values are rejected with the reason.',object({pageId:str,set:{type:'object'}},['pageId','set']),pageEdit],
+   page_edit:[false,'Edit test page parameters by path, e.g. {"pageId":"page-1","set":{"dc.preset":"point-by-point","dc.terminals.D.segments.0.stop":"0.5"}}. "type" switches an I–V page between optimized, point-by-point, pulse, pulse-smu and pulse-sequence (applied first). The UI updates at once; invalid values are rejected with the reason.',object({pageId:str,set:{type:'object'}},['pageId','set']),pageEdit],
    plan:[false,'Save a plan note and preflight a test. Optional read-schedule adjustments for retention and SMU time-bias. To change voltages, ranges or compliance use dkts_page_edit.',object({
     pageId:str,routineId:str,reason:str,evidence:ids,continueOnFinish:{type:'boolean'},
     adjustments:object({firstS:num,lastS:num,sampleStepS:num,points:int,spacing:{type:'string',enum:['linear','log']}})

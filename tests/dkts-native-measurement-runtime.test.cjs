@@ -1866,5 +1866,10 @@ test('R-20261208-010: MCP reads and edits page parameters; edits reach the saved
   assert.throws(()=>call('page_edit',{pageId:page.id,set:{'kind':'time'}}),/不能修改/);
   assert.throws(()=>call('page_edit',{pageId:page.id,set:{'dc.preset':'warp'}}));
   assert.equal(pageState.pages.find(row=>row.id===page.id).dc.preset,'point-by-point','a rejected edit leaves the project unchanged');
+  const pulse=call('page_edit',{pageId:page.id,set:{type:'pulse'}});
+  assert.equal(pulse.page.kind,'pulse');
+  const back=call('page_edit',{pageId:page.id,set:{type:'point-by-point'}});
+  assert.equal(back.page.kind,'dc');
+  assert.equal(back.page.dc.preset,'point-by-point');
  }finally{workflow.revoke();await runtime.dispose();}
 });
