@@ -997,8 +997,11 @@ async function executeSmuPulseTask(p,io){
   if(!cancelled()){
    attempted=true;
    await command(p.moduleExecute);
-   idle=await waitIdle(180,true);
-   if(idle&&!cancelled()){
+   // Smutimed is never interrupted: AB during the module left KXCI busy until restarted
+   // (4200A 1498377, 2026-12-08). A stop waits for the planned end and keeps the data.
+   const planS=p.timed?Math.ceil(p.timed.cycles*p.timed.plan.cycleMs/1000)+15:180;
+   idle=await waitIdle(planS,!p.timed);
+   if(idle&&(p.timed||!cancelled())){
     const [receipt]=smuPulseValues(await command(p.receipt,true),1);
     if(receipt.value!==p.token&&p.timed){
      // Smutimed reports its return code in et[0] and the failing LPT status in ed[0].
@@ -1013,7 +1016,7 @@ async function executeSmuPulseTask(p,io){
     const skipped=p.timed?smuPulseValues(await command('GN skipped',true),1)[0].value:0;
     const columns=[];
     for(const [i,query] of p.columns.entries()){
-     if(cancelled())break;
+     if(cancelled()&&!p.timed)break;
      columns.push(smuPulseValues(await command(query,true),p.columnCounts?.[i]??p.count));
     }
     if(columns.length===p.columns.length&&p.timed)onBatch(smuTimedRows(p,columns,skipped));
@@ -1039,9 +1042,7 @@ async function executeSmuPulseTask(p,io){
   if(attempted){
    let safe=true;
    if(!idle){
-    // Smutimed closes its outputs by itself at the latest 10 s after the planned end.
-    const limit=p.timed?Math.ceil(p.timed.cycles*p.timed.plan.cycleMs/1000)+15:15;
-    try{await command('AB');await waitIdle(limit,false);}
+    try{await command('AB');await waitIdle(15,false);}
     catch(e){safe=false;append(e);}
    }
    for(const cmd of ['DE','SS','ZE',...(p.rpmRoutes||[]).map(r=>'RP '+r.pmu+', 0')]){

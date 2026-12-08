@@ -1578,6 +1578,20 @@ test('R-20261207-009: SMU time bias runs on Smutimed and publishes only returned
   const result=await notConnected.waitForCompletion();
   assert.match(result.run.error,/输出失败（返回 -6，LPT 状态 -233）。SMU 没有接通：.*RPM 接线/);
  }finally{await notConnected.dispose();}
+ // Stop never aborts Smutimed (AB left KXCI busy on the 4200A): it waits for the planned end and keeps the data.
+ const stopping=makeInstrumentContext(modules,{smuPulse:true,smuTimed:true});
+ let halt;
+ const halted=modules.get('measurementRuntime').createRuntime(stopping.ctx,{wait:async()=>{halt();}});
+ try{
+  halt=()=>halted.stop();
+  await halted.connectAndInspect(endpoint);
+  halted.start(page,true);
+  const result=await halted.waitForCompletion();
+  assert.equal(result.run.state,'stopped',result.run.error);
+  assert.equal(result.run.shutdown,'commands-sent');
+  assert.equal(result.rows,8);
+  assert.equal(stopping.commands.some(row=>row.command==='AB\0'),false);
+ }finally{await halted.dispose();}
 });
 
 test('test and routine duplication preserve settings and order with fresh project identities',()=>{
