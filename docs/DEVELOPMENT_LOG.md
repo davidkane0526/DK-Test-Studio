@@ -2080,3 +2080,8 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 
 - 应用版本 V0.3.79 → V0.3.80（安卓 versionCode 72），插件 0.8.114；DKDS 仍是 V3.72.23（`af9f0d29`，即 DKDS 最新正式版）。提交带 `[DKTS-FINAL-BUILD]`，由 Unified Core Build 编译 EXE/APK 并发布。
 - npm test 413 项全过。实机：开路时间偏置复测通过（见上一条）；接器件后的读数稳定性尚未验证。
+
+## 2026-12-08 · R-20261208-003 DKDS 分支整理
+
+- DKDS `main` 原来比 `dev` 少 18 个提交，只多一个删除一次性清理工作流的提交。做法：把这个提交并入 `dev`（`b4586bf3`，提交说明带 `[skip ci]`，未触发编译或发布），再把 `main` 快进到同一提交。现在 `main` = `dev` = `b4586bf3`；DKTS 固定的 DKDS `af9f0d29`（V3.72.23）仍在历史里，不受影响。
+- 删除 `backup/v3.61.22`、`backup/v3.61.42`、`backup/v3.67.21`、`backup/v3.68.66`、`backup/v3.69.4`。其中 v3.69.4 已在 `dev` 历史里并有标签 `v3.69.4`；v3.67.21 有标签 `v3.67.21-pre-mobile-clean`；另外三个与现有历史无共同祖先、没有标签，先打成 `backup-v3.61.22`、`backup-v3.61.42`、`backup-v3.68.66` 标签再删分支。DKDS 现在只有 `main` 和 `dev`。
