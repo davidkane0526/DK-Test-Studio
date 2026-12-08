@@ -2134,3 +2134,11 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 新建 `docs/USABILITY_REVIEW.md`，记下 9 条（U1–U9），每条有现象、原因、建议。
 - U1（用户觉得像 bug 的 DC 报错）查明：DC 默认「优化加速」走 System Mode，只能 Auto 或「最低电流档」；但扫描段「量程」下拉框不分执行方式都列出固定档，选了固定档要到编译时才被拒，报错也不说哪个端口。确属设计缺陷。用户现在的绕过办法：把扫描段量程改 Auto（需要压低量程用「最低电流档」），或执行方式改「逐点」。
 - U3／R-20261208-010 写了方案草稿（`dkts_page_get`／`dkts_page_edit`，授权改为每次运行重新预检）。尚未写代码。
+
+## 2026-12-08 · R-20261208-010/011/012 MCP 全部权限与易用性修正（插件 0.8.116）
+
+- 需求：R-20261208-012（U6 不做；其余都改；MCP 少设关卡）。处理结果逐条见 `docs/USABILITY_REVIEW.md`。
+- 文件：`ai-workflow.js`（page_get／page_edit、授权简化、手动运行记录）、`plugin.js`（去掉授权确认框，save 接入界面持久化）、`measurement-runtime.js`（优化加速忽略隐藏量程、超限处理、参数快照）、`kxci-measurement.js`（逐点和优化加速按超限处理继续）、`measurement-data.js`（dktsSettings、名称摘要、脉冲时间列）、`panel-dc.js`、`model.js`、`language-en.js`。DKDS `85d120ad`（内核参数检查，只推 main）。
+- 测试：DKTS npm test 416 项全过（新增 U1、U2、U4、U5、MCP 读写参数的测试，改写授权测试）；DKDS `npm run check` 527 项全过。
+- 真机：插件 0.8.116 已通过桌面端 MCP `dkts_plugin_install` 装上（0.8.115 → 0.8.116），需重启 DKTS 生效。安装前看到用户又测了一次 DC（逐点），第 113/163 点触及限流后停止。
+- 未验证：新插件在 4200A 上的实际运行（等重启和授权）；U8 中止后 DO 的仪器行为。

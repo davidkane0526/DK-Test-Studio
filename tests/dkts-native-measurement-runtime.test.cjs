@@ -175,7 +175,7 @@ function makeInstrumentContext(modules,options={}){
     if(command==='EX SystemUtil remotemoduleinfo(,4096,)\0'){lastQuery='remote';return reply('OK\0');}
     if(command==='EX SystemUtil systeminfo(,2048,)\0'){lastQuery='system';return reply('OK\0');}
     if(command==='GN result\0')return reply(lastQuery==='instrument'?instrumentInfo+'\0':lastQuery==='system'?'serialno:1498377,swver:4200A-852-1.0,platformver:4200A-300-1,clariusver:V1.14\0':remoteInfo+'\0');
-    if(command==='TI1\0')return reply('NAI+1.0000E-09\0');
+    if(command==='TI1\0')return reply(options.tiCompliance?'CAI+1.0000E-03\0':'NAI+1.0000E-09\0');
     if(command==='TI2\0')return reply('NBI+0.0000E+00\0');
     if(/^TV[12]\0$/.test(command)){const ch=Number(command[2]);const last=commands.filter(r=>r.command.startsWith('DV'+ch+',')).at(-1);const v=last?Number(last.command.split(',')[2]):0;return reply('N'+(ch===1?'A':'B')+'V'+v.toExponential(4)+'\0');}
     if(command==='SP\0'){
@@ -686,6 +686,38 @@ test('real DC model reaches guarded SMU runner in point-by-point mode',async()=>
   assert.equal(result.rows,2);
   assert.equal(fake.commands.filter(row=>row.command==='TI1\0').length,2);
  }finally{await runtime.dispose();}
+});
+test('U1: a fixed range chosen in Point By Point does not block the run after switching to Optimized',async()=>{
+ const {modules}=loadModules(true),fake=makeInstrumentContext(modules);
+ const model=modules.get('model'),runtime=modules.get('measurementRuntime').createRuntime(fake.ctx);
+ try{
+  const page=model.validate(model.initial()).pages.find(row=>row.kind==='dc');
+  for(const segment of page.dc.terminals.D.segments)segment.range='0.001';
+  await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+  page.dc.preset='optimized';
+  const prepared=runtime.prepare(page);
+  assert.equal(prepared.canExecute,true,prepared.reason);
+  assert.equal(page.dc.terminals.D.segments[0].range,'0.001','the hidden choice is kept for Point By Point');
+ }finally{await runtime.dispose();}
+});
+test('U2: Point By Point on limit — Stop ends the run, Flag-and-continue finishes every point',async()=>{
+ for(const [onLimit,state,rows] of [['stop','failed',1],['skip','completed',2]]){
+  const {modules}=loadModules(true),fake=makeInstrumentContext(modules,{tiCompliance:true});
+  const model=modules.get('model'),runtime=modules.get('measurementRuntime').createRuntime(fake.ctx);
+  try{
+   const page=model.validate(model.initial()).pages.find(row=>row.kind==='dc');
+   page.dc.preset='point-by-point';page.dc.strategy.onLimit=onLimit;
+   page.dc.terminals.D.segments[0].stop='0.1';page.dc.terminals.D.segments[0].step='0.1';
+   await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+   runtime.start(page,true);
+   const result=await runtime.waitForCompletion();
+   assert.equal(result.run.state,state,onLimit);
+   assert.equal(result.rows,rows,onLimit);
+   const table=fake.published.find(row=>row.kind==='data.table'||row.columns);
+   assert.equal(table.metadata.dktsSettings.dc.strategy.onLimit,onLimit,'U4: the table keeps the settings it was measured with');
+   assert.match(table.name,/0→0\.1 V · 限 0\.01 A · 逐点/);
+  }finally{await runtime.dispose();}
+ }
 });
 test('real time model executes fixed-bias events with selected integration and actual times',async()=>{
  const {modules}=loadModules(true),fake=makeInstrumentContext(modules);
@@ -1656,13 +1688,13 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
  const runtime=modules.get('measurementRuntime').createRuntime(mock.ctx,{onChange:update=>{
   if(update.event==='measurement-finished')workflow.recordFinish(update);
  }});
- workflow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>pageState,confirm:async()=>true});
+ workflow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>pageState});
  const call=(id,args={},source='studio-mcp')=>commands.get('dkts.'+id)(args,{source});
  try{
   await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
   const first=call('plan',{pageId:page.id,reason:'建立阻态读出基准'});
   assert.throws(()=>call('start',{planId:first.id}),/开启该工程/);
-  await workflow.authorize({pageId:page.id},2,1);
+  workflow.authorize(2,1);
   assert.throws(()=>call('start',{planId:first.id},'mcp'),/测量隔离/);
   const started=call('start',{planId:first.id});
   assert.equal(call('status').run.id,started.runId);
@@ -1679,9 +1711,6 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
   assert.equal(stored(analysis.resultArtifactId).lineage.parents[0],firstId);
   const next=call('plan',{pageId:page.id,evidence:[firstId],reason:'保留一个确认点',
    adjustments:{firstS:0,lastS:0,points:1,spacing:'linear'}});
-  const excess=call('plan',{pageId:page.id,evidence:[firstId],
-   adjustments:{firstS:0,lastS:0.01,points:3,spacing:'linear'}});
-  assert.throws(()=>call('start',{planId:excess.id}),/点数超过/);
   const owner=project;
   project={id:'b',title:'设备 B'};
   assert.throws(()=>call('start',{planId:next.id}),/开启该工程/);
@@ -1706,21 +1735,29 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
   const proposal=call('propose_patch',{title:'测量界面修正',baseCommit:'a'.repeat(40),patch:'diff --git a/README.md b/README.md'});
   assert.equal(workflow.lastPatch().id,proposal.id);
   assert.throws(()=>call('start',{planId:first.id}),/开启该工程/);
-  await workflow.authorize({pageId:page.id},2,1);
+  workflow.authorize(2,1);
   const stopped=call('start',{planId:first.id});
   runtime.stop();
   assert.equal((await call('wait',{runId:stopped.runId})).run.state,'stopped');
-  assert.equal(call('status').authorization.active,false);
-  assert.throws(()=>call('start',{planId:first.id}),/开启该工程/);
+  // R-20261208-012: a stopped run keeps the grant; only an unconfirmed shutdown ends it.
+  assert.equal(call('status').authorization.active,true);
+  const direct=call('start',{pageId:page.id});
+  await call('wait',{runId:direct.runId});
+  assert.equal(call('status').authorization.active,false,'the second run uses up a 2-run grant');
+  const manual=runtime.start(page,true);
+  await runtime.waitForCompletion();
+  const record=call('run_record',{runId:manual.runId});
+  assert.equal(record.source,'manual','U5: manual runs are in the AI run record');
+  assert.ok(record.trace.length>0);
  }finally{workflow.revoke();await runtime.dispose();}
 });
-test('R-20261207-004: the MCP window grants the selected test and the AI touch follows plan, start and stop',async()=>{
+test('R-20261208-012: one grant from the MCP window covers every test; the AI touch follows plan, start and stop',async()=>{
  const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules);
  const pageState=model.add(model.validate(model.initial()),'retention');
  const page=pageState.pages.at(-1);
  Object.assign(page.timing,{firstS:'0',lastS:'0.002',points:'2',spacing:'linear'});
  const commands=new Map(),caps=new Map(),events=[];
- let journalState,confirmed=0,picked={pageId:page.id};
+ let journalState;
  mock.ctx.project.current=()=>({id:'a',title:'设备 A'});
  mock.ctx.state={create(value){journalState=value;return {get:()=>journalState,patch:patch=>Object.assign(journalState,patch)};}};
  mock.ctx.commands={register:(id,handler)=>commands.set(id,handler)};
@@ -1731,22 +1768,17 @@ test('R-20261207-004: the MCP window grants the selected test and the AI touch f
   if(update.event==='measurement-finished')workflow.recordFinish(update);
  }});
  workflow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>pageState,
-  selection:()=>picked,confirm:async()=>{confirmed++;return true;}});
+  });
  const flow=caps.get('studio.workflow'),plain=value=>JSON.parse(JSON.stringify(value));
  const call=(id,args={})=>commands.get('dkts.'+id)(args,{source:'studio-mcp'});
  try{
   assert.match(flow.authorization().reason,/处理数据无需授权/);
   await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
-  picked=null;
-  assert.match(flow.authorization().reason,/先选测试/);
-  await assert.rejects(flow.authorize({runs:2,minutes:5}),/选一个测试/);
-  picked={pageId:page.id};
   const idle=flow.authorization();
   assert.equal(idle.canAuthorize,true);
-  assert.equal(idle.target,page.name);
-  await assert.rejects(flow.authorize({runs:0,minutes:5}),/1–50/);
-  assert.equal(await flow.authorize({runs:2,minutes:5}),true);
-  assert.equal(confirmed,1);
+  assert.equal(idle.target,'全部测试');
+  assert.throws(()=>flow.authorize({runs:0,minutes:5}),/1–50/);
+  assert.equal(flow.authorize({runs:2,minutes:5}),true);
   assert.ok(events.includes('studio:workflow-authorization'));
   const granted=flow.authorization();
   assert.equal(granted.active,true);
@@ -1772,7 +1804,7 @@ test('R-20261207-005: an unlimited grant has no run count or expiry and still en
  const page=pageState.pages.at(-1);
  Object.assign(page.timing,{firstS:'0',lastS:'0.002',points:'2',spacing:'linear'});
  const commands=new Map(),caps=new Map(),timers=[];
- let journalState,details=null;
+ let journalState;
  mock.ctx.project.current=()=>({id:'a',title:'设备 A'});
  mock.ctx.state={create(value){journalState=value;return {get:()=>journalState,patch:patch=>Object.assign(journalState,patch)};}};
  mock.ctx.commands={register:(id,handler)=>commands.set(id,handler)};
@@ -1783,16 +1815,13 @@ test('R-20261207-005: an unlimited grant has no run count or expiry and still en
  const runtime=modules.get('measurementRuntime').createRuntime(mock.ctx,{onChange:update=>{
   if(update.event==='measurement-finished')workflow.recordFinish(update);
  }});
- workflow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>pageState,
-  selection:()=>({pageId:page.id}),confirm:async row=>{details=row;return true;}});
+ workflow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>pageState});
  const flow=caps.get('studio.workflow'),call=(id,args={})=>commands.get('dkts.'+id)(args,{source:'studio-mcp'});
  try{
   await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
   assert.deepEqual(JSON.parse(JSON.stringify(flow.authorization().choices)),{runs:[1,5,10,20,50,null],minutes:[10,30,60,120,240,null]});
-  await assert.rejects(flow.authorize({runs:51,minutes:null}),/1–50/);
-  assert.equal(await flow.authorize({runs:null,minutes:null}),true);
-  assert.equal(details.runCount,null);
-  assert.equal(details.minutes,null);
+  assert.throws(()=>flow.authorize({runs:51,minutes:null}),/1–50/);
+  assert.equal(flow.authorize({runs:null,minutes:null}),true);
   assert.deepEqual(timers,[]);
   const granted=flow.authorization();
   assert.equal(granted.active,true);
@@ -1807,5 +1836,35 @@ test('R-20261207-005: an unlimited grant has no run count or expiry and still en
   assert.equal(flow.authorization().active,true);
   flow.revokeAuthorization();
   assert.throws(()=>call('start',{planId:plan.id}),/开启该工程/);
+ }finally{workflow.revoke();await runtime.dispose();}
+});
+
+test('R-20261208-010: MCP reads and edits page parameters; edits reach the saved project and bad values are rejected',async()=>{
+ const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules);
+ let pageState=model.validate(model.initial());
+ const page=pageState.pages.find(row=>row.kind==='dc');
+ const commands=new Map(),saved=[];
+ mock.ctx.project.current=()=>({id:'a',title:'设备 A'});
+ let journalState;
+ mock.ctx.state={create(value){journalState=value;return {get:()=>journalState,patch:patch=>Object.assign(journalState,patch)};}};
+ mock.ctx.commands={register:(id,handler)=>commands.set(id,handler)};
+ mock.ctx.capabilities.register=()=>{};
+ const runtime=modules.get('measurementRuntime').createRuntime(mock.ctx,{onChange:()=>{}});
+ const workflow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>pageState,
+  save:(value,message)=>{pageState=model.validate(value);saved.push(message);}});
+ const call=(id,args={})=>commands.get('dkts.'+id)(args,{source:'studio-mcp'});
+ try{
+  const read=call('page_get',{pageId:page.id});
+  assert.equal(read.page.id,page.id);
+  assert.ok(read.preview&&'canExecute' in read.preview);
+  const key=Object.keys(read.page.dc.terminals).find(k=>read.page.dc.terminals[k].segments?.length);
+  const edited=call('page_edit',{pageId:page.id,set:{['dc.terminals.'+key+'.segments.0.stop']:0.5,'dc.preset':'point-by-point'}});
+  assert.equal(edited.page.dc.terminals[key].segments[0].stop,'0.5');
+  assert.equal(edited.page.dc.preset,'point-by-point');
+  assert.equal(saved.length,1);
+  assert.throws(()=>call('page_edit',{pageId:page.id,set:{'dc.nope':1}}),/字段不存在/);
+  assert.throws(()=>call('page_edit',{pageId:page.id,set:{'kind':'time'}}),/不能修改/);
+  assert.throws(()=>call('page_edit',{pageId:page.id,set:{'dc.preset':'warp'}}));
+  assert.equal(pageState.pages.find(row=>row.id===page.id).dc.preset,'point-by-point','a rejected edit leaves the project unchanged');
  }finally{workflow.revoke();await runtime.dispose();}
 });

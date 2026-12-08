@@ -781,7 +781,7 @@
     limitI:'0.01',limitV:'1',segments:[{method:key===axis?'step':'constant',
      value:'0',start:'0',stop:'1',step:'0.1',points:'11',list:'0, 0.1, 0.2',formula:'getx()',range:'auto'}]
    }])),target:{formula:'',x:'',y:'',h:'',p:''},
-   strategy:{mode:'global',integrationPreset:'normal',integration:'',delay:'',hold:'',onLimit:'stop',direction:'forward'},specIds:p.associateSpecId?[p.associateSpecId]:[]};
+   strategy:{mode:'global',integrationPreset:'normal',integration:'',delay:'',hold:'',onLimit:'skip',direction:'forward'},specIds:p.associateSpecId?[p.associateSpecId]:[]};
  }
  function dcOutputs(p,settings=p.dc){
   return dcTerminals(p,settings).filter(t=>t.resource!=='GNDU').flatMap(t=>

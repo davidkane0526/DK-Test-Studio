@@ -113,7 +113,9 @@
   // as all-NaN columns; core acquisition columns are always kept.
   const columns=FIELDS.filter(([key])=>!key.startsWith('retention')||retention).filter(([key])=>pulseRun?key!=='complianceFlag'&&rows.some(row=>row[key]!=null):
    !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)&&(ALWAYS_KEPT.has(key)||rows.some(row=>row[key]!=null))).map(([key,name,unit,role])=>({
-   key,name,unit,role,dtype:'float64',
+   key,unit,dtype:'float64',
+   // U7: PMU spot readings carry the sample time inside each pulse, not when the pulse ran.
+   ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'脉冲内采样时刻',role:'raw'}:{name,role}),
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
   }));
   assignAxes(columns,{kind:scope?.pageKind,retention,pulseRun});
@@ -126,14 +128,14 @@
   }
   const table=ctx.data.model.createTable({
    id:'dkts:kxci:'+id,
-   name:scope?.pageName?[scope.pageName+(scope.routineCycle?' #'+scope.routineCycle:''),scope.eventLabel,
+   name:scope?.pageName?[scope.pageName+(scope.routineCycle?' #'+scope.routineCycle:''),scope.eventLabel,scope.settingsSummary,
     pulseRun?rows[0].pulseResource:null,localStamp(startedAt)||startedAt].filter(Boolean).join(' · '):'4200A '+id,
    semanticType:'science.transport.iv',
    transient:false,
    source:source||{name:'KI4200A '+instrument},
    metadata:{instrument:'KI4200A',instrumentSerial:instrument,
     rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),timeOrigin:retention?'host-receipt':rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
-     pulseRun&&rows[0].xSegment!=null?'instrument-per-segment':pulseRun||rows[0].source!=='4200A-KXCI-TI'?'instrument':'host-elapsed',...(pulseRun?{pulseResource:rows[0].pulseResource,pulseMode:rows[0].pulseMode,pulseProgram:rows[0].pulseProgram||'pulse-sweep'}:{}),...(scope?.pageId&&scope?.routineId?{dktsScope:{...scope}}:{}),
+     pulseRun&&rows[0].xSegment!=null?'instrument-per-segment':pulseRun||rows[0].source!=='4200A-KXCI-TI'?'instrument':'host-elapsed',...(pulseRun?{pulseResource:rows[0].pulseResource,pulseMode:rows[0].pulseMode,pulseProgram:rows[0].pulseProgram||'pulse-sweep'}:{}),...(scope?.pageId&&scope?.routineId?{dktsScope:Object.fromEntries(Object.entries(scope).filter(([key])=>key!=='settings'))}:{}),...(scope?.settings?{dktsSettings:scope.settings}:{}),
     acquisition:{runId:id,timestamp:String(startedAt||''),sequenceIndex:0,provenance:'source'},
     dktsRun:{finishedAt:String(finishedAt||''),runState,provenance:'kxci-native-acquisition'},
     dataAssignments:[OWNER]},

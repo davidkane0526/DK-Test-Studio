@@ -59,7 +59,6 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   check(dc.bodyResource==='None'||dc.preset==='optimized','B 端当前使用原生 Optimized 执行');
   check(dc.preset==='optimized'||(info.outputs.length===1&&info.outputs[0]==='Id'),'逐点 DC 仅支持 Outputs=Id');
   const plot=model.dcTargetColumns(page,dc),plotSignals=plot.rawSignals.filter(s=>s!=='Time');
-  check(dc.strategy.onLimit==='stop','当前执行器仅支持 Stop on limit');
   const hold=dc.strategy.hold.trim()?n(dc.strategy.hold,'Hold'):0;
   check(hold>=0&&hold<=655.3,'HT 允许 0–655.3 s');
   check(dc.preset==='optimized'||hold===0,'逐点模式 Hold 尚未接入');
@@ -76,8 +75,10 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    check(!current||dc.preset==='optimized','电流源请使用 Optimized 扫描');
    sourceModes[r]=row.mode;
    check(row.ref==='GND'||ports[row.ref]?.resource==='GNDU','仅支持接地参考：'+k);
-   check(new Set(row.segments.map(s=>s.range)).size===1,'扫描段间量程切换尚未接入');
-   const range=row.segments[0].range;
+   // U1 (R-20261208-011): Optimized hides the segment range; a fixed range left over from Point By Point
+   // must not silently block the run. Optimized uses Auto plus the visible minimum current range.
+   const range=dc.preset==='optimized'?'auto':row.segments[0].range;
+   check(dc.preset==='optimized'||new Set(row.segments.map(s=>s.range)).size===1,'扫描段间量程切换尚未接入');
    const floor=!current&&dc.preset==='optimized'&&row.minimumRangeA!=='auto'?row.minimumRangeA:null;
    portSettings[r]={rangeMode:range!=='auto'?'fixed':floor?'limited-auto':'auto',
     rangeA:range!=='auto'?range:floor||'1e-6',complianceMode:'custom',
@@ -123,7 +124,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
     const range=x.segments[0].rangeA;axes.X={...x,segments:master.map(z=>current?{startA:z,stopA:z,stepA:0,rangeA:range,delayMs:delay}:segment(z,z,0,range,delay))};delete axes.P;
    }
   }
-  return {kind:'iv',pageKind:'dc',executionMode:dc.preset==='optimized'?'system':'user',systemHoldS:hold,systemIntegration:integration,requestedOutputs:info.outputs,plotSignals,dcList,sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,generators,listFollowers:followers,loops:n(page.sweep.loops,'循环'),xSweep:axes.X,pSweep:axes.P?{...axes.P,enabled:true}:disabled}};
+  return {kind:'iv',pageKind:'dc',executionMode:dc.preset==='optimized'?'system':'user',stopOnCompliance:dc.strategy.onLimit!=='skip',systemHoldS:hold,systemIntegration:integration,requestedOutputs:info.outputs,plotSignals,dcList,sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,generators,listFollowers:followers,loops:n(page.sweep.loops,'循环'),xSweep:axes.X,pSweep:axes.P?{...axes.P,enabled:true}:disabled}};
  }
  if(page.kind==='time'&&page.timing.mode===model.SMU_TIMED_MODE){
   const t=page.timing;
@@ -388,8 +389,19 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    const project=ctx.project?.current?.();
    return project?.history??project?.id??null;
   };
+  // U4 (R-20261208-011): keep the settings each measurement used, plus a one-line summary for the history list.
+  function settingsSummary(page){
+   if(page.kind!=='dc'||!page.dc)return '';
+   const dc=page.dc,entry=Object.entries(dc.terminals||{}).find(([,row])=>row.role==='X');
+   if(!entry)return '';
+   const [key,row]=entry,segs=row.segments||[],first=segs[0],last=segs.at(-1);
+   const unit=row.mode==='current'?'A':'V',limit=row.mode==='current'?row.limitV+' V':row.limitI+' A';
+   const range=first?.method==='list'?'列表':first?.method==='constant'?first.value+' '+unit:(first?.start??'')+'→'+(last?.stop??'')+' '+unit;
+   return [key+' '+range,'限 '+limit,dc.preset==='optimized'?'优化':'逐点'].join(' · ');
+  }
   const measurementScope=(page,prepared)=>({
    pageId:page.id,routineId:page.routineId,pageName:page.name,pageKind:page.kind,
+   settings:JSON.parse(JSON.stringify(page)),settingsSummary:settingsSummary(page),
    ...(['time','retention'].includes(page.kind)&&prepared.input.executionMode==='system'?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),
    ...(prepared.input.timeProgram?.events?{timeEvents:prepared.input.timeProgram.events.map(e=>({...e})),timeEventGrid:prepared.input.timeProgram.count}:{}),
   });

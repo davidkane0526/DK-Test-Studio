@@ -311,10 +311,10 @@
     dcInput(row,tr('首点保持 (s)','Hold time (s)'),settings.hold,value=>{settings.hold=value;},
      {key:'hold',path:'hold',help:'Default: blank'});
    }
-   if(dc.preset==='point-by-point'){
+   {
     dcSelect(row,tr('超限处理','On limit'),settings.onLimit,[
      {value:'stop',label:tr('停止本测试','Stop this test')},
-     {value:'skip',label:tr('跳过该点','Skip this point')}
+     {value:'skip',label:tr('标出该点并继续','Flag the point and continue')}
     ],value=>{settings.onLimit=value;},{key:'onLimit',path:'onLimit'});
    }
    {

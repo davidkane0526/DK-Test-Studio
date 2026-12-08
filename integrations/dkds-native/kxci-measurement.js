@@ -341,7 +341,8 @@ async function executeSystemTask(program,io){
    for(let i=0;i<acquired.length;i+=128)onBatch(acquired.slice(i,i+128));
    offset+=acquired.length;
    if(cancelled())break;
-   if(acquired.some(r=>r.measurementStatus==='C'))throw Error('仪器检测到 Compliance，保留已取得的原始记录');
+   // U2: with On limit = flag and continue, compliance points stay in the data, marked C.
+   if(program.stopOnCompliance!==false&&acquired.some(r=>r.measurementStatus==='C'))throw Error('仪器检测到 Compliance，保留已取得的原始记录');
    if(acquired.length!==program.count)throw Error('仪器返回有效点数 '+acquired.length+'，预期 '+program.count);
    // GET is non-destructive; clear only before a new task.
    const last=kxciLastError(await command(':ERROR:LAST:GET',true));
@@ -1158,6 +1159,7 @@ async function executeNativeSequence(compiled,io){
       plan.limitsByRole?.[role]?.segmentLimits?.some(s=>s.requiresInterlock));
     const base={plan,channels,active};
     let system=input.executionMode==='system'?compileSystemPlan(base,input,hardware.inventory):null;
+    if(system&&input.stopOnCompliance===false)system=Object.freeze({...system,stopOnCompliance:false});
     const schedule=input.retentionSchedule;
     if(schedule!==undefined){
       if(!system||!system.timing||system.count!==1||system.cycles!==1||
@@ -1171,7 +1173,7 @@ async function executeNativeSequence(compiled,io){
       capabilityVerified:limitRoles,requiresInterlock,
       canExecute:physicalVerified&&limitRoles&&!requiresInterlock,
       commandMode:system?'KXCI-SYSTEM-ME1':'KXCI-US-DV-TI',measurementChannel:channels.drain,
-      totalPoints:schedule?.length??plan.totalPoints,integration:input.systemIntegration||'IT2',timeProgram:input.timeProgram||null});
+      stopOnCompliance:input.stopOnCompliance!==false,totalPoints:schedule?.length??plan.totalPoints,integration:input.systemIntegration||'IT2',timeProgram:input.timeProgram||null});
   }
 function voltageTrigger(channel){
  const ids=[1,2,3,4,7,8,9,10];
@@ -1465,7 +1467,8 @@ function parseStatusByte(raw){
           }
           if(timing&&Date.now()>deadline+timing.windowS*1000&&!j.cancelled)throw Error('I–T 超出采样窗口，已保留真实读数并停止');
           if(readError)throw readError;
-          if(complianceRole)
+          // U2: On limit = Skip records the compliance point (flagged C) and keeps sweeping.
+          if(complianceRole&&j.compiled.stopOnCompliance!==false)
             throw Error(complianceRole+' SMU 触及电流保护（Compliance），测量已终止');
           if(j.cancelled)break;
         }
