@@ -28,9 +28,11 @@ test('user calls show nothing and access checks still apply',async()=>{
  const {K,seen,window}=load();
  assert.equal(await K.call('ui.action.invoke',{id:'x'}),'did x');
  assert.deepEqual(seen,[]);
- assert.equal(await K.call('core.capabilities.invoke',{},{source:'mcp'}),'open');
+ const capability={id:'mock',method:'mock'};
+ assert.equal(await K.call('core.capabilities.invoke',capability,{source:'mcp'}),'open');
+ await assert.rejects(K.call('core.capabilities.invoke',{},{source:'mcp'}),/missing id, method/);
  window.DKDSCapabilities={invoke:()=>'open',localProxy:()=>({tools:()=>[],guide:()=>'g'})};
- for(const [id,args] of [['core.capabilities.invoke',{}],['plugin.enable',{enabled:false}],['plugin.uninstall',{}],['runtime.automation.run',{}]])
+ for(const [id,args] of [['core.capabilities.invoke',capability],['plugin.enable',{enabled:false}],['plugin.uninstall',{}],['runtime.automation.run',{}]])
   for(const from of ['mcp','ai-agent'])await assert.rejects(K.call(id,args,{source:from}),/测量插件/,id);
  assert.equal(K.automationAllows('plugin.package.install',{}),true);
  assert.equal(await K.call('core.capabilities.invoke',{}),'open');
