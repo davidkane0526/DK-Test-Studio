@@ -234,7 +234,7 @@
    timingDrafts,dcDrafts,timeDrafts,fieldIssues,runButtons,hardware,connectionSettings,shutdownWarning,
    measurementRuntime,PAGE_TABS,pagePlots,xyName,xyTitle,plotLabel,isTargetPlot,frameOptions,testTypeLabel,
    touchNumeric,fsproField,state,active,saveProject,persist,artifactMetadata,acquisition,scopeId,sources,
-   syncInstrumentButtons,patchStore});
+   syncInstrumentButtons,patchStore,manifest});
   for(const name of ['results','edit','connection','run','numericPad','fields','pulse','preview','waveform',
    'planCheck','dc','time','settings','plots','history','navigation','render','editor','update'])
    ctx.modules.require(name+'Panel').attach({ctx,app,late,ws});

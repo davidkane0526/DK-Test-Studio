@@ -5,7 +5,7 @@
  function attach({ctx,app,late,ws}){
   const {tr,t,popoverShouldSkip,popoverOpened,popoverClosed,shutdownWarning,fsproField,state,active,
    commitTransaction,smuIntegrationPresets,render,syncInstrumentButtons}=late;
-  const {model,units,wiringPreferences,timeDrafts,connectionSettings,measurementRuntime}=app;
+  const {model,units,wiringPreferences,timeDrafts,connectionSettings,measurementRuntime,manifest}=app;
   Object.assign(app,{updateInstrument,disconnectInstrument,scanPorts,connectFromToolbar,openSmuIntegration,
    runStatusPresentation,stopOrReviewShutdown});
   const sameHost=(left,right)=>String(left||'').trim().toLowerCase()===String(right||'').trim().toLowerCase();

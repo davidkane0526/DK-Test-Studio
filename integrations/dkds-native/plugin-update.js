@@ -4,7 +4,7 @@
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
   const {tr,instrumentIdle}=late;
-  const {measurementRuntime}=app;
+  const {measurementRuntime,manifest}=app;
   Object.assign(app,{checkPluginUpdate,installPluginForAutomation});
   const {newerVersion,sha256Hex}=ctx.packages;
   const PLUGIN_CHANNEL='https://davidkane0526.github.io/DK-Test-Studio/plugin-2/';
