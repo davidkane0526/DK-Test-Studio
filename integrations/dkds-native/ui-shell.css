@@ -56,9 +56,6 @@
 }
 #dktsKeithley4200Page [data-dkts-plot-host],
 #dktsKeithley4200Page [data-dkts-raw-host]{flex:1 1 auto;min-height:0;min-width:0}
-#dktsKeithley4200Page [data-dkts-plot-host] :dkds(plot-legend-row){
- overscroll-behavior-x:contain;touch-action:pan-x
-}
 #dktsKeithley4200Page [data-dkts-plot-host] :dkds(plot-legend-item){flex:none}
 #dktsKeithley4200Page .dkts-frame-actions{display:flex;align-items:center;gap:var(--dkts-plot-action-gap);min-width:0}
 #dktsKeithley4200Page .dkts-plot-toolbar{align-items:center}

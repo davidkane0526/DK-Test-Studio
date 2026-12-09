@@ -537,7 +537,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   function prepareRoutine(pages,repeat){
    if(!Array.isArray(pages)||!pages.length||runner.status(0).running)return {ready:false,canExecute:false,reason:'流程为空或仪器正在执行'};
    try{const stages=pages.map(page=>{const p=prepare(page);if(!p.canExecute)throw Error(page.name+'：'+(p.reason||'执行前检查失败'));const timed=Boolean(p.compiled.smuPulse?.timed);if(p.compiled.smuPulse&&!timed)throw Error(page.name+'：SMU 脉冲请单项运行');
-    if(!p.compiled.system&&!p.compiled.pulse&&!timed)throw Error(page.name+'：流程当前仅支持仪器原生执行');return {input:timed?{...p.input,token:(Date.now()+(++runSequence))%2147483646+1}:p.input,scope:measurementScope(page,p)};});
+    // R-20261209-035: Point By Point (KXCI user mode) also runs in routines and repeated cycles.
+    if(!p.compiled.system&&!p.compiled.pulse&&!timed&&p.input.executionMode!=='user')throw Error(page.name+'：流程当前仅支持仪器原生执行');return {input:timed?{...p.input,token:(Date.now()+(++runSequence))%2147483646+1}:p.input,scope:measurementScope(page,p)};});
     const input={executionMode:'routine',repeat,stages},c=controller.status(),compiled=measurement.compileSweep(input,{inventory:c.inventory,capabilities:hardwareCapabilities});return {ready:true,canExecute:compiled.canExecute,pointCount:compiled.totalPoints,input,compiled};
    }catch(e){return {ready:false,canExecute:false,reason:String(e.message||e)};}
   }

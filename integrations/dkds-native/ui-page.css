@@ -229,7 +229,6 @@
 @media(pointer:coarse){
  #dktsKeithley4200Page [data-dkts-nav-toggle][data-action-id="close-project-drawer"]::after{content:"";position:absolute;inset:-7px 0}
 }
-#dktsKeithley4200Page [data-dkts-plot-host] :dkds(plot-legend-row){justify-content:safe center;overflow-x:auto}
 @container (min-width:621px){
  #dktsKeithley4200Page .dkts-sweep-segment :dkds(field-label-row){display:none}
 }

@@ -68,8 +68,10 @@
     {value:model.TIME_PMU_MODE,label:tr('分段脉冲 · PMU','Segmented pulse · PMU')},
     {value:'linear-step',label:tr('线性步进 · 计划','Linear Step Plan')}
    ],value=>{
-    settings.mode=value==='smu-bias'?model.SMU_TIMED_MODE:value;
-    if(value===model.TIME_PMU_MODE)settings.pmu??=model.defaultPmuTimeSettings();
+    // R-20261209-031: each 方式 keeps its own settings.
+    const next=model.switchTimeMode(settings,value==='smu-bias'?model.SMU_TIMED_MODE:value);
+    for(const key of Object.keys(settings))if(!(key in next))delete settings[key];
+    Object.assign(settings,next);
     redrawDc();
    },{key:'time-mode',path:'mode'});
   }

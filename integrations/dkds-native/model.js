@@ -59,7 +59,7 @@
   time:Object.freeze({mode:'linear-step',smuMode:'',pmu:null,reference:'',sourceModes:Object.freeze(timeTerminalDefaults('voltage')),voltageLimitsV:Object.freeze(timeTerminalDefaults('')),
    switchStepS:'0.1',sampleStepS:'0.1',listDelayS:'0.1',cycles:'1',integrationPreset:'instrument',integrationS:'',
    segments:Object.freeze([{durationS:'1',bias:timeTerminalDefaults('0'),currentBias:timeTerminalDefaults('0')}]),
-   events:Object.freeze([{terminal:'D',quantity:'Current',startS:'0.1',intervalS:'0.1',averageS:'0.02',points:'9'}])}),
+   events:Object.freeze([{terminal:'D',quantity:'Current',startS:'0.1',intervalS:'0.1',averageS:'0.02',points:'9'}]),modeSettings:null}),
   retention:Object.freeze({terminal:'D',conditionV:'0',conditionS:'0',holdV:'0',readV:'0.1',
    firstS:'1',lastS:'100',windowS:'0.05',readSettleS:'0.05',points:'10',spacing:'log',complianceA:'0.001'}),
   pulse:Object.freeze({terminal:'D',channel:'1',rangeV:'10',loadOhms:'1000000',sweep:'amplitude',fixedV:'0',basePeakV:'',
@@ -416,6 +416,26 @@
   const picked=new Set(tokens.map(token=>/^index$/i.test(token)?'N':/^([IV])[dgsb]$/i.exec(token)?.[1]?.toUpperCase()).filter(Boolean));
   const measured=picked.has('V')||picked.has('I');
   return {V:!measured||picked.has('V'),I:!measured||picked.has('I'),N:picked.has('N')};
+ }
+ // R-20261209-031: on a time page, 时间偏置 · SMU and 线性步进 · 计划 are separate tests. Their segments,
+ // read events, cycles and timing fields are swapped as a whole; the one not shown waits in modeSettings.
+ // (分段脉冲 · PMU keeps its own settings in pmu.)
+ const TIME_MODE_FIELDS=Object.freeze(['smuMode','reference','sourceModes','voltageLimitsV','switchStepS','sampleStepS','listDelayS',
+  'cycles','integrationPreset','integrationS','segments','events']);
+ function switchTimeMode(settings,mode){
+  const family=m=>m===SMU_TIMED_MODE?'smu':m===TIME_PMU_MODE?'pmu':'plan';
+  const next={...settings,mode};
+  const target=family(mode);
+  if(target==='pmu'){next.pmu??=defaultPmuTimeSettings();return next;}
+  const stash={...(settings.modeSettings||{})};
+  const current=stash.current||(family(settings.mode)==='pmu'?'plan':family(settings.mode));
+  if(current!==target){
+   stash[current]=clone(Object.fromEntries(TIME_MODE_FIELDS.map(key=>[key,settings[key]])));
+   Object.assign(next,stash[target]||clone(Object.fromEntries(TIME_MODE_FIELDS.map(key=>[key,TIMED_DEFAULTS.time[key]]))));
+   delete stash[target];
+  }
+  next.modeSettings={...stash,current:target};
+  return next;
  }
  function timingSettings(kind,settings){
   const values={...clone(TIMED_DEFAULTS[kind]),...settings};
@@ -1397,6 +1417,12 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
       throw Error('DC Spec must belong to the same Device');
     }else delete p.ivAlternate;
    }
+   if(p.pulseAlternate!==undefined){
+    if(['dc','pulse'].includes(p.kind)&&p.pulseAlternate&&typeof p.pulseAlternate==='object'){
+     p.pulseAlternate=timingSettings('pulse',p.pulseAlternate);
+     timedSummary('pulse',p.pulseAlternate);
+    }else delete p.pulseAlternate;
+   }
    // R-20261209-028: DC (Optimized) and DC Point By Point are separate tests; the one not shown keeps
    // its own settings here.
    if(p.dcAlternate!==undefined){
@@ -1505,10 +1531,10 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {kind,name:routine.name,loops:routine.loops,pages:pages.map(templatePage)};
  }
  function templatePage(page){
-  const {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,dcAlternate,target,targets,variables}=clone(page);
+  const {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,dcAlternate,pulseAlternate,target,targets,variables}=clone(page);
   const dcConfig=dc||(kind==='pulse'?ivAlternate:null);
   for(const config of [dcConfig,dcAlternate])if(config){config.specIds=[];config.bodyResource='None';}
-  return {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,...(dcAlternate?{dcAlternate}:{}),target,targets,variables};
+  return {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,...(dcAlternate?{dcAlternate}:{}),...(pulseAlternate?{pulseAlternate}:{}),target,targets,variables};
  }
  function numberedCopy(name,n){
   const suffix=' ('+n+')';
@@ -1549,9 +1575,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    }
    for(const original of setup.pages){
     const page=copy?clone(original):templatePage(original);
-    const {kind,testType,note,terminals,sweep,dc,timing,ivAlternate,dcAlternate,target:measurementTarget,targets,variables,associateSpecId}=page;
+    const {kind,testType,note,terminals,sweep,dc,timing,ivAlternate,dcAlternate,pulseAlternate,target:measurementTarget,targets,variables,associateSpecId}=page;
     const pageId='page-'+(++s.sequence);
-    newPages.push({id:pageId,routineId:target,name:routineMode?page.name:name,kind,testType,note,terminals,sweep,dc,timing,ivAlternate,...(dcAlternate?{dcAlternate}:{}),
+    newPages.push({id:pageId,routineId:target,name:routineMode?page.name:name,kind,testType,note,terminals,sweep,dc,timing,ivAlternate,...(dcAlternate?{dcAlternate}:{}),...(pulseAlternate?{pulseAlternate}:{}),
      target:measurementTarget,targets,variables,associateSpecId:copy?associateSpecId:null});
    }
   }
@@ -1678,6 +1704,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     delete page.dc;
     delete page.ivAlternate;
     delete page.dcAlternate;
+    delete page.pulseAlternate;
    }
    page.kind=kind.id;page.testType=kind.testType;
    if(patch.name===undefined)page.name=kind.label;
@@ -1693,7 +1720,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   if(!['dc','pulse'].includes(page.kind)||(!DC_PRESETS.includes(value)&&!pulseMode))
    throw Error('Unknown I–V test type');
   const kind=pulseMode?'pulse':'dc';
-  const priorMode=(page.kind==='pulse'?page.timing:page.ivAlternate)?.testMode;
   let mode=pulseMode;
   if(value==='pulse'){
    const timings=page.kind==='pulse'?page.timing:page.ivAlternate;
@@ -1705,7 +1731,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    const alternate=page.ivAlternate;
    page.ivAlternate=kind==='pulse'?page.dc:page.timing;
    if(kind==='pulse'){
-    page.timing={...alternate,testMode:mode};
+    page.timing=alternate?{...alternate}:null;
     delete page.dc;
    }else{
     page.dc=alternate||defaultDc(page);
@@ -1722,8 +1748,19 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    page.dc=other?.preset===value?other:{...defaultDc(page),preset:value};
   }
   else if(kind!=='dc'){
-   // R-20261209-019: Arbitrary waveform defaults to Waveform, Pulse I–V to Spot mean.
-   if(priorMode!==mode&&['sweep','sequence'].includes(mode))page.timing.mode=mode==='sequence'?'waveform':'spot';
+   // R-20261209-031: Pulse I–V and Arbitrary waveform are separate tests with separate settings (sampling,
+   // ranges, load, channel...). The one not shown waits in page.pulseAlternate.
+   const family=m=>m==='sequence'?'sequence':'sweep';
+   if(!page.timing?.testMode||family(page.timing.testMode)!==family(mode)){
+    const other=page.pulseAlternate;
+    if(page.timing?.testMode)page.pulseAlternate=page.timing;
+    if(other&&family(other.testMode)===family(mode))page.timing=other;
+    else{
+     page.timing=clone(TIMED_DEFAULTS.pulse);
+     // R-20261209-019: Arbitrary waveform starts on Waveform, Pulse I–V on Spot mean.
+     page.timing.mode=mode==='sequence'?'waveform':'spot';
+    }
+   }
    page.timing.testMode=mode;
    if(mode==='sequence'&&!page.timing.arb)page.timing.arb={loops:'1',segments:[
     {startV:'0',stopV:'1',durationUs:'1',measure:false,measureStartUs:'0',measureStopUs:'0'},
@@ -2059,6 +2096,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   }
   return out;
  }
- const api=Object.freeze({dcXRange,pulseOutputQuantities,dualSegmentRows,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

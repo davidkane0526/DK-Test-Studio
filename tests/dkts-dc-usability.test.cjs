@@ -155,6 +155,42 @@ test('R-20261209-028: switching between DC and DC Point By Point never carries s
  assert.equal(page().dc.terminals.D.limitI,'0.005','Point By Point keeps its settings through a pulse test');
  assert.equal(page().dcAlternate.terminals.D.segments.length,2);
 });
+// R-20261209-031: no type switch shares one set of settings.
+test('R-20261209-031: Pulse I–V and Arbitrary waveform, and the time-page modes, keep separate settings',()=>{
+ const m=load().get('model');
+ let s=m.validate(m.initial());
+ s={...s,activeId:s.pages.find(row=>row.kind==='dc').id};
+ const page=()=>s.pages.find(row=>row.id===s.activeId);
+ s=m.setIvType(s,'pulse');
+ page().timing.stop='0.7';page().timing.rangeV='10';s=m.validate(s);
+ s=m.setIvType(s,'pulse-sequence');
+ assert.equal(page().timing.testMode,'sequence');
+ assert.equal(page().timing.stop,'1','Arbitrary waveform starts from its own defaults');
+ assert.equal(page().timing.mode,'waveform');
+ page().timing.mode='spot';s=m.validate(s);
+ s=m.setIvType(s,'pulse');
+ assert.equal(page().timing.stop,'0.7','Pulse I–V gets its own values back');
+ assert.equal(page().timing.mode,'spot');
+ s=m.setIvType(s,'optimized');s=m.setIvType(s,'pulse-sequence');
+ assert.equal(page().timing.mode,'spot','Arbitrary waveform keeps its own sampling through a DC test');
+ const time=JSON.parse(JSON.stringify(m.validate(m.initial()).pages.find(row=>row.kind==='time')?.timing||m.validate(m.addPage?m.addPage(m.initial(),'time'):m.initial()).pages.find(row=>row.kind==='time').timing));time.mode='linear-step';
+ time.cycles='5';
+ const smu=m.switchTimeMode(time,'smu-timed');
+ assert.equal(smu.cycles,'1','SMU time bias starts from its own defaults');
+ smu.cycles='3';
+ const pmu=m.switchTimeMode(smu,'pmu-segmented');
+ assert.ok(pmu.pmu);
+ const plan=m.switchTimeMode(pmu,'linear-step');
+ assert.equal(plan.cycles,'5','Linear Step gets its own values back, also after the PMU mode');
+ assert.equal(m.switchTimeMode(plan,'smu-timed').cycles,'3');
+ assert.match(read('ai-workflow.js'),/path==='dc\.preset'\?'type':path/);
+});
+// R-20261209-033: every way a run starts shows it the same way in the plots.
+test('R-20261209-033: AI runs open results like UI runs; choosing axes never adds the current run to plot 2',()=>{
+ assert.match(read('ai-workflow.js'),/options\.started\?\.\(spec\.routine\?spec\.sourcePages\[0\]:spec\.page,run\.runId,Boolean\(spec\.routine\)\)/);
+ assert.match(read('plugin.js'),/started:\(page,runId,routine\)=>\{ws\.runPageId=page\.id;app\.openRunResults\(page,runId,routine\);\}/);
+ assert.doesNotMatch(read('panel-results.js'),/settings\.sources\[index\]=LATEST/);
+});
 // R-20261209-029: a fixed range and its compliance follow the smaller one, no error.
 test('R-20261209-029: compliance and fixed range follow the smaller of the two',()=>{
  const plan=load().get('dkts-plan');

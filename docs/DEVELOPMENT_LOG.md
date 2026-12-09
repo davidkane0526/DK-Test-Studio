@@ -2453,3 +2453,15 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 插件 0.8.141 随 `main` 推送由「DKTS Core Web Preview」发到更新通道 `plugin-2/latest.json`（已核对 version 0.8.141）。
 - DKDS V3.72.28 正式版（`v3.72.28`，含 EXE 和 APK）。手动触发 `follow-dkds.yml`：提交 `dc241af` 切换到 DKDS V3.72.28，DKTS V0.3.86；编译 48294716107 成功；按用户「全部发布」运行 `publish-held-build.yml`（48296549399）成功，发布 `dkts-v0.3.86-a409`，Issue #35 关闭。
 - 未验证：4200A 实机与平板上的新安装包。
+
+## 2026-12-09 · R-20261209-031～036 设置不再共用、page_edit 路径、图窗行为一致、逐点多循环、两行图例（插件 0.8.142，DKDS V3.72.29）
+
+- R-031：逐个检查「同一份设置、不同开关」。除上轮的 DC／DC 逐点外，还有两处：Pulse I–V 与任意波形共用 `page.timing`（只改 `testMode`），时间页「SMU 时间偏置／PMU 分段／Linear Step」三种方式共用段、周期、采样等字段。改为：`model.setIvType` 在脉冲扫描与任意波形之间切换时把当前设置存入 `page.pulseAlternate`，另一种取回自己的或默认；`model.switchTimeMode` 用 `timing.modeSettings` 为每种方式分别保存 `smuMode/reference/sourceModes/段/事件/周期/积分` 等字段，`panel-time.js` 和 AI `page_edit` 改 `timing.mode` 都走它。PMU 脉冲与 SMU 脉冲按接线自动选择，没有开关，不在此列。
+- R-032：`dkts.page_edit` 的路径去掉两端成对的引号（`"\"dc.terminals.D.segments.0.stop\""` 与不带引号等效），支持 `edits:[{path,value}]`，与 `set` 合并；`dc.preset` 映射为测试类型，并最先应用。鼠标轨迹（presence）用规范化后的路径。
+- R-033：AI（MCP `dkts_start`）启动的测试原来不经过 `openRunResults`，图窗 1 不切到新一轮、图窗 2 的来源不整理。现在与界面启动相同。另外，给空图窗选图类型时原来会自动加入「当前轮结果」，与 R-020「图窗 2 只显示点过的记录」冲突，已删除。
+- R-034（问答）：逐点测试每段有自己的量程；固定档段按 `fitCurrentRange` 取小——限流大于该段量程则按量程限流，限流不到量程 10 % 则量程降到覆盖限流的最小档；自动档段用设定的限流。界面里的限流数值不变。
+- R-035：原因是逐点（KXCI User Mode）只实现了单次执行，`prepareRoutine` 遇到非仪器原生执行就报错。现在把逐点执行抽成 `executeUserMode`，多循环／流程中的逐点阶段由 `executeUserStage` 逐段执行并按循环编号记录。新测试：逐点两段×3 循环得 6 段数据、两次 `US`。
+- R-036：图例由 DKDS 框架绘制，样式在框架未分层的 CSS 中，插件盖不过，改在 DKDS 做成通用功能（`main` `91f9d369`，V3.72.29）：上方／下方图例自动换行、最多两行，更多时上下滚动；4 px 细滚动条（取消全局 `scrollbar-color` 才能生效），鼠标悬停直接用滚轮滚动。插件里原来的单行横向滚动样式删除。
+- 测试：DKTS `npm test` 全部通过（见提交）；DKDS `npm run check` 528/528。新测试 R-031（脉冲／任意波形、时间三种方式各自保留）、R-033（AI 启动接入结果视图、选图类型不加当前轮）、R-032 扩展（带引号、edits、presence）、R-035。
+- 预览：图窗 2 放 12 条记录共 24 条图例，注入新样式后显示两行、可滚动 267 px 内容、滚动条宽 4 px，滚轮在图例上滚动一次 scrollTop 0→100。
+- 未验证：4200A 实机上逐点多循环、段间量程与限流；DKDS V3.72.29 安装包要等 `follow-dkds.yml` 切换并经用户确认发布后才在 DKTS 安装包里生效，此前图例仍是单行。

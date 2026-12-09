@@ -345,7 +345,9 @@ const ctx={
  pulseType().spec.onChange({target:{value:'pulse'}});
  assert.equal(pulseTiming().mode,'spot','Pulse I–V defaults to Spot mean');
  assert.equal(arbitraryField('smu.onMs').control.value,'5');
- assert.equal(pulseTiming().arb.segments[1].measureStartUs,'2');
+ // R-20261209-031: the arbitrary waveform keeps its own settings while Pulse I–V is shown.
+ assert.equal(state.pages.find(page=>page.id===state.activeId).pulseAlternate.arb.segments[1].measureStartUs,'2');
+ assert.equal(pulseTiming().arb??null,null,'Pulse I–V does not carry the arbitrary waveform segments');
  const pulseRoleFields=record.fields.length;
  setPort('D','PMU1-1');
  // With the drain on a PMU, a gate on an SMU is a fixed bias and has no scan role.

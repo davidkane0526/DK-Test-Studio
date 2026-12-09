@@ -170,6 +170,9 @@
    const ticket={project,planId:plan.id,pageId:plan.pageId,routineId:plan.routineId,grantId:grant.id,source,continueOnFinish:plan.continueOnFinish};
    const run=spec.routine?runtime.startRoutine(spec.sourcePages,spec.routine.loops,true,spec.routine.name):
     runtime.start(spec.page,true);
+   // R-20261209-033: an AI run shows its results like a run started in the UI (plot 1 follows it,
+   // plot 2 and later keep only the records chosen there).
+   try{options.started?.(spec.routine?spec.sourcePages[0]:spec.page,run.runId,Boolean(spec.routine));}catch(error){console.warn('DKTS AI run view',error);}
    grant.remaining--;
    live={...ticket,id:run.runId};
    changed();
@@ -185,21 +188,26 @@
    const page=clone(pageRow(pageId)),p=prepare({page,sourcePages:[page]});
    return {page,preview:{ready:p.ready,canExecute:p.canExecute,points:p.points,reason:p.reason}};
   }
-  function pageEdit({pageId,set}){
+  function pageEdit(input){
+   const {pageId}=input||{};
    ensureProject();
    if(runtime.status().run.running)fail('测量运行中，停止后再改参数');
-   if(!set||typeof set!=='object'||!Object.keys(set).length)fail('set 需要至少一个「路径: 值」');
+   const entries=editEntries(input);
+   if(!entries.length)fail('set 或 edits 需要至少一个「路径: 值」');
    if(typeof options.save!=='function')fail('当前宿主不能保存参数');
    let next=clone(state());
    // "type" switches an I–V page like the UI's 类型 menu: optimized, point-by-point, pulse, pulse-smu, pulse-sequence.
-   if(set.type!==undefined){
+   const type=entries.find(([path])=>path==='type');
+   if(type){
     const before=next.activeId,beforeRoutine=next.activeRoutineId;
-    next=model.setIvType(model.select(next,pageId),String(set.type));
+    next=model.setIvType(model.select(next,pageId),String(type[1]));
     next.activeId=before;next.activeRoutineId=beforeRoutine;
    }
    const page=next.pages.find(row=>row.id===pageId)||fail('当前工程中找不到测试：'+pageId);
-   for(const [path,value] of Object.entries(set)){
+   for(const [path,value] of entries){
     if(path==='type')continue;
+    // R-20261209-031: a time page's 方式 swaps whole settings, as in the UI.
+    if(path==='timing.mode'&&page.kind==='time'){page.timing=model.switchTimeMode(page.timing,String(value));continue;}
     const keys=String(path).split('.').filter(Boolean);
     if(!keys.length||keys[0]==='id'||keys[0]==='kind')fail('不能修改：'+path);
     let node=page;
@@ -212,7 +220,7 @@
     const old=node[last];
     node[last]=typeof old==='string'&&(typeof value==='number'||typeof value==='boolean')?String(value):value;
    }
-   options.save(next,'AI 修改 '+page.name+'：'+Object.keys(set).map(path=>editLabel(page,path)).join('、'),pageId);
+   options.save(next,'AI 修改 '+page.name+'：'+entries.map(([path])=>editLabel(page,path)).join('、'),pageId);
    return pageGet({pageId});
   }
   function recordFinish(update){
@@ -377,7 +385,7 @@
    }],
    status:[true,'Read connection, buffered rows and shutdown state',object(),status],
    page_get:[true,'Read every parameter of a test page (terminals, sweep segments, compliance, ranges, execution mode) and whether it can run now',object({pageId:str},['pageId']),pageGet],
-   page_edit:[false,'Edit test page parameters by path, e.g. {"pageId":"page-1","set":{"dc.preset":"point-by-point","dc.terminals.D.segments.0.stop":"0.5"}}. "type" switches an I–V page between optimized, point-by-point, pulse, pulse-smu and pulse-sequence (applied first). The UI updates at once; invalid values are rejected with the reason.',object({pageId:str,set:{type:'object'}},['pageId','set']),pageEdit],
+   page_edit:[false,'Edit test page parameters by path, e.g. {"pageId":"page-1","set":{"dc.terminals.D.segments.0.stop":"0.5"}} or {"pageId":"page-1","edits":[{"path":"dc.terminals.D.segments.0.stop","value":"0.5"}]}. "type" switches an I–V page between optimized, point-by-point, pulse, pulse-smu and pulse-sequence (applied first). The UI updates at once; invalid values are rejected with the reason.',object({pageId:str,set:{type:'object'},edits:{type:'array',items:object({path:str,value:{}},['path','value'])}},['pageId']),pageEdit],
    plan:[false,'Save a plan note and preflight a test. Optional read-schedule adjustments for retention and SMU time-bias. To change voltages, ranges or compliance use dkts_page_edit.',object({
     pageId:str,routineId:str,reason:str,evidence:ids,continueOnFinish:{type:'boolean'},
     adjustments:object({firstS:num,lastS:num,sampleStepS:num,points:int,spacing:{type:'string',enum:['linear','log']}})
@@ -424,10 +432,19 @@
    const limit=value=>value===null||value===undefined||value===''?null:Number(value);
    return authorize(limit(args?.runs),limit(args?.minutes));
   }
-  function editPaths(input){
-   const set=input?.set&&typeof input.set==='object'?input.set:{};
-   return [...('type' in set?['type']:[]),...Object.keys(set).filter(key=>key!=='type')];
+  // R-20261209-032: some MCP clients wrap a dotted key in extra quotes ("\"dc.terminals.D.segments.0.stop\"").
+  // Keys from set and paths from edits:[{path,value}] become one [path, value] list, "type" first; editing,
+  // labels and the touch-point walk all use it.
+  const normalizePathKey=key=>String(key??'').trim().replace(/^(['\"])(.*)\1$/,'$2').trim();
+  function editEntries(input){
+   const set=input?.set&&typeof input.set==='object'&&!Array.isArray(input.set)?input.set:{};
+   const rows=[...Object.entries(set),...(Array.isArray(input?.edits)?input.edits:[]).map(edit=>[edit?.path,edit?.value])]
+    .map(([path,value])=>[normalizePathKey(path),value]).filter(([path])=>path)
+    // R-20261209-031: dc.preset is the test type; it switches whole settings like the 类型 menu.
+    .map(([path,value])=>[path==='dc.preset'?'type':path,value]);
+   return [...rows.filter(([path])=>path==='type').slice(-1),...rows.filter(([path])=>path!=='type')];
   }
+  function editPaths(input){return editEntries(input).map(([path])=>path);}
   // Display only: opens the right part of the page and shows each new value as it is typed.
   function presenceStep(commandId,input,index){
    if(commandId!=='dkts.page_edit'||!input?.pageId)return;
@@ -436,8 +453,8 @@
   }
   function presenceArrived(commandId,input,index){
    if(commandId!=='dkts.page_edit'||!input?.pageId)return;
-   const paths=editPaths(input),path=index?paths[index-1]:null;
-   return options.presence?.arrived?.(input.pageId,path,path===null?null:input.set[path],index,paths[0]??null);
+   const entries=editEntries(input),entry=index?entries[index-1]:null;
+   return options.presence?.arrived?.(input.pageId,entry?.[0]??null,entry?entry[1]:null,index,entries[0]?.[0]??null);
   }
   // Where the AI touch point goes for each command: plan points at the test, start presses its run button.
   function presenceTarget(commandId,input){

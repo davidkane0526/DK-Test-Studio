@@ -172,9 +172,8 @@
    settings.kinds=[...ws.frameKinds];
    if(index<0)settings.count=Number(value);
    else if(field==='kind'){
+    // R-20261209-033: choosing axes never adds data; plot 2 and later show only records put there.
     settings.kinds[index]=String(value);
-    // Choosing axes on an empty window shows the current run there.
-    if(index&&!settings.sources[index]&&value!=='raw')settings.sources[index]=LATEST;
    }
    else settings.sources[index]=String(value);
    if(scope)s.ui.scopedGraphs[scope]=settings;

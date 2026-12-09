@@ -719,6 +719,26 @@ test('R-20261209-025: Point By Point switches the measurement range at each swee
   assert.ok(before(2).some(c=>c.startsWith('RG 1,'))&&!before(2).some(c=>c.startsWith('RI ')),'Auto segment uses the RG floor');
  }finally{await runtime.dispose();}
 });
+// R-20261209-035: Point By Point with several cycles runs as a routine instead of failing with
+// 「流程当前仅支持仪器原生执行」.
+test('R-20261209-035: Point By Point runs several cycles',async()=>{
+ const {modules}=loadModules(true),fake=makeInstrumentContext(modules);
+ const model=modules.get('model'),runtime=modules.get('measurementRuntime').createRuntime(fake.ctx);
+ try{
+  const page=model.validate(model.initial()).pages.find(row=>row.kind==='dc');
+  page.dc.preset='point-by-point';
+  Object.assign(page.dc.terminals.D.segments[0],{start:'0',stop:'0.2',step:'0.1'});
+  await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+  const prepared=runtime.prepareRoutine([page],'2');
+  assert.equal(prepared.canExecute,true,prepared.reason);
+  runtime.startRoutine([page],'2',true,page.name);
+  const result=await runtime.waitForCompletion();
+  assert.equal(result.run.state,'completed',result.run.error);
+  const sent=fake.commands.map(row=>row.command.replace(/ $/,''));
+  assert.equal(sent.filter(c=>c==='TI1').length,6,'3 points in each of 2 cycles');
+  assert.equal(sent.filter(c=>c==='US').length,2,'each cycle enters user mode');
+ }finally{await runtime.dispose();}
+});
 test('U1: a fixed range chosen in Point By Point does not block the run after switching to Optimized',async()=>{
  const {modules}=loadModules(true),fake=makeInstrumentContext(modules);
  const model=modules.get('model'),runtime=modules.get('measurementRuntime').createRuntime(fake.ctx);
@@ -1976,5 +1996,15 @@ test('R-20261208-010: MCP reads and edits page parameters; edits reach the saved
   const back=call('page_edit',{pageId:page.id,set:{type:'point-by-point'}});
   assert.equal(back.page.kind,'dc');
   assert.equal(back.page.dc.preset,'point-by-point');
+  // R-20261209-032: a key wrapped in extra quotes, and the edits array, edit and walk like a plain key.
+  const quoted=call('page_edit',{pageId:page.id,set:{['"dc.terminals.'+key+'.segments.0.stop"']:'1.5'}});
+  assert.equal(quoted.page.dc.terminals[key].segments[0].stop,'1.5');
+  const listed=call('page_edit',{pageId:page.id,edits:[{path:' dc.terminals.'+key+'.segments.0.stop ',value:'0.7'}]});
+  assert.equal(listed.page.dc.terminals[key].segments[0].stop,'0.7');
+  shown.length=0;
+  const quotedInput={pageId:page.id,set:{'"dc.terminals.D.limitI"':'2e-3'}};
+  assert.equal(JSON.stringify(flow.presenceTarget('dkts.page_edit',quotedInput).steps.map(step=>step.target)),JSON.stringify([page.id,'edit:1']));
+  flow.presenceArrived('dkts.page_edit',quotedInput,1);
+  assert.equal(JSON.stringify(shown),JSON.stringify([['arrived',page.id,'dc.terminals.D.limitI','2e-3',1,'dc.terminals.D.limitI']]));
  }finally{workflow.revoke();await runtime.dispose();}
 });

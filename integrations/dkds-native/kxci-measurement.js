@@ -1071,7 +1071,7 @@ function compileNativeSequence(input,hardware){
  const repeat=Number(input.repeat),entries=input.stages;
  if(!Number.isSafeInteger(repeat)||repeat<1||repeat>10000||!Array.isArray(entries)||!entries.length)throw Error('流程循环或测试页无效');
  const seen=new Set(),stages=entries.map((entry,i)=>{
-  if(!entry?.scope?.pageId||!entry.scope.routineId||seen.has(entry.scope.pageId)||!['system','pulse','smu-timed'].includes(entry.input?.executionMode))throw Error('流程仅包含独立原生测试页');
+  if(!entry?.scope?.pageId||!entry.scope.routineId||seen.has(entry.scope.pageId)||!['system','pulse','smu-timed','user'].includes(entry.input?.executionMode))throw Error('流程仅包含独立测试页');
   seen.add(entry.scope.pageId);
   const compiled=compileSweep(entry.input,hardware);
   return Object.freeze({index:i+1,scope:Object.freeze({...entry.scope}),compiled});
@@ -1092,10 +1092,14 @@ async function executeNativeSequence(compiled,io){
    try{
     io.onStage?.(stageInfo);
     const program=stage.compiled.pulse||stage.compiled.smuPulse||stage.compiled.system;
+    // R-20261209-035: a Point By Point (user mode) stage runs through the runner's user-mode executor.
+    if(!program)result=await io.executeUser(stage.compiled,rows=>io.onBatch(rows.map(row=>({...row,...stageInfo,stageSequence:++local,sequence:++sequence}))));
+    else{
     io.beginProgram(program);entered=true;
     result=await (stage.compiled.pulse?executePulseTask:stage.compiled.smuPulse?executeSmuPulseTask:executeSystemProgram)(program,{command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
      onBatch:rows=>io.onBatch(rows.map(row=>({...row,...stageInfo,stageSequence:++local,sequence:++sequence}))),
      onPreview:rows=>io.onPreview(rows.map((row,i)=>({...row,...stageInfo,stageSequence:local+i+1,sequence:sequence+i+1})))});
+    }
    }catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}
    finally{if(entered)try{io.endProgram();}catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}io.onPreview([]);}
    lastShutdown=result.shutdown;
@@ -1330,13 +1334,20 @@ function parseStatusByte(raw){
     }
     async function executeRoutine(j,lease){
      try{j.stageResults=[];
-      const result=await executeNativeSequence(j.compiled,{command,wait,waitForPoll:delay=>waitForPoll(j,delay),onShutdown:status=>recordShutdown(j,status),cancelled:()=>j.cancelled,beginProgram:p=>controller.beginSystemProgram(p),endProgram:()=>controller.endSystemProgram(),onStage:s=>{j.currentStage=s;j.shutdown='pending';progress();},onStageResult:r=>{j.stageResults.push(r);progress();},onBatch:rows=>{j.rows.push(...rows);progress();},onPreview:rows=>{j.previewRows=rows;progress();}});Object.assign(j,result);
+      const result=await executeNativeSequence(j.compiled,{command,wait,waitForPoll:delay=>waitForPoll(j,delay),onShutdown:status=>recordShutdown(j,status),cancelled:()=>j.cancelled,beginProgram:p=>controller.beginSystemProgram(p),executeUser:(compiled,onBatch)=>executeUserStage(j,compiled,onBatch),endProgram:()=>controller.endSystemProgram(),onStage:s=>{j.currentStage=s;j.shutdown='pending';progress();},onStageResult:r=>{j.stageResults.push(r);progress();},onBatch:rows=>{j.rows.push(...rows);progress();},onPreview:rows=>{j.previewRows=rows;progress();}});Object.assign(j,result);
      }catch(e){j.state='failed';j.error=String(e.message||e);j.shutdown='unconfirmed';}
      finally{j.previewRows=[];j.finishedAt=new Date().toISOString();lease.end();}return publicState(0);
     }
     async function execute(j,lease){
       if(j.compiled.stages)return executeRoutine(j,lease);
       if(j.compiled.system||j.compiled.pulse||j.compiled.smuPulse)return executeNative(j,lease);
+      try{await executeUserMode(j);}
+      finally{j.finishedAt=new Date().toISOString();lease.end();}
+      return publicState(0);
+    }
+    // R-20261209-035: KXCI user mode (Point By Point and user-mode time tests), for a single run and for
+    // every stage and cycle of a routine. Settles j.state and j.shutdown; the caller ends the lease.
+    async function executeUserMode(j){
       const plan=j.compiled.plan;
       const lastCommands=Object.create(null);
       let previousP=null,timeOrigin=null;
@@ -1550,10 +1561,17 @@ function parseStatusByte(raw){
         if(!outputAttempted)j.shutdown=rpmRestored?'not-started':'unconfirmed';
         else if(!rpmRestored)j.shutdown='unconfirmed';
         if(j.state!=='failed')j.state=safe?(j.cancelled?'stopped':'completed'):'failed';
-        j.finishedAt=new Date().toISOString();
-        lease.end();
       }
-      return publicState(0);
+    }
+    // One routine stage in user mode: rows go to the routine (onBatch), stop and wake-ups to the routine job.
+    async function executeUserStage(outer,compiled,onBatch){
+      const rows=[];
+      rows.push=(...added)=>{Array.prototype.push.apply(rows,added);onBatch(added);return rows.length;};
+      const stage={compiled,rows,state:'running',error:'',shutdown:'pending',
+        get cancelled(){return outer.cancelled;},set cancelled(value){},
+        get wake(){return outer.wake;},set wake(value){outer.wake=value;}};
+      await executeUserMode(stage);
+      return {state:stage.state,shutdown:stage.shutdown,error:stage.error};
     }
     function start(input,hardware,authorization){
       if(job&&!job.finishedAt)
@@ -1578,7 +1596,7 @@ function parseStatusByte(raw){
         const context='流程阶段 '+stage.scope.pageName+'：';
         if(stage.compiled.pulse)checkPulsePolicy(stage.compiled.pulse,context);
         else if(stage.compiled.smuPulse){if(!(policy.smuPulseKultManualVerified&&policy.allowSmuPulseOutput))throw Error(context+'当前策略未开放 KULT SMU 输出');}
-        else if(policy.allowSystemModeOutput!==true||policy.smuSystemModeManualVerified!==true)
+        else if(stage.compiled.system&&(policy.allowSystemModeOutput!==true||policy.smuSystemModeManualVerified!==true))
           throw Error(context+'当前策略未开放 System Mode 实机输出');
       }
       if(compiled.pulse)checkPulsePolicy(compiled.pulse);
