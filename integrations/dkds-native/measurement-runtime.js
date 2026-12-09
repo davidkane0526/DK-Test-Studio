@@ -145,6 +145,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    smuTimed:{plan:summary.smuTimed,cycles:summary.cycles,channels,signals:t.events.map(({terminal,quantity})=>({terminal,quantity}))},
    sweepProgram:{terminals}};
  }
+ // R-20261209-001: time and retention tests have no On-limit choice; they continue at compliance,
+ // keep every reading and flag C points. Stopping is only ever a user choice (R-20261208-020).
  if(page.kind==='time'){
   const t=page.timing,summary=model.timedSummary('time',t);
   check(['native-fixed','native-list'].includes(t.mode),'请选择仪器固定偏置或偏置列表；旧线性时间计划不自动改变时钟语义');
@@ -175,11 +177,11 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    const cur=sourceModes[master]==='current',delay=summary.settlingDelayS*1000;
    const segments=levels[master].map(v=>cur?{startA:v,stopA:v,stepA:0,rangeA:'auto',delayMs:delay}:segment(v,v,0,'auto',delay));
    const segmentIndices=t.segments.flatMap((s,i)=>Array.from({length:n(s.listPoints,'段点数')},()=>i+1));
-   return {kind:'iv',pageKind:'time',executionMode:'system',requestedOutputs,systemIntegration:integration,timeList:{segmentIndices},sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,listFollowers:followers,loops:summary.cycles,xSweep:axis(master,segments),pSweep:disabled}};
+   return {kind:'iv',pageKind:'time',executionMode:'system',stopOnCompliance:false,requestedOutputs,systemIntegration:integration,timeList:{segmentIndices},sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,listFollowers:followers,loops:summary.cycles,xSweep:axis(master,segments),pSweep:disabled}};
   }
   const e=t.events[0],schedule=model.timeEventSchedule?model.timeEventSchedule(t.events):{startS:n(e.startS,'起点'),intervalS:n(e.intervalS,'间隔'),count:n(e.points,'点数'),independent:false},count=schedule.count,current=sourceModes.drain==='current',v=current?fixedCurrents.drain:fixedVoltages.drain;
   const xSegment=current?{startA:v,stopA:v,stepA:0,rangeA:'auto',delayMs:0}:segment(v,v,0);
-  return {kind:'iv',pageKind:'time',executionMode:'system',requestedOutputs,timeProgram:{durationS:summary.durationS,cycles:summary.cycles,startS:schedule.startS,intervalS:schedule.intervalS,windowS:n(e.averageS,'窗口'),count,integration,...(schedule.independent?{events:t.events.map((ev,i)=>({terminal:ev.terminal,quantity:ev.quantity,signal:requestedOutputs[i],...schedule.events[i]}))}:{})},sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,loops:summary.cycles,xSweep:axis('drain',[xSegment],count),pSweep:disabled}};
+  return {kind:'iv',pageKind:'time',executionMode:'system',stopOnCompliance:false,requestedOutputs,timeProgram:{durationS:summary.durationS,cycles:summary.cycles,startS:schedule.startS,intervalS:schedule.intervalS,windowS:n(e.averageS,'窗口'),count,integration,...(schedule.independent?{events:t.events.map((ev,i)=>({terminal:ev.terminal,quantity:ev.quantity,signal:requestedOutputs[i],...schedule.events[i]}))}:{})},sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,loops:summary.cycles,xSweep:axis('drain',[xSegment],count),pSweep:disabled}};
  }
  throw Error('测试类型尚未接入');
 }
