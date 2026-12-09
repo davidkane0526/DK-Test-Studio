@@ -252,3 +252,5 @@
 }
 #dktsKeithley4200Page .dkts-page-editor .dkts-timing-fields>.dkts-native-field :is(input,select){max-inline-size:none;inline-size:100%}
 :dkds(action-group):has(>button[data-action-id="mobile-port-map"]){--dkds-look:edge-clear clear flat}
+/* R-20261209-004: the field reached from 「跳到该设置」 is tinted for a moment. */
+#dktsKeithley4200Page .dkts-parameter-jump-flash :is(input,select){--dkds-look:edge-danger accent-soft}

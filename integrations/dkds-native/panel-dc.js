@@ -4,7 +4,7 @@
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
   const {tr,t,testTypeLabel,fsproField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
-   terminalInputRow,sweepSegmentActions,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
+   terminalInputRow,sweepSegmentActions,segmentStepFor,nextSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
    render}=late;
   const {model,units,timingDrafts,dcDrafts,hardware,measurementRuntime,touchNumeric}=app;
   Object.assign(app,{dcInput,dcSelect,dcDraft,redrawDc,renderParameterControls,renderDcLimitTable,renderDc});
@@ -187,19 +187,54 @@
      for(const segment of row.segments)segment.method=value;
      redraw();
     },{key:'method',path:key+'.method',terminal:key,disabled:ground||root});
+    // R-20261209-004: one segment in, the return sweep is generated (KXCI has no dual-sweep flag).
+    if(role==='X'&&!ground&&!root){
+     const linear=row.segments.every(segment=>['step','points','list'].includes(segment.method));
+     const blocked=dc.preset==='optimized'&&smus.some(other=>dc.terminals[other.logical].role==='P');
+     const dual=units.check.create(settings,{kind:'checkbox',label:tr('双向扫描','Dual sweep'),
+      checked:dc.strategy.direction==='forward-reverse',className:'dkts-dc-dual-sweep',
+      disabled:!linear||blocked,
+      onChange:event=>{dc.strategy.direction=event.target.checked?'forward-reverse':'forward';redraw();}});
+     const element=dual?.element;
+     dual?.input?.setAttribute?.('data-dkts-parameter-path','direction');
+     element?.setAttribute?.('data-dkds-tooltip',blocked?
+      tr('优化加速带 Psweep 时不能双向扫描；改用逐点或去掉 Psweep。','Optimized with a Psweep cannot sweep both ways; use Point By Point or remove the Psweep.'):
+      tr('勾选后按所填各段扫到终点，再原路扫回起点；转折点只测一次。仪器 KXCI 没有双向参数，回扫点由本软件生成。',
+       'Sweeps through the segments to the end, then back along the same points; the turning point is measured once. KXCI has no dual-sweep flag; the return points are generated here.'));
+    }
+    const segmentInputs=[];
     for(const [index,segment] of segmentList.entries()){
+     const inputs=segmentInputs[index]={};
      const line=dcLayout(segments,'dkts-dc-primary');
      line?.setAttribute?.('data-dkts-dc-primary',String(index+1));
      if(mixed)units.note.create(line,{variant:'warning',className:'dkts-dc-legacy-method',
       text:tr('第 ','Segment ')+(index+1)+' · '+model.DC_METHODS[segment.method]});
      const fields=dcLayout(line,'dkts-dc-segment-fields');
-     const field=(name,label)=>dcInput(fields,label,segment[name],value=>{
+     // R-20261209-004: Step follows the Start→Stop direction; the next segment starts where this one stops.
+     const orient=(target,targetInputs)=>{
+      if(target.method!=='step')return;
+      const step=segmentStepFor(target.start,target.stop,target.step);
+      if(step===null)return;
+      target.step=step;
+      if(targetInputs?.step)targetInputs.step.value=step;
+     };
+     const field=(name,label)=>{const made=dcInput(fields,label,segment[name],value=>{
       if(root&&name==='value')dc.referenceV=value;
-      else segment[name]=value;
+      else{
+       const before=segment[name];
+       segment[name]=value;
+       if(name==='start'||name==='stop')orient(segment,inputs);
+       const next=row.segments[index+1];
+       if(name==='stop'&&next&&next.start===before&&!root&&!ground){
+        next.start=value;
+        if(segmentInputs[index+1]?.start)segmentInputs[index+1].start.value=value;
+        orient(next,segmentInputs[index+1]);
+       }
+      }
       updateRanges();
      },{key:name,path:root&&!ground?'referenceV':key+'.segments.'+index+'.'+name,terminal:key,readOnly:ground,help:name==='formula'?
       tr('支持页面变量、scale()、getx() 及有 Psweep 时的 getp()。',
-       'Supports Page Var, scale(), getx(), and getp() when a Psweep exists.'):undefined});
+       'Supports Page Var, scale(), getx(), and getp() when a Psweep exists.'):undefined});inputs[name]=made?.control;return made;};
      if(segment.method==='constant')field('value',tr('设定值','Value')+' ('+unit+')');
      else if(segment.method==='list')field('list','List ('+unit+')');
      else if(segment.method==='generator')field('formula',tr('表达式','Expression'));
@@ -212,17 +247,24 @@
      if(dc.preset==='point-by-point'&&role!=='CONDITION'){
       const options=()=>rangeChoices(dcMeasurementRanges({...term,sourceMode:mode},row,[segment],terminals,p.variables,dc),segment.range);
       const measurementUnit=mode==='voltage'?'A':'V';
-      const field=dcSelect(fields,tr('量程','Range')+' ('+measurementUnit+')',segment.range,options().choices,
-       value=>{segment.range=value;},{key:'range',path:key+'.segments.'+index+'.range',terminal:key,help:options().help});
+      const field=dcSelect(fields,tr('测量量程','Meas. range')+' ('+measurementUnit+')',segment.range,options().choices,
+       value=>{segment.range=value;redraw();},{key:'range',path:key+'.segments.'+index+'.range',terminal:key,
+        help:tr('仪器读数用的档位。Auto 由仪器按读数换档；固定档读数更稳但能读到的最大值就是档位满量程。限流在下方 Limits 设置。',
+         'Range used for readings. Auto lets the instrument change range; a fixed range reads steadier but cannot exceed its full scale. Set the compliance in Limits below.')+' '+options().help});
       rangeUpdates.push(()=>field.setOptions(options().choices,{value:segment.range}));
      }
      if(role!=='CONDITION')sweepSegmentActions(line,{removeId:'dc-remove-'+key+'-'+index,addId:'dc-add-'+key,index,rows:row.segments.length,editable:!mixed,
       remove:()=>{row.segments.splice(index,1);redraw();},
-      add:()=>{row.segments.push({...segment});redraw();}});
+      add:()=>{
+       row.segments.push(nextSweepSegment(segment));
+       redraw();
+       focusParameter(key+'.segments.'+(row.segments.length-1)+'.stop');
+      }});
     }
+    rangeLimitHint(segments,key,row,mode,role);
    }
    const bottom=dcLayout(host,'dkts-dc-bottom');
-   const limitColumns=[['I (A)','limitI'],['V (V)','limitV']];
+   const limitColumns=[[tr('限流 I (A)','Limit I (A)'),'limitI'],[tr('限压 V (V)','Limit V (V)'),'limitV']];
    if(dc.preset==='optimized')limitColumns.push([tr('最低电流档 (A)','Min. current range (A)'),'minimumRangeA']);
    renderDcLimitTable(bottom,terminals,limitColumns,(line,term,[label,key])=>{
     const {logical,resource}=term,row=dc.terminals[logical],ground=resource==='GNDU';
@@ -239,11 +281,28 @@
      rangeUpdates.push(()=>control.setOptions(settings().choices,{value:row.minimumRangeA||'auto'}));
      return;
     }
+    // A voltage source is limited by current and a current source by voltage; the other value has no effect.
+    const unused=ground||(key==='limitV'?row.mode==='voltage':row.mode==='current');
+    if(unused&&!ground){units.note.create(line,{variant:'meta',className:'dkts-dc-limit-unused',text:'—'})
+     ?.setAttribute?.('data-dkds-tooltip',row.mode==='voltage'?tr('电压源只需限流 I。','A voltage source only needs Limit I.'):tr('电流源只需限压 V。','A current source only needs Limit V.'));return;}
     dcInput(line,false,ground?'':row[key],value=>{row[key]=value;},
-     {key,path:logical+'.'+key,terminal:logical+' '+label,readOnly:ground,placeholder:ground?'—':undefined});
+     {key,path:logical+'.'+key,terminal:logical+' '+label,readOnly:ground,placeholder:ground?'—':undefined,
+      help:key==='limitI'?tr('Compliance：SMU 输出电流到这个值就不再增大（电压会被压低），读数标 C。','Compliance: the SMU stops the current from rising past this value (its voltage is lowered); readings are flagged C.'):
+       tr('Compliance：电流源两端电压到这个值就不再增大。','Compliance: the current source stops its voltage from rising past this value.')});
    });
    renderVariablesPanel(bottom,p,'fill');
    renderDcSpecs(bottom,p,s.specs.filter(spec=>spec.deviceId===s.activeDeviceId));
+  }
+  // R-20261209-004: a fixed range below the compliance caps the current at the range, not at Limit I.
+  function rangeLimitHint(host,key,row,mode,role){
+   if(ws.editorPlan?.draft?.settings?.preset!=='point-by-point'||role==='CONDITION'||mode!=='voltage')return;
+   const limit=Number(row.limitI);
+   const low=row.segments.map(segment=>Number(segment.range)).filter(range=>Number.isFinite(range)&&range>0&&Number.isFinite(limit)&&range<limit);
+   if(!low.length)return;
+   const range=Math.min(...low),text=late.formatSi(range,'A');
+   units.note.create(host,{variant:'warning',className:'dkts-dc-range-limit-hint',text:tr(
+    key+'：固定测量量程 '+text+' 小于限流 '+row.limitI+' A。电流最多到档位满量程（约 '+text+'），超过后按限流处理并标 C；要测更大电流请换大档或 Auto。',
+    key+': fixed range '+text+' is below Limit I '+row.limitI+' A. Current stops at the range full scale (about '+text+') and is flagged C; choose a larger range or Auto for larger currents.')});
   }
   function renderDcLimitTable(host,terminals,columns,renderCell){
    const limits=dcPanel(host,t('Limits'),'dkts-dc-limits',{sizing:'fill'});
@@ -313,15 +372,9 @@
    }
    {
     dcSelect(row,tr('超限处理','On limit'),settings.onLimit,[
-     {value:'skip',label:tr('继续并标出限流点','Continue and flag compliance')},
+     {value:'skip',label:tr('继续（默认）','Continue (default)')},
      {value:'stop',label:tr('停止本测试','Stop this test')}
     ],value=>{settings.onLimit=value;settings.limitPolicy=3;},{key:'onLimit',path:'onLimit',help:tr('继续：每个点照设置加电压，SMU 自己把电流钳在限流值，数据如实记录读到的电流和电压，并标出限流点。停止：碰到限流就结束本测试。','Continue: every level is applied as set; the SMU clamps current at the limit and the readings are recorded as measured, with compliance flagged. Stop: the test ends at compliance.')});
-   }
-   {
-    dcSelect(row,tr('扫描方向','Sweep direction'),settings.direction,[
-     {value:'forward',label:tr('正向','Forward')},
-     {value:'forward-reverse',label:tr('正向 / 反向','Forward / Reverse')}
-    ],value=>{settings.direction=value;},{key:'direction',path:'direction'});
    }
   }
   function renderDc(host,p,s){

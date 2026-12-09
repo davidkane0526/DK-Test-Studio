@@ -3,10 +3,10 @@
  // Plan checks and the messages shown before a run.
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
-  const {tr,state,saveProject,isSmu,pulsePort,pulseCaptureChecks,pulseCompatibility,timePageOutputs}=late;
+  const {tr,state,saveProject,isSmu,pulsePort,pulseCaptureChecks,pulseCompatibility,timePageOutputs,render,parameterInput}=late;
   const {model,measurementRuntimeModule,units,planOnlyKinds,segmentDrafts,timingDrafts,dcDrafts,timeDrafts,
    fieldIssues,runButtons,hardware,measurementRuntime}=app;
-  Object.assign(app,{planMessage,pageParameterIssue,syncRunButton,refreshParameterIssue,updateEditorPlan});
+  Object.assign(app,{planMessage,pageParameterIssue,syncRunButton,refreshParameterIssue,updateEditorPlan,jumpToParameter,planAdvice});
   const dcLayout=(host,className)=>units.layout.create(host,{variant:'identity',className});
   const dcPanel=(host,title,className,{actions,sizing='content'}={})=>units.panel.create(host,{
    variant:'headed',title,sizing,className,actions
@@ -96,6 +96,55 @@
     'Time plan exceeds the offline planning limit':'方案超出离线规划的时长或总读数上限。'
    })[message]||message;
   }
+  // R-20261209-004: one plain sentence on how to fix the most common plan problems.
+  function planAdvice(page,path,message){
+   const text=String(message||'');
+   const terminal=/^([DGSB])\./.exec(path||'')?.[1];
+   const at=terminal?terminal+' ':'';
+   if(/步进须朝向|SWEEP_DIRECTION|step toward/.test(text))
+    return tr('改法：Step 的正负要和 Start→Stop 的方向一致（终止值比起始值小就填负数），或检查 Start、Stop 是否填反。',
+     'Fix: give Step the sign of Stop − Start (negative when Stop is below Start), or check whether Start and Stop are swapped.');
+   if(/起止值相同|SWEEP_STEP/.test(text))return tr('改法：只测一个点时 Step 填 0；要扫描就把 Stop 改成与 Start 不同的值。','Fix: use Step 0 for a single point, or give Stop a different value to sweep.');
+   if(/起止值须不同/.test(text))return tr('改法：把 Stop 改成与 Start 不同，Points 至少 2；对数扫描的起止值不能为 0 且同号。','Fix: make Stop differ from Start with at least 2 points; log endpoints must be nonzero with the same sign.');
+   if(/保护限值|positive.*limit/.test(text))return tr('改法：在「扫描」页下方 Limits 表填 '+at+'的限流，例如 0.001（1 mA）。','Fix: enter '+at+'Limit I in the Limits table on the Sweep tab, e.g. 0.001 (1 mA).');
+   if(/SMU 的规划范围|planning envelope/.test(text))return tr('改法：超过 ±21 V 时限流不能大于 0.1 A，且电压不能超过 ±210 V；降低电压或限流。','Fix: above ±21 V the limit must be at most 0.1 A, and voltage at most ±210 V; lower the level or the limit.');
+   if(/测量信号|Outputs/.test(text)||path==='outputs'){
+    let list='';try{list=model.dcOutputs(page).join(', ');}catch{}
+    return tr('改法：Outputs 只填已接 SMU 的信号，用逗号分隔，不要重复。可用：','Fix: list only signals on mapped SMUs, separated by commas, without repeats. Available: ')+list;
+   }
+   if(/一个 Xsweep|exactly one Xsweep/.test(text))return tr('改法：在某个 SMU 端子的扫描角色里选 Xsweep（只能一个），第二扫描选 Psweep。','Fix: set one SMU terminal\'s scan role to Xsweep (only one); use Psweep for a second sweep.');
+   if(/同一方法|single method/.test(text))return tr('改法：在「方法」下拉框为该端子的所有扫描段选同一种方法。','Fix: choose one method for all segments of this terminal in the Method list.');
+   if(/参考/.test(text)&&/GND|地/.test(text))return tr('改法：Ref Node 选 GND，或选一个参考为 GND 的电压恒定端子。','Fix: set Ref Node to GND or to a voltage Condition terminal whose Ref is GND.');
+   if(/4096|点数|readings per run/.test(text))return tr('改法：加大步长、减少段数或循环次数。','Fix: use a larger step, fewer segments or fewer cycles.');
+   return '';
+  }
+  // Show the tab that holds the field, scroll to it, put the cursor there and flash it.
+  function jumpToParameter(path){
+   if(!path)return;
+   const show=input=>{
+    input.scrollIntoView?.({block:'center',behavior:'smooth'});
+    input.focus?.({preventScroll:true});
+    input.select?.();
+    const target=input.closest?.('.dkts-native-field,.dkts-dc-dual-sweep')||input;
+    target.classList?.remove('dkts-parameter-jump-flash');
+    void target.offsetWidth;
+    target.classList?.add('dkts-parameter-jump-flash');
+    ctx.ui.dom?.timeout?.(()=>target.classList?.remove('dkts-parameter-jump-flash'),1800);
+   };
+   let input=parameterInput(path);
+   if(input){show(input);return;}
+   const original=ws.editorSection;
+   for(const section of ['sweep','target','strategy']){
+    if(section===original)continue;
+    ws.editorSection=section;
+    render();
+    input=parameterInput(path);
+    if(input){show(input);return;}
+   }
+   ws.editorSection=original;
+   render();
+   ctx.status.set(tr('这一项不在参数面板上，请看提示文字修改。','This setting is not on the parameter panel; follow the hint.'));
+  }
   function planFieldLabel(path){
    const pulseSegment=/^(xSegments|secondary\.segments|smu\.segments)\.(\d+)\.(.+)$/.exec(path);
    if(pulseSegment)return (pulseSegment[1]==='secondary.segments'?'Psweep':'Xsweep')+
@@ -111,10 +160,16 @@
     averageS:tr('平均窗口','Average Time'),points:tr('点数','Points'),
     terminal:tr('端子','Terminal')
    }[key]||key);
+   if(/^[DGSB]$/.test(head)&&!key){
+    const name={limitI:tr('限流 I','Limit I'),limitV:tr('限压 V','Limit V'),minimumRangeA:tr('最低电流档','Min. current range'),
+     role:tr('扫描角色','Scan role'),method:tr('方法','Method'),mode:tr('模式','Mode'),ref:tr('参考','Ref')}[index];
+    if(name)return head+' · '+name;
+   }
    if(index==='segments')return head+tr(' · 扫描段 ',' · Segment ')+(Number(key)+1)+' · '+
     ({start:'Start',stop:'Stop',step:'Step',points:'Points',value:tr('设定值','Value'),
      formula:tr('表达式','Expression'),range:tr('量程','Range')}[terminal]||terminal);
-   return ({reference:'Ref Node',referenceV:'Ref (V)',outputs:'Outputs',
+   return ({reference:'Ref Node',referenceV:'Ref (V)',outputs:'Outputs',direction:tr('双向扫描','Dual sweep'),
+    hold:tr('策略 · 首点保持','Strategy · Hold time'),delay:tr('策略 · 延迟时间','Strategy · Delay time'),onLimit:tr('策略 · 超限处理','Strategy · On limit'),
     sampleStepS:tr('计划采样','Planned sampling'),listDelayS:tr('每点稳定等待','Settling delay per point'),switchStepS:tr('切换步长','Switching Step'),
     integrationPreset:tr('策略 · SMU 积分档','Strategy · SMU integration preset'),
     cycles:tr('循环次数','Cycles'),roles:tr('扫描角色','Scan role')}[path]||'');
@@ -273,9 +328,13 @@
     }
    }
    if(ws.parameterStatus){
-    const message=issue?[fieldLabel,issue.message].filter(Boolean).join(' · '):'';
+    const advice=issue?planAdvice(page,path,issue.message):'';
+    const message=issue?[fieldLabel,issue.message].filter(Boolean).join(' · ')+(advice?'\n'+advice:''):'';
     if(ws.parameterStatus.textContent!==message)ws.parameterStatus.textContent=message;
     ws.parameterStatus.hidden=!issue;
+    ws.parameterIssuePath=path;
+    if(ws.parameterIssueBox)ws.parameterIssueBox.hidden=!issue;
+    if(ws.parameterJump)ws.parameterJump.hidden=!issue||!path;
    }
    if(ws.parameterOutputs?.control){
     if(page.kind==='time'){

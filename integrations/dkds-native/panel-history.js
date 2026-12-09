@@ -5,15 +5,38 @@
  function attach({ctx,app,late,ws}){
   const {tr,plotLabel,state,scopeId,sources,selectedIds,sourceWith,historyRuns,saveGraphSetting,scopedSource,
    exportFrameImage}=late;
-  const {units,ICON_SPACER,historyChoices,historyFilters}=app;
+  const {units,ICON_SPACER,historyChoices,historyFilters,model}=app;
   Object.assign(app,{renderHistory,exportOriginalCsv});
   const uiParts=ctx.ui.parts,{attachBandSelect}=uiParts,grouped=uiParts.createGroupedList({units:app.units});
   // After a reload the check boxes follow what plot window 1 still shows.
   const historyChoice=scope=>historyChoices.get(scope)||new Set(selectedIds(0));
-  function chooseHistory(ids){
+  // R-20261209-004: plot 1 is kept for the newest data. A click shows the record in plot 2;
+  // with more plots each new click takes the next one (2, 3, … then back to 2). One plot: plot 1.
+  function historyFrame(next){
+   const count=Math.max(1,Number(ws.frameLayout)||1);
+   if(count===1)return 0;
+   if(count===2)return 1;
+   const last=Number.isInteger(ws.historyFrame)&&ws.historyFrame>0&&ws.historyFrame<count?ws.historyFrame:0;
+   ws.historyFrame=next?(last>=count-1||last<1?1:last+1):last||1;
+   return ws.historyFrame;
+  }
+  // The record's Outputs against its Xsweep, as the test asked for (older records keep the frame's plot).
+  function outputsKind(ids){
+   for(const id of ids){
+    const scope=artifactMeta(id)?.metadata?.dktsScope;
+    if(Array.isArray(scope?.outputColumns)&&scope.outputColumns.length&&scope.xColumn)
+     return 'xy|'+scope.xColumn+'|'+scope.outputColumns.join(',');
+   }
+   return null;
+  }
+  const artifactMeta=id=>ctx.data.artifacts.listMetadata?.({id})?.[0]||null;
+  function chooseHistory(ids,{next=false}={}){
    const scope=scopeId(state())||'project',list=[...new Set(ids)].slice(0,100);
    historyChoices.set(scope,new Set(list));
-   app.showRecords(0,list);
+   const index=historyFrame(next&&list.length>0);
+   const kind=list.length?outputsKind(list):null;
+   if(kind&&model.parseXyKind(kind)&&ws.frameKinds[index]!==kind)saveGraphSetting(index,'kind',kind);
+   app.showRecords(index,list);
   }
   // R-20261202-010: each history column is a button with its filter and sort order.
   const HISTORY_DAY=86400000;
@@ -58,7 +81,39 @@
     ...sorts([['more','由多到少','Most rows first'],['less','由少到多','Fewest rows first']])]);
   }
   // One CSV with every stored row of the chosen records; values are copied as stored.
-  async function exportHistory(ids,withPlot){
+  // R-20261209-004: delete records from the project after the user confirms.
+  async function deleteHistory(ids){
+   const names=[];
+   for(const group of historyRuns())for(const run of group.runs)for(const entry of run.entries)
+    if(ids.includes(entry.ref.artifactId))names.push(run.name+(run.cycles>1&&entry.run.routineCycle?' · '+tr('循环 ','Cycle ')+entry.run.routineCycle:''));
+   if(!names.length)return;
+   const confirmed=await ctx.ui.dialogs.confirm({title:tr('删除历史数据','Delete history records'),
+    message:names.slice(0,8).join('\n')+(names.length>8?'\n… '+tr('共 ','total ')+names.length:''),
+    detail:tr('数据会从工程和数据中心移除，保存工程后无法恢复。','The records are removed from the project and the Data Center; after saving the project this cannot be undone.'),
+    confirmLabel:tr('删除','Delete'),cancelLabel:tr('取消','Cancel'),destructive:true});
+   if(!confirmed)return;
+   let removed=0;
+   for(const id of ids){try{if(ctx.data.artifacts.remove(id)!==false)removed++;}catch{}}
+   const scope=scopeId(state())||'project';
+   historyChoices.set(scope,new Set([...historyChoice(scope)].filter(id=>!ids.includes(id))));
+   for(let index=0;index<ws.frameSelections.length;index++){
+    const kept=String(ws.frameSelections[index]||'').split('\n').filter(id=>id&&!ids.includes(id));
+    if(kept.join('\n')!==String(ws.frameSelections[index]||''))saveGraphSetting(index,'source',kept.join('\n'));
+   }
+   ctx.project?.capture?.();
+   app.refreshData?.();
+   ctx.status.set(tr('已删除 ','Deleted ')+removed+tr(' 条历史数据',' history records'));
+  }
+  // Columns of a compact export: Xsweep and Psweep set values, the Outputs and the compliance flag.
+  function compactKeys(table){
+   const scope=artifactMeta(table.id)?.metadata?.dktsScope||table.metadata?.dktsScope;
+   if(!Array.isArray(scope?.outputColumns)||!scope.outputColumns.length)return null;
+   const has=key=>table.columns.some(column=>column.key===key&&Array.from(column.values||[]).some(value=>value!==null&&value!==''&&!Number.isNaN(value)));
+   const flag=table.columns.find(column=>column.key==='complianceFlag');
+   return [scope.xColumn,'plannedPVoltageV','plannedPCurrentA',...scope.outputColumns,
+    ...(flag&&Array.from(flag.values).some(value=>value===1)?['complianceFlag']:[])].filter(key=>key&&has(key));
+  }
+  async function exportHistory(ids,withPlot,full=false){
    const names=new Map(),runNames=new Map();
    for(const group of historyRuns())for(const run of group.runs)for(const entry of run.entries){
     runNames.set(entry.ref.artifactId,run.name);
@@ -73,15 +128,20 @@
    if(!picked.length)throw Error(tr('没有可导出的记录','No records to export'));
    const rowCount=picked.reduce((sum,row)=>sum+row.table.rowCount,0);
    if(rowCount>250000)throw Error(tr('数据超过 250000 行，请分批导出','More than 250000 rows; export in parts'));
-   const keys=[...new Set(picked.flatMap(row=>row.table.columns.map(column=>column.key)))];
+   const compact=full?null:picked.map(row=>compactKeys(row.table));
+   const keys=compact&&compact.every(Boolean)?[...new Set(compact.flat())]:
+    [...new Set(picked.flatMap(row=>row.table.columns.map(column=>column.key)))];
+   const label=key=>{const column=picked.map(row=>row.table.columns.find(item=>item.key===key)).find(Boolean);
+    return compact&&column?(model.XY_SIGNALS[key]?.[0]||column.name||key)+(column.unit?' ('+column.unit+')':''):key;};
    const columns=[{key:tr('记录','Record'),values:picked.flatMap(row=>Array(row.table.rowCount).fill(names.get(row.id)))},
-    ...keys.map(key=>({key,values:picked.flatMap(row=>[...(row.table.columns.find(column=>column.key===key)?.values||Array(row.table.rowCount).fill(''))])}))];
+    ...keys.map(key=>({key:label(key),values:picked.flatMap(row=>[...(row.table.columns.find(column=>column.key===key)?.values||Array(row.table.rowCount).fill(''))])}))];
    const csv=ctx.io.csv.table({columns,rowCount});
    if(picked.some(row=>ctx.data.artifacts.artifactRevision(row.id)!==row.revision))throw Error(tr('导出时数据有变化，请重试','Data changed during export; try again'));
    const name=ctx.io.names.safe(picked.length===1?names.get(picked[0].id):runNames.get(picked[0].id)+' ('+picked.length+')','Measurement').slice(0,96);
    if(await ctx.io.saveCsv(csv,'DKTS_4200A_'+name+'.csv')===false)return;
-   if(withPlot&&await exportFrameImage(0,'png','DKTS_4200A_'+name)===false)return;
-   ctx.status.set(tr('已导出 ','Exported ')+rowCount+tr(' 行数据',' rows')+(withPlot?tr('和图窗 1 的数据图',' and plot 1'):''));
+   const frame=historyFrame(false);
+   if(withPlot&&await exportFrameImage(frame,'png','DKTS_4200A_'+name)===false)return;
+   ctx.status.set(tr('已导出 ','Exported ')+rowCount+tr(' 行数据',' rows')+(withPlot?tr('和图窗 ',' and plot ')+(frame+1)+tr(' 的数据图',''):''));
   }
   function attachHistoryMenu(body,rows){
    body?.addEventListener?.('contextmenu',event=>{
@@ -93,11 +153,14 @@
     // Like a file list: a row outside the selection becomes the selection.
     const ids=own.every(id=>chosen.includes(id))?chosen:own;
     if(ids===own)chooseHistory(own);
-    const run=withPlot=>()=>exportHistory(ids,withPlot).catch(error=>ctx.status.set(tr('导出失败：','Export failed: ')+String(error.message||error)));
+    const run=(withPlot,full=false)=>()=>exportHistory(ids,withPlot,full).catch(error=>ctx.status.set(tr('导出失败：','Export failed: ')+String(error.message||error)));
+    const frame=historyFrame(false);
     ws.treeMenu?.dispose?.();
     ws.treeMenu=ctx.ui.contextMenus.open({anchor:ws.historyHost,x:event.clientX,y:event.clientY,items:[
      {id:'history-export-data',label:tr('导出数据','Export data'),onInvoke:run(false)},
-     {id:'history-export-both',label:tr('导出数据和数据图','Export data and plot'),onInvoke:run(true),enabled:ws.frameKinds[0]!=='raw'}]});
+     {id:'history-export-both',label:tr('导出数据和数据图','Export data and plot'),onInvoke:run(true),enabled:ws.frameKinds[frame]!=='raw'},
+     {id:'history-export-raw',label:tr('导出完整原始数据','Export full raw data'),onInvoke:run(false,true)},
+     {id:'history-delete',label:tr('删除','Delete')+(ids.length>1?' ('+ids.length+')':''),destructive:true,onInvoke:()=>deleteHistory(ids)}]});
    });
   }
   function renderHistory(s){
@@ -149,13 +212,13 @@
      attributes:{'data-dkts-history-ids':ids.join('\n'),'data-dkts-history-id':head?undefined:ids[0]},
      onInvoke:info=>{
       const event=info?.event,toggle=event?.ctrlKey||event?.metaKey||event?.target?.closest?.(ctx.ui.parts.part('grouped-check'));
-      let next=ids;
+      let next=ids,fresh=false;
       if(toggle)next=mark==='true'?[...selected].filter(id=>!ids.includes(id)):[...selected,...ids];
       else if(event?.shiftKey&&selected.size){
        const marks=[...selected,...ids].map(id=>order.indexOf(id));
        next=order.slice(Math.min(...marks),Math.max(...marks)+1);
-      }
-      chooseHistory(next);
+      }else fresh=true;
+      chooseHistory(next,{next:fresh});
      }});
    };
    const values=entry=>[timeText(entry.run,entry.meta),statusText(entry.run),String(entry.meta?.rowCount??'—')];

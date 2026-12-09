@@ -7,7 +7,8 @@
    openNumericPad,dcLayout,planMessage,refreshParameterIssue}=late;
   const {model,units,segmentDrafts,fieldIssues,measurementRuntime,touchNumeric}=app;
   Object.assign(app,{scalarField,numericField,validatedField,terminalPeaks,currentRanges,rangeChoices,
-   terminalChoice,renderSweepAxis,renderTerminalBadge,renderTerminalCaption,sweepSegmentActions});
+   terminalChoice,renderSweepAxis,renderTerminalBadge,renderTerminalCaption,sweepSegmentActions,
+   segmentStepFor,nextSweepSegment,focusParameter,parameterInput,orientStepInput});
   function scalarField(host,label,value,commit,disabled=false,attributes={},readOnly=false,live=false){
    if(readOnly)return fsproField(host,{kind:'input',label,value,attributes,readOnly});
    let committed=String(value??'').trim();
@@ -222,6 +223,53 @@
    const caption=units.layout.create(host,{variant:'identity',className:'dkts-terminal-caption'});
    renderTerminalBadge(caption,terminal.logical);
    if(terminal.resource!=='None')units.note.create(caption,{variant:'meta',text:terminal.resource+unit});
+  }
+  // R-20261209-004: smart Start/Stop/Step segments. Only plain numbers are adjusted; expressions stay as typed.
+  const plainNumber=value=>{const text=String(value??'').trim();return text!==''&&Number.isFinite(Number(text))?Number(text):null;};
+  const cleanNumber=value=>String(Number(value.toPrecision(12)));
+  // The Step that points from Start to Stop, or null when Step needs no change.
+  function segmentStepFor(start,stop,step){
+   const a=plainNumber(start),b=plainNumber(stop),c=plainNumber(step);
+   if(a===null||b===null||c===null)return null;
+   if(a===b)return c===0?null:'0';
+   if(c===0)return null;
+   return Math.sign(c)===Math.sign(b-a)?null:cleanNumber(-c);
+  }
+  // A new segment starts where the last one stopped and, by default, goes back to the last Start.
+  function nextSweepSegment(last,{start='start',stop='stop',step='step'}={}){
+   const next={...last,[start]:last[stop]};
+   const back=plainNumber(last[start]),end=plainNumber(last[stop]);
+   next[stop]=back!==null&&end!==null&&back!==end?last[start]:last[stop];
+   if(Object.hasOwn(last,step)){
+    const size=plainNumber(last[step]);
+    next[step]=next[start]===next[stop]?'0':size===null?last[step]:segmentStepFor(next[start],next[stop],last[step])??last[step];
+    if(size===0&&next[start]!==next[stop]){const a=plainNumber(next[start]),b=plainNumber(next[stop]);if(a!==null&&b!==null)next[step]=cleanNumber((b-a)/10);}
+   }
+   return next;
+  }
+  function parameterInput(path){
+   const selector='[data-dkts-parameter-path="'+path+'"]';
+   return ws.editorRegion?.querySelector?.(selector)||globalThis.document?.querySelector?.(selector)||null;
+  }
+  // After Start or Stop changed: flip the Step field at stepPath when it points the wrong way.
+  // Returns the new Step text, or null when nothing changed.
+  function orientStepInput(start,stop,stepPath,save){
+   const input=parameterInput(stepPath);
+   if(!input)return null;
+   const step=segmentStepFor(start,stop,input.value);
+   if(step===null)return null;
+   input.value=step;
+   save?.(step);
+   return step;
+  }
+  // Put the cursor in a field after the editor redraws (the new segment's Stop).
+  function focusParameter(path){
+   const find=()=>parameterInput(path);
+   // The editor may redraw once more after the change; try again until the new field keeps the cursor.
+   const go=()=>{const input=find();if(!input||globalThis.document?.activeElement===input)return;
+    input.focus?.({preventScroll:false});input.select?.();input.scrollIntoView?.({block:'nearest'});};
+   if(typeof ctx.ui.dom?.timeout!=="function"){go();return;}
+   for(const delay of [0,80,240])ctx.ui.dom.timeout(go,delay);
   }
   function sweepSegmentActions(line,{removeId,addId,index,rows,allowAdd=true,editable=true,blockedTitle,remove,add}){
    const actions=dcLayout(line,'dkts-dc-segment-actions');

@@ -552,6 +552,8 @@
 }
 #dktsKeithley4200Page .dkts-dc-reference :dkds(field-label){white-space:nowrap}
 #dktsKeithley4200Page .dkts-parameter-issue{margin-block-end:7px;padding:5px 8px}
+#dktsKeithley4200Page .dkts-parameter-issue-box>.dkts-parameter-issue{margin-block-end:0}
+#dktsKeithley4200Page .dkts-parameter-issue-box{margin-block-end:7px}
 #dktsKeithley4200Page .dkts-parameter-issue[hidden]{display:none}
 
 #dktsKeithley4200Page .dkts-dc-input-panel>:dkds(panel-body){display:grid;gap:0;padding:0}
@@ -685,7 +687,7 @@
 #dktsKeithley4200Page .dkts-time-event.dkts-time-signal{grid-template-columns:repeat(2,minmax(0,180px)) 32px}
 #dktsKeithley4200Page :is(.dkts-time-segment,.dkts-time-event)>:last-child{justify-self:start}
 #dktsKeithley4200Page .dkts-plan-summary,
-#dktsKeithley4200Page .dkts-timing-fields>.dkts-parameter-issue{grid-column:1/-1}
+#dktsKeithley4200Page .dkts-timing-fields>:is(.dkts-parameter-issue,.dkts-parameter-issue-box){grid-column:1/-1}
 #dktsKeithley4200Page .dkts-plan-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #dktsKeithley4200Page .dkts-plan-plot-card{min-width:0}
 #dktsKeithley4200Page .dkts-plan-plot{min-width:0;min-height:240px}
@@ -777,7 +779,7 @@
 }
 
 #dktsKeithley4200Page [data-dkts-editor-kind="pulse"]{container-name:dkts-dc-page dkts-pulse-page}
-#dktsKeithley4200Page .dkts-dc-input-panel .dkts-parameter-issue{margin:8px 12px}
+#dktsKeithley4200Page .dkts-dc-input-panel .dkts-parameter-issue-box{margin:8px 12px}
 #dktsKeithley4200Page .dkts-pulse-channel-panel>:dkds(panel-body){
  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0;padding:8px 14px 10px
 }
@@ -1121,3 +1123,24 @@
 
 /* Long names wrap instead of running into the time. */
 
+/* R-20261209-004: strategy and target panels — labels clear of their controls, notes clear of the row,
+   equal-width controls, and the X / Y / H / P plot fields two to a row instead of one tall column. */
+#dktsKeithley4200Page .dkts-dc-strategy-fields{column-gap:14px;row-gap:10px}
+#dktsKeithley4200Page :is(.dkts-dc-strategy-fields,.dkts-dc-plot,.dkts-dc-target) .dkts-native-field>:dkds(field-label-row){margin-bottom:3px}
+#dktsKeithley4200Page .dkts-dc-editor .dkts-dc-strategy-fields .dkts-native-field :is(input,select){width:100%;min-width:0;max-width:none}
+#dktsKeithley4200Page .dkts-dc-strategy-fields~:dkds(meta){margin-top:10px}
+#dktsKeithley4200Page .dkts-dc-plot :dkds(panel-body){grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;row-gap:8px}
+#dktsKeithley4200Page .dkts-dc-editor .dkts-dc-plot .dkts-native-field :is(input,select){width:100%;min-width:0;max-width:none}
+#dktsKeithley4200Page .dkts-dc-target textarea{min-height:52px}
+#dktsKeithley4200Page .dkts-dc-quote :dkds(panel-body){gap:4px}
+/* R-20261209-004: plan issue with its fix and a jump button; the field it points at flashes once. */
+#dktsKeithley4200Page .dkts-parameter-issue-box{display:flex;align-items:flex-start;gap:8px;min-width:0}
+#dktsKeithley4200Page .dkts-parameter-issue-box[hidden]{display:none}
+#dktsKeithley4200Page .dkts-parameter-issue-box>.dkts-parameter-issue{flex:1 1 auto;min-width:0;white-space:pre-line}
+#dktsKeithley4200Page .dkts-parameter-issue-box>.dkts-parameter-jump{flex:none;margin-block-start:2px}
+#dktsKeithley4200Page .dkts-dc-range-limit-hint{margin-block-start:4px}
+#dktsKeithley4200Page .dkts-dc-dual-sweep{white-space:nowrap}
+/* R-20261209-004: timing / strategy fields of time, pulse and retention tests keep a compact width
+   instead of one field stretching across the page; labels sit clear of their controls. */
+#dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-timing-fields{grid-template-columns:repeat(auto-fill,minmax(min(100%,155px),220px))}
+#dktsKeithley4200Page .dkts-timing-fields>.dkts-native-field>:dkds(field-label-row){margin-bottom:3px}

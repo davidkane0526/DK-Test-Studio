@@ -57,17 +57,20 @@
  // Xsweep terminal's voltage, time tests use the measurement time; a Psweep is
  // the curve group; measured currents are Y. Every other numeric channel stays
  // in the table as 'raw' so nothing is lost, but plots never guess the axis.
- function assignAxes(columns,{kind,retention,pulseRun}={}){
+ function assignAxes(columns,{kind,retention,pulseRun,scope}={}){
   if(pulseRun)return columns;
   const has=key=>columns.some(c=>c.key===key&&c.values.some(Number.isFinite));
   const timeKind=retention||['time','retention'].includes(kind);
-  const x=timeKind?'timeS':has('xVoltageV')?'xVoltageV':'drainVoltageV';
+  // R-20261209-004: a DC record plots its Outputs against the programmed Xsweep level.
+  const outputs=Array.isArray(scope?.outputColumns)?scope.outputColumns:null;
+  const x=timeKind?'timeS':scope?.xColumn&&has(scope.xColumn)?scope.xColumn:has('xVoltageV')?'xVoltageV':'drainVoltageV';
   const varies=key=>{const c=columns.find(c=>c.key===key);if(!c)return false;const v=c.values.filter(Number.isFinite);return v.length>1&&v.some(n=>n!==v[0]);};
   const group=!timeKind&&varies('pVoltageV')?'pVoltageV':null;
   for(const c of columns){
    if(c.dtype!=='float64')continue;
    if(c.key===x)c.role='x';
    else if(c.key===group)c.role='group';
+   else if(outputs&&!timeKind)c.role=outputs.includes(c.key)&&c.values.some(Number.isFinite)?'y':'raw';
    else if(/CurrentA$/.test(c.key)&&!/^(planned|x|p)/.test(c.key))c.role=c.values.some(Number.isFinite)?'y':'raw';
    else if(c.role==='x'||c.role==='group')c.role='raw';
   }
@@ -91,7 +94,9 @@
    const pulse=row?.source==='4200A-KXCI-PMU',smuPulse=row?.source==='4200A-KXCI-SMU-PULSE',timed=row?.source==='4200A-KXCI-SMU-TIMED';
    const partial=row?.measurementCompleteness==='partial';
    // Time bias rows carry only the selected signals; a skipped reading stays empty.
-   const hasSmuValues=timed?(partial||TIMED_SIGNALS.some(key=>Number.isFinite(row?.[key]))):(Number.isFinite(row?.drainCurrentA)||smuPulse&&partial&&row?.drainCurrentA===null)&&
+   // R-20261209-004: Point By Point rows hold only the Outputs read (e.g. Ig without Id).
+   const pointByPoint=row?.source==='4200A-KXCI-TI';
+   const hasSmuValues=timed||pointByPoint?(partial||TIMED_SIGNALS.some(key=>Number.isFinite(row?.[key]))||Number.isFinite(row?.bodyCurrentA)):(Number.isFinite(row?.drainCurrentA)||smuPulse&&partial&&row?.drainCurrentA===null)&&
     (Number.isFinite(row?.drainVoltageV)||partial&&['4200A-KXCI-TI','4200A-KXCI-SMU-PULSE'].includes(row?.source));
    if(!['4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD','4200A-KXCI-PMU','4200A-KXCI-SMU-PULSE','4200A-KXCI-SMU-TIMED'].includes(row?.source)||row.sequence!==i+1||
       !Number.isFinite(row.timeS)||!(pulse?Number.isFinite(row.pulseVoltageV)&&Number.isFinite(row.pulseCurrentA):hasSmuValues)||!row.rawKxciResponse||
@@ -118,7 +123,7 @@
    ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'脉冲内采样时刻',role:'raw'}:{name,role}),
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
   }));
-  assignAxes(columns,{kind:scope?.pageKind,retention,pulseRun});
+  assignAxes(columns,{kind:scope?.pageKind,retention,pulseRun,scope});
   for(const [key,name] of STRINGS.filter(([key])=>(pulseRun||!key.startsWith('pulse'))&&!(pulseRun&&STATUS_ROLES[key]))){
    if(STATUS_ROLES[key]){columns.push({key,name,unit:'',role:'raw',dtype:'string',values:rows.map(row=>pointStatus(row,STATUS_ROLES[key]))});continue;}
    columns.push({key,name,unit:'',role:'raw',dtype:'string',

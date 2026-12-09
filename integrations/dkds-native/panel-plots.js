@@ -66,6 +66,13 @@
     xTitle:title,yTitle:yTitleText,
     emptyText:()=>index===0&&measurementRuntime.status().activeProjectRun&&measurementRuntime.status().run.running?tr('等待本轮数据','Waiting for this run'):tr('暂无可显示的数据','No data to display'),
     getCurves:curvesWithAxes,getMarkers:()=>[],
+    // R-20261209-004: a box drawn on the plot (no other box action here) zooms to that box.
+    onRangeSelect:selection=>{
+     const xs=[selection?.xMin,selection?.xMax],ys=[selection?.yMin,selection?.yMax];
+     if(![...xs,...ys].every(Number.isFinite)||xs[0]===xs[1]||ys[0]===ys[1])return;
+     instance?.setView?.({xDomain:xs,yDomain:ys},{reason:'box-zoom'});
+     (instance?.requestRender||instance?.render)?.call(instance,'box-zoom');
+    },
     getView:()=>({...padded,...Object.fromEntries(Object.entries(userView||{}).filter(([,value])=>Array.isArray(value)))}),
     setView:next=>{const merged={...(userView||{}),...(next||{})};userView=Object.values(merged).some(Array.isArray)?merged:null;
      (instance?.requestRender||instance?.render)?.call(instance,'dkts-view');}

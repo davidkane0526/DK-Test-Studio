@@ -88,7 +88,22 @@
  // R-20261202-008: a plot window may name its own columns: xy|x|y,y.
  const XY_SIGNALS=Object.freeze({timeS:['t','s'],drainVoltageV:['Vds','V'],gateVoltageV:['Vg','V'],sourceVoltageV:['Vs','V'],bodyVoltageV:['Vb','V'],
   drainCurrentA:['Ids','A'],gateCurrentA:['Ig','A'],sourceCurrentA:['Is','A'],bodyCurrentA:['Ib','A'],
-  pulseVoltageV:['Vpulse','V'],pulseCurrentA:['Ipulse','A'],retentionResistanceOhm:['R','Ω']});
+  pulseVoltageV:['Vpulse','V'],pulseCurrentA:['Ipulse','A'],retentionResistanceOhm:['R','Ω'],
+  plannedXVoltageV:['Xsweep','V'],plannedXCurrentA:['Xsweep','A']});
+ // R-20261209-004: Outputs such as "Id, Ig" plotted against the programmed Xsweep level.
+ const OUTPUT_COLUMNS=Object.freeze({d:'drain',g:'gate',s:'source',b:'body'});
+ function outputColumn(signal){
+  const m=/^([IV])([dgsb])$/i.exec(String(signal||'').trim());
+  return m?OUTPUT_COLUMNS[m[2].toLowerCase()]+(m[1].toUpperCase()==='I'?'CurrentA':'VoltageV'):null;
+ }
+ function dcOutputsKind(page,dc=page?.dc){
+  if(page?.kind!=='dc'||!dc)return null;
+  const x=Object.entries(dc.terminals||{}).find(([key,row])=>row.role==='X'&&dcTerminals(page,dc).some(term=>term.logical===key));
+  if(!x)return null;
+  const xKey=x[1].mode==='current'?'plannedXCurrentA':'plannedXVoltageV';
+  const ys=[...new Set(String(dc.outputs||'').trim().split(/[\s,]+/).map(outputColumn).filter(Boolean))].slice(0,8);
+  return ys.length?'xy|'+xKey+'|'+ys.join(','):null;
+ }
  const isXySignal=key=>Object.prototype.hasOwnProperty.call(XY_SIGNALS,key);
  function parseXyKind(kind){
   const [tag,x,ys,...rest]=String(kind).split('|');
@@ -1955,6 +1970,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   }
   return out;
  }
- const api=Object.freeze({KINDS,PLOT_KINDS,XY_SIGNALS,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

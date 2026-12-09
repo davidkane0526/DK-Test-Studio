@@ -57,8 +57,10 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   const dc=page.dc,info=model.dcSummary(page,dc);
   check(['optimized','point-by-point'].includes(dc.preset),'未知 DC 执行模式');
   check(dc.bodyResource==='None'||dc.preset==='optimized','B 端当前使用原生 Optimized 执行');
-  check(dc.preset==='optimized'||(info.outputs.length===1&&info.outputs[0]==='Id'),'逐点 DC 仅支持 Outputs=Id');
-  const plot=model.dcTargetColumns(page,dc),plotSignals=plot.rawSignals.filter(s=>s!=='Time');
+  // R-20261209-004: the default plot uses Outputs against the programmed Xsweep, so only a target the
+  // user wrote (formula, X, Y or H) adds signals to read.
+  const customTarget=['formula','x','y','h'].some(key=>String(dc.target?.[key]||'').trim());
+  const plot=model.dcTargetColumns(page,dc),plotSignals=customTarget?plot.rawSignals.filter(s=>s!=='Time'):[];
   const hold=dc.strategy.hold.trim()?n(dc.strategy.hold,'Hold'):0;
   check(hold>=0&&hold<=655.3,'HT 允许 0–655.3 s');
   check(dc.preset==='optimized'||hold===0,'逐点模式 Hold 尚未接入');
@@ -404,6 +406,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   const measurementScope=(page,prepared)=>({
    pageId:page.id,routineId:page.routineId,pageName:page.name,pageKind:page.kind,
    settings:JSON.parse(JSON.stringify(page)),settingsSummary:settingsSummary(page),
+   // R-20261209-004: which columns are the test's Outputs (plot Y, compact export) and its Xsweep.
+   ...(()=>{const xy=model.parseXyKind(model.dcOutputsKind(page)||'');return xy?{outputColumns:xy.y.slice(),xColumn:xy.x}:{};})(),
    ...(['time','retention'].includes(page.kind)&&prepared.input.executionMode==='system'?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),
    ...(prepared.input.timeProgram?.events?{timeEvents:prepared.input.timeProgram.events.map(e=>({...e})),timeEventGrid:prepared.input.timeProgram.count}:{}),
   });

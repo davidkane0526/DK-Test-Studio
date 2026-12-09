@@ -1170,12 +1170,31 @@ async function executeNativeSequence(compiled,io){
       system=Object.freeze({...system,retentionSchedule:Object.freeze(schedule.slice())});
     }
     const userRpmRoutes=system?Object.freeze([]):checkUserRpmRoutes(input.rpmRoutes||[],active,channels,hardware.inventory);
-    return Object.freeze({plan,channels,active,system,physicalVerified,userRpmRoutes,
+    // R-20261209-004: Point By Point reads only what Outputs (and the target plot) ask for.
+    const userReads=system?null:userReadPlan([...(input.requestedOutputs||[]),...(input.plotSignals||[])],active);
+    return Object.freeze({plan,channels,active,system,physicalVerified,userRpmRoutes,userReads,
       capabilityVerified:limitRoles,requiresInterlock,
       canExecute:physicalVerified&&limitRoles&&!requiresInterlock,
       commandMode:system?'KXCI-SYSTEM-ME1':'KXCI-US-DV-TI',measurementChannel:channels.drain,
       stopOnCompliance:input.stopOnCompliance!==false,totalPoints:schedule?.length??plan.totalPoints,integration:input.systemIntegration||'IT2',timeProgram:input.timeProgram||null});
   }
+// Signals such as Id, Ig, Vd → per role whether to read current (TI) and voltage (TV).
+// Without requested signals every active role is read as before.
+function userReadPlan(signals,active){
+ const names={d:'drain',g:'gate',s:'source',b:'body'},plan=new Map();
+ for(const signal of signals){
+  const m=/^([IV])([dgsb])$/i.exec(String(signal||'').trim());
+  if(!m)continue;
+  const role=names[m[2].toLowerCase()];
+  if(!active.includes(role))throw Error('Outputs 中的 '+signal+' 没有接到 SMU');
+  const entry=plan.get(role)||{current:false,voltage:false};
+  entry[m[1].toUpperCase()==='I'?'current':'voltage']=true;
+  plan.set(role,entry);
+ }
+ if(!plan.size)return null;
+ const order=['drain','gate','source','body'].filter(role=>plan.has(role));
+ return Object.freeze(order.map(role=>Object.freeze({role,...plan.get(role)})));
+}
 function voltageTrigger(channel){
  const ids=[1,2,3,4,7,8,9,10];
  if(!Number.isInteger(channel)||!ids[channel-1])throw Error('Invalid SMU voltage trigger channel');
@@ -1417,40 +1436,49 @@ function parseStatusByte(raw){
           // TI samples one SMU at a time. All actively driven terminals need
           // their own compliance check; a healthy drain never proves the gate
           // or source is within its independent current protection.
-          const rolesToRead=['drain',...j.compiled.active.filter(role=>role!=='drain')];
+          // R-20261209-004: with Outputs set, read only those ports and quantities (Is can be skipped).
+          const readPlan=j.compiled.userReads||['drain',...j.compiled.active.filter(role=>role!=='drain')].map(role=>({role,current:true,voltage:true}));
+          const rolesToRead=readPlan.map(entry=>entry.role);
           const readings=Object.create(null);
           let complianceRole=null,readError=null;
-          for(const role of rolesToRead){
+          for(const {role,current,voltage:readVoltage} of readPlan){
             if(j.cancelled)break;
             const channel=j.compiled.channels[role];
             try{
-             const raw=await command('TI'+channel,true),sample=parseTi(raw,channel);
-             readings[role]={...sample,voltageV:null,voltageRaw:null,voltageStatus:null};
-             if(sample.status==='C')complianceRole=role;
+             readings[role]={currentA:null,rawResponse:null,status:null,voltageV:null,voltageRaw:null,voltageStatus:null};
+             if(current){
+              const sample=parseTi(await command('TI'+channel,true),channel);
+              Object.assign(readings[role],sample);
+              if(sample.status==='C')complianceRole=complianceRole||role;
+             }
              if(j.cancelled)break;
-             const voltage=parseTv(await command('TV'+voltageTrigger(channel),true),channel);
-             Object.assign(readings[role],{voltageV:voltage.voltageV,voltageRaw:voltage.rawResponse,voltageStatus:voltage.status});
-             // The voltage actually across the device at compliance is real data; read it, then stop reading other ports.
-             if(voltage.status==='C')complianceRole=role;
-             if(complianceRole)break;
+             // At compliance the SMU lowers its output, so the actual voltage is read even when V is not an Output.
+             if(readVoltage||readings[role].status==='C'){
+              const voltage=parseTv(await command('TV'+voltageTrigger(channel),true),channel);
+              Object.assign(readings[role],{voltageV:voltage.voltageV,voltageRaw:voltage.rawResponse,voltageStatus:voltage.status});
+              if(voltage.status==='C')complianceRole=complianceRole||role;
+             }
+             // Stop reading other ports only when the test stops at compliance; Continue reads every Output.
+             if(complianceRole&&j.compiled.stopOnCompliance!==false)break;
             }catch(e){readError=e;break;}
           }
           // Keep a partial row if cancellation arrives between channel reads,
           // rather than fabricating values for channels never measured.
-          if(readings.drain){
+          if(Object.values(readings).some(value=>Number.isFinite(value.currentA)||Number.isFinite(value.voltageV))){
             const now=Date.now();
-            const full=rolesToRead.every(role=>Number.isFinite(readings[role]?.voltageV)&&Number.isFinite(readings[role]?.currentA));
+            const full=readPlan.every(({role,current,voltage})=>(!current||Number.isFinite(readings[role]?.currentA))&&(!voltage||Number.isFinite(readings[role]?.voltageV)));
             j.rows.push(Object.freeze({
               timeS:(now-(timeOrigin??started))/1000,plannedTimeS:plannedS,
               sampleStartS:timing?(sampleStarted-timeOrigin)/1000:null,
               sampleWindowOverrun:timing?now>deadline+timing.windowS*1000:false,
-              voltageV:readings.drain.voltageV,
-              currentA:readings.drain.currentA,
-              drainCurrentA:readings.drain.currentA,
+              voltageV:readings.drain?.voltageV??null,
+              currentA:readings.drain?.currentA??null,
+              drainCurrentA:readings.drain?.currentA??null,
               gateCurrentA:readings.gate?.currentA??null,
               sourceCurrentA:readings.source?.currentA??null,
               sourceVoltageV:readings.source?.voltageV??null,
-              drainVoltageV:readings.drain.voltageV,gateVoltageV:readings.gate?.voltageV??null,
+              drainVoltageV:readings.drain?.voltageV??null,gateVoltageV:readings.gate?.voltageV??null,
+              bodyCurrentA:readings.body?.currentA??null,bodyVoltageV:readings.body?.voltageV??null,
               plannedSourceVoltageV:point.voltages.source,plannedDrainVoltageV:point.voltages.drain,plannedGateVoltageV:point.voltages.gate,
               xVoltageV:readings[plan.xSweep.terminal]?.voltageV??null,pVoltageV:plan.pSweep?readings[plan.pSweep.terminal]?.voltageV??null:null,
               plannedXVoltageV:point.xVoltageV,plannedPVoltageV:point.pVoltageV,timeOrigin:'host-elapsed',
@@ -1462,9 +1490,10 @@ function parseStatusByte(raw){
               complianceRole,measurementCompleteness:full?'complete':'partial',
               measurementOrder:[...rolesToRead.filter(role=>Boolean(readings[role]))],
               measurementStatusByRole:Object.fromEntries(
-                Object.entries(readings).map(([role,value])=>[role,value.status==='C'||value.voltageStatus==='C'?'C':value.voltageStatus==='N'?'N':'unknown'])),
-              rawKxciResponses:Object.fromEntries(Object.entries(readings).flatMap(([role,value])=>[[role+':I',value.rawResponse],...(value.voltageRaw?[[role+':V',value.voltageRaw]]:[])])),
-              rawKxciResponse:readings.drain.rawResponse,source:'4200A-KXCI-TI'
+                Object.entries(readings).map(([role,value])=>[role,value.status==='C'||value.voltageStatus==='C'?'C':
+                 [value.status,value.voltageStatus].filter(Boolean).every(status=>status==='N')?'N':'unknown'])),
+              rawKxciResponses:Object.fromEntries(Object.entries(readings).flatMap(([role,value])=>[...(value.rawResponse?[[role+':I',value.rawResponse]]:[]),...(value.voltageRaw?[[role+':V',value.voltageRaw]]:[])])),
+              rawKxciResponse:Object.values(readings).map(value=>value.rawResponse||value.voltageRaw).find(Boolean),source:'4200A-KXCI-TI'
             }));
             try{onProgress(publicState(0));}catch{}
           }

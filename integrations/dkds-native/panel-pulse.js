@@ -3,7 +3,7 @@
  // Pulse I-V parameters and timing.
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
-  const {tr,t,fsproField,state,scalarField,validatedField,sweepSegmentActions,timeHelp,formatSi,pmuLoadChooser,
+  const {tr,t,fsproField,state,scalarField,validatedField,sweepSegmentActions,nextSweepSegment,focusParameter,orientStepInput,parameterInput,timeHelp,formatSi,pmuLoadChooser,
    renderArbTiming,dcLayout,dcPanel,planMessage,updateEditorPlan,dcInput,dcSelect,redrawDc,renderDcLimitTable,
    render,mountParameterIssue}=late;
   const {model,units,timingDrafts,hardware,measurementRuntime,logicalNames}=app;
@@ -133,6 +133,12 @@
     const set=(key,value)=>{
      if(outer)put('secondary',{...values.secondary,[key]:String(value)});
      else put(key,value);
+     // R-20261209-004: Step follows Start→Stop.
+     if(key==='start'||key==='stop'){
+      const other=parameterInput(prefix+(key==='start'?'stop':'start'))?.value??config[key==='start'?'stop':'start'];
+      const [start,stop]=key==='start'?[value,other]:[other,value];
+      orientStepInput(start,stop,prefix+'step',step=>{if(outer)put('secondary',{...values.secondary,[key]:String(value),step});else put('step',step);});
+     }
      refresh();
     };
     const select=(target,key,zh,en,options,redraw=false)=>dcSelect(target,tr(zh,en),config[key]??options[0].value,options,
@@ -180,6 +186,8 @@
      line?.setAttribute?.(primary?'data-dkts-pulse-segment':'data-dkts-pulse-p-segment',String(index+1));
      const level=(key,label)=>index?scalarField(fields,label,segment[key],value=>{
       extras[index-1]={...extras[index-1],[key]:String(value)};
+      if(key==='start'||key==='stop')orientStepInput(extras[index-1].start,extras[index-1].stop,path+'.'+(index-1)+'.step',
+       step=>{extras[index-1]={...extras[index-1],step};});
       if(primary)put('xSegments',extras);
       else put('secondary',{...values.secondary,segments:extras});
       refresh();
@@ -197,7 +205,8 @@
       allowAdd:values.mode==='spot'||!values.secondary||values.secondary.role==='condition',
       blockedTitle:tr('双轴分段需使用点测平均','Segmented dual-axis sweeps require Spot Mean'),
       remove:()=>writeSegments(model.pulseSweepSegments(primary?values:values.secondary,extras).filter((_,i)=>i!==index)),
-      add:()=>{const rows=model.pulseSweepSegments(primary?values:values.secondary,extras);writeSegments([...rows,{...rows.at(-1)}]);}});
+      add:()=>{const rows=model.pulseSweepSegments(primary?values:values.secondary,extras);writeSegments([...rows,nextSweepSegment(rows.at(-1))]);
+       focusParameter(path+'.'+(rows.length-1)+'.stop');}});
     }
     if(outer){
      const ranges=port.pmuVerified?hardware.getPmuCurrentRanges(Number(config.rangeV),port.withRpm):[];
@@ -216,7 +225,10 @@
    const values=pulse.settings;
    const settings=()=>values.smu;
    const change=(key,value)=>put('smu',{...settings(),[key]:value},'smu.'+key);
-   const field=(target,key,zh,en,logical)=>scalarField(target,tr(zh,en),settings()[key],value=>change(key,value),false,
+   const field=(target,key,zh,en,logical)=>scalarField(target,tr(zh,en),settings()[key],value=>{
+    change(key,value);
+    if(key==='start'||key==='stop')orientStepInput(settings().start,settings().stop,'smu.step',step=>change('step',step));
+   },false,
     {'data-dkts-parameter-path':'smu.'+key,'aria-label':(logical?logical+' ':'')+tr(zh,en)},false,true);
    if(ws.editorSection!=='sweep'){
     const panel=dcPanel(host,ws.editorSection==='target'?tr('采集信号','Measured signals'):tr('仪器执行','Instrument execution'),'dkts-timing-panel');
@@ -258,11 +270,14 @@
        else scalarField(fields,label,segment[key],value=>{
         const extras=settings().segments.slice();
         extras[index-1]={...extras[index-1],[key]:String(value)};
+        if(key==='start'||key==='stop')orientStepInput(extras[index-1].start,extras[index-1].stop,'smu.segments.'+(index-1)+'.step',
+         step=>{extras[index-1]={...extras[index-1],step};});
         change('segments',extras);
        },false,{'data-dkts-parameter-path':'smu.segments.'+(index-1)+'.'+key,'aria-label':logical+' '+(index+1)+' '+label},false,true);
       }
       sweepSegmentActions(line,{removeId:'smu-pulse-segment-remove-'+index,addId:'smu-pulse-segment-add',index,rows:list.length,
-       remove:()=>writeSegments(rows().filter((_,i)=>i!==index)),add:()=>{const current=rows();writeSegments([...current,{...current.at(-1)}]);}});
+       remove:()=>writeSegments(rows().filter((_,i)=>i!==index)),add:()=>{const current=rows();writeSegments([...current,nextSweepSegment(current.at(-1))]);
+        focusParameter('smu.segments.'+(current.length-1)+'.stop');}});
      }
     }else if(role==='condition'){
      const {fields}=segmentLine();

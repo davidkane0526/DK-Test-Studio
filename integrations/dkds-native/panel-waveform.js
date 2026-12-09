@@ -161,7 +161,15 @@
      const rowPath=path+'.segments.'+i+'.';
      const labelFor=label=>tr('段 ','Segment ')+(i+1)+' · '+label;
      for(const [key,zh,en] of shapeFields){
-      const label=tr(zh,en),input=field(row,label,s[key],v=>edit(i,key,v),rowPath+key);
+      const label=tr(zh,en),input=field(row,label,s[key],v=>{
+       // R-20261209-004: the next segment starts where this one stops.
+       const list=blockList()[selected].segments,next=list[i+1];
+       if(key==='stopV'&&next&&next.startV===list[i].stopV){
+        change('segments',list.map((x,j)=>j===i?{...x,stopV:v}:j===i+1?{...x,startV:v}:x));
+        const nextInput=late.parameterInput(path+'.segments.'+(i+1)+'.startV');
+        if(nextInput)nextInput.value=v;
+       }else edit(i,key,v);
+      },rowPath+key);
       input.control?.setAttribute('aria-label',labelFor(label));
      }
      dcSelect(row,tr('测量','Measure'),s.measure?'on':'off',[
@@ -187,6 +195,7 @@
        const voltage=byBias?{biasV:last.biasV}:{startV:last.stopV,stopV:last.stopV};
        change('segments',[...segments,{...voltage,durationUs:'10',measure:false,measureStartUs:'0',measureStopUs:byBias?'':'0'}]);
        draft.arbPage=Math.floor(count/32);redrawDc();
+       late.focusParameter(path+'.segments.'+count+'.'+(byBias?'biasV':'stopV'));
       }});
    }else if(ws.editorSection==='target'){
     const event=panel('测量事件','Measure event');

@@ -201,6 +201,7 @@
       const last=settings.segments.at(-1);
       settings.segments.push({...last,bias:{...last.bias},currentBias:{...last.currentBias}});
       redrawDc();
+      late.focusParameter('segments.'+(settings.segments.length-1)+'.durationS');
      }});
     const unitsUsed=[...new Set(smus.map(term=>unitFor(term.logical)))];
     const displayUnit=unitsUsed.includes(draft.previewUnit)?draft.previewUnit:unitsUsed[0]||'V';

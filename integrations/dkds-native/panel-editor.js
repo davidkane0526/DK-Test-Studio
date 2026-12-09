@@ -86,10 +86,17 @@
    mobilePortAction?.element?.setAttribute?.('data-dkts-port-mobile','true');
    ctx.ui.parts.fitOrFold(ws.terminalRegion,{full:terminalToolbar,folded:mobilePortAction?.element});
   }
+  // R-20261209-004: the issue line says what is wrong, how to fix it, and jumps to the setting.
   function mountParameterIssue(host){
-   ws.parameterStatus=units.note.create(host,{variant:'warning',className:'dkts-parameter-issue',text:''});
+   const box=units.layout.create(host,{variant:'identity',className:'dkts-parameter-issue-box'});
+   ws.parameterStatus=units.note.create(box,{variant:'warning',className:'dkts-parameter-issue',text:''});
    ws.parameterStatus?.setAttribute?.('id','dkts-parameter-issue');
    ws.parameterStatus?.setAttribute?.('aria-live','polite');
+   ws.parameterIssueBox=box;
+   ws.parameterJump=units.action.create(box,{id:'dkts-parameter-jump',label:tr('跳到该设置','Go to setting'),variant:'secondary',direct:true,
+    className:'dkts-parameter-jump',onInvoke:()=>app.jumpToParameter?.(ws.parameterIssuePath)})?.element||null;
+   if(ws.parameterJump)ws.parameterJump.hidden=true;
+   if(box)box.hidden=true;
   }
   function renderEditor(p,s){
    closeTimeTimingTip();

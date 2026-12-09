@@ -109,8 +109,11 @@
    const savedView=s.ui.scopedGraphs[ws.foregroundRun.scope];
    const preferred=page.kind==='dc'&&page.dc?.terminals?.G?.role==='X'?'transfer':
     page.kind==='time'&&page.timing?.mode===model.TIME_PMU_MODE?'iv':pagePlots[page.kind]?.[0]||'raw';
+   // R-20261209-004: a DC run shows its Outputs against the programmed Xsweep in plot 1.
+   const outputs=model.dcOutputsKind(page);
+   if(outputs)settings.kinds[0]=outputs;
    // Keep axes the user chose for this view; drop every previous-round curve.
-   if(!savedView||!frameOptions(s).includes(settings.kinds[0])&&!model.parseXyKind(settings.kinds[0]))settings.kinds[0]=preferred;
+   else if(!savedView||!frameOptions(s).includes(settings.kinds[0])&&!model.parseXyKind(settings.kinds[0]))settings.kinds[0]=preferred;
    // Records the user chose to compare stay next to the new run (R-20261208-013).
    settings.sources=settings.sources.map((source,index)=>{
     const kept=String(source||'').split('\n').filter(id=>id&&id!==LATEST);
