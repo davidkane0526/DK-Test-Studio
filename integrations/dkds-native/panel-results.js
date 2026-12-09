@@ -108,10 +108,12 @@
    const s=model.select(state(),page.id),settings=graphSettings(s);
    const savedView=s.ui.scopedGraphs[ws.foregroundRun.scope];
    const preferred=page.kind==='dc'&&page.dc?.terminals?.G?.role==='X'?'transfer':
-    page.kind==='time'&&page.timing?.mode===model.TIME_PMU_MODE?'iv':pagePlots[page.kind]?.[0]||'raw';
+    page.kind==='time'?'it':pagePlots[page.kind]?.[0]||'raw';
    // R-20261209-004: a DC run shows its Outputs against the programmed Xsweep in plot 1.
    const outputs=model.dcOutputsKind(page);
    if(outputs)settings.kinds[0]=outputs;
+   // R-20261209-018: a time sweep plots against time; the old Ids–Vds default is replaced.
+   else if(page.kind==='time'&&settings.kinds[0]==='iv')settings.kinds[0]='it';
    // Keep axes the user chose for this view; drop every previous-round curve.
    else if(!savedView||!frameOptions(s).includes(settings.kinds[0])&&!model.parseXyKind(settings.kinds[0]))settings.kinds[0]=preferred;
    // Records the user chose to compare stay next to the new run (R-20261208-013).
@@ -155,6 +157,8 @@
    const settings=graphSettings(s);
    ws.frameLayout=String(settings.count);
    const allowed=frameOptions(s);
+   const scope=scopeId(s),page=s.pages.find(p=>p.id===scope);
+   if(page?.kind==='time'&&!s.ui.scopedGraphs[scope]&&settings.kinds[0]==='iv')settings.kinds=['it',...settings.kinds.slice(1).filter(kind=>kind!=='it'),'iv'].slice(0,settings.kinds.length);
    const fallback=allowed.filter(kind=>!settings.kinds.includes(kind));
    ws.frameKinds=settings.kinds.map((kind,index)=>allowed.includes(kind)||model.parseXyKind(kind)?kind:fallback.shift()||allowed[index%allowed.length]);
    ws.frameSelections=[...settings.sources];

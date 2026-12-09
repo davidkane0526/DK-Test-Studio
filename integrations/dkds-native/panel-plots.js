@@ -37,7 +37,11 @@
     if(Array.isArray(nodes)&&nodes.length>7&&Number.isInteger(index)){const zero=nodes.findIndex(node=>Number(node?.__data__)===0),anchor=zero>=0?zero:0;if(Math.abs(index-anchor)%2===1)return '';}
     if(v===0)return '0';
     if(axis!=='x'&&state.logY)return prefixedTick(v,state.units[axis]||'');
-    return String(Number((v/state[axis]).toPrecision(4)));};
+    // R-20261209-018: enough digits for the tick spacing, so a narrow range does not repeat "11.23".
+    const ticks=Array.isArray(nodes)?nodes.map(node=>Number(node?.__data__)).filter(Number.isFinite):[];
+    const step=ticks.length>1?Math.abs(ticks[1]-ticks[0])/state[axis]:0,x=v/state[axis];
+    const digits=step>0?Math.min(12,Math.max(4,Math.floor(Math.log10(Math.abs(x)))-Math.floor(Math.log10(step))+2)):4;
+    return String(Number(x.toPrecision(digits)));};
   }
   function paddedDomain(values,share=0.05){
    const v=values.filter(Number.isFinite);if(!v.length)return null;

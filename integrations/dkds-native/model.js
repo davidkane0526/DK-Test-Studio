@@ -73,7 +73,8 @@
   }))};
  }
  function defaultPmuTimeSettings(){
-  return {...clone(TIMED_DEFAULTS.pulse),testMode:'bias-steps',rangeV:'auto',biasSteps:defaultBiasSteps()};
+  // R-20261209-019: time tests default to Waveform; only Pulse I–V defaults to Spot mean.
+  return {...clone(TIMED_DEFAULTS.pulse),testMode:'bias-steps',mode:'waveform',rangeV:'auto',biasSteps:defaultBiasSteps()};
  }
  // KXCI Rev. F, SMU IT (0.1 / 1 / 10 power-line cycles).
  const SMU_INTEGRATION_PLC=Object.freeze({instrument:0,short:0.1,medium:1,long:10});
@@ -1668,6 +1669,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   if(!['dc','pulse'].includes(page.kind)||(!DC_PRESETS.includes(value)&&!pulseMode))
    throw Error('Unknown I–V test type');
   const kind=pulseMode?'pulse':'dc';
+  const priorMode=(page.kind==='pulse'?page.timing:page.ivAlternate)?.testMode;
   let mode=pulseMode;
   if(value==='pulse'){
    const timings=page.kind==='pulse'?page.timing:page.ivAlternate;
@@ -1690,6 +1692,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   }
   if(kind==='dc')page.dc.preset=value;
   else{
+   // R-20261209-019: Arbitrary waveform defaults to Waveform, Pulse I–V to Spot mean.
+   if(priorMode!==mode&&['sweep','sequence'].includes(mode))page.timing.mode=mode==='sequence'?'waveform':'spot';
    page.timing.testMode=mode;
    if(mode==='sequence'&&!page.timing.arb)page.timing.arb={loops:'1',segments:[
     {startV:'0',stopV:'1',durationUs:'1',measure:false,measureStartUs:'0',measureStopUs:'0'},

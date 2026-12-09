@@ -947,7 +947,8 @@ test('segmented pulse uses the verified PMU port, exact hold profile and origina
   {...pmu.biasSteps.segments[1],biasV:'0.8',durationUs:'25',measureStartUs:'3'},
   {...pmu.biasSteps.segments[2],durationUs:'4'}
  ]};
- Object.assign(pmu,{biasSteps:steps,loadOhms:'1000000',currentRangeA:'0.01',sampleStepUs:'0.5'});
+ assert.equal(pmu.mode,'waveform','R-20261209-019: time tests default to Waveform');
+ Object.assign(pmu,{biasSteps:steps,mode:'spot',loadOhms:'1000000',currentRangeA:'0.01',sampleStepUs:'0.5'});
  const capabilities=modules.get('dkts-capabilities');
  const preview=capabilities.segmentArbPreview(pmu);
  assert.equal(preview.durationTicks,3404);

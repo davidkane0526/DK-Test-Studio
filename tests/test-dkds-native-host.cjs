@@ -338,10 +338,12 @@ const ctx={
  assert.ok(pulseType().spec.options.some(row=>row.value==='pulse-sequence'));
  pulseType().spec.onChange({target:{value:'pulse-sequence'}});
  assert.equal(pulseTiming().testMode,'sequence');
+ assert.equal(pulseTiming().mode,'waveform','R-20261209-019: arbitrary waveform defaults to Waveform');
  assert.equal(arbitraryField('arb.segments.0.measureStartUs').spec.disabled,true);
  assert.equal(arbitraryField('arb.segments.1.measureStartUs').spec.disabled,false);
  assert.equal(arbitraryField('arb.segments.1.measureStartUs').control.value,'2');
  pulseType().spec.onChange({target:{value:'pulse'}});
+ assert.equal(pulseTiming().mode,'spot','Pulse I–V defaults to Spot mean');
  assert.equal(arbitraryField('smu.onMs').control.value,'5');
  assert.equal(pulseTiming().arb.segments[1].measureStartUs,'2');
  const pulseRoleFields=record.fields.length;
