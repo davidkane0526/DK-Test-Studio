@@ -4,7 +4,7 @@
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
   const {tr,t,testTypeLabel,fsproField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
-   terminalInputRow,dualSweepBox,sweepSegmentActions,segmentStepFor,nextSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
+   terminalInputRow,dualSweepBox,timeHelp,sweepSegmentActions,segmentStepFor,nextSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
    render}=late;
   const {model,units,timingDrafts,dcDrafts,hardware,measurementRuntime,touchNumeric}=app;
   Object.assign(app,{dcInput,dcSelect,dcDraft,redrawDc,renderParameterControls,renderDcLimitTable,renderDc});
@@ -257,7 +257,9 @@
    }
    const bottom=dcLayout(host,'dkts-dc-bottom');
    const limitColumns=[[tr('限流 I (A)','Limit I (A)'),'limitI'],[tr('限压 V (V)','Limit V (V)'),'limitV']];
-   if(dc.preset==='optimized')limitColumns.push([tr('最低电流档 (A)','Min. current range (A)'),'minimumRangeA']);
+   if(dc.preset==='optimized')limitColumns.push([tr('最低电流档 (A)','Min. current range (A)'),'minimumRangeA',tr(
+    '仪器自动换档，这里只限定最低降到哪一档。Auto 为仪器默认：有前置放大器 1 nA，无前置放大器 100 nA。测 pA 级电流：设为 1p–100p（需前置放大器），档越低越慢；或改用逐点模式，在扫描段量程选固定档。',
+    'The instrument autoranges; this only sets the lowest range it may use. Auto is the instrument default: 1 nA with a preamplifier, 100 nA without. For pA currents set 1p–100p (needs a preamplifier); lower ranges are slower. Or use Point By Point with a fixed segment range.')]);
    renderDcLimitTable(bottom,terminals,limitColumns,(line,term,[label,key])=>{
     const {logical,resource}=term,row=dc.terminals[logical],ground=resource==='GNDU';
     if(key==='minimumRangeA'){
@@ -301,7 +303,11 @@
    limits.classList?.toggle('dkts-dc-limit-single',columns.length===1);
    limits.classList?.toggle('dkts-dc-limit-with-range',columns.length===3);
    const head=dcLayout(limits,'dkts-dc-limit-row');
-   for(const name of ['Node',...columns.map(([label])=>label)])units.note.create(head,{variant:'meta',text:name});
+   units.note.create(head,{variant:'meta',text:'Node'});
+   for(const [label,,help] of columns){
+    const note=units.note.create(head,{variant:'meta',text:label});
+    if(help)timeHelp(note,label.replace(/ \(A\)$/,''),help);
+   }
    for(const terminal of terminals){
     const line=dcLayout(limits,'dkts-dc-limit-row');
     units.note.create(line,{variant:'meta',text:terminal.logical});

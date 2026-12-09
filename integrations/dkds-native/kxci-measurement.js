@@ -1172,7 +1172,12 @@ async function executeNativeSequence(compiled,io){
     const userRpmRoutes=system?Object.freeze([]):checkUserRpmRoutes(input.rpmRoutes||[],active,channels,hardware.inventory);
     // R-20261209-004: Point By Point reads only what Outputs (and the target plot) ask for.
     const userReads=system?null:userReadPlan([...(input.requestedOutputs||[]),...(input.plotSignals||[])],active);
-    return Object.freeze({plan,channels,active,system,physicalVerified,userRpmRoutes,userReads,
+    // R-20261209-011: Point By Point Auto restores the instrument default autorange floor (KXCI Rev F 5-51:
+    // 1 nA with a preamplifier, 100 nA without) so an earlier test's RG cannot carry over.
+    const slots=hardware.inventory?.slots||[];
+    const autoFloors=Object.freeze(Object.fromEntries(active.map(role=>[role,
+      slots.find(s=>s.family==='SMU'&&s.channel===channels[role])?.preamplifier?1e-9:1e-7])));
+    return Object.freeze({plan,channels,active,system,physicalVerified,userRpmRoutes,userReads,autoFloors,
       capabilityVerified:limitRoles,requiresInterlock,
       canExecute:physicalVerified&&limitRoles&&!requiresInterlock,
       commandMode:system?'KXCI-SYSTEM-ME1':'KXCI-US-DV-TI',measurementChannel:channels.drain,
@@ -1413,8 +1418,9 @@ function parseStatusByte(raw){
                 await verifyError();
                 lastCommands[role+'-range']=rangeCode;
               }
-            }else if(setting.rangeMode==='limited-auto'){
-              const rangeCode='RG '+ch+','+numeric(Number(setting.rangeA));
+            }else if(setting.rangeMode==='limited-auto'||j.compiled.autoFloors?.[role]){
+              const floor=setting.rangeMode==='limited-auto'?Number(setting.rangeA):j.compiled.autoFloors[role];
+              const rangeCode='RG '+ch+','+numeric(floor);
               if(lastCommands[role+'-range']!==rangeCode){
                 await command(rangeCode);
                 await verifyError();

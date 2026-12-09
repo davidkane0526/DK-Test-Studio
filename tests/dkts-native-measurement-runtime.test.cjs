@@ -685,6 +685,10 @@ test('real DC model reaches guarded SMU runner in point-by-point mode',async()=>
   assert.equal(result.run.state,'completed');
   assert.equal(result.rows,2);
   assert.equal(fake.commands.filter(row=>row.command==='TI1\0').length,2);
+  // R-20261209-011: Auto restores the instrument default floor (100 nA without a preamplifier) each run.
+  const rg=fake.commands.findIndex(row=>/^RG 1,/.test(row.command)),ti=fake.commands.findIndex(row=>row.command==='TI1\0');
+  assert.ok(rg>=0&&rg<ti,'RG default floor is sent before the first reading');
+  assert.equal(Number(fake.commands[rg].command.slice(5,-1)),1e-7);
  }finally{await runtime.dispose();}
 });
 test('U1: a fixed range chosen in Point By Point does not block the run after switching to Optimized',async()=>{
