@@ -1176,7 +1176,7 @@ async function executeNativeSequence(compiled,io){
       capabilityVerified:limitRoles,requiresInterlock,
       canExecute:physicalVerified&&limitRoles&&!requiresInterlock,
       commandMode:system?'KXCI-SYSTEM-ME1':'KXCI-US-DV-TI',measurementChannel:channels.drain,
-      stopOnCompliance:input.stopOnCompliance!==false,totalPoints:schedule?.length??plan.totalPoints,integration:input.systemIntegration||'IT2',timeProgram:input.timeProgram||null});
+      stopOnCompliance:input.stopOnCompliance!==false,markCompliance:input.markCompliance===true,totalPoints:schedule?.length??plan.totalPoints,integration:input.systemIntegration||'IT2',timeProgram:input.timeProgram||null});
   }
 // Signals such as Id, Ig, Vd → per role whether to read current (TI) and voltage (TV).
 // Without requested signals every active role is read as before.
@@ -1452,8 +1452,8 @@ function parseStatusByte(raw){
               if(sample.status==='C')complianceRole=complianceRole||role;
              }
              if(j.cancelled)break;
-             // At compliance the SMU lowers its output, so the actual voltage is read even when V is not an Output.
-             if(readVoltage||readings[role].status==='C'){
+             // R-20261209-006: only Outputs are read; the extra voltage read at compliance belongs to the optional C flag.
+             if(readVoltage||(j.compiled.markCompliance===true&&readings[role].status==='C')){
               const voltage=parseTv(await command('TV'+voltageTrigger(channel),true),channel);
               Object.assign(readings[role],{voltageV:voltage.voltageV,voltageRaw:voltage.rawResponse,voltageStatus:voltage.status});
               if(voltage.status==='C')complianceRole=complianceRole||role;

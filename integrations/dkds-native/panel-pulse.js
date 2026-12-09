@@ -7,7 +7,7 @@
    renderArbTiming,dcLayout,dcPanel,planMessage,updateEditorPlan,dcInput,dcSelect,redrawDc,renderDcLimitTable,
    render,mountParameterIssue}=late;
   const {model,units,timingDrafts,hardware,measurementRuntime,logicalNames}=app;
-  Object.assign(app,{pulsePort,pulseCaptureChecks,pulseCompatibility,plannedTimingDraft,terminalInputRow,
+  Object.assign(app,{pulsePort,pulseCaptureChecks,pulseCompatibility,plannedTimingDraft,terminalInputRow,dualSweepBox,
    renderTiming});
   function pulsePort(page,values){
    const mapped=page.terminals.find(term=>term.logical===values.terminal)?.resource||'None';
@@ -65,6 +65,16 @@
    const modeFields=dcLayout(settings,'dkts-dc-mode-fields');
    const segments=dcLayout(band,'dkts-dc-segments');
    return {band,identity,settings,modeFields,segments};
+  }
+  // R-20261209-004/006: the 「双向扫描」 box of every Xsweep and Psweep row, beside its scan-role select.
+  function dualSweepBox(host,{checked,path,onChange,disabled=false,blockedTip=''}){
+   const box=units.check.create(host,{kind:'checkbox',label:tr('双向扫描','Dual sweep'),checked,className:'dkts-dc-dual-sweep',
+    disabled,onChange:event=>onChange(event.target.checked)});
+   box?.input?.setAttribute?.('data-dkts-parameter-path',path);
+   box?.element?.setAttribute?.('data-dkds-tooltip',blockedTip||tr(
+    '勾选后按所填各段扫到终点，再原路扫回起点；转折点只测一次。仪器 KXCI 没有双向参数，回扫点由本软件生成。',
+    'Sweeps through the segments to the end, then back along the same levels; the turning point is measured once. KXCI has no dual-sweep flag; the return levels are generated here.'));
+   return box;
   }
   function pulseSourceMode(host,logical,ground,family,key){
    const value=ground?'common':'voltage',label=tr('模式','Mode');
@@ -149,6 +159,12 @@
     else if(config)select(settings,'sweep','方法','Method',[{value:'amplitude',label:tr('幅值步进','Amplitude')},
      {value:'base',label:tr('基线步进','Base sweep')}],true);
     else staticSelect(settings,tr('方法','Method'),'off','—','pulse-method-'+logical);
+    if(config&&!constant){
+     const waveformP=values.mode!=='spot'&&values.secondary&&values.secondary.role!=='condition';
+     dualSweepBox(settings,{checked:config.direction==='forward-reverse',path:prefix+'direction',disabled:waveformP,
+      blockedTip:waveformP?tr('窗内波形带 Psweep 时不能分段，也就不能双向扫描；改用窗内均值。','A Psweep with Window waveform cannot be segmented, so it cannot sweep both ways; use Spot mean.'):'',
+      onChange:on=>{set('direction',on?'forward-reverse':'forward');redrawDc();}});
+    }
     if(!config&&!ground)continue;
     const segmentLine=()=>{
      const line=dcLayout(segments,'dkts-dc-primary');
@@ -230,12 +246,22 @@
     if(key==='start'||key==='stop')orientStepInput(settings().start,settings().stop,'smu.step',step=>change('step',step));
    },false,
     {'data-dkts-parameter-path':'smu.'+key,'aria-label':(logical?logical+' ':'')+tr(zh,en)},false,true);
+   // R-20261209-006: target and strategy show their fixed settings as read-only fields, laid out like the other tests.
    if(ws.editorSection!=='sweep'){
-    const panel=dcPanel(host,ws.editorSection==='target'?tr('采集信号','Measured signals'):tr('仪器执行','Instrument execution'),'dkts-timing-panel');
-    mountParameterIssue(panel);
-    units.note.create(panel,{variant:'meta',text:ws.editorSection==='target'?
-     tr('每个脉冲结束前采集漏极 V/I。','Drain V/I are measured before each pulse ends.'):
-     tr('4200A 用户模块采样后记录仪器计时器。','The 4200A user module records the instrument timer after each reading.')});
+    const target=ws.editorSection==='target';
+    const fields=dcLayout(dcPanel(host,target?tr('采集信号','Measured signals'):tr('仪器执行','Instrument execution'),'dkts-timing-panel'),'dkts-timing-fields');
+    mountParameterIssue(fields);
+    const drain=page.terminals.find(term=>term.logical==='D')?.resource||'None';
+    const rows=target?[
+     [tr('采集端子','Terminal'),t(logicalNames.D)+' · '+drain.replace(/^SMU(\d)$/,'SMU $1')],
+     [tr('采集量','Signals'),'Id, Vd'],
+     [tr('采样时刻','Read point'),tr('每个脉冲结束前','Before each pulse ends')]
+    ]:[
+     [tr('执行方式','Execution'),tr('4200A 用户模块','4200A user module')],
+     [tr('时间来源','Time source'),tr('仪器计时器','Instrument timer')],
+     [tr('脉冲间','Between pulses'),tr('漏极回到 0 V','Drain back to 0 V')]
+    ];
+    for(const [label,value] of rows)dcInput(fields,label,value,null,{readOnly:true});
     return;
    }
    const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
@@ -256,6 +282,8 @@
      change('gateRole',value);redrawDc();
     },{terminal:logical,ariaLabel:logical+' '+tr('扫描角色','Scan role'),path:'smu.gateRole'});
     fixed(mode,tr('方法','Method'),drain?'Linear Step':role==='condition'?'Constant':'—');
+    if(drain)dualSweepBox(mode,{checked:settings().direction==='forward-reverse',path:'smu.direction',
+     onChange:on=>{change('direction',on?'forward-reverse':'forward');redrawDc();}});
     const segmentLine=()=>{const line=dcLayout(segments,'dkts-dc-primary');return {line,fields:dcLayout(line,'dkts-dc-segment-fields')};};
     if(ground)dcInput(segmentLine().fields,tr('设定值 (V)','Value (V)'),'0',null,{terminal:logical,readOnly:true});
     else if(drain){

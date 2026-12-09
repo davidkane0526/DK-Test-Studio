@@ -46,7 +46,8 @@ test('Outputs set the plot, the record axes and the Point By Point reads',()=>{
 });
 test('dual sweep is a check box on the Xsweep row; the strategy tab no longer repeats it',()=>{
  const dc=read('panel-dc.js');
- assert.match(dc,/label:tr\('双向扫描','Dual sweep'\)/);
+ assert.match(read('panel-pulse.js'),/label:tr\('双向扫描','Dual sweep'\)/);
+ assert.match(dc,/dualSweepBox\(settings,/);
  assert.doesNotMatch(dc,/tr\('扫描方向','Sweep direction'\)/);
  assert.match(dc,/tr\('继续（默认）','Continue \(default\)'\)/);
  assert.match(dc,/tr\('测量量程','Meas\. range'\)/);
@@ -90,4 +91,36 @@ test('R-20261209-005: the second and later Outputs go to the DKDS right Y axis, 
  const pin=JSON.parse(fs.readFileSync(path.join(__dirname,'../tools/dkds-pin.json'),'utf8'));
  const render=fs.readFileSync(path.join(require('../tools/dkds-source.cjs').source(),'src/core/ui/modules/scientific-curve/render.js'),'utf8');
  assert.ok(render.includes('d3.axisRight(y2)'),'pinned DKDS '+pin.commit+' draws the right axis');
+});
+// R-20261209-006: dual sweep on every Xsweep and Psweep — DC Optimized / Point By Point, PMU Pulse I–V and SMU pulse.
+test('R-20261209-006: dual sweep runs to the end and back on X and P of every sweep test; the turning point once',()=>{
+ const modules=load(),m=modules.get('model'),r=modules.get('measurementRuntime'),k=modules.get('dkts-kxci-measurement');
+ assert.deepEqual(m.dualSegmentRows([{start:'0',stop:'1',step:'0.5'}]),[{start:'0',stop:'1',step:'0.5'},{start:'0.5',stop:'0',step:'-0.5'}]);
+ assert.deepEqual(m.dualSegmentRows([{start:'0',stop:'0.3',step:'0.1'},{start:'0.3',stop:'0.3',step:'0'}]).at(-1),{start:'0.2',stop:'0',step:'-0.1'});
+ assert.equal(m.timedSummary('pulse',{start:'0.1',stop:'1',step:'0.1',direction:'forward-reverse'}).points,19,'PMU Pulse I–V');
+ assert.equal(m.timedSummary('pulse',{testMode:'smu-sweep',smu:{start:'0',stop:'1',step:'0.1',direction:'forward-reverse'}}).points,21,'SMU pulse');
+ const slots=[1,2,3].map(channel=>({family:'SMU',channel,type:'SMU',physicalType:'SMU',physicalIdentityVerified:true,ratingsVerified:true,powerClass:'medium',preamplifier:false}));
+ const hardware={inventory:{physicalModelsVerified:true,hardwareLimitsVerified:true,slots},capabilities:modules.get('dkts-capabilities')};
+ for(const preset of ['optimized','point-by-point'])for(const [x,p,count] of [['forward','forward-reverse',55],['forward-reverse','forward-reverse',105],['forward-reverse','forward',63]]){
+  const page=m.validate(m.initial()).pages.find(row=>row.kind==='dc');
+  Object.assign(page.dc,{preset});
+  page.dc.terminals.G.role='P';
+  page.dc.terminals.G.segments=[{...page.dc.terminals.G.segments[0],method:'step',start:'0',stop:'0.2',step:'0.1'}];
+  Object.assign(page.dc.strategy,{direction:x,directionP:p});
+  const program=r.pageToBasicProgram(page,m),compiled=k.compileSweep(program,hardware);
+  assert.equal(compiled.system?.count??compiled.totalPoints,count,preset+' X '+x+' P '+p);
+  if(preset==='optimized'&&p==='forward-reverse')
+   assert.deepEqual(program.dcList.pValues.filter((_,i)=>i%program.dcList.xCount===0),[0,0.1,0.2,0.1,0]);
+ }
+ assert.match(read('panel-pulse.js'),/dualSweepBox\(settings,\{checked:config\.direction==='forward-reverse',path:prefix\+'direction'/);
+ assert.match(read('panel-pulse.js'),/if\(drain\)dualSweepBox\(mode,\{checked:settings\(\)\.direction==='forward-reverse',path:'smu\.direction'/);
+ assert.match(read('panel-dc.js'),/if\(\(role==='X'\|\|role==='P'\)&&!ground&&!root\)/);
+});
+test('R-20261209-006: compliance points are flagged only when the strategy asks for it',()=>{
+ const modules=load(),m=modules.get('model');
+ const strategy=m.validate(m.initial()).pages.find(row=>row.kind==='dc').dc.strategy;
+ assert.equal(strategy.markCompliance,false);
+ assert.match(read('panel-dc.js'),/tr\('限流点标记','Compliance flag'\)/);
+ assert.match(read('kxci-measurement.js'),/if\(readVoltage\|\|\(j\.compiled\.markCompliance===true&&readings\[role\]\.status==='C'\)\)/);
+ assert.match(read('plugin.js'),/ps\?\.compliancePoints&&update\.markCompliance\?/);
 });

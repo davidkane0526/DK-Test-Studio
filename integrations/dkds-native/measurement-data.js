@@ -4,7 +4,9 @@
  // DKDS DataTable. No planned/simulated values can cross this write boundary.
  const OWNER='com.dkts.keithley-4200';
  const TIMED_SIGNALS=['drainCurrentA','drainVoltageV','gateCurrentA','gateVoltageV','sourceCurrentA','sourceVoltageV'];
- const ALWAYS_KEPT=new Set(['sequence','timeS','complianceFlag','drainVoltageV','drainCurrentA']);
+ const ALWAYS_KEPT=new Set(['sequence','timeS','drainVoltageV','drainCurrentA']);
+ // R-20261209-006: compliance flags appear only when the test asks for them; the raw KXCI responses keep the instrument's letters.
+ const COMPLIANCE_COLUMNS=new Set(['complianceFlag','complianceRole','measurementStatus','drainStatus','gateStatus','sourceStatus','bodyStatus','measurementStatusByRole']);
  const FIELDS=[
   ['sequence','序号','','index'],['routineSequence','流程接收顺序','','index'],['routineCycle','流程循环','','index'],['stageIndex','流程阶段','','index'],['timeSegment','时间偏置段','','index'],['timeS','测量时间','s','x'],
   ['plannedTimeS','计划采样时间','s','raw'],
@@ -112,19 +114,19 @@
   // Numeric acquisition channels stay in original units. Missing measurements
   // are NaN in the numeric DataTable; their null/status/response information
   // remains preserved verbatim in the raw metadata/text columns.
-  const retention=rows[0].timeOrigin==='host-receipt';
+  const retention=rows[0].timeOrigin==='host-receipt',markCompliance=scope?.markCompliance===true;
   // Optional provenance columns that are empty for this run (routine indices of
   // a single test, unused planned levels …) are omitted instead of being stored
   // as all-NaN columns; core acquisition columns are always kept.
   const columns=FIELDS.filter(([key])=>!key.startsWith('retention')||retention).filter(([key])=>pulseRun?key!=='complianceFlag'&&rows.some(row=>row[key]!=null):
-   !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)&&(ALWAYS_KEPT.has(key)||rows.some(row=>row[key]!=null))).map(([key,name,unit,role])=>({
+   !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)&&(key==='complianceFlag'?markCompliance:ALWAYS_KEPT.has(key)||rows.some(row=>row[key]!=null))).map(([key,name,unit,role])=>({
    key,unit,dtype:'float64',
    // U7: PMU spot readings carry the sample time inside each pulse, not when the pulse ran.
    ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'脉冲内采样时刻',role:'raw'}:{name,role}),
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
   }));
   assignAxes(columns,{kind:scope?.pageKind,retention,pulseRun,scope});
-  for(const [key,name] of STRINGS.filter(([key])=>(pulseRun||!key.startsWith('pulse'))&&!(pulseRun&&STATUS_ROLES[key]))){
+  for(const [key,name] of STRINGS.filter(([key])=>(pulseRun||!key.startsWith('pulse'))&&!(pulseRun&&STATUS_ROLES[key])&&(markCompliance||!COMPLIANCE_COLUMNS.has(key)))){
    if(STATUS_ROLES[key]){columns.push({key,name,unit:'',role:'raw',dtype:'string',values:rows.map(row=>pointStatus(row,STATUS_ROLES[key]))});continue;}
    columns.push({key,name,unit:'',role:'raw',dtype:'string',
     values:rows.map(row=>

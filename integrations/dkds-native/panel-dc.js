@@ -4,7 +4,7 @@
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
   const {tr,t,testTypeLabel,fsproField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
-   terminalInputRow,sweepSegmentActions,segmentStepFor,nextSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
+   terminalInputRow,dualSweepBox,sweepSegmentActions,segmentStepFor,nextSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
    render}=late;
   const {model,units,timingDrafts,dcDrafts,hardware,measurementRuntime,touchNumeric}=app;
   Object.assign(app,{dcInput,dcSelect,dcDraft,redrawDc,renderParameterControls,renderDcLimitTable,renderDc});
@@ -187,20 +187,12 @@
      for(const segment of row.segments)segment.method=value;
      redraw();
     },{key:'method',path:key+'.method',terminal:key,disabled:ground||root});
-    // R-20261209-004: one segment in, the return sweep is generated (KXCI has no dual-sweep flag).
-    if(role==='X'&&!ground&&!root){
-     const linear=row.segments.every(segment=>['step','points','list'].includes(segment.method));
-     const blocked=dc.preset==='optimized'&&smus.some(other=>dc.terminals[other.logical].role==='P');
-     const dual=units.check.create(settings,{kind:'checkbox',label:tr('双向扫描','Dual sweep'),
-      checked:dc.strategy.direction==='forward-reverse',className:'dkts-dc-dual-sweep',
-      disabled:!linear||blocked,
-      onChange:event=>{dc.strategy.direction=event.target.checked?'forward-reverse':'forward';redraw();}});
-     const element=dual?.element;
-     dual?.input?.setAttribute?.('data-dkts-parameter-path','direction');
-     element?.setAttribute?.('data-dkds-tooltip',blocked?
-      tr('优化加速带 Psweep 时不能双向扫描；改用逐点或去掉 Psweep。','Optimized with a Psweep cannot sweep both ways; use Point By Point or remove the Psweep.'):
-      tr('勾选后按所填各段扫到终点，再原路扫回起点；转折点只测一次。仪器 KXCI 没有双向参数，回扫点由本软件生成。',
-       'Sweeps through the segments to the end, then back along the same points; the turning point is measured once. KXCI has no dual-sweep flag; the return points are generated here.'));
+    // R-20261209-004/006: one segment in, the return sweep is generated (KXCI has no dual-sweep flag),
+    // for the Xsweep and the Psweep alike.
+    if((role==='X'||role==='P')&&!ground&&!root){
+     const key=role==='X'?'direction':'directionP';
+     dualSweepBox(settings,{checked:dc.strategy[key]==='forward-reverse',path:key,
+      onChange:on=>{dc.strategy[key]=on?'forward-reverse':'forward';redraw();}});
     }
     const segmentInputs=[];
     for(const [index,segment] of segmentList.entries()){
@@ -374,7 +366,12 @@
     dcSelect(row,tr('超限处理','On limit'),settings.onLimit,[
      {value:'skip',label:tr('继续（默认）','Continue (default)')},
      {value:'stop',label:tr('停止本测试','Stop this test')}
-    ],value=>{settings.onLimit=value;settings.limitPolicy=3;},{key:'onLimit',path:'onLimit',help:tr('继续：每个点照设置加电压，SMU 自己把电流钳在限流值，数据如实记录读到的电流和电压，并标出限流点。停止：碰到限流就结束本测试。','Continue: every level is applied as set; the SMU clamps current at the limit and the readings are recorded as measured, with compliance flagged. Stop: the test ends at compliance.')});
+    ],value=>{settings.onLimit=value;settings.limitPolicy=3;},{key:'onLimit',path:'onLimit',help:tr('继续：每个点照设置加电压，SMU 自己把电流钳在限流值，数据如实记录读到的值。停止：碰到限流就结束本测试。','Continue: every level is applied as set; the SMU clamps current at the limit and the readings are recorded as measured. Stop: the test ends at compliance.')});
+    // R-20261209-006: compliance points are not flagged unless asked for.
+    dcSelect(row,tr('限流点标记','Compliance flag'),settings.markCompliance?'mark':'off',[
+     {value:'off',label:tr('不标记（默认）','Off (default)')},
+     {value:'mark',label:tr('标记为 C','Flag as C')}
+    ],value=>{settings.markCompliance=value==='mark';},{key:'markCompliance',path:'markCompliance',help:tr('标记为 C：数据表加「触及限流标记」和各端口状态列，限流点另读一次实际电压，结束时报告限流点数。','Flag as C: the table gains the compliance flag and per-port status columns, compliance points get an extra voltage read, and the run reports how many points hit compliance.')});
    }
   }
   function renderDc(host,p,s){

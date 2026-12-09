@@ -104,19 +104,23 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    axes[row.role]=axis(r,dc.preset==='optimized'&&row.role==='P'?segs.map(s=>({...s,delayMs:0})):segs);
   }
   check(axes.X,'缺少 Xsweep');
-  if(dc.strategy.direction==='forward-reverse'){
-   check(!axes.P||dc.preset==='point-by-point'||Object.keys(generatorFormulas).length,'Optimized 双向扫描与 Psweep 需要原生列表模式');
-   const x=axes.X,r=x.terminal,current=sourceModes[r]==='current',levels=[];
-   for(const seg of x.segments){const a=current?seg.startA:seg.startV,b=current?seg.stopA:seg.stopV,d=current?seg.stepA:seg.stepV;const count=a===b?1:Math.round((b-a)/d)+1;check(Number.isSafeInteger(count)&&count>=1&&count<=4096&&(count===1||Math.abs(a+(count-1)*d-b)<=Math.max(1e-15,Math.abs(d)*1e-8)),'双向扫描起止值与步长不匹配');for(let i=0;i<count;i++)levels.push({...seg,value:i===count-1?b:a+i*d});check(levels.length<=4096,'扫描点数超出单轴容量');}
-   // Turning point is measured once. Other repeated points are preserved.
+  // R-20261209-004/006: dual sweep on Xsweep and on Psweep. KXCI has no dual flag: the levels run to the end
+  // and back, the turning point once. Optimized with a Psweep then runs as one native list (as Generator does).
+  const dualX=dc.strategy.direction==='forward-reverse',dualP=!!axes.P&&dc.strategy.directionP==='forward-reverse';
+  const roundTrip=a=>{
+   const current=sourceModes[a.terminal]==='current',levels=[];
+   for(const seg of a.segments){const lo=current?seg.startA:seg.startV,hi=current?seg.stopA:seg.stopV,d=current?seg.stepA:seg.stepV;const count=lo===hi?1:Math.round((hi-lo)/d)+1;check(Number.isSafeInteger(count)&&count>=1&&count<=4096&&(count===1||Math.abs(lo+(count-1)*d-hi)<=Math.max(1e-15,Math.abs(d)*1e-8)),'双向扫描起止值与步长不匹配');for(let i=0;i<count;i++)levels.push({...seg,value:i===count-1?hi:Number((lo+i*d).toPrecision(12))});check(levels.length<=4096,'扫描点数超出单轴容量');}
    const ordered=[...levels,...levels.slice(0,-1).reverse()];check(ordered.length<=4096,'往返扫描最多 4096 点');
-   axes.X={...x,segments:ordered.map(({value,rangeA,delayMs})=>current?{startA:value,stopA:value,stepA:0,rangeA,delayMs}:segment(value,value,0,rangeA,delayMs))};
-  }
+   return {...a,segments:ordered.map(({value,rangeA,delayMs})=>current?{startA:value,stopA:value,stepA:0,rangeA,delayMs}:segment(value,value,0,rangeA,delayMs))};
+  };
+  if(dualX)axes.X=roundTrip(axes.X);
+  if(dualP)axes.P=roundTrip(axes.P);
   const followers={};let dcList=null;
-  if(Object.keys(generatorFormulas).length){
+  const hasGenerator=Object.keys(generatorFormulas).length>0;
+  if(hasGenerator||(dc.preset==='optimized'&&axes.P&&(dualX||dualP))){
    const x=axes.X,p=axes.P,mode=sourceModes[x.terminal],seg=x.segments[0],current=mode==='current';
    const linear=x.segments.length===1&&((current?seg.stopA:seg.stopV)!==(current?seg.startA:seg.startV))&&Math.abs((current?seg.stopA-seg.startA:seg.stopV-seg.startV)/(current?seg.stepA:seg.stepV))+1<=1024&&(!current&&[seg.startV,seg.stopV,seg.stepV].every(z=>z===0||Math.abs(z)>=.001));
-   let affine=linear;for(const [role,formula] of Object.entries(generatorFormulas)){try{if(sourceModes[role]!=='voltage')throw Error('current generator');generators[role]=model.dcAffine(formula,vars,dc.polarity);}catch{affine=false;}}
+   let affine=linear&&hasGenerator&&!dualP;for(const [role,formula] of Object.entries(generatorFormulas)){try{if(sourceModes[role]!=='voltage')throw Error('current generator');generators[role]=model.dcAffine(formula,vars,dc.polarity);}catch{affine=false;}}
    if(!affine){for(const role of Object.keys(generators))delete generators[role];
     const expand=a=>{const cur=sourceModes[a.terminal]==='current',values=[];for(const s of a.segments){const [lo,hi,step]=cur?[s.startA,s.stopA,s.stepA]:[s.startV,s.stopV,s.stepV];const count=lo===hi?1:Math.round((hi-lo)/step)+1;check(Number.isSafeInteger(count)&&count>=1&&count<=4096&&(count===1||Math.abs(lo+(count-1)*step-hi)<=Math.max(1e-15,Math.abs(step)*1e-8)),'Generator 列表轴参数无效');check(values.length+count<=4096,'Generator 列表超过 4096 点');for(let i=0;i<count;i++)values.push(i===count-1?hi:lo+i*step);}return values;};
     const xs=expand(x),ps=p?expand(p):[null];check(xs.length*ps.length<=4096,'Generator 单次列表最多 4096 点');
@@ -126,7 +130,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
     const range=x.segments[0].rangeA;axes.X={...x,segments:master.map(z=>current?{startA:z,stopA:z,stepA:0,rangeA:range,delayMs:delay}:segment(z,z,0,range,delay))};delete axes.P;
    }
   }
-  return {kind:'iv',pageKind:'dc',executionMode:dc.preset==='optimized'?'system':'user',stopOnCompliance:dc.strategy.onLimit==='stop',systemHoldS:hold,systemIntegration:integration,requestedOutputs:info.outputs,plotSignals,dcList,sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,generators,listFollowers:followers,loops:n(page.sweep.loops,'循环'),xSweep:axes.X,pSweep:axes.P?{...axes.P,enabled:true}:disabled}};
+  return {kind:'iv',pageKind:'dc',executionMode:dc.preset==='optimized'?'system':'user',stopOnCompliance:dc.strategy.onLimit==='stop',markCompliance:dc.strategy.markCompliance===true,systemHoldS:hold,systemIntegration:integration,requestedOutputs:info.outputs,plotSignals,dcList,sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,generators,listFollowers:followers,loops:n(page.sweep.loops,'循环'),xSweep:axes.X,pSweep:axes.P?{...axes.P,enabled:true}:disabled}};
  }
  if(page.kind==='time'&&page.timing.mode===model.SMU_TIMED_MODE){
   const t=page.timing;
@@ -406,6 +410,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   const measurementScope=(page,prepared)=>({
    pageId:page.id,routineId:page.routineId,pageName:page.name,pageKind:page.kind,
    settings:JSON.parse(JSON.stringify(page)),settingsSummary:settingsSummary(page),
+   // R-20261209-006: compliance points are flagged only when the test asks for it.
+   markCompliance:page.dc?.strategy?.markCompliance===true,
    // R-20261209-004: which columns are the test's Outputs (plot Y, compact export) and its Xsweep.
    ...(()=>{const xy=model.parseXyKind(model.dcOutputsKind(page)||'');return xy?{outputColumns:xy.y.slice(),xColumn:xy.x}:{};})(),
    ...(['time','retention'].includes(page.kind)&&prepared.input.executionMode==='system'?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),
@@ -448,7 +454,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
      if(routes.length)throw Error('本 SMU 脉冲模块需要 SMU 直连 DUT，暂不支持通过 RPM 输出');
      input={executionMode:'smu-pulse',settings,drain,gate};
     }else if(page.kind==='pulse'||pmuTime){
-     const v=pmuTime?{...page.timing.pmu,rangeV:'auto'}:pulse.settings;
+     // R-20261209-006: a dual sweep reaches the instrument as its expanded forward and return segments.
+     const v=pmuTime?{...page.timing.pmu,rangeV:'auto'}:pulse.settings.testMode==='sweep'?model.pulseDualSettings(pulse.settings):pulse.settings;
      const routing=pulseRouting(page,v);
      if(routing.issues.length)throw Error(pulseRouteMessage(routing.issues));
      const [resource,companion]=routing.resources;
@@ -579,7 +586,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
     const smuRows=rows.filter(row=>row.source!=='4200A-KXCI-PMU');
     const pointStatus=smuRows.length&&typeof measurementData.statusSummary==='function'?measurementData.statusSummary(smuRows):null;
     saving=false;monitorActive=false;
-    notify('measurement-finished',{rows:rows.length,published,publishError,publicationDeferred,pointStatus,journalError,commandTrace:controller.measurementTrace()});
+    notify('measurement-finished',{rows:rows.length,published,publishError,publicationDeferred,pointStatus,markCompliance:scope?.markCompliance===true,journalError,commandTrace:controller.measurementTrace()});
     return Object.freeze({run:current,rows:rows.length,published,publishError,publicationDeferred,pointStatus,journalError});
    }catch(error){
     activePump=null;saving=false;monitorActive=false;

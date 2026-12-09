@@ -734,6 +734,7 @@ test('R-20261208-020/022: on limit defaults to Continue (every level applied, re
  try{
   const page=model.validate(model.initial()).pages.find(row=>row.kind==='dc');
   page.dc.preset='point-by-point';
+  page.dc.strategy.markCompliance=true;// R-20261209-006: C flags and the extra voltage read are opt-in
   const seg=page.dc.terminals.D.segments[0];
   page.dc.terminals.D.segments=[{...seg,start:'0',stop:'0.2',step:'0.1'},{...seg,start:'0.2',stop:'0',step:'-0.1'}];
   await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});

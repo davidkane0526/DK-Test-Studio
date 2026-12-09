@@ -20,7 +20,7 @@
   minimumRangeA:'最低电流档',start:'起点',stop:'终点',step:'步长',points:'点数',value:'设定值',formula:'表达式',range:'量程',
   speed:'速度',fixedV:'基线',basePeakV:'固定峰值',compliance:'限流',complianceMode:'限流方式',rangeMode:'量程方式',rangeValue:'量程',
   resource:'端口',sourceMode:'源模式',bias:'偏置',integrationPreset:'测量速度',integration:'积分',delay:'延迟时间',hold:'首点保持',
-  onLimit:'超限处理',direction:'扫描方向',reference:'参考节点',referenceV:'参考电压',outputs:'Outputs',preset:'类型',
+  onLimit:'超限处理',direction:'双向扫描',directionP:'Psweep 双向扫描',markCompliance:'限流点标记',reference:'参考节点',referenceV:'参考电压',outputs:'Outputs',preset:'类型',
   smuMode:'SMU 方式',switchStepS:'切换步长',sampleStepS:'计划采样',listDelayS:'每点稳定等待',cycles:'循环次数',
   integrationS:'积分时间',durationS:'持续时间',currentBias:'电流偏置',listPoints:'段点数',voltageLimitsV:'限压',sourceModes:'源模式',
   terminal:'端子',quantity:'测量量',startS:'起始时间',intervalS:'事件间隔',averageS:'平均窗口',loops:'循环',pointDelay:'点间延迟',

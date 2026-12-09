@@ -169,6 +169,7 @@
     ({start:'Start',stop:'Stop',step:'Step',points:'Points',value:tr('设定值','Value'),
      formula:tr('表达式','Expression'),range:tr('量程','Range')}[terminal]||terminal);
    return ({reference:'Ref Node',referenceV:'Ref (V)',outputs:'Outputs',direction:tr('双向扫描','Dual sweep'),
+    directionP:tr('Psweep 双向扫描','Psweep dual sweep'),markCompliance:tr('策略 · 限流点标记','Strategy · Compliance flag'),
     hold:tr('策略 · 首点保持','Strategy · Hold time'),delay:tr('策略 · 延迟时间','Strategy · Delay time'),onLimit:tr('策略 · 超限处理','Strategy · On limit'),
     sampleStepS:tr('计划采样','Planned sampling'),listDelayS:tr('每点稳定等待','Settling delay per point'),switchStepS:tr('切换步长','Switching Step'),
     integrationPreset:tr('策略 · SMU 积分档','Strategy · SMU integration preset'),

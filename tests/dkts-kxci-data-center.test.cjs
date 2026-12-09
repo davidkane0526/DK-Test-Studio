@@ -30,11 +30,11 @@ function context(){
  },project:{capture:()=>record.captures++}};
  return {ctx,record};
 }
-const input=rows=>({runId:'run-007',serial:'1498377',startedAt:'2026-11-11T07:00:00.000Z',
- finishedAt:'2026-11-11T07:00:01.000Z',runState:'stopped',rows});
+const input=(rows,scope)=>({runId:'run-007',serial:'1498377',startedAt:'2026-11-11T07:00:00.000Z',
+ finishedAt:'2026-11-11T07:00:01.000Z',runState:'stopped',rows,...(scope?{scope}:{})});
 test('actual KXCI TI rows publish canonical full-resolution DataTable with raw status and original responses',()=>{
  const {ctx,record}=context(),rows=[frame(1),frame(2,{measurementStatus:'C',complianceRole:'gate'})];
- const result=api.publishRaw(ctx,input(rows));
+ const result=api.publishRaw(ctx,input(rows,{markCompliance:true}));
  assert.equal(result.canonical,true);assert.equal(result.unprocessed,true);
  assert.equal(result.rows,2);assert.equal(record.published.length,1);
  const artifact=record.published[0];
@@ -117,7 +117,7 @@ test('Rev F 5-2 per-point status letters become flat per-port columns, a complia
  const rows=[frame(1,{measurementStatusByRole:{drain:'N',gate:'N'}}),
   frame(2,{measurementStatus:'C',complianceRole:'gate',measurementStatusByRole:{drain:'N',gate:'C'}}),
   frame(3,{measurementStatus:'unknown',measurementStatusByRole:{drain:'X'}})];
- api.publishRaw(ctx,input(rows));
+ api.publishRaw(ctx,input(rows,{markCompliance:true}));
  const t=record.published[0],col=k=>t.columns.find(c=>c.key===k);
  assert.deepEqual(col('drainStatus').values,['N','N','unknown']);
  assert.deepEqual(col('gateStatus').values,['N','C','']);
@@ -163,4 +163,14 @@ test('P1-04: independent time events take their own instants from one instrument
  assert.deepEqual(samples(record.published[2]),[5,7,13,15]);
  assert.match(record.published[1].name,/^时间扫描 · G I · /);
  assert.deepEqual(Array.from(record.published[2].metadata.dktsScope.timeSignals),['Vd']);
+});
+
+test('R-20261209-006: without the compliance flag option no C columns appear; the raw responses keep the letters',()=>{
+ const {ctx,record}=context();
+ const rows=[frame(1,{measurementStatusByRole:{drain:'N'}}),frame(2,{measurementStatus:'C',complianceRole:'drain',measurementStatusByRole:{drain:'C'}})];
+ api.publishRaw(ctx,input(rows));
+ const keys=record.published[0].columns.map(c=>c.key);
+ for(const key of ['complianceFlag','complianceRole','measurementStatus','drainStatus','measurementStatusByRole'])
+  assert.ok(!keys.includes(key),key+' is not added unless asked for');
+ assert.ok(keys.includes('rawKxciResponse')&&keys.includes('drainCurrentA'));
 });
