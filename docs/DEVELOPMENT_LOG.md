@@ -2430,3 +2430,11 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 测试：DKTS `npm test` 432/432。DKDS `npm run check` 528/528。第一次两次运行中 `test-v36878-column-access-benchmark` 的峰值内存比较失败；单独跑 6 次全过，原版也全过，改动版重跑全过，判断为偶发。
 - 预览：DC 页图窗 1 设对数后切到时间扫描页再切回，仍为对数「电流 (A)」；插件管理里 DKTS 卡片出现「检查更新」，点击后请求 `plugin-2/latest.json`，状态栏显示「DKTS 插件已是最新版本 v0.8.140」。
 - 未验证：段间量程切换未在 4200A 实机跑过（DKTS MCP 连接超时，未能远程安装插件）；RI 固定量程与限流不匹配时的仪器反应未实测。
+
+## 2026-12-09 · R-20261209-026 发布 DKDS V3.72.28；安卓状态栏语言按钮图标
+
+- 原因：安卓端状态栏由原生外壳 `mobile/src/components/NativeStatusBar.tsx` 绘制，图标只取状态项的 `icon` 文字。DKDS V3.72.26 把语言按钮从文字图标「文A」改为 CSS 遮罩绘制的命令图标（`iconName:'translate'`，不再给 `icon`），桌面和网页版正常，安卓收到空图标。平板 WebView 158，不是 `mask` 兼容问题。
+- 修改（DKDS `main` `11d31522`）：`src/core/ui/modules/presentation/model.js` 的 `statusRows()` 在状态项只有 `iconName` 时补文字图标（translate → 「文A」），原生外壳无需改动；桌面／网页仍用原来的绘制图标。新测试加在 `tests/test-v36727-mobile-shell-density-overflow.js`：去掉修改时失败，加上后通过。
+- 发布：DKDS V3.72.28（含 R-023 的插件管理卡片按钮），`main` 推到 `dev`，UI 热更新已完成，Windows 和 Android 安装包在编译。DKTS 没有手动换版本：`follow-dkds.yml` 发现 V3.72.28 正式版后自动切换、DKTS 版本加一、编译并开 Issue 等确认。
+- 测试：DKDS `npm run check` 528/528。
+- 未验证：平板锁屏，未能在真机上看到状态栏；需安装新 APK（或 DKDS UI 热更新生效）后确认。
