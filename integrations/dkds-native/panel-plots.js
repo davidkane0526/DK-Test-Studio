@@ -24,11 +24,19 @@
   function prefixedTitle(title,prefix){
    return String(title).replace(/\((A|V|s|Ω)\)$/,(all,unit)=>'('+prefix+unit+')');
   }
+  const baseUnit=title=>String(title).match(/\((A|V|s|Ω)\)$/)?.[1]||'';
+  // R-20261209-017: on a log Y axis the title keeps the bare unit ("Ids (A)") and each
+  // decade tick carries its own prefix ("100 pA", "1 nA", "1 µA").
+  function prefixedTick(v,unit){
+   const [k,p]=SI_PREFIXES.find(([k])=>Math.abs(v)>=k*0.9995)||SI_PREFIXES.at(-1);
+   return Number((v/k).toPrecision(3))+' '+p+unit;
+  }
   function scaledTickFormat(state,axis){
    return (value,index,nodes)=>{const v=Number(value);if(!Number.isFinite(v))return String(value);
     // Dense axes label every other tick, anchored at zero.
     if(Array.isArray(nodes)&&nodes.length>7&&Number.isInteger(index)){const zero=nodes.findIndex(node=>Number(node?.__data__)===0),anchor=zero>=0?zero:0;if(Math.abs(index-anchor)%2===1)return '';}
     if(v===0)return '0';
+    if(axis!=='x'&&state.logY)return prefixedTick(v,state.units[axis]||'');
     return String(Number((v/state[axis]).toPrecision(4)));};
   }
   function paddedDomain(values,share=0.05){
@@ -45,7 +53,7 @@
    const title=xy?xyTitle(xy.x):isTargetPlot(kind)?(target?target.x.signal+(target.x.unit?' ('+target.x.unit+')':''):'X'):['it','vt','rt'].includes(kind)?tr('时间 (s)','Time (s)'):kind==='transfer'?tr('栅极电压 (V)','Gate voltage (V)'):tr('漏极电压 (V)','Drain voltage (V)');
    // Core keeps no view state of its own: getView/setView make zoom, pinch
    // and the toolbar +/−/home work; the default view is the padded data range.
-   const scale={x:1,y:1,y2:1};let instance=null,padded={},userView=null;
+   const scale={x:1,y:1,y2:1,logY:false,units:{}};let instance=null,padded={},userView=null;
    const baseTitles={};
    // R-20261209-005: with two or more Y signals the first stays on the left axis and the rest
    // go to the DKDS right axis (own range and ticks), drawn dashed.
@@ -59,7 +67,8 @@
     const xs=list.flatMap(curve=>(curve.points||[]).map(p=>p.x)),ys=valuesOf(left.length?left:list),y2s=left.length?valuesOf(right):[];
     const leftUnits=rightNames.size?unitsOf(xy.y.slice(0,1)):xyUnits;
     const [sx,px]=siScale(xs),[sy,py]=leftUnits.length>1?[1,'']:siScale(ys),[sy2,py2]=unitsOf(rightKeys).length===1?siScale(y2s):[1,''];scale.x=sx;scale.y=sy;scale.y2=sy2;
-    if(instance?.spec){instance.spec.xTitle=prefixedTitle(baseTitles.x,px);instance.spec.yTitle=prefixedTitle(baseTitles.y,py);if(baseTitles.y2)instance.spec.y2Title=prefixedTitle(baseTitles.y2,py2);}
+    scale.logY=(instance?.displayYAxisType||instance?.target?.dataset?.dkdsYScale)==='log';scale.units={y:baseUnit(baseTitles.y),y2:baseUnit(baseTitles.y2||'')};
+    if(instance?.spec){instance.spec.xTitle=prefixedTitle(baseTitles.x,px);instance.spec.yTitle=prefixedTitle(baseTitles.y,scale.logY?'':py);if(baseTitles.y2)instance.spec.y2Title=prefixedTitle(baseTitles.y2,scale.logY?'':py2);}
     // Same gap in pixels on both axes: a wide, low plot needs a larger Y share.
     const ratio=host.clientWidth&&host.clientHeight?(host.clientWidth-80)/Math.max(40,host.clientHeight-80):1,share=0.05*Math.min(3,Math.max(1.4,ratio));
     const xd=paddedDomain(xs),yd=paddedDomain(ys,share),y2d=y2s.length?paddedDomain(y2s,share):null;padded=xd&&yd?{xDomain:xd,yDomain:yd,...(y2d?{y2Domain:y2d}:{})}:{};
