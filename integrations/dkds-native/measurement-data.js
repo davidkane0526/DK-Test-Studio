@@ -125,6 +125,12 @@
    ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'脉冲内采样时刻',role:'raw'}:{name,role}),
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
   }));
+  // R-20261209-013: pulse Outputs decide which measured quantities are saved (the instrument measured both).
+  const keep=scope?.pulseOutputs,smuPulseRun=rows[0].source==='4200A-KXCI-SMU-PULSE';
+  if(keep&&(pulseRun||smuPulseRun)&&(keep.V||keep.I)){
+   const drop=new Set([...(keep.V?[]:[pulseRun?'pulseVoltageV':'drainVoltageV']),...(keep.I?[]:[pulseRun?'pulseCurrentA':'drainCurrentA'])]);
+   for(let i=columns.length-1;i>=0;i--)if(drop.has(columns[i].key))columns.splice(i,1);
+  }
   assignAxes(columns,{kind:scope?.pageKind,retention,pulseRun,scope});
   for(const [key,name] of STRINGS.filter(([key])=>(pulseRun||!key.startsWith('pulse'))&&!(pulseRun&&STATUS_ROLES[key])&&(markCompliance||!COMPLIANCE_COLUMNS.has(key)))){
    if(STATUS_ROLES[key]){columns.push({key,name,unit:'',role:'raw',dtype:'string',values:rows.map(row=>pointStatus(row,STATUS_ROLES[key]))});continue;}

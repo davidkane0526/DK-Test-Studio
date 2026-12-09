@@ -1113,7 +1113,26 @@ test('SMU Pulse I–V uses the installed LPT module and publishes only returned 
   const commands=fixture.commands.map(row=>row.command);
   assert.ok(commands.indexOf('GD DKTSsmu Smupulse\0')<commands.findIndex(command=>command.startsWith('EX DKTSsmu')));
   assert.ok(commands.includes('ZE\0'));
+  assert.ok(fixture.published[0].columns.some(c=>c.key==='drainVoltageV'),'Outputs default keeps Vd');
  }finally{await runtime.dispose();}
+ // R-20261209-013: Outputs "Id" saves only the current; the module still measured both.
+ {
+  assert.equal(JSON.stringify(model.pulseOutputQuantities({outputs:'Id'})),'{"V":false,"I":true}');
+  assert.equal(JSON.stringify(model.pulseOutputQuantities({outputs:''})),'{"V":true,"I":true}');
+  assert.throws(()=>model.timedSummary('pulse',{...page.timing,outputs:'Ix'}),/Outputs/);
+  const onlyI={...page,timing:{...page.timing,outputs:'Id'}};
+  const fixture=makeInstrumentContext(modules,{smuPulse:true,kultNumericReply:true});
+  const api=modules.get('measurementRuntime').createRuntime(fixture.ctx,{wait:async()=>{}});
+  try{
+   await api.connectAndInspect(endpoint);
+   api.start(onlyI,true);
+   const result=await api.waitForCompletion();
+   assert.equal(result.published?.canonical,true,result.publishError);
+   const keys=fixture.published[0].columns.map(c=>c.key);
+   assert.ok(keys.includes('drainCurrentA'));
+   assert.ok(!keys.includes('drainVoltageV'));
+  }finally{await api.dispose();}
+ }
  for(const [options,message] of [
   [{missingKult:true},/安装并构建/],
   [{staleKult:true},/本次运行的关断回执/],

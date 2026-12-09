@@ -2356,3 +2356,11 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 耗时表现状：`model.js` 的 SMU_TIMED_RANGE_MS 是时间偏置（Smutimed）每次读数按 PLC 与电流档的实测附加时间，测的是读数本身，没有分「读电压／不读电压」；Pulse I–V（Smupulse）没有按档位的耗时表。需台架补测。
 - 测试：全量 431/431；新增 LI 只含 'I1'、时间扫描不再读 I1 的断言。预览 1440×900：DC 点选 Ig、Vd 得「Id, Ig, Vd」，输入「id vg,ig id」失焦得「Id, Vg, Ig」；时间偏置点选 Vg 后目标页出现 G/Voltage。
 - 未验证：实机 4200A 优化加速只读部分信号的运行。
+
+## 2026-12-09 · R-20261209-013 · 脉冲测试 Outputs 可选 · 插件 0.8.131
+
+- `model.js`：脉冲设置新增 `outputs`（空 = V、I 都保存），`pulseOutputQuantities` 解析出要保存的量；只接受 I/V + 端子字母，否则在 Outputs 处报错。
+- `measurement-runtime.js` / `measurement-data.js`：Pulse I–V（PMU、SMU 脉冲）与 PMU 时间扫描的记录按 `pulseOutputs` 只保存选中的实测电压/电流列；仪器测量过程不变（每个脉冲本来同时测 V 和 I），不省时间。PMU 双通道时，所选的量对每个通道一样适用。
+- `panel-dc.js` / `panel-time.js`：这些页面的 Outputs 可输入并带信号列表，信号名跟随当前脉冲端子；列表至少保留一个信号（DC、时间扫描同样）。保持、PUND、耐久的 Outputs 仍由测试类型目标决定，未改。
+- 测试：全量 431/431；SMU 脉冲用例新增 Outputs「Id」时不保存 drainVoltageV、错误信号报错。预览 1440×900：PMU 时间扫描取消 Vd 得「Id」，再取消 Id 被拒绝。
+- 未验证：实机运行。

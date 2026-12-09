@@ -412,6 +412,9 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    settings:JSON.parse(JSON.stringify(page)),settingsSummary:settingsSummary(page),
    // R-20261209-006: compliance points are flagged only when the test asks for it.
    markCompliance:page.dc?.strategy?.markCompliance===true,
+   // R-20261209-013: a pulse test saves only the V/I quantities its Outputs name.
+   ...(()=>{const pulse=page.kind==='pulse'?page.timing:page.kind==='time'&&page.timing?.mode===model.TIME_PMU_MODE?page.timing.pmu:null;
+    return pulse?{pulseOutputs:model.pulseOutputQuantities(pulse)}:{};})(),
    // R-20261209-004: which columns are the test's Outputs (plot Y, compact export) and its Xsweep.
    ...(()=>{const xy=model.parseXyKind(model.dcOutputsKind(page)||'');return xy?{outputColumns:xy.y.slice(),xColumn:xy.x}:{};})(),
    ...(['time','retention'].includes(page.kind)&&prepared.input.executionMode==='system'?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),

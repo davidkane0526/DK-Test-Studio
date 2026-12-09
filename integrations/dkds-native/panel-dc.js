@@ -79,8 +79,7 @@
     const signal=active.testMode==='smu-sweep'?'d':active.terminal.toLowerCase();
     dcSelect(refs,'Ref Node',ground,[ground],null,{key:'reference',help:tr('脉冲参考为仪器地。','Pulse measurements use instrument ground.')});
     dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV'});
-    ws.parameterOutputs=dcInput(refs,'Outputs','I'+signal+', V'+signal,null,{readOnly:true,key:'outputs',
-     help:tr('显示当前仪器采集信号。','Shows the signals acquired by the instrument.')});
+    ws.parameterOutputs=pulseOutputsField(refs,settings,signal);
     return;
    }
    const dc=settings,terminals=model.dcTerminals(p);
@@ -98,6 +97,23 @@
    const outputs=dcInput(refs,'Outputs',dc.outputs,value=>{dc.outputs=value;},{key:'outputs',path:'outputs',
     help:tr('点选下方信号或直接输入，只采集这里列出的信号','Pick signals below or type them; only these signals are acquired')});
    outputsPicker(outputs,model.dcOutputs(p,dc),value=>{dc.outputs=value;updateEditorPlan('outputs');});
+  }
+  // R-20261209-013: pulse Outputs pick which measured quantities are saved; the instrument still
+  // measures V and I together. Tokens follow the current pulse terminal.
+  function pulseOutputsText(settings,signal){
+   const keep=model.pulseOutputQuantities(settings);
+   return [...(keep.I?['I'+signal]:[]),...(keep.V?['V'+signal]:[])].join(', ');
+  }
+  function pulseOutputsField(refs,settings,signal){
+   const allowed=['I'+signal,'V'+signal];
+   const apply=value=>{
+    const list=String(value).split(/[\s,，;；]+/).filter(token=>allowed.some(a=>a.toLowerCase()===token.toLowerCase()));
+    if(list.length)settings.outputs=list.map(token=>allowed.find(a=>a.toLowerCase()===token.toLowerCase())).join(', ');
+   };
+   const field=dcInput(refs,'Outputs',pulseOutputsText(settings,signal),apply,{key:'outputs',path:'outputs',
+    help:tr('仪器每个脉冲同时测 V 和 I；这里决定保存哪些','The instrument measures V and I in each pulse; choose which are saved')});
+   outputsPicker(field,allowed,value=>{apply(value);updateEditorPlan('outputs');});
+   return field;
   }
   // R-20261209-012: Outputs lists the allowed signals; a click adds or removes one and the field
   // is rewritten as "Id, Vg" (canonical case, no duplicates). Typing stays possible.
@@ -117,6 +133,7 @@
     const grid=units.layout.create(pop.body,{variant:'identity',className:'dkts-axis-column dkts-outputs-grid'});
     buttons=allowed.map(name=>[name,units.action.create(grid,{id:'outputs-'+name,label:name,variant:'quiet',direct:true,onInvoke:()=>{
      const list=parse(input.value),index=list.indexOf(name);
+     if(index>=0&&list.length===1)return; // keep at least one signal
      if(index>=0)list.splice(index,1);else list.push(name);
      write(list);sync();
     }}).element]);
@@ -166,8 +183,12 @@
     outputsPicker(ws.parameterOutputs,allowed,value=>{apply(value);updateEditorPlan('events');});
     return;
    }
+   if(p.kind==='time'&&timing.pmu?.biasSteps?.segments?.some(row=>row.measure)){
+    ws.parameterOutputs=pulseOutputsField(refs,timing.pmu,timing.pmu.terminal.toLowerCase());
+    return;
+   }
    ws.parameterOutputs=dcInput(refs,'Outputs',outputs,null,{readOnly:true,key:'outputs',
-    help:p.kind==='time'?tr('PMU 每个采样同时测得 V 和 I。','The PMU measures V and I together in each sample.'):
+    help:p.kind==='time'?tr('没有测量段时不采集。','Nothing is measured without a measuring segment.'):
      tr('由测试类型的目标决定。','Set by the test type targets.')});
   }
   function dcMeasurementRanges(term,row,segments,terminals,variables,dc){
