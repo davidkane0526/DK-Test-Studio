@@ -2421,3 +2421,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 修改：跟随本轮的图窗在新一轮（`ws.foregroundRun.id` 改变）开始时清除视图，回到自动；本轮内用户缩放仍保持。切换对数／线性（reason `axis-scale-toggle`）不再写入 X 范围。新增 `model.dcXRange(page)`，按 Xsweep 各段起止（或列表、常数）算出计划范围；X 为 Xsweep 设定值的图窗从第一点起就按完整计划范围（加 5% 边距）显示。
 - 验证：预览中 `dcXRange` 对 −1→1、1→0.2 两段返回 [−1, 1]；`npm test` 431/431。无仪器无法在预览中跑实时测量，实时坐标轴行为待 4200A 上确认。
 - 插件更新入口：DKTS 启动 8 秒后及每 30 分钟（空闲时）自动查 `plugin-2/latest.json`；目前没有手动检查按钮，同一版本点「稍后」后只在状态栏提示。
+
+## 2026-12-09 · R-20261209-023/024/025 插件管理「检查更新」、图窗保持对数轴、DC 逐点段间量程切换（插件 0.8.140）
+
+- R-023：DKDS `main` 提交 `38e7e168`（`src/core/plugins/manager-ui.js`）：插件用 `ctx.registry.add('ui.pluginManagerActions', id, {label, title, onInvoke})` 登记的操作，在插件管理中该插件卡片上显示为按钮（插件未激活或处理中时不可点）。通用功能，不含 DKTS 名称。没有改 `plugin-api.js`：它离 48 KB 运行时模块上限只剩 28 字节。DKTS 换到该 DKDS 提交（`tools/dkds-pin.json`），并在 `plugin.js` 登记「检查更新」，调用 `checkPluginUpdate({manual:true})`，即使之前点过「稍后」也会再提示。DKDS 未发布正式版；安装包里的 DKDS 要等下一次 DKDS 发布后才有此按钮，旧宿主上不显示也不报错。
+- R-024：`panel-plots.js` 用插件设置 `plot-axes.logY` 记录哪些图窗用对数纵轴（切换对数／线性时保存）。图窗重建（切换测试类型、页面、图类型）时按记录创建对数或线性纵轴。
+- R-025：`measurement-runtime.js` 去掉「扫描段间量程切换尚未接入」的限制，每段用自己的量程（优化预设一律自动）。`kxci-measurement.js` 的 Point By Point 在量程设定变化的那一点重发 DV，并按新设定发 RI（固定）或 RG（自动）。新测试：两段（0→0.1 V 固定 1 mA，0.1→0 V 自动）断言前两点前有 RI，第 3 点前重发 DV 和 RG，且无 RI。
+- 测试：DKTS `npm test` 432/432。DKDS `npm run check` 528/528。第一次两次运行中 `test-v36878-column-access-benchmark` 的峰值内存比较失败；单独跑 6 次全过，原版也全过，改动版重跑全过，判断为偶发。
+- 预览：DC 页图窗 1 设对数后切到时间扫描页再切回，仍为对数「电流 (A)」；插件管理里 DKTS 卡片出现「检查更新」，点击后请求 `plugin-2/latest.json`，状态栏显示「DKTS 插件已是最新版本 v0.8.140」。
+- 未验证：段间量程切换未在 4200A 实机跑过（DKTS MCP 连接超时，未能远程安装插件）；RI 固定量程与限流不匹配时的仪器反应未实测。

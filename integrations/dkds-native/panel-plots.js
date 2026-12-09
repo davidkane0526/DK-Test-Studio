@@ -8,6 +8,15 @@
   const {model,units,targetPlotKeys,measurementRuntime,LATEST}=app;
   Object.assign(app,{scopedSource,targetPlotKey,createFramePlot,frameCsv,copyFrameText,openAxisPicker,
    exportFrameImage,frameDataMenu});
+  // R-20261209-024: a plot window keeps the log / linear Y axis the user chose when it is redrawn
+  // (another test type, page or plot kind).
+  const axisPrefs=ctx.ui.settings.define('plot-axes',{defaults:{logY:''}});
+  const logFrames=()=>new Set(String(axisPrefs.get('logY')||'').split(',').filter(Boolean));
+  function rememberScale(index,type){
+   const frames=logFrames();
+   if(type==='log')frames.add(String(index));else frames.delete(String(index));
+   axisPrefs.set({logY:[...frames].sort().join(',')});
+  }
   function scopedSource(index){
    const rows=frameSources(index);
    return rows.length===1?rows[0]:null;
@@ -92,6 +101,7 @@
     legend:{placement:'top',maxRows:1},
     source:'dkts-native-frame-'+(index+1),xTickFormat:scaledTickFormat(scale,'x'),yTickFormat:scaledTickFormat(scale,'y'),y2TickFormat:scaledTickFormat(scale,'y2'),
     xTitle:title,yTitle:yTitleText,...(baseTitles.y2?{y2Title:baseTitles.y2}:{}),
+    yScaleType:logFrames().has(String(index))?'log':'linear',onDisplayScaleChanged:({axis,type})=>{if(axis==='y')rememberScale(index,type);},
     emptyText:()=>index===0&&measurementRuntime.status().activeProjectRun&&measurementRuntime.status().run.running?tr('等待本轮数据','Waiting for this run'):tr('暂无可显示的数据','No data to display'),
     getCurves:curvesWithAxes,getMarkers:()=>[],
     // R-20261209-004: a box drawn on the plot (no other box action here) zooms to that box.

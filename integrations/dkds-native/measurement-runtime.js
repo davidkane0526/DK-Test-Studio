@@ -79,16 +79,21 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    check(row.ref==='GND'||ports[row.ref]?.resource==='GNDU','仅支持接地参考：'+k);
    // U1 (R-20261208-011): Optimized hides the segment range; a fixed range left over from Point By Point
    // must not silently block the run. Optimized uses Auto plus the visible minimum current range.
-   const range=dc.preset==='optimized'?'auto':row.segments[0].range;
-   check(dc.preset==='optimized'||new Set(row.segments.map(s=>s.range)).size===1,'扫描段间量程切换尚未接入');
+   // R-20261209-025: Point By Point gives each sweep segment its own measurement range; with mixed
+   // ranges the port itself stays Auto and each point carries its segment's range.
+   const segRange=s=>dc.preset==='optimized'?'auto':s.range;
+   const mixed=new Set(row.segments.map(segRange)).size>1;
+   const range=mixed?'auto':segRange(row.segments[0]);
    const floor=!current&&dc.preset==='optimized'&&row.minimumRangeA!=='auto'?row.minimumRangeA:null;
    portSettings[r]={rangeMode:range!=='auto'?'fixed':floor?'limited-auto':'auto',
     rangeA:range!=='auto'?range:floor||'1e-6',complianceMode:'custom',
     ...(current?{complianceV:n(row.limitV,k+' 限压')}:{complianceA:n(row.limitI,k+' 限流')})};
    if(row.role==='CONDITION'){const s=row.segments[0];if(s.method==='generator'){check(dc.preset==='optimized','Generator 使用 Optimized 原生扫描');generatorFormulas[r]=s.formula;}else{check(s.method==='constant','未知 Condition 模式');(current?fixedCurrents:fixedVoltages)[r]=v(s.value);}continue;}
    const segs=[];
-   const make=(a,b,c)=>current?{startA:a,stopA:b,stepA:c,rangeA:range,delayMs:delay}:segment(a,b,c,range,delay);
+   let segmentRangeA=range;
+   const make=(a,b,c)=>current?{startA:a,stopA:b,stepA:c,rangeA:segmentRangeA,delayMs:delay}:segment(a,b,c,segmentRangeA,delay);
    for(const s of row.segments){
+    segmentRangeA=segRange(s);
     if(s.method==='step')segs.push(make(v(s.start),v(s.stop),v(s.step)));
     else if(s.method==='points')segs.push(make(v(s.start),v(s.stop),(v(s.stop)-v(s.start))/(v(s.points)-1)));
     else if(s.method==='log'){

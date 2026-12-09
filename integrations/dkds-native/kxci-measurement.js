@@ -1404,6 +1404,11 @@ function parseStatusByte(raw){
             const compliance=setting.complianceMode==='custom'?
               setting.complianceA:(selected??setting.complianceA);
             const code='DV'+ch+',0,'+numeric(voltage)+','+numeric(compliance);
+            // R-20261209-025: a new sweep segment with another measurement range re-sends DV even
+            // when it starts at the previous level, then applies its own RI (fixed) or RG (Auto).
+            const rangeKey=selected!==null?'fixed '+numeric(selected):'auto';
+            if(lastCommands[role+'-segment-range']!==undefined&&lastCommands[role+'-segment-range']!==rangeKey)delete lastCommands[role];
+            lastCommands[role+'-segment-range']=rangeKey;
             if(lastCommands[role]!==code){
               outputAttempted=true;
               await command(code);
