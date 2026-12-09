@@ -18,8 +18,9 @@
   // The saved source for chosen records: a frame that follows the run keeps following it.
   function sourceWith(index,ids){
    const list=[...new Set(ids)].filter(id=>id&&id!==LATEST);
-   // Keep the live curves while a run is going, or where the user chose 「当前轮结果」 with them.
-   const keepRun=sourceParts(index).includes(LATEST)||followsRun(index)&&measurementRuntime.status().run.running;
+   // R-20261209-020: the frame shows exactly the chosen records; only a frame drawing the
+   // live run right now keeps it next to them (R-20261208-013).
+   const keepRun=followsRun(index)&&measurementRuntime.status().run.running;
    return (keepRun&&list.length?[LATEST,...list]:list).join('\n');
   }
   function runInScope(s=state()){
@@ -118,8 +119,10 @@
    else if(!savedView||!frameOptions(s).includes(settings.kinds[0])&&!model.parseXyKind(settings.kinds[0]))settings.kinds[0]=preferred;
    // Records the user chose to compare stay next to the new run (R-20261208-013).
    settings.sources=settings.sources.map((source,index)=>{
-    const kept=String(source||'').split('\n').filter(id=>id&&id!==LATEST);
-    return kept.length?[LATEST,...kept].join('\n'):index&&source?LATEST:'';
+    const parts=String(source||'').split('\n'),kept=parts.filter(id=>id&&id!==LATEST);
+    // R-20261209-020: plot 2 and later keep only the records chosen there.
+    if(kept.length)return (index===0||parts.includes(LATEST)?[LATEST,...kept]:kept).join('\n');
+    return index&&source?LATEST:'';
    });
    historyChoices.delete(ws.foregroundRun.scope);
    s.ui.scopedGraphs[ws.foregroundRun.scope]=settings;
