@@ -187,7 +187,7 @@
    const title=kind==='test'?tr('复制测试','Copy test'):tr('复制流程','Copy routine');
    let value='1',message=item.name;
    for(;;){
-    const entry=await ctx.ui.dialogs.prompt({title,message,input:{type:'number',min:1,max:128,step:1,
+    const entry=await ctx.ui.dialogs.prompt({title,message,size:'comfortable',input:{type:'number',min:1,max:128,step:1,
      label:tr('复制次数','Number of copies'),value},cancelLabel:t('取消'),confirmLabel:tr('复制','Copy')});
     if(entry==null)return;
     value=String(entry).trim();
@@ -245,7 +245,7 @@
    const label=tr('流程循环次数','Routine loop count');
    let value=routine.loops,message=routine.name;
    for(;;){
-    const draft=await ctx.ui.dialogs.prompt({title:label,message,input:{type:'number',label,value},
+    const draft=await ctx.ui.dialogs.prompt({title:label,message,size:'comfortable',input:{type:'number',label,value},
      cancelLabel:t('取消'),confirmLabel:t('保存')});
     if(draft===null)return;
     value=draft.trim();

@@ -164,7 +164,7 @@
      for(const term of smus.filter(term=>settings.sourceModes[term.logical]==='current'))plannedText(sourceSettings,settings.voltageLimitsV,term.logical,term.logical+' · '+tr('电压保护 (V)','Voltage compliance (V)'),term.logical+' · Voltage compliance (V)','voltageLimitsV.'+term.logical);
     }
     const table=dcLayout(inputs,'dkts-time-table');
-    if(!smus.length)units.note.create(table,{variant:'warning',text:tr('请在工程顶栏分配 SMU 端子。','Assign an SMU terminal in the project toolbar.')});
+    if(!smus.length)ctx.status.set(tr('请在工程顶栏分配 SMU 端子。','Assign an SMU terminal in the project toolbar.'));
     const head=dcLayout(table,'dkts-time-segment dkts-time-column-head');
     for(const label of [tr('段','Index'),tr('起始 (s)','Start (s)'),tr('持续时间 (s)','Duration (s)'),...smus.map(term=>
      term.logical+' · '+t(logicalNames[term.logical])+' ('+unitFor(term.logical)+')')]){

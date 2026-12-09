@@ -443,6 +443,13 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    ...(()=>{const keys=savedColumns(page,prepared);return keys?{savedColumns:keys}:{};})(),
    // R-20261209-004: which columns are the test's Outputs (plot Y, compact export) and its Xsweep.
    ...(()=>{const xy=model.parseXyKind(model.dcOutputsKind(page)||'');return xy?{outputColumns:xy.y.slice(),xColumn:xy.x}:{};})(),
+   // R-20261209-038: data columns of the sweeps are named after their terminals (漏极扫描…), not Xsweep/Psweep.
+   ...(()=>{
+    if(page.kind!=='dc'||!page.dc)return {};
+    const mapped=new Set(model.dcTerminals(page,page.dc).map(term=>term.logical)),found={};
+    for(const [key,row] of Object.entries(page.dc.terminals||{}))if(['X','P'].includes(row.role)&&mapped.has(key))found[row.role]=key;
+    return Object.keys(found).length?{sweepTerminals:found}:{};
+   })(),
    ...(['time','retention'].includes(page.kind)&&prepared.input.executionMode==='system'?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),
    ...(prepared.input.timeProgram?.events?{timeEvents:prepared.input.timeProgram.events.map(e=>({...e})),timeEventGrid:prepared.input.timeProgram.count}:{}),
   });

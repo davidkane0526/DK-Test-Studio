@@ -11,7 +11,7 @@
   async function askRunCount(title,value=1){
    let message=title;
    for(;;){
-    const result=await ctx.ui.dialogs.show({title:tr('测试次数','Number of runs'),message,
+    const result=await ctx.ui.dialogs.show({title:tr('测试次数','Number of runs'),message,size:'comfortable',
      defaultAction:'dkts-execute',cancelAction:'cancel',
      input:{type:'number',label:tr('测试次数','Number of runs'),value:String(value)},
      actions:[{id:'cancel',label:t('取消'),kind:'secondary'},

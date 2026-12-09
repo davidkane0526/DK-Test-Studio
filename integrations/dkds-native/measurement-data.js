@@ -55,6 +55,13 @@
   return Object.freeze({compliancePoints,unknownPoints,complianceByRole:Object.freeze(byRole),firstComplianceSequence:first<0?null:rows[first].sequence});
  }
  const safeId=value=>String(value||'').trim();
+ // R-20261209-038: "Xsweep 设定电压" becomes "漏极扫描设定电压" when the record knows its sweep terminal.
+ const TERMINAL_NAMES=Object.freeze({S:'源极',D:'漏极',G:'栅极',B:'衬底'});
+ function sweepColumnName(name,scope){
+  const m=/^([XP])sweep (?:扫描)?(.*)$/.exec(String(name||''));
+  const terminal=m&&TERMINAL_NAMES[scope?.sweepTerminals?.[m[1]]];
+  return terminal?terminal+'扫描'+m[2]:name;
+ }
  // R-20261201-013 (FS-Pro organisation): one test = one X axis. DC tables use the
  // Xsweep terminal's voltage, time tests use the measurement time; a Psweep is
  // the curve group; measured currents are Y. Every other numeric channel stays
@@ -122,7 +129,7 @@
    !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)&&(key==='complianceFlag'?markCompliance:ALWAYS_KEPT.has(key)&&rows.some(row=>key in row)||rows.some(row=>row[key]!=null))).map(([key,name,unit,role])=>({
    key,unit,dtype:'float64',
    // U7: PMU spot readings carry the sample time inside each pulse, not when the pulse ran.
-   ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'脉冲内采样时刻',role:'raw'}:{name,role}),
+   ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'脉冲内采样时刻',role:'raw'}:{name:sweepColumnName(name,scope),role}),
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
   }));
   // R-20261209-014: what Outputs lists is what is shown and saved. Besides those signals a table keeps

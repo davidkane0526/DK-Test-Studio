@@ -4,7 +4,7 @@
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
   const {tr,t,testTypeLabel,fsproField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
-   terminalInputRow,dualSweepBox,timeHelp,sweepSegmentActions,segmentStepFor,nextSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
+   terminalInputRow,dualSweepBox,timeHelp,sweepSegmentActions,segmentStepFor,nextSweepSegment,insertSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
    render}=late;
   const {model,units,timingDrafts,dcDrafts,hardware,measurementRuntime,touchNumeric}=app;
   Object.assign(app,{dcInput,dcSelect,dcDraft,redrawDc,renderParameterControls,renderDcLimitTable,renderDc});
@@ -215,9 +215,9 @@
    const rangeUpdates=[];
    const updateRanges=()=>rangeUpdates.forEach(update=>update());
    const affected=p.terminals.filter(term=>term.logical!=='B'&&term.resource!=='None'&&!terminals.includes(term));
-   if(affected.length)units.note.create(panel,{variant:'warning',text:
+   if(affected.length)ctx.status.set(
     affected.map(term=>term.logical+' · '+term.resource).join(' / ')+
-    tr('：DC 偏置需使用 SMU 或 GNDU。',': DC bias requires SMU or GNDU.')});
+    tr('：DC 偏置需使用 SMU 或 GNDU。',': DC bias requires SMU or GNDU.'));
    if(!terminals.length)units.emptyState.create(panel,{message:tr('请先分配 DC 端子。','Assign DC terminals first.')});
    for(const term of terminals){
     const key=term.logical,row=dc.terminals[key],ground=term.resource==='GNDU',root=dc.reference===key;
@@ -273,8 +273,7 @@
      const inputs=segmentInputs[index]={};
      const line=dcLayout(segments,'dkts-dc-primary');
      line?.setAttribute?.('data-dkts-dc-primary',String(index+1));
-     if(mixed)units.note.create(line,{variant:'warning',className:'dkts-dc-legacy-method',
-      text:tr('第 ','Segment ')+(index+1)+' · '+model.DC_METHODS[segment.method]});
+     if(mixed)line?.setAttribute?.('data-dkds-tooltip',tr('第 ','Segment ')+(index+1)+' · '+model.DC_METHODS[segment.method]);
      const fields=dcLayout(line,'dkts-dc-segment-fields');
      // R-20261209-004: Step follows the Start→Stop direction; the next segment starts where this one stops.
      const orient=(target,targetInputs)=>{
@@ -315,19 +314,18 @@
       const measurementUnit=mode==='voltage'?'A':'V';
       const field=dcSelect(fields,tr('测量量程','Meas. range')+' ('+measurementUnit+')',segment.range,options().choices,
        value=>{segment.range=value;redraw();},{key:'range',path:key+'.segments.'+index+'.range',terminal:key,
-        help:tr('仪器读数用的档位。Auto 由仪器按读数换档；固定档读数更稳但能读到的最大值就是档位满量程。限流在下方 Limits 设置。',
-         'Range used for readings. Auto lets the instrument change range; a fixed range reads steadier but cannot exceed its full scale. Set the compliance in Limits below.')+' '+options().help});
+        help:tr('仪器读数用的档位。Auto 由仪器按读数换档；固定档读数更稳但能读到的最大值就是档位满量程。限流在下方 Limits 设置；固定档段的限流按本段量程自动取较小值。',
+         'Range used for readings. Auto lets the instrument change range; a fixed range reads steadier but cannot exceed its full scale. Set the compliance in Limits below; a fixed-range segment uses the smaller of the compliance and its range.')+' '+options().help});
       rangeUpdates.push(()=>field.setOptions(options().choices,{value:segment.range}));
      }
      if(role!=='CONDITION')sweepSegmentActions(line,{removeId:'dc-remove-'+key+'-'+index,addId:'dc-add-'+key,index,rows:row.segments.length,editable:!mixed,
       remove:()=>{row.segments.splice(index,1);redraw();},
       add:()=>{
-       row.segments.push(nextSweepSegment(segment));
+       row.segments=insertSweepSegment(row.segments,index);
        redraw();
-       focusParameter(key+'.segments.'+(row.segments.length-1)+'.stop');
+       focusParameter(key+'.segments.'+(index+1)+'.stop');
       }});
     }
-    rangeLimitHint(segments,key,row,mode,role);
    }
    const bottom=dcLayout(host,'dkts-dc-bottom');
    const limitColumns=[[tr('限流 I (A)','Limit I (A)'),'limitI'],[tr('限压 V (V)','Limit V (V)'),'limitV']];
@@ -360,17 +358,6 @@
    });
    renderVariablesPanel(bottom,p,'fill');
    renderDcSpecs(bottom,p,s.specs.filter(spec=>spec.deviceId===s.activeDeviceId));
-  }
-  // R-20261209-004: a fixed range below the compliance caps the current at the range, not at Limit I.
-  function rangeLimitHint(host,key,row,mode,role){
-   if(ws.editorPlan?.draft?.settings?.preset!=='point-by-point'||role==='CONDITION'||mode!=='voltage')return;
-   const limit=Number(row.limitI);
-   const low=row.segments.map(segment=>Number(segment.range)).filter(range=>Number.isFinite(range)&&range>0&&Number.isFinite(limit)&&range<limit);
-   if(!low.length)return;
-   const range=Math.min(...low),text=late.formatSi(range,'A');
-   units.note.create(host,{variant:'warning',className:'dkts-dc-range-limit-hint',text:tr(
-    key+'：固定测量量程 '+text+' 小于限流 '+row.limitI+' A。电流最多到档位满量程（约 '+text+'），超过后按限流处理并标 C；要测更大电流请换大档或 Auto。',
-    key+': fixed range '+text+' is below Limit I '+row.limitI+' A. Current stops at the range full scale (about '+text+') and is flagged C; choose a larger range or Auto for larger currents.')});
   }
   function renderDcLimitTable(host,terminals,columns,renderCell){
    const limits=dcPanel(host,t('Limits'),'dkts-dc-limits',{sizing:'fill'});

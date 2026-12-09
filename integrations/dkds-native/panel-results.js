@@ -230,14 +230,38 @@
   }
   // Put chosen records in a frame. A frame whose plot type cannot draw them (Id–Vg for a
   // drain-only sweep, R-20261208-013) switches to the first type that can.
+  // R-20261209-039: the plot a record was made for — its Outputs against its sweep, or the
+  // first plot of its test type.
+  function recordKind(ref){
+   const meta=ref.meta||artifactMetadata(ref.artifactId),scope=meta?.metadata?.dktsScope,run=acquisition(meta);
+   if(Array.isArray(scope?.outputColumns)&&scope.outputColumns.length&&scope.xColumn){
+    const kind='xy|'+scope.xColumn+'|'+scope.outputColumns.join(',');
+    if(model.parseXyKind(kind))return kind;
+   }
+   const pageKind=scope?.pageKind||run.pageKind;
+   if(pageKind==='dc'&&scope?.settings?.dc?.terminals?.G?.role==='X')return 'transfer';
+   if(pageKind==='time')return 'it';
+   return pagePlots[pageKind]?.[0]||null;
+  }
+  // A plot draws a selection only when at least one point of it can be drawn.
+  const draws=(kind,refs)=>curves(kind,refs).some(curve=>(curve.points||[]).some(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.y)));
   function showRecords(index,ids){
    saveGraphSetting(index,'source',sourceWith(index,ids));
    const kind=ws.frameKinds[index];
    if(!ids.length||kind==='raw')return true;
    const refs=sources().filter(ref=>ids.includes(ref.artifactId));
-   if(!refs.length||curves(kind,refs).length)return true;
-   const better=frameOptions(state()).find(option=>option!=='raw'&&!isTargetPlot(option)&&curves(option,refs).length);
+   if(!refs.length)return true;
+   // Records of one kind get their own plot; otherwise the current plot stays if it draws them.
+   const own=[...new Set(refs.map(recordKind).filter(Boolean))];
+   const candidates=[...(own.length===1?[own[0]]:[]),kind,...own,
+    ...frameOptions(state()).filter(option=>option!=='raw'&&!isTargetPlot(option))];
+   // A plot this view does not list is drawn as the same X / Y pair, which every view accepts.
+   const allowed=new Set(frameOptions(state()));
+   const AS_XY={iv:'xy|drainVoltageV|drainCurrentA',transfer:'xy|gateVoltageV|drainCurrentA',it:'xy|timeS|drainCurrentA',vt:'xy|timeS|drainVoltageV',rt:'xy|timeS|retentionResistanceOhm'};
+   const usable=option=>allowed.has(option)||model.parseXyKind(option)?option:AS_XY[option]||null;
+   const better=[...new Set(candidates.map(usable).filter(Boolean))].find(option=>draws(option,refs));
    if(!better)return false;
+   if(better===kind)return true;
    saveGraphSetting(index,'kind',better);
    return better;
   }

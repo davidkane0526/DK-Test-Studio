@@ -132,7 +132,7 @@
    const condition=curve.seriesGroup?.split(' / ').flatMap(part=>{
     const [name,value]=part.split('=');
     if(name==='pPoint')return curve.seriesGroup.includes('pVoltageV=')?[]:['P'+value];
-    if(name==='pVoltageV')return ['P = '+value+' V'];
+    if(name==='pVoltageV')return [late.sweepName('P')+' = '+value+' V'];
     if(name==='cycle'&&value!=='1')return [tr('循环 ','Cycle ')+value];
     if(['pRepeat','xRepeat','xSegment'].includes(name)&&value!=='1')return [name+' '+value];
     return [];

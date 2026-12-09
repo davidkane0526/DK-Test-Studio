@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.142","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.143","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,sameHost,updateInstrument,
@@ -157,7 +157,22 @@
    arb:['vt','it'],endurance:['it','iv'],cv:[]};
   const pulseView=()=>{const page=ws.plotScope==='page'?active():null;
    return Boolean(page&&(['pulse','pund','arb','endurance'].includes(page.kind)||page.kind==='time'&&page.timing?.mode===model.TIME_PMU_MODE));};
-  const xyName=key=>model.XY_SIGNALS[key][0];
+  // R-20261209-038: the programmed sweep is named after its terminal (Vds, Vg…), never "Xsweep".
+  function sweepTerminal(role){
+   const s=state();
+   const pages=ws.plotScope==='page'?s.pages.filter(page=>page.id===s.activeId):
+    ws.plotScope==='routine'?s.pages.filter(page=>page.routineId===s.activeRoutineId):s.pages;
+   const keys=new Set(pages.filter(page=>page.kind==='dc'&&page.dc).flatMap(page=>{
+    const mapped=new Set(model.dcTerminals(page,page.dc).map(term=>term.logical));
+    return Object.entries(page.dc.terminals||{}).filter(([key,row])=>row.role===role&&mapped.has(key)).map(([key])=>key);
+   }));
+   return keys.size===1?[...keys][0]:null;
+  }
+  const sweepName=(role,current=false)=>{
+   const terminal=sweepTerminal(role),column=terminal&&model.outputColumn((current?'I':'V')+terminal);
+   return column&&model.XY_SIGNALS[column]?model.XY_SIGNALS[column][0]:current?'I':'V';
+  };
+  const xyName=key=>key==='plannedXVoltageV'?sweepName('X'):key==='plannedXCurrentA'?sweepName('X',true):model.XY_SIGNALS[key][0];
   const xyTitle=key=>xyName(key)+' ('+model.XY_SIGNALS[key][1]+')';
   const plotLabel=kind=>{
    const xy=model.parseXyKind(kind);
@@ -220,7 +235,7 @@
    templateGroups,userTemplates,tr,t,testIcons,testIconKey,ICON_SPACER,newTestKinds,planOnlyKinds,
    popoverShouldSkip,popoverOpened,popoverClosed,segmentDrafts,targetPlotKeys,historyChoices,historyFilters,
    timingDrafts,dcDrafts,timeDrafts,fieldIssues,runButtons,hardware,connectionSettings,shutdownWarning,
-   measurementRuntime,PAGE_TABS,pagePlots,xyName,xyTitle,plotLabel,isTargetPlot,frameOptions,testTypeLabel,
+   measurementRuntime,PAGE_TABS,pagePlots,xyName,xyTitle,sweepName,plotLabel,isTargetPlot,frameOptions,testTypeLabel,
    touchNumeric,fsproField,state,active,saveProject,persist,artifactMetadata,acquisition,scopeId,sources,
    syncInstrumentButtons,patchStore,manifest});
   for(const name of ['results','edit','connection','run','numericPad','fields','pulse','preview','waveform',
@@ -502,15 +517,23 @@
     const fresh=freshWorkspace();
     const saved=fresh?await recovery.load():null;
     if(saved){
-     let runs=0;
-     for(const run of saved.runs){
-      try{(run.kind==='sequence'?measurementData.publishSequence:measurementData.publishRun)(ctx,run.result);runs++;}
-      catch(error){recoveryLog(error);}
-     }
+     // R-20261209-037: the tests show at once; the records load in the background, one per frame,
+     // so the app stays usable while the history fills in.
      const restored=model.validate(saved.state);
      dropDrafts();
      store.patch(restored);ctx.project.capture?.();
-     render();refreshData();
+     render();
+     let runs=0;
+     const yieldFrame=()=>new Promise(resolve=>{if(!ctx.ui.dom?.timeout?.(resolve,0))resolve();});
+     if(saved.runs.length)ctx.status.set(tr('正在后台加载历史数据…','Loading history in the background…'));
+     for(const [index,run] of saved.runs.entries()){
+      await yieldFrame();
+      try{(run.kind==='sequence'?measurementData.publishSequence:measurementData.publishRun)(ctx,run.result);runs++;}
+      catch(error){recoveryLog(error);}
+      if(index%10===9)refreshData();
+     }
+     refreshData();
+     ctx.project.capture?.();
      ctx.status.set(tr('已恢复上次未保存的工程：','Restored the last unsaved project: ')+restored.pages.length+
       tr(' 个测试页，',' tests, ')+runs+tr(' 条测量记录。',' measurement records.'));
     }
@@ -523,6 +546,12 @@
   }
   function patchStore(value){store.patch(value);scheduleRecoverySave();}
   listen('dkds:project-changed',()=>scheduleRecoverySave());
+  // R-20261209-041: a project closed without saving is gone; never bring it back on the next start.
+  listen('dkds:project-closed',event=>{
+   if(!recovery||event?.detail?.saved)return;
+   cancelRecoverySave?.();cancelRecoverySave=null;
+   recovery.clear().then(()=>saveRecoverySnapshot()).catch(recoveryLog);
+  });
   render();refreshData();
   void restoreWorkspace();
   function showOfflineStatus(){ctx.status.set(tr('DK Test Studio · 4200A 离线','DK Test Studio · 4200A offline'));}

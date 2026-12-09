@@ -132,7 +132,7 @@
    const keys=compact&&compact.every(Boolean)?[...new Set(compact.flat())]:
     [...new Set(picked.flatMap(row=>row.table.columns.map(column=>column.key)))];
    const label=key=>{const column=picked.map(row=>row.table.columns.find(item=>item.key===key)).find(Boolean);
-    return compact&&column?(model.XY_SIGNALS[key]?.[0]||column.name||key)+(column.unit?' ('+column.unit+')':''):key;};
+    return compact&&column?(model.XY_SIGNALS[key]?late.xyName(key):column.name||key)+(column.unit?' ('+column.unit+')':''):key;};
    const columns=[{key:tr('记录','Record'),values:picked.flatMap(row=>Array(row.table.rowCount).fill(names.get(row.id)))},
     ...keys.map(key=>({key:label(key),values:picked.flatMap(row=>[...(row.table.columns.find(column=>column.key===key)?.values||Array(row.table.rowCount).fill(''))])}))];
    const csv=ctx.io.csv.table({columns,rowCount});

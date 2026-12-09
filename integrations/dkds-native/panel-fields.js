@@ -8,7 +8,7 @@
   const {model,units,segmentDrafts,fieldIssues,measurementRuntime,touchNumeric}=app;
   Object.assign(app,{scalarField,numericField,validatedField,terminalPeaks,currentRanges,rangeChoices,
    terminalChoice,renderSweepAxis,renderTerminalBadge,renderTerminalCaption,sweepSegmentActions,
-   segmentStepFor,nextSweepSegment,focusParameter,parameterInput,orientStepInput});
+   segmentStepFor,nextSweepSegment,insertSweepSegment,focusParameter,parameterInput,orientStepInput});
   function scalarField(host,label,value,commit,disabled=false,attributes={},readOnly=false,live=false){
    if(readOnly)return fsproField(host,{kind:'input',label,value,attributes,readOnly});
    let committed=String(value??'').trim();
@@ -171,7 +171,7 @@
     panel.header?.title?.setAttribute?.('data-dkds-tooltip',t('固定偏置 · Psweep 未启用'));
     return;
    }
-   if(missingPort)units.note.create(panel.body,{variant:'warning',text:ws.sweepIssue.message});
+   if(missingPort)ctx.status.set(ws.sweepIssue.message);
    const segments=isP?sw.pSegments:sw.xSegments;
    const list=units.layout.create(panel.body,{variant:'stack-compact',className:'dkts-sweep-segments'});
    const head=units.layout.create(list,{variant:'identity',className:'dkts-sweep-segment-head'});
@@ -247,6 +247,20 @@
    }
    return next;
   }
+  // R-20261209-040: a segment can be inserted after any segment; the one after it starts where
+  // the new segment stops, its Step following the new direction.
+  function insertSweepSegment(list,index,keys={}){
+   const {start='start',stop='stop',step='step'}=keys;
+   const added=nextSweepSegment(list[index],keys),rows=list.slice();
+   rows.splice(index+1,0,added);
+   const after=rows[index+2];
+   if(after&&Object.hasOwn(after,start)){
+    const moved={...after,[start]:added[stop]};
+    if(Object.hasOwn(moved,step))moved[step]=segmentStepFor(moved[start],moved[stop],moved[step])??moved[step];
+    rows[index+2]=moved;
+   }
+   return rows;
+  }
   function parameterInput(path){
    const selector='[data-dkts-parameter-path="'+path+'"]';
    return ws.editorRegion?.querySelector?.(selector)||globalThis.document?.querySelector?.(selector)||null;
@@ -282,7 +296,8 @@
    const removeLabel=tr('删除扫描段','Remove sweep segment');
    const addLabel=tr('新增扫描段','Add sweep segment');
    button(removeId,'minus',removeLabel,removeLabel,editable&&rows>1,remove);
-   if(index===rows-1)button(addId,'plus',addLabel,allowAdd?addLabel:blockedTitle,editable&&allowAdd&&rows<16,add);
+   // R-20261209-040: every segment has its own + to insert a segment right after it.
+   button(index===rows-1?addId:addId+'-after-'+index,'plus',addLabel,allowAdd?addLabel:blockedTitle,editable&&allowAdd&&rows<16,add);
   }
   Object.assign(app,{logicalNames,speedOptions,isSmu});
  }

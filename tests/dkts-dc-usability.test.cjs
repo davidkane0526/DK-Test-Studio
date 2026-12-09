@@ -13,7 +13,7 @@ function load(){
 function segmentHelpers(){
  const src=read('panel-fields.js');
  const body=src.slice(src.indexOf('  const plainNumber='),src.indexOf('  function parameterInput('));
- return new Function(body+';return {segmentStepFor,nextSweepSegment};')();
+ return new Function(body+';return {segmentStepFor,nextSweepSegment,insertSweepSegment};')();
 }
 test('a new segment starts at the last Stop, goes back to the last Start and Step follows the direction',()=>{
  const {segmentStepFor,nextSweepSegment}=segmentHelpers();
@@ -25,9 +25,19 @@ test('a new segment starts at the last Stop, goes back to the last Start and Ste
  assert.equal(segmentStepFor('1','1','0.1'),'0');
  assert.equal(segmentStepFor('Vmax','0','0.1'),null,'expressions are left as typed');
  const dc=read('panel-dc.js'),pulse=read('panel-pulse.js');
- assert.match(dc,/row\.segments\.push\(nextSweepSegment\(segment\)\)/);
- assert.match(dc,/focusParameter\(key\+'\.segments\.'\+\(row\.segments\.length-1\)\+'\.stop'\)/);
- assert.equal((pulse.match(/nextSweepSegment\(/g)||[]).length,2,'Pulse and SMU pulse segments use the same rule');
+ // R-20261209-040: every segment has a + that inserts right after it.
+ assert.match(dc,/row\.segments=insertSweepSegment\(row\.segments,index\)/);
+ assert.match(dc,/focusParameter\(key\+'\.segments\.'\+\(index\+1\)\+'\.stop'\)/);
+ assert.equal((pulse.match(/insertSweepSegment\(/g)||[]).length,2,'Pulse and SMU pulse segments use the same rule');
+ assert.doesNotMatch(read('panel-fields.js'),/if\(index===rows-1\)button\(addId/);
+});
+test('R-20261209-040: a segment inserted in the middle hands its Stop to the next segment',()=>{
+ const {insertSweepSegment}=segmentHelpers();
+ const rows=insertSweepSegment([{start:'0',stop:'1',step:'0.1'},{start:'1',stop:'2',step:'0.1'}],0);
+ assert.equal(rows.length,3);
+ assert.deepEqual(rows[1],{start:'1',stop:'0',step:'-0.1'});
+ assert.deepEqual(rows[2],{start:'0',stop:'2',step:'0.1'});
+ assert.deepEqual(insertSweepSegment([{start:'0',stop:'1',step:'0.1'}],0)[1],{start:'1',stop:'0',step:'-0.1'});
 });
 test('Outputs set the plot, the record axes and the Point By Point reads',()=>{
  const a=load(),m=a.get('model'),data=a.get('measurementData');
@@ -51,7 +61,8 @@ test('dual sweep is a check box on the Xsweep row; the strategy tab no longer re
  assert.doesNotMatch(dc,/tr\('扫描方向','Sweep direction'\)/);
  assert.match(dc,/tr\('继续（默认）','Continue \(default\)'\)/);
  assert.match(dc,/tr\('测量量程','Meas\. range'\)/);
- assert.match(dc,/function rangeLimitHint\(/);
+ // R-20261209-043: no notice is inserted between the sweep segments.
+ assert.doesNotMatch(dc,/function rangeLimitHint\(|dkts-dc-legacy-method/);
 });
 test('box zoom, history delete, frame order and plan-check jump are wired',()=>{
  assert.match(read('panel-plots.js'),/onRangeSelect:selection=>/);
@@ -190,6 +201,40 @@ test('R-20261209-033: AI runs open results like UI runs; choosing axes never add
  assert.match(read('ai-workflow.js'),/options\.started\?\.\(spec\.routine\?spec\.sourcePages\[0\]:spec\.page,run\.runId,Boolean\(spec\.routine\)\)/);
  assert.match(read('plugin.js'),/started:\(page,runId,routine\)=>\{ws\.runPageId=page\.id;app\.openRunResults\(page,runId,routine\);\}/);
  assert.doesNotMatch(read('panel-results.js'),/settings\.sources\[index\]=LATEST/);
+});
+// R-20261209-037 … 043.
+test('R-20261209-037/041: startup restores tests first and loads records in the background; a project closed unsaved is not restored',()=>{
+ const plugin=read('plugin.js');
+ assert.match(plugin,/for\(const \[index,run\] of saved\.runs\.entries\(\)\)\{\s*await yieldFrame\(\);/);
+ assert.ok(plugin.indexOf('store.patch(restored)')<plugin.indexOf('await yieldFrame()'),'the tests show before the records load');
+ assert.match(plugin,/listen\('dkds:project-closed',event=>\{\s*if\(!recovery\|\|event\?\.detail\?\.saved\)return;/);
+ assert.match(plugin,/recovery\.clear\(\)/);
+});
+test('R-20261209-038: the programmed sweep is named after its terminal, never Xsweep',()=>{
+ const m=load().get('model');
+ assert.notEqual(m.XY_SIGNALS.plannedXVoltageV[0],'Xsweep');
+ assert.match(read('plugin.js'),/const xyName=key=>key==='plannedXVoltageV'\?sweepName\('X'\)/);
+ assert.match(read('panel-plots.js'),/late\.sweepName\('P'\)\+' = '/);
+ const data=read('measurement-data.js');
+ const body=data.slice(data.indexOf(' const TERMINAL_NAMES'),data.indexOf(' // R-20261201-013'));
+ const name=new Function(body+';return sweepColumnName;')();
+ assert.equal(name('Xsweep 设定电压',{sweepTerminals:{X:'G'}}),'栅极扫描设定电压');
+ assert.equal(name('Xsweep 扫描段',{sweepTerminals:{X:'D'}}),'漏极扫描段');
+ assert.equal(name('Psweep 设定电压',{sweepTerminals:{X:'D',P:'G'}}),'栅极扫描设定电压');
+ assert.equal(name('Xsweep 设定电压',{}),'Xsweep 设定电压');
+});
+test('R-20261209-039: records put in a plot get a plot type that actually draws points',()=>{
+ const results=read('panel-results.js');
+ assert.match(results,/function recordKind\(ref\)/);
+ assert.match(results,/const draws=\(kind,refs\)=>curves\(kind,refs\)\.some\(curve=>\(curve\.points\|\|\[\]\)\.some/);
+});
+test('R-20261209-042/043: count and copy dialogs are comfortable; notices never sit on top or between segments',()=>{
+ assert.match(read('panel-run.js'),/title:tr\('测试次数','Number of runs'\),message,size:'comfortable'/);
+ assert.equal((read('panel-navigation.js').match(/size:'comfortable'/g)||[]).length,2);
+ const editor=read('panel-editor.js');
+ assert.ok(editor.indexOf('mountParameterIssue(ws.parameters)')>editor.indexOf("renderStrategyPanel(ws.parameters,p);"),'the plan check is below the parameters');
+ assert.doesNotMatch(read('panel-dc.js'),/units\.note\.create\([^)]*variant:'warning'/);
+ assert.doesNotMatch(read('panel-fields.js'),/variant:'warning',text:ws\.sweepIssue/);
 });
 // R-20261209-029: a fixed range and its compliance follow the smaller one, no error.
 test('R-20261209-029: compliance and fixed range follow the smaller of the two',()=>{

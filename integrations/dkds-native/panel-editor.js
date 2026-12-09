@@ -128,11 +128,11 @@
     })),onChange:selectTab});
    renderParameterControls(ws.editorTabs,p);
    ws.parameters.replaceChildren();
-   if(ws.editorSection==='info'||!['time','pulse'].includes(p.kind))mountParameterIssue(ws.parameters);
+   // R-20261209-043: notices go to the status bar; the plan check sits below the parameters, never on top.
    if(p.previousPortMapping&&Object.keys(s.portMapping).some(key=>p.previousPortMapping[key]!==s.portMapping[key]))
-    units.note.create(ws.parameters,{variant:'warning',text:tr(
+    ctx.status.set(tr(
      '此测试已改用工程共享端口。运行前请核对原映射与当前接线。','This test now uses the shared mapping. Check the original mapping against the wiring before running.')+
-     ' '+Object.entries(p.previousPortMapping).map(([key,value])=>key+' '+value).join(' · ')});
+     ' '+Object.entries(p.previousPortMapping).map(([key,value])=>key+' '+value).join(' · '));
    if(p.kind==='dc')renderDc(ws.parameters,p,s);
    else if(ws.editorSection==='info')renderPageInfo(ws.parameters,p,s);
    else if(p.kind==='time')renderTime(ws.parameters,p);
@@ -140,6 +140,7 @@
    else if(ws.editorSection==='sweep')renderSweep(ws.parameters,p,s);
    else if(ws.editorSection==='target')renderTargetPanel(ws.parameters,p);
    else if(ws.editorSection==='strategy')renderStrategyPanel(ws.parameters,p);
+   if(ws.editorSection==='info'||!['time','pulse'].includes(p.kind))mountParameterIssue(ws.parameters);
    refreshParameterIssue(p);
   }
   ctx.ui.activities.add({id:ACTIVITY,label:'4200A',contextLabel:'DK Test Studio',icon:'▦',

@@ -3,7 +3,7 @@
  // Pulse I-V parameters and timing.
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
-  const {tr,t,fsproField,state,scalarField,validatedField,sweepSegmentActions,nextSweepSegment,focusParameter,orientStepInput,parameterInput,timeHelp,formatSi,pmuLoadChooser,
+  const {tr,t,fsproField,state,scalarField,validatedField,sweepSegmentActions,nextSweepSegment,insertSweepSegment,focusParameter,orientStepInput,parameterInput,timeHelp,formatSi,pmuLoadChooser,
    renderArbTiming,dcLayout,dcPanel,planMessage,updateEditorPlan,dcInput,dcSelect,redrawDc,renderDcLimitTable,
    render,mountParameterIssue}=late;
   const {model,units,timingDrafts,hardware,measurementRuntime,logicalNames}=app;
@@ -222,8 +222,8 @@
       allowAdd:values.mode==='spot'||!values.secondary||values.secondary.role==='condition',
       blockedTitle:tr('双轴分段需使用点测平均','Segmented dual-axis sweeps require Spot Mean'),
       remove:()=>writeSegments(model.pulseSweepSegments(primary?values:values.secondary,extras).filter((_,i)=>i!==index)),
-      add:()=>{const rows=model.pulseSweepSegments(primary?values:values.secondary,extras);writeSegments([...rows,nextSweepSegment(rows.at(-1))]);
-       focusParameter(path+'.'+(rows.length-1)+'.stop');}});
+      add:()=>{const rows=model.pulseSweepSegments(primary?values:values.secondary,extras);writeSegments(insertSweepSegment(rows,index));
+       focusParameter(path+'.'+index+'.stop');}});
     }
     if(outer){
      const ranges=port.pmuVerified?hardware.getPmuCurrentRanges(Number(config.rangeV),port.withRpm):[];
@@ -307,8 +307,8 @@
        },false,{'data-dkts-parameter-path':'smu.segments.'+(index-1)+'.'+key,'aria-label':logical+' '+(index+1)+' '+label},false,true);
       }
       sweepSegmentActions(line,{removeId:'smu-pulse-segment-remove-'+index,addId:'smu-pulse-segment-add',index,rows:list.length,
-       remove:()=>writeSegments(rows().filter((_,i)=>i!==index)),add:()=>{const current=rows();writeSegments([...current,nextSweepSegment(current.at(-1))]);
-        focusParameter('smu.segments.'+(current.length-1)+'.stop');}});
+       remove:()=>writeSegments(rows().filter((_,i)=>i!==index)),add:()=>{writeSegments(insertSweepSegment(rows(),index));
+        focusParameter('smu.segments.'+index+'.stop');}});
      }
     }else if(role==='condition'){
      const {fields}=segmentLine();

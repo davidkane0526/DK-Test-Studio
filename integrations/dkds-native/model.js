@@ -90,7 +90,7 @@
  const XY_SIGNALS=Object.freeze({timeS:['t','s'],drainVoltageV:['Vds','V'],gateVoltageV:['Vg','V'],sourceVoltageV:['Vs','V'],bodyVoltageV:['Vb','V'],
   drainCurrentA:['Ids','A'],gateCurrentA:['Ig','A'],sourceCurrentA:['Is','A'],bodyCurrentA:['Ib','A'],
   pulseVoltageV:['Vpulse','V'],pulseCurrentA:['Ipulse','A'],retentionResistanceOhm:['R','Ω'],
-  plannedXVoltageV:['Xsweep','V'],plannedXCurrentA:['Xsweep','A']});
+  plannedXVoltageV:['V','V'],plannedXCurrentA:['I','A']});
  // R-20261209-004: Outputs such as "Id, Ig" plotted against the programmed Xsweep level.
  const OUTPUT_COLUMNS=Object.freeze({d:'drain',g:'gate',s:'source',b:'body'});
  function outputColumn(signal){
