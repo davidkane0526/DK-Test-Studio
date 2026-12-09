@@ -15,6 +15,37 @@
  const responseText=row=>text(row.display||row.content,16000);
  const summaryTurn=row=>({role:row.role,content:responseText(row),refs:normalizeRefs(row.refs),
   error:row.error===true,automatic:row.automatic===true,...(Array.isArray(row.tools)?{tools:row.tools.slice(0,30).map(entry=>({tool:text(entry.tool,120),ok:entry.ok===true}))}:{}),...(row.runId?{runId:text(row.runId,128)}:{})});
+ // R-20261209-001: the status bar names what changed the way the panel does, not by program path.
+ const EDIT_WORDS={type:'类型',mode:'源模式',role:'扫描角色',ref:'参考',method:'扫描方式',limitI:'限流 I',limitV:'限压 V',
+  minimumRangeA:'最低电流档',start:'起点',stop:'终点',step:'步长',points:'点数',value:'设定值',formula:'表达式',range:'量程',
+  speed:'速度',fixedV:'基线',basePeakV:'固定峰值',compliance:'限流',complianceMode:'限流方式',rangeMode:'量程方式',rangeValue:'量程',
+  resource:'端口',sourceMode:'源模式',bias:'偏置',integrationPreset:'测量速度',integration:'积分',delay:'延迟时间',hold:'首点保持',
+  onLimit:'超限处理',direction:'扫描方向',reference:'参考节点',referenceV:'参考电压',outputs:'Outputs',preset:'类型',
+  smuMode:'SMU 方式',switchStepS:'切换步长',sampleStepS:'计划采样',listDelayS:'每点稳定等待',cycles:'循环次数',
+  integrationS:'积分时间',durationS:'持续时间',currentBias:'电流偏置',listPoints:'段点数',voltageLimitsV:'限压',sourceModes:'源模式',
+  terminal:'端子',quantity:'测量量',startS:'起始时间',intervalS:'事件间隔',averageS:'平均窗口',loops:'循环',pointDelay:'点间延迟',
+  rangeV:'电压量程',rangeA:'电流量程',xRepeats:'X 重复',pRepeats:'P 重复',pEnabled:'启用 Psweep',x:'X',y:'Y',h:'H',p:'P',name:'名称',note:'备注',testType:'测试类型'};
+ const EDIT_GROUPS={strategy:'策略',target:'目标',timing:'',pmu:'PMU',sweep:'',events:'事件',segments:'扫描段',
+  xSegments:'Xsweep',pSegments:'Psweep',terminals:'',dc:''};
+ function editLabel(page,path){
+  if(path==='type')return '类型';
+  const keys=String(path).split('.'),words=[];
+  for(let i=0;i<keys.length;i++){
+   const key=keys[i],prev=keys[i-1];
+   if(/^\d+$/.test(key)){
+    // terminals.N is a port row: name it by its terminal (D, G, S, B).
+    if(prev==='terminals'&&keys[i-2]!=='dc')words.push(page?.terminals?.[Number(key)]?.logical||'端口 '+(Number(key)+1));
+    else words.push(prev==='events'?String(Number(key)+1):'第 '+(Number(key)+1)+' 段');
+    continue;
+   }
+   // bias.D reads "D 偏置".
+   if(/^[DGSB]$/.test(key)&&['bias','currentBias','voltageLimitsV','sourceModes'].includes(prev)){words.splice(-1,0,key);continue;}
+   if(prev==='terminals'){words.push(key);continue;}
+   if(key in EDIT_GROUPS){const word=EDIT_GROUPS[key];if(word&&!(key==='segments'&&/^\d+$/.test(keys[i+1]||'')))words.push(word);continue;}
+   words.push(EDIT_WORDS[key]||key);
+  }
+  return words.join(' ').replace(/\s+/g,' ').trim()||path;
+ }
  function normalizeRefs(refs){
   return Array.isArray(refs)?refs.slice(0,16).flatMap(ref=>{
    const id=text(ref?.id||ref?.artifactId||ref,180);
@@ -181,7 +212,7 @@
     const old=node[last];
     node[last]=typeof old==='string'&&(typeof value==='number'||typeof value==='boolean')?String(value):value;
    }
-   options.save(next,'AI 修改 '+page.name+'：'+Object.keys(set).join('、'),pageId);
+   options.save(next,'AI 修改 '+page.name+'：'+Object.keys(set).map(path=>editLabel(page,path)).join('、'),pageId);
    return pageGet({pageId});
   }
   function recordFinish(update){
