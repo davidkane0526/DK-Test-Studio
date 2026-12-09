@@ -36,10 +36,32 @@
     placements:['home','left','right','bottom','float','global'],stateVersion:'dkts-plan-v1',
     fileStem:'DKTS_plan_'+page.id,images:true,copy:true,csv:false
    });
-   const plot=units.scientificPlot.create(plotHost,{variant:'curve',source:'dkts-plan-'+page.id,xTitle,yTitle,xTickFormat:axisSiFormat,yTickFormat:yAxisSiFormat,
-    getCurves:()=>getData().curves,getMarkers:()=>getData().markers,
+   // R-20261209-021: a time axis picks ns / µs / ms / s from what is shown; ticks are plain numbers.
+   const timeUnit=String(xTitle).match(/\((µs|s)\)$/)?.[1],perSecond=timeUnit==='µs'?1e6:1,time={factor:1};
+   let planPlot=null;
+   const TIME_UNITS=[[1,'s'],[1e-3,'ms'],[1e-6,'µs'],[1e-9,'ns']];
+   function timeAxis(curves){
+    const domain=planPlot?.view?.()?.xDomain;
+    const xs=Array.isArray(domain)&&domain.every(Number.isFinite)?domain:curves.flatMap(curve=>(curve.points||[]).map(p=>Number(p.x)));
+    const max=Math.max(0,...xs.filter(Number.isFinite).map(Math.abs))/perSecond;
+    const [seconds,name]=TIME_UNITS.find(([k])=>max>=k*0.9995)||TIME_UNITS.at(-1);
+    time.factor=seconds*perSecond;
+    if(planPlot?.spec)planPlot.spec.xTitle=String(xTitle).replace(/\((µs|s)\)$/,'('+name+')');
+   }
+   const timeTick=(value,index,nodes)=>{
+    const v=Number(value);if(!Number.isFinite(v))return String(value);if(v===0)return '0';
+    const ticks=Array.isArray(nodes)?nodes.map(node=>Number(node?.__data__)).filter(Number.isFinite):[];
+    const step=ticks.length>1?Math.abs(ticks[1]-ticks[0])/time.factor:0,x=v/time.factor;
+    const digits=step>0?Math.min(12,Math.max(3,Math.floor(Math.log10(Math.abs(x)))-Math.floor(Math.log10(step))+2)):4;
+    return String(Number(x.toPrecision(digits)));
+   };
+   const plot=units.scientificPlot.create(plotHost,{variant:'curve',source:'dkts-plan-'+page.id,xTitle,yTitle,xTickFormat:timeUnit?timeTick:axisSiFormat,yTickFormat:yAxisSiFormat,
+    getCurves:()=>{const curves=getData().curves;if(timeUnit)timeAxis(curves);return curves;},getMarkers:()=>getData().markers,
     ...(renderControls?{legend:{interaction:'none'}}:{}),
     emptyText:()=>tr('无有效方案','No valid plan')});
+   planPlot=plot;
+   // The first paint ran before the title could follow the chosen unit.
+   if(timeUnit){timeAxis(getData().curves);(plot.requestRender||plot.render)?.call(plot,'dkts-time-unit');}
    ws.disposeTimePreview=()=>{plot.dispose?.();view.dispose?.();};
    return plot;
   }
