@@ -71,9 +71,8 @@
    const box=units.check.create(host,{kind:'checkbox',label:tr('双向扫描','Dual sweep'),checked,className:'dkts-dc-dual-sweep',
     disabled,onChange:event=>onChange(event.target.checked)});
    box?.input?.setAttribute?.('data-dkts-parameter-path',path);
-   box?.element?.setAttribute?.('data-dkds-tooltip',blockedTip||tr(
-    '勾选后按所填各段扫到终点，再原路扫回起点；转折点只测一次。仪器 KXCI 没有双向参数，回扫点由本软件生成。',
-    'Sweeps through the segments to the end, then back along the same levels; the turning point is measured once. KXCI has no dual-sweep flag; the return levels are generated here.'));
+   // R-20261209-007: no hover note; only a blocked box says why.
+   if(blockedTip)box?.element?.setAttribute?.('data-dkds-tooltip',blockedTip);
    return box;
   }
   function pulseSourceMode(host,logical,ground,family,key){
