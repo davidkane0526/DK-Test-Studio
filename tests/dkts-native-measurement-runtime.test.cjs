@@ -700,7 +700,8 @@ test('R-20261209-025: Point By Point switches the measurement range at each swee
   const first=page.dc.terminals.D.segments[0];
   Object.assign(first,{start:'0',stop:'0.1',step:'0.1',range:'0.001'});
   page.dc.terminals.D.segments.push({...first,start:'0.1',stop:'0',step:'-0.1',range:'auto'});
-  page.dc.terminals.D.limitI='0.001';
+  // R-20261209-029: a 10 mA compliance on the 1 mA range runs with compliance lowered to 1 mA.
+  page.dc.terminals.D.limitI='0.01';
   await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
   assert.equal(runtime.prepare(page).canExecute,true,runtime.prepare(page).reason);
   runtime.start(page,true);
@@ -710,7 +711,8 @@ test('R-20261209-025: Point By Point switches the measurement range at each swee
   const reads=sent.reduce((list,c,i)=>c==='TI1'?[...list,i]:list,[]);
   assert.equal(reads.length,4);
   const before=k=>sent.slice(k?reads[k-1]+1:0,reads[k]);
-  assert.ok(before(0).some(c=>c.startsWith('RI 1,0.001,')),'segment 1 reads on the fixed 1 mA range');
+  assert.ok(before(0).some(c=>c==='RI 1,0.001,0.001'),'segment 1 reads on the fixed 1 mA range, compliance follows the range');
+  assert.ok(before(0).some(c=>/^DV1,0,0,0\.001$/.test(c)),'DV carries the lowered compliance');
   assert.ok(before(1).some(c=>c.startsWith('RI 1,0.001,')));
   // Segment 2 starts at the same 0.1 V: DV is sent again and Auto restores the RG floor.
   assert.ok(before(2).some(c=>c.startsWith('DV1,0,0.1,')),'DV is re-sent at the segment boundary');

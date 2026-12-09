@@ -160,8 +160,10 @@
     else staticSelect(settings,tr('方法','Method'),'off','—','pulse-method-'+logical);
     if(config&&!constant){
      const waveformP=values.mode!=='spot'&&values.secondary&&values.secondary.role!=='condition';
-     dualSweepBox(settings,{checked:config.direction==='forward-reverse',path:prefix+'direction',disabled:waveformP,
-      blockedTip:waveformP?tr('窗内波形带 Psweep 时不能分段，也就不能双向扫描；改用窗内均值。','A Psweep with Window waveform cannot be segmented, so it cannot sweep both ways; use Spot mean.'):'',
+     // R-20261209-027: dual sweep only for a single segment; with more segments it is greyed out and ignored.
+     const multi=((outer?config.segments:config.xSegments)||[]).length>0;
+     dualSweepBox(settings,{checked:!multi&&config.direction==='forward-reverse',path:prefix+'direction',disabled:waveformP||multi,
+      blockedTip:multi?tr('多段扫描不做双向扫描；只有单段扫描可以勾选。','Multi-segment sweeps do not run both ways; only a single segment can.'):waveformP?tr('窗内波形带 Psweep 时不能分段，也就不能双向扫描；改用窗内均值。','A Psweep with Window waveform cannot be segmented, so it cannot sweep both ways; use Spot mean.'):'',
       onChange:on=>{set('direction',on?'forward-reverse':'forward');redrawDc();}});
     }
     if(!config&&!ground)continue;
@@ -281,7 +283,9 @@
      change('gateRole',value);redrawDc();
     },{terminal:logical,ariaLabel:logical+' '+tr('扫描角色','Scan role'),path:'smu.gateRole'});
     fixed(mode,tr('方法','Method'),drain?'Linear Step':role==='condition'?'Constant':'—');
-    if(drain)dualSweepBox(mode,{checked:settings().direction==='forward-reverse',path:'smu.direction',
+    const smuMulti=(settings().segments||[]).length>0;
+    if(drain)dualSweepBox(mode,{checked:!smuMulti&&settings().direction==='forward-reverse',path:'smu.direction',
+     disabled:smuMulti,blockedTip:smuMulti?tr('多段扫描不做双向扫描；只有单段扫描可以勾选。','Multi-segment sweeps do not run both ways; only a single segment can.'):'',
      onChange:on=>{change('direction',on?'forward-reverse':'forward');redrawDc();}});
     const segmentLine=()=>{const line=dcLayout(segments,'dkts-dc-primary');return {line,fields:dcLayout(line,'dkts-dc-segment-fields')};};
     if(ground)dcInput(segmentLine().fields,tr('设定值 (V)','Value (V)'),'0',null,{terminal:logical,readOnly:true});

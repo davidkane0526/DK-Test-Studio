@@ -70,9 +70,10 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   const delay=dc.strategy.mode==='local'&&dc.strategy.delay.trim()?n(dc.strategy.delay,'Delay')*1000:0;
   check(dc.reference==='GND'||ports[dc.reference]?.resource==='GNDU','仅支持接地参考');
   const vars=Object.fromEntries(page.variables.map(v=>[v.name,Number(v.value)])),v=x=>model.dcExpression(x,vars,dc.polarity);
-  const axes={},generators={},generatorFormulas={};
+  const axes={},generators={},generatorFormulas={},segmentCounts={};
   for(const k of active){
    const row=dc.terminals[k],r=roles[k];
+   segmentCounts[row.role]=row.segments.length;
    const current=row.mode==='current';
    check(!current||dc.preset==='optimized','电流源请使用 Optimized 扫描');
    sourceModes[r]=row.mode;
@@ -111,7 +112,9 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   check(axes.X,'缺少 Xsweep');
   // R-20261209-004/006: dual sweep on Xsweep and on Psweep. KXCI has no dual flag: the levels run to the end
   // and back, the turning point once. Optimized with a Psweep then runs as one native list (as Generator does).
-  const dualX=dc.strategy.direction==='forward-reverse',dualP=!!axes.P&&dc.strategy.directionP==='forward-reverse';
+  // R-20261209-027: only a single-segment axis runs both ways; with more segments the box is ignored.
+  const dualX=dc.strategy.direction==='forward-reverse'&&segmentCounts.X===1,
+   dualP=!!axes.P&&dc.strategy.directionP==='forward-reverse'&&segmentCounts.P===1;
   const roundTrip=a=>{
    const current=sourceModes[a.terminal]==='current',levels=[];
    for(const seg of a.segments){const lo=current?seg.startA:seg.startV,hi=current?seg.stopA:seg.stopV,d=current?seg.stepA:seg.stepV;const count=lo===hi?1:Math.round((hi-lo)/d)+1;check(Number.isSafeInteger(count)&&count>=1&&count<=4096&&(count===1||Math.abs(lo+(count-1)*d-hi)<=Math.max(1e-15,Math.abs(d)*1e-8)),'双向扫描起止值与步长不匹配');for(let i=0;i<count;i++)levels.push({...seg,value:i===count-1?hi:Number((lo+i*d).toPrecision(12))});check(levels.length<=4096,'扫描点数超出单轴容量');}

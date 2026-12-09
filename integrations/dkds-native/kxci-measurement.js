@@ -1106,6 +1106,11 @@ async function executeNativeSequence(compiled,io){
  if(io.cancelled())state='stopped';
  return {state,shutdown:lastShutdown,error,stageResults:results};
 }
+  function dcPlanner(){
+    return typeof require==='function'
+      ?require('./measurement-plan.js')
+      :window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-plan');
+  }
   function compileSweep(input,hardware={}){
     if(input.executionMode==='routine')return compileNativeSequence(input,hardware);
     if(input.executionMode==='smu-pulse')return compileSmuPulse(input,hardware);
@@ -1118,9 +1123,7 @@ async function executeNativeSequence(compiled,io){
       if(input.summary?.segments||input.settings?.xSegments?.length)return withSmuBias(compilePulseSegments(input,hardware),input);
       return withSmuBias(input.secondary?compilePulsePair(input,hardware):compilePulse(input,hardware),input);
     }
-    const planner=typeof require==='function'
-      ?require('./measurement-plan.js')
-      :window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-plan');
+    const planner=dcPlanner();
     const plan=planner.normalizeSweepProgram(input,hardware);
     const active=ROLES.filter(role=>channelNumber(plan.terminals[role])!==null);
     const channels=Object.fromEntries(active.map(role=>[role,channelNumber(plan.terminals[role])]));
@@ -1399,10 +1402,12 @@ function parseStatusByte(raw){
             const isX=plan.xSweep.terminal===role;
             const isP=plan.pSweep?.terminal===role;
             const segmentRange=isX?point.rangeX:isP?point.rangeP:'auto';
-            const selected=segmentRange!=='auto'?Number(segmentRange):
+            let selected=segmentRange!=='auto'?Number(segmentRange):
               setting.rangeMode==='fixed'?Number(setting.rangeA):null;
-            const compliance=setting.complianceMode==='custom'?
+            let compliance=setting.complianceMode==='custom'?
               setting.complianceA:(selected??setting.complianceA);
+            // R-20261209-029: range and compliance follow the smaller of the two (same rule as the plan check).
+            if(selected!==null)({rangeA:selected,complianceA:compliance}=dcPlanner().fitCurrentRange(selected,compliance));
             const code='DV'+ch+',0,'+numeric(voltage)+','+numeric(compliance);
             // R-20261209-025: a new sweep segment with another measurement range re-sends DV even
             // when it starts at the previous level, then applies its own RI (fixed) or RG (Auto).

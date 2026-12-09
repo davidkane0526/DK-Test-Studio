@@ -112,9 +112,55 @@ test('R-20261209-006: dual sweep runs to the end and back on X and P of every sw
   if(preset==='optimized'&&p==='forward-reverse')
    assert.deepEqual(program.dcList.pValues.filter((_,i)=>i%program.dcList.xCount===0),[0,0.1,0.2,0.1,0]);
  }
- assert.match(read('panel-pulse.js'),/dualSweepBox\(settings,\{checked:config\.direction==='forward-reverse',path:prefix\+'direction'/);
- assert.match(read('panel-pulse.js'),/if\(drain\)dualSweepBox\(mode,\{checked:settings\(\)\.direction==='forward-reverse',path:'smu\.direction'/);
+ assert.match(read('panel-pulse.js'),/dualSweepBox\(settings,\{checked:!multi&&config\.direction==='forward-reverse',path:prefix\+'direction',disabled:waveformP\|\|multi/);
+ assert.match(read('panel-pulse.js'),/if\(drain\)dualSweepBox\(mode,\{checked:!smuMulti&&settings\(\)\.direction==='forward-reverse',path:'smu\.direction'/);
  assert.match(read('panel-dc.js'),/if\(\(role==='X'\|\|role==='P'\)&&!ground&&!root\)/);
+});
+// R-20261209-027: dual sweep acts on a single segment only; with more segments it is ignored and greyed out.
+test('R-20261209-027: dual sweep is ignored when the axis has more than one segment',()=>{
+ const modules=load(),m=modules.get('model'),r=modules.get('measurementRuntime'),k=modules.get('dkts-kxci-measurement');
+ const slots=[1,2,3].map(channel=>({family:'SMU',channel,type:'SMU',physicalType:'SMU',physicalIdentityVerified:true,ratingsVerified:true,powerClass:'medium',preamplifier:false}));
+ const hardware={inventory:{physicalModelsVerified:true,hardwareLimitsVerified:true,slots},capabilities:modules.get('dkts-capabilities')};
+ for(const preset of ['optimized','point-by-point']){
+  const page=m.validate(m.initial()).pages.find(row=>row.kind==='dc');
+  Object.assign(page.dc,{preset});
+  const seg=page.dc.terminals.D.segments[0];
+  page.dc.terminals.D.segments=[{...seg,method:'step',start:'0',stop:'1',step:'0.1'},{...seg,method:'step',start:'1',stop:'0.5',step:'-0.1'}];
+  page.dc.strategy.direction='forward-reverse';
+  const compiled=k.compileSweep(r.pageToBasicProgram(page,m),hardware);
+  assert.equal(compiled.system?.count??compiled.totalPoints,17,preset+': two segments run forward only');
+ }
+ assert.equal(m.timedSummary('pulse',{start:'0',stop:'1',step:'0.5',direction:'forward-reverse',xSegments:[{start:'1',stop:'0',step:'-0.5',fixedV:'0',basePeakV:'0'}]}).points,6,'PMU Pulse I–V');
+ assert.equal(m.timedSummary('pulse',{testMode:'smu-sweep',smu:{start:'0',stop:'1',step:'0.5',direction:'forward-reverse',segments:[{start:'1',stop:'0',step:'-0.5'}]}}).points,6,'SMU pulse');
+ assert.match(read('panel-dc.js'),/const multi=row\.segments\.length>1;/);
+});
+// R-20261209-028: DC (Optimized) and DC Point By Point keep separate settings.
+test('R-20261209-028: switching between DC and DC Point By Point never carries settings across',()=>{
+ const m=load().get('model');
+ let s=m.validate(m.initial());
+ s={...s,activeId:s.pages.find(row=>row.kind==='dc').id};
+ const page=()=>s.pages.find(row=>row.id===s.activeId);
+ s=m.setIvType(s,'optimized');
+ const seg=page().dc.terminals.D.segments[0];
+ page().dc.terminals.D.segments=[{...seg,start:'0',stop:'2'},{...seg,start:'2',stop:'0',step:'-0.1'}];
+ s=m.validate(s);
+ s=m.setIvType(s,'point-by-point');
+ assert.equal(page().dc.preset,'point-by-point');
+ assert.equal(page().dc.terminals.D.segments.length,1,'Point By Point starts from its own settings');
+ page().dc.terminals.D.limitI='0.005';s=m.validate(s);
+ s=m.setIvType(s,'optimized');
+ assert.equal(page().dc.terminals.D.segments.length,2,'DC gets its own segments back');
+ assert.equal(page().dc.terminals.D.limitI,'0.01');
+ s=m.setIvType(s,'pulse');s=m.setIvType(s,'point-by-point');
+ assert.equal(page().dc.terminals.D.limitI,'0.005','Point By Point keeps its settings through a pulse test');
+ assert.equal(page().dcAlternate.terminals.D.segments.length,2);
+});
+// R-20261209-029: a fixed range and its compliance follow the smaller one, no error.
+test('R-20261209-029: compliance and fixed range follow the smaller of the two',()=>{
+ const plan=load().get('dkts-plan');
+ assert.deepEqual(plan.fitCurrentRange(1e-3,1e-2),{rangeA:1e-3,complianceA:1e-3},'compliance above range drops to the range');
+ assert.deepEqual(plan.fitCurrentRange(1e-3,5e-6),{rangeA:1e-5,complianceA:5e-6},'compliance far below range moves the range down');
+ assert.deepEqual(plan.fitCurrentRange(1e-3,5e-4),{rangeA:1e-3,complianceA:5e-4},'a fitting pair stays');
 });
 test('R-20261209-006: compliance points are flagged only when the strategy asks for it',()=>{
  const modules=load(),m=modules.get('model');

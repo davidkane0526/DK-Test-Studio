@@ -435,6 +435,10 @@ const ctx={
  assert.equal(state.portMapping.D,'SMU1');
  pulseType().spec.onChange({target:{value:'point-by-point'}});
  assert.ok(record.fields.some(row=>row.spec.attributes?.['data-dkts-dc-field']==='range'&&row.control.value==='auto'));
+ // R-20261209-028: Point By Point starts from its own settings (Linear Step), not the DC Linear Points.
+ const pbpMethod=record.fields.findLast(row=>row.spec.attributes?.['data-dkts-dc-field']==='method'&&row.spec.attributes?.['aria-label'].startsWith('D '));
+ assert.equal(pbpMethod.control.value,'step');
+ pbpMethod.spec.onChange({target:{value:'points'}});
  const dcPoints=record.fields.findLast(row=>row.spec.attributes?.['data-dkts-dc-field']==='points');
  const dcRun=record.actions.findLast(row=>row.id==='dkts-run-'+state.activeId).element;
  dcPoints.spec.onInput({target:{value:'0'}});

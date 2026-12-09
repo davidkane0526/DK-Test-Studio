@@ -473,13 +473,14 @@
  }
  function pulseDualSettings(v){
   let out=v;
-  if(v.direction==='forward-reverse'){
+  // R-20261209-027: dual sweep only for a single segment; extra segments switch it off.
+  if(v.direction==='forward-reverse'&&!(v.xSegments||[]).length){
    const [first,...extras]=dualSegmentRows(pulseSweepSegments(v,v.xSegments));
    out={...out,...first,xSegments:extras};
   }
   out={...out,direction:'forward'};
   const p=out.secondary;
-  if(p&&p.role!=='condition'&&p.direction==='forward-reverse'){
+  if(p&&p.role!=='condition'&&p.direction==='forward-reverse'&&!(p.segments||[]).length){
    const [first,...extras]=dualSegmentRows(pulseSweepSegments(p,p.segments??[]));
    out={...out,secondary:{...p,...first,segments:extras,direction:'forward'}};
   }
@@ -538,7 +539,7 @@
  }
  function smuPulseSummary(settings){
   let v={...SMU_PULSE_DEFAULTS,...settings};
-  if(v.direction==='forward-reverse'){
+  if(v.direction==='forward-reverse'&&!(v.segments||[]).length){
    const [first,...extras]=dualSegmentRows(pulseSweepSegments(v,v.segments,SMU_SEGMENT_FIELDS));
    v={...v,...first,segments:extras};
   }
@@ -1396,6 +1397,15 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
       throw Error('DC Spec must belong to the same Device');
     }else delete p.ivAlternate;
    }
+   // R-20261209-028: DC (Optimized) and DC Point By Point are separate tests; the one not shown keeps
+   // its own settings here.
+   if(p.dcAlternate!==undefined){
+    if(['dc','pulse'].includes(p.kind)&&p.dcAlternate&&typeof p.dcAlternate==='object'){
+     migrateDcPreset(p.dcAlternate);normalizeDcRefs(p.dcAlternate);validateDcShape(p.dcAlternate);
+     if(p.dcAlternate.specIds.some(id=>specOwners.get(id)!==routineOwners.get(p.routineId)))
+      throw Error('DC Spec must belong to the same Device');
+    }else delete p.dcAlternate;
+   }
    if(p.kind==='dc'){
     if(p.dc===undefined)p.dc=defaultDc(p);
     else if(p.dc&&typeof p.dc==='object'){migrateDcPreset(p.dc);normalizeDcRefs(p.dc);}
@@ -1495,10 +1505,10 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {kind,name:routine.name,loops:routine.loops,pages:pages.map(templatePage)};
  }
  function templatePage(page){
-  const {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,target,targets,variables}=clone(page);
+  const {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,dcAlternate,target,targets,variables}=clone(page);
   const dcConfig=dc||(kind==='pulse'?ivAlternate:null);
-  if(dcConfig){dcConfig.specIds=[];dcConfig.bodyResource='None';}
-  return {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,target,targets,variables};
+  for(const config of [dcConfig,dcAlternate])if(config){config.specIds=[];config.bodyResource='None';}
+  return {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,...(dcAlternate?{dcAlternate}:{}),target,targets,variables};
  }
  function numberedCopy(name,n){
   const suffix=' ('+n+')';
@@ -1539,9 +1549,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    }
    for(const original of setup.pages){
     const page=copy?clone(original):templatePage(original);
-    const {kind,testType,note,terminals,sweep,dc,timing,ivAlternate,target:measurementTarget,targets,variables,associateSpecId}=page;
+    const {kind,testType,note,terminals,sweep,dc,timing,ivAlternate,dcAlternate,target:measurementTarget,targets,variables,associateSpecId}=page;
     const pageId='page-'+(++s.sequence);
-    newPages.push({id:pageId,routineId:target,name:routineMode?page.name:name,kind,testType,note,terminals,sweep,dc,timing,ivAlternate,
+    newPages.push({id:pageId,routineId:target,name:routineMode?page.name:name,kind,testType,note,terminals,sweep,dc,timing,ivAlternate,...(dcAlternate?{dcAlternate}:{}),
      target:measurementTarget,targets,variables,associateSpecId:copy?associateSpecId:null});
    }
   }
@@ -1667,6 +1677,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     delete page.timing;
     delete page.dc;
     delete page.ivAlternate;
+    delete page.dcAlternate;
    }
    page.kind=kind.id;page.testType=kind.testType;
    if(patch.name===undefined)page.name=kind.label;
@@ -1703,8 +1714,14 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    page.kind=kind;
    page.testType=next.testType;
   }
-  if(kind==='dc')page.dc.preset=value;
-  else{
+  if(kind==='dc'&&page.dc.preset!==value){
+   // R-20261209-028: switching between DC and DC Point By Point swaps whole settings, never carries
+   // segments, ranges or dual sweep from one to the other.
+   const other=page.dcAlternate;
+   page.dcAlternate=page.dc;
+   page.dc=other?.preset===value?other:{...defaultDc(page),preset:value};
+  }
+  else if(kind!=='dc'){
    // R-20261209-019: Arbitrary waveform defaults to Waveform, Pulse I–V to Spot mean.
    if(priorMode!==mode&&['sweep','sequence'].includes(mode))page.timing.mode=mode==='sequence'?'waveform':'spot';
    page.timing.testMode=mode;
@@ -1742,6 +1759,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   for(const page of s.pages){
    const dc=page.kind==='dc'?page.dc:page.kind==='pulse'?page.ivAlternate:null;
    if(dc)dc.bodyResource=resource;
+   if(page.dcAlternate)page.dcAlternate.bodyResource=resource;
   }
   return validate(s);
  }

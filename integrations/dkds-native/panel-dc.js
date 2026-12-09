@@ -262,7 +262,10 @@
     // for the Xsweep and the Psweep alike.
     if((role==='X'||role==='P')&&!ground&&!root){
      const key=role==='X'?'direction':'directionP';
-     dualSweepBox(settings,{checked:dc.strategy[key]==='forward-reverse',path:key,
+     // R-20261209-027: dual sweep only for a single segment; with more segments it is greyed out and ignored.
+     const multi=row.segments.length>1;
+     dualSweepBox(settings,{checked:!multi&&dc.strategy[key]==='forward-reverse',path:key,disabled:multi,
+      blockedTip:multi?tr('多段扫描不做双向扫描；只有单段扫描可以勾选。','Multi-segment sweeps do not run both ways; only a single segment can.'):'',
       onChange:on=>{dc.strategy[key]=on?'forward-reverse':'forward';redraw();}});
     }
     const segmentInputs=[];

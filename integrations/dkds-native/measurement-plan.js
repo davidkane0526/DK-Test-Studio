@@ -154,6 +154,18 @@
   const DC_ROLES=Object.freeze(['source','drain','gate','body']);
   const SCIENTIFIC_RANGES=Object.freeze([1e-12,1e-11,1e-10,1e-9,1e-8,1e-7,
     1e-6,1e-5,1e-4,1e-3,1e-2,1e-1,1]);
+  // R-20261209-029: a fixed current range and its compliance follow the smaller of the two instead of
+  // failing. A compliance above the range is lowered to the range; a compliance below the range's 10 %
+  // floor moves the range down to the smallest range that still covers the compliance.
+  function fitCurrentRange(range,limit,fraction=0.1){
+    let rangeA=Number(range),complianceA=Number(limit);
+    if(complianceA>rangeA)complianceA=rangeA;
+    if(complianceA<rangeA*fraction-1e-15){
+      const lower=SCIENTIFIC_RANGES.find(value=>value>=complianceA-1e-15);
+      if(lower!==undefined&&lower<rangeA)rangeA=lower;
+    }
+    return {rangeA,complianceA};
+  }
   function formatCurrentRange(value){
     const n=Number(value);
     if(!Number.isFinite(n)||n<=0)throw Error('电流量程必须为正数');
@@ -357,9 +369,14 @@
         const specific=segment.rangeA!=='auto'?Number(segment.rangeA):null;
         if(specific!==null)
           ensureRange(specific,role+' 第 '+(i+1)+' 段电流档位');
-        const selectedRange=specific??(rangeMode==='fixed'?Number(rangeA):null);
-        const limit=complianceMode==='custom'?complianceA:
+        let selectedRange=specific??(rangeMode==='fixed'?Number(rangeA):null);
+        let limit=complianceMode==='custom'?complianceA:
           (selectedRange??complianceA);
+        if(selectedRange!==null){
+          const fraction=caps.DATABASE.modules[lim.moduleType]?.electrical?.complianceMinFractionOfRange??0.1;
+          ({rangeA:selectedRange,complianceA:limit}=fitCurrentRange(selectedRange,limit,fraction));
+          ensureRange(selectedRange,role+' 第 '+(i+1)+' 段电流档位');
+        }
         const checked=caps.getSourceLimits(slot,segmentMaxVoltageV,limit);
         if(selectedRange!==null){
           const electrical=caps.DATABASE.modules[checked.moduleType].electrical;
@@ -457,7 +474,7 @@
     }
     return Object.freeze({ status, begin, run });
   }
-  const api = Object.freeze({ normalizePlan, previewPlan, normalizeSweepProgram, previewSweepProgram, formatCurrentRange, detectedSmUClass, createExecutionCoordinator });
+  const api = Object.freeze({ normalizePlan, previewPlan, normalizeSweepProgram, previewSweepProgram, formatCurrentRange, fitCurrentRange, detectedSmUClass, createExecutionCoordinator });
   if (typeof window !== 'undefined' && window.DKDSPluginModules) window.DKDSPluginModules.define('com.dkts.keithley-4200', 'dkts-plan',api,{replace:true});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
