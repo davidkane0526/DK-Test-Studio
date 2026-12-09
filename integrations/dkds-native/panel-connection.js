@@ -92,6 +92,7 @@
    if(!pop)return;
    const {body}=pop;
    body.replaceChildren();
+   body.scrollTop=0;pop.element.scrollTop=0;
    const status=units.layout.create(body,{variant:'identity',tagName:'p'});
    status.setAttribute('role','status');
    if(ws.portScanPending){

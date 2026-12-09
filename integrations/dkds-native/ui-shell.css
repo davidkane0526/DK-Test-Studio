@@ -846,10 +846,14 @@
 }
 .dkts-port-scan-popover{
  z-index:var(--dkds-layer-global-float,2400);inline-size:min(430px,calc(100vw - 16px));
- max-block-size:min(480px,calc(100dvh - 72px));overflow:auto
+ max-block-size:min(480px,calc(100dvh - 72px));overflow:hidden;
+ display:flex;flex-direction:column
 }
+/* R-20261209-016: the title bar stays put; only the body scrolls. */
+.dkts-port-scan-popover>:not(:dkds(popover-body-any)){flex:none}
 .dkts-port-scan-popover>:dkds(popover-body-any){
- display:grid;gap:8px;padding:10px 12px
+ display:grid;align-content:start;gap:8px;padding:10px 12px;
+ flex:1 1 auto;min-block-size:0;overflow:auto
 }
 .dkts-port-scan-popover p{margin:0}
 .dkts-port-scan-popover details pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
