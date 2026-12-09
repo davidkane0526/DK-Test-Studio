@@ -45,32 +45,43 @@
    const title=xy?xyTitle(xy.x):isTargetPlot(kind)?(target?target.x.signal+(target.x.unit?' ('+target.x.unit+')':''):'X'):['it','vt','rt'].includes(kind)?tr('时间 (s)','Time (s)'):kind==='transfer'?tr('栅极电压 (V)','Gate voltage (V)'):tr('漏极电压 (V)','Drain voltage (V)');
    // Core keeps no view state of its own: getView/setView make zoom, pinch
    // and the toolbar +/−/home work; the default view is the padded data range.
-   const scale={x:1,y:1};let instance=null,padded={},userView=null;
+   const scale={x:1,y:1,y2:1};let instance=null,padded={},userView=null;
    const baseTitles={};
+   // R-20261209-005: with two or more Y signals the first stays on the left axis and the rest
+   // go to the DKDS right axis (own range and ticks), drawn dashed.
+   const rightKeys=xy&&xy.y.length>1?xy.y.slice(1):[],rightNames=new Set(rightKeys.map(xyName));
+   const onRight=curve=>rightNames.has(curve?.seriesSignal);
+   const unitsOf=keys=>[...new Set(keys.map(key=>model.XY_SIGNALS[key][1]))];
    const curvesWithAxes=()=>{
-    const list=frameCurves(index)||[];
-    const xs=list.flatMap(curve=>(curve.points||[]).map(p=>p.x)),ys=list.flatMap(curve=>(curve.points||[]).map(p=>p.y));
-    const [sx,px]=siScale(xs),[sy,py]=xyUnits.length>1?[1,'']:siScale(ys);scale.x=sx;scale.y=sy;
-    if(instance?.spec){instance.spec.xTitle=prefixedTitle(baseTitles.x,px);instance.spec.yTitle=prefixedTitle(baseTitles.y,py);}
+    const list=(frameCurves(index)||[]).map(curve=>onRight(curve)?{...curve,yAxis:'right',dash:curve.dash??'6 3',label:curve.label+tr('（右轴）',' (right axis)')}:curve);
+    const valuesOf=rows=>rows.flatMap(curve=>(curve.points||[]).map(p=>p.y));
+    const left=rightNames.size?list.filter(curve=>!onRight(curve)):list,right=rightNames.size?list.filter(onRight):[];
+    const xs=list.flatMap(curve=>(curve.points||[]).map(p=>p.x)),ys=valuesOf(left.length?left:list),y2s=left.length?valuesOf(right):[];
+    const leftUnits=rightNames.size?unitsOf(xy.y.slice(0,1)):xyUnits;
+    const [sx,px]=siScale(xs),[sy,py]=leftUnits.length>1?[1,'']:siScale(ys),[sy2,py2]=unitsOf(rightKeys).length===1?siScale(y2s):[1,''];scale.x=sx;scale.y=sy;scale.y2=sy2;
+    if(instance?.spec){instance.spec.xTitle=prefixedTitle(baseTitles.x,px);instance.spec.yTitle=prefixedTitle(baseTitles.y,py);if(baseTitles.y2)instance.spec.y2Title=prefixedTitle(baseTitles.y2,py2);}
     // Same gap in pixels on both axes: a wide, low plot needs a larger Y share.
-    const ratio=host.clientWidth&&host.clientHeight?(host.clientWidth-80)/Math.max(40,host.clientHeight-80):1;
-    const xd=paddedDomain(xs),yd=paddedDomain(ys,0.05*Math.min(3,Math.max(1.4,ratio)));padded=xd&&yd?{xDomain:xd,yDomain:yd}:{};
+    const ratio=host.clientWidth&&host.clientHeight?(host.clientWidth-80)/Math.max(40,host.clientHeight-80):1,share=0.05*Math.min(3,Math.max(1.4,ratio));
+    const xd=paddedDomain(xs),yd=paddedDomain(ys,share),y2d=y2s.length?paddedDomain(y2s,share):null;padded=xd&&yd?{xDomain:xd,yDomain:yd,...(y2d?{y2Domain:y2d}:{})}:{};
     return list;
    };
-   const xyUnits=xy?[...new Set(xy.y.map(key=>model.XY_SIGNALS[key][1]))]:[];
-   const yTitleText=xy?xy.y.map(xyName).join(', ')+(xyUnits.length===1?' ('+xyUnits[0]+')':''):isTargetPlot(kind)?(target?target.y.signal+(target.y.unit?' ('+target.y.unit+')':''):'Y'):kind==='vt'?tr('电压 (V)','Voltage (V)'):kind==='rt'?tr('电阻 (Ω)','Resistance (Ω)'):tr('电流 (A)','Current (A)');
+   const xyUnits=xy?unitsOf(xy.y):[];
+   const axisTitle=keys=>{const units=unitsOf(keys);return keys.map(xyName).join(', ')+(units.length===1?' ('+units[0]+')':'');};
+   if(rightKeys.length)baseTitles.y2=axisTitle(rightKeys);
+   const yTitleText=xy?axisTitle(rightKeys.length?xy.y.slice(0,1):xy.y):isTargetPlot(kind)?(target?target.y.signal+(target.y.unit?' ('+target.y.unit+')':''):'Y'):kind==='vt'?tr('电压 (V)','Voltage (V)'):kind==='rt'?tr('电阻 (Ω)','Resistance (Ω)'):tr('电流 (A)','Current (A)');
    baseTitles.x=title;baseTitles.y=yTitleText;
    instance=units.scientificPlot.create(host,{variant:'curve',minHeight:120,margin:{left:62,bottom:46},
     legend:{placement:'top',maxRows:1},
-    source:'dkts-native-frame-'+(index+1),xTickFormat:scaledTickFormat(scale,'x'),yTickFormat:scaledTickFormat(scale,'y'),
-    xTitle:title,yTitle:yTitleText,
+    source:'dkts-native-frame-'+(index+1),xTickFormat:scaledTickFormat(scale,'x'),yTickFormat:scaledTickFormat(scale,'y'),y2TickFormat:scaledTickFormat(scale,'y2'),
+    xTitle:title,yTitle:yTitleText,...(baseTitles.y2?{y2Title:baseTitles.y2}:{}),
     emptyText:()=>index===0&&measurementRuntime.status().activeProjectRun&&measurementRuntime.status().run.running?tr('等待本轮数据','Waiting for this run'):tr('暂无可显示的数据','No data to display'),
     getCurves:curvesWithAxes,getMarkers:()=>[],
     // R-20261209-004: a box drawn on the plot (no other box action here) zooms to that box.
     onRangeSelect:selection=>{
      const xs=[selection?.xMin,selection?.xMax],ys=[selection?.yMin,selection?.yMax];
      if(![...xs,...ys].every(Number.isFinite)||xs[0]===xs[1]||ys[0]===ys[1])return;
-     instance?.setView?.({xDomain:xs,yDomain:ys},{reason:'box-zoom'});
+     const y2s=[selection?.y2Min,selection?.y2Max];
+     instance?.setView?.({xDomain:xs,yDomain:ys,...(y2s.every(Number.isFinite)&&y2s[0]!==y2s[1]?{y2Domain:y2s}:{})},{reason:'box-zoom'});
      (instance?.requestRender||instance?.render)?.call(instance,'box-zoom');
     },
     getView:()=>({...padded,...Object.fromEntries(Object.entries(userView||{}).filter(([,value])=>Array.isArray(value)))}),

@@ -80,3 +80,14 @@ test('Point By Point with Outputs "Id, Ig" reads only drain and gate current',()
  const compiled=k.compileSweep(input,hardware);
  assert.deepEqual(compiled.userReads.map(x=>[x.role,x.current,x.voltage]),[['drain',true,false],['gate',true,false]]);
 });
+test('R-20261209-005: the second and later Outputs go to the DKDS right Y axis, dashed, with their own title and ticks',()=>{
+ const plots=read('panel-plots.js');
+ assert.match(plots,/rightKeys=xy&&xy\.y\.length>1\?xy\.y\.slice\(1\):\[\]/);
+ assert.match(plots,/yAxis:'right',dash:curve\.dash\?\?'6 3'/);
+ assert.match(plots,/y2TickFormat:scaledTickFormat\(scale,'y2'\)/);
+ assert.match(plots,/y2Title:baseTitles\.y2/);
+ assert.match(plots,/y2Domain:y2s/,'box zoom keeps the right axis in step');
+ const pin=JSON.parse(fs.readFileSync(path.join(__dirname,'../tools/dkds-pin.json'),'utf8'));
+ const render=fs.readFileSync(path.join(require('../tools/dkds-source.cjs').source(),'src/core/ui/modules/scientific-curve/render.js'),'utf8');
+ assert.ok(render.includes('d3.axisRight(y2)'),'pinned DKDS '+pin.commit+' draws the right axis');
+});
