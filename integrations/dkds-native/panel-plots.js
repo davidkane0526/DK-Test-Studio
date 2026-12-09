@@ -57,7 +57,7 @@
    const title=xy?xyTitle(xy.x):isTargetPlot(kind)?(target?target.x.signal+(target.x.unit?' ('+target.x.unit+')':''):'X'):['it','vt','rt'].includes(kind)?tr('时间 (s)','Time (s)'):kind==='transfer'?tr('栅极电压 (V)','Gate voltage (V)'):tr('漏极电压 (V)','Drain voltage (V)');
    // Core keeps no view state of its own: getView/setView make zoom, pinch
    // and the toolbar +/−/home work; the default view is the padded data range.
-   const scale={x:1,y:1,y2:1,logY:false,units:{}};let instance=null,padded={},userView=null;
+   const scale={x:1,y:1,y2:1,logY:false,units:{}};let instance=null,padded={},userView=null,viewRun=null;
    const baseTitles={};
    // R-20261209-005: with two or more Y signals the first stays on the left axis and the rest
    // go to the DKDS right axis (own range and ticks), drawn dashed.
@@ -75,7 +75,12 @@
     if(instance?.spec){instance.spec.xTitle=prefixedTitle(baseTitles.x,px);instance.spec.yTitle=prefixedTitle(baseTitles.y,scale.logY?'':py);if(baseTitles.y2)instance.spec.y2Title=prefixedTitle(baseTitles.y2,scale.logY?'':py2);}
     // Same gap in pixels on both axes: a wide, low plot needs a larger Y share.
     const ratio=host.clientWidth&&host.clientHeight?(host.clientWidth-80)/Math.max(40,host.clientHeight-80):1,share=0.05*Math.min(3,Math.max(1.4,ratio));
-    const xd=paddedDomain(xs),yd=paddedDomain(ys,share),y2d=y2s.length?paddedDomain(y2s,share):null;padded=xd&&yd?{xDomain:xd,yDomain:yd,...(y2d?{y2Domain:y2d}:{})}:{};
+    // R-20261209-022: a new run resets the view of the frames that follow it; an Xsweep
+    // frame spans the programmed range from the first point.
+    const following=followsRun(index),runKey=following?String(ws.foregroundRun?.id||''):'';
+    if(following&&runKey!==viewRun){viewRun=runKey;userView=null;}
+    const plan=following&&xy&&/^plannedX/.test(xy.x)?model.dcXRange(active()):null;
+    const xd=paddedDomain(plan&&xs.length?[...xs,...plan]:xs),yd=paddedDomain(ys,share),y2d=y2s.length?paddedDomain(y2s,share):null;padded=xd&&yd?{xDomain:xd,yDomain:yd,...(y2d?{y2Domain:y2d}:{})}:{};
     return list;
    };
    const xyUnits=xy?unitsOf(xy.y):[];
@@ -98,7 +103,10 @@
      (instance?.requestRender||instance?.render)?.call(instance,'box-zoom');
     },
     getView:()=>({...padded,...Object.fromEntries(Object.entries(userView||{}).filter(([,value])=>Array.isArray(value)))}),
-    setView:next=>{const merged={...(userView||{}),...(next||{})};userView=Object.values(merged).some(Array.isArray)?merged:null;
+    setView:(next,meta)=>{
+     // Switching log/linear is not a zoom: it must not pin the X range.
+     if(meta?.reason==='axis-scale-toggle'&&!userView?.xDomain){next={...next};delete next.xDomain;}
+     const merged={...(userView||{}),...(next||{})};userView=Object.values(merged).some(Array.isArray)?merged:null;
      (instance?.requestRender||instance?.render)?.call(instance,'dkts-view');}
     });
    ws.plots[index]=instance;

@@ -105,6 +105,19 @@
   const ys=[...new Set(String(dc.outputs||'').trim().split(/[\s,]+/).map(outputColumn).filter(Boolean))].slice(0,8);
   return ys.length?'xy|'+xKey+'|'+ys.join(','):null;
  }
+ // R-20261209-022: the programmed Xsweep span, known before any reading arrives.
+ function dcXRange(page){
+  try{
+   const dc=page?.dc;if(page?.kind!=='dc'||!dc)return null;
+   const x=Object.entries(dc.terminals||{}).find(([key,row])=>row.role==='X'&&dcTerminals(page,dc).some(term=>term.logical===key));
+   if(!x)return null;
+   const variables=Object.fromEntries((page.variables||[]).map(row=>[row.name,Number(row.value)]));
+   const value=raw=>dcExpression(raw,variables,dc.polarity);
+   const values=x[1].segments.flatMap(seg=>seg.method==='list'?String(seg.list).split(/[,\n]/).map(value):
+    seg.method==='constant'?[value(seg.value)]:[value(seg.start),value(seg.stop)]).filter(Number.isFinite);
+   return values.length?[Math.min(...values),Math.max(...values)]:null;
+  }catch{return null;}
+ }
  const isXySignal=key=>Object.prototype.hasOwnProperty.call(XY_SIGNALS,key);
  function parseXyKind(kind){
   const [tag,x,ys,...rest]=String(kind).split('|');
@@ -2028,6 +2041,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   }
   return out;
  }
- const api=Object.freeze({pulseOutputQuantities,dualSegmentRows,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({dcXRange,pulseOutputQuantities,dualSegmentRows,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();
