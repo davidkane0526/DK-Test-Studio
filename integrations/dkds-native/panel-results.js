@@ -7,7 +7,7 @@
    createFramePlot,renderHistory,applyFrameLayout,patchStore}=late;
   const {model,historyChoices,measurementRuntime,pagePlots}=app;
   Object.assign(app,{runInScope,historyRuns,frameSources,openRunResults,curves,syncGraphSettings,
-   saveGraphSetting,refreshRawTables,refreshData});
+   saveGraphSetting,refreshRawTables,refreshData,fitRunPlots});
   // Frame sources: '' = automatic (frame 1 current run, others empty), 'latest'
   // = current run in any frame, otherwise newline-separated Artifact ids.
   const LATEST='latest';
@@ -22,6 +22,16 @@
    // live run right now keeps it next to them (R-20261208-013).
    const keepRun=followsRun(index)&&measurementRuntime.status().run.running;
    return (keepRun&&list.length?[LATEST,...list]:list).join('\n');
+  }
+  // R-20261209-045: a plot that follows the run must be able to draw it. A test switched from DC to
+  // Pulse I–V kept Ids–Vg, which skips PMU rows, so plot 1 waited forever; take this test's own plot.
+  function fitRunPlots(){
+   const options=frameOptions(state()),allowed=new Set(options);
+   ws.frameKinds.forEach((kind,index)=>{
+    if(!followsRun(index)||kind==='raw'||allowed.has(kind)||model.parseXyKind(kind))return;
+    const own=options.find(option=>option!=='raw'&&!isTargetPlot(option));
+    if(own)saveGraphSetting(index,'kind',own);
+   });
   }
   function runInScope(s=state()){
    if(!ws.runPageId)return false;

@@ -3,7 +3,7 @@
  // Pulse I-V parameters and timing.
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
-  const {tr,t,fsproField,state,scalarField,validatedField,sweepSegmentActions,nextSweepSegment,insertSweepSegment,focusParameter,orientStepInput,parameterInput,timeHelp,formatSi,pmuLoadChooser,
+  const {tr,t,fsproField,state,scalarField,validatedField,sweepSegmentActions,nextSweepSegment,insertSweepSegment,editSweepSegment,focusParameter,orientStepInput,parameterInput,timeHelp,formatSi,pmuLoadChooser,
    renderArbTiming,dcLayout,dcPanel,planMessage,updateEditorPlan,dcInput,dcSelect,redrawDc,renderDcLimitTable,
    render,mountParameterIssue}=late;
   const {model,units,timingDrafts,hardware,measurementRuntime,logicalNames}=app;
@@ -201,10 +201,19 @@
     for(const [index,segment] of segmentList.entries()){
      const {line,fields}=segmentLine();
      line?.setAttribute?.(primary?'data-dkts-pulse-segment':'data-dkts-pulse-p-segment',String(index+1));
-     const level=(key,label)=>index?scalarField(fields,label,segment[key],value=>{
+     // R-20261209-044: Start/Stop/Step of every segment follow the DC rule (editSweepSegment).
+     const cellPath=(i,key)=>i?path+'.'+(i-1)+'.'+key:prefix+key;
+     const level=(key,label)=>['start','stop','step'].includes(key)?scalarField(fields,label,segment[key],value=>{
+      const {rows,changed}=editSweepSegment(model.pulseSweepSegments(primary?values:values.secondary,extras),index,key,value);
+      const [first,...remaining]=rows;
+      if(primary){for(const k of ['start','stop','step'])put(k,first[k]);put('xSegments',remaining);}
+      else put('secondary',{...values.secondary,start:first.start,stop:first.stop,step:first.step,segments:remaining});
+      extras.splice(0,extras.length,...remaining);
+      for(const [i,k,v] of changed){const input=parameterInput(cellPath(i,k));if(input)input.value=v;}
+      refresh();
+     },false,{...(!index&&!outer?{'data-dkts-timing-field':key}:{}),'data-dkts-parameter-path':cellPath(index,key),'aria-label':logical+' '+(index+1)+' '+label},false,true):
+      index?scalarField(fields,label,segment[key],value=>{
       extras[index-1]={...extras[index-1],[key]:String(value)};
-      if(key==='start'||key==='stop')orientStepInput(extras[index-1].start,extras[index-1].stop,path+'.'+(index-1)+'.step',
-       step=>{extras[index-1]={...extras[index-1],step};});
       if(primary)put('xSegments',extras);
       else put('secondary',{...values.secondary,segments:extras});
       refresh();
@@ -296,15 +305,15 @@
      for(const [index,segment] of list.entries()){
       const {line,fields}=segmentLine();
       line?.setAttribute?.('data-dkts-smu-pulse-segment',String(index+1));
+      // R-20261209-044: the same segment rule as DC and Pulse I–V.
+      const cellPath=(i,key)=>i?'smu.segments.'+(i-1)+'.'+key:'smu.'+key;
       for(const [key,label] of [['start','Start (V)'],['stop','Stop (V)'],['step','Step (V)']]){
-       if(!index)field(fields,key,label,label,logical);
-       else scalarField(fields,label,segment[key],value=>{
-        const extras=settings().segments.slice();
-        extras[index-1]={...extras[index-1],[key]:String(value)};
-        if(key==='start'||key==='stop')orientStepInput(extras[index-1].start,extras[index-1].stop,'smu.segments.'+(index-1)+'.step',
-         step=>{extras[index-1]={...extras[index-1],step};});
-        change('segments',extras);
-       },false,{'data-dkts-parameter-path':'smu.segments.'+(index-1)+'.'+key,'aria-label':logical+' '+(index+1)+' '+label},false,true);
+       scalarField(fields,label,segment[key],value=>{
+        const {rows:next,changed}=editSweepSegment(rows(),index,key,value,{start:'start',stop:'stop',step:'step'});
+        const [first,...extras]=next;
+        put('smu',{...settings(),start:first.start,stop:first.stop,step:first.step,segments:extras});
+        for(const [i,k,v] of changed){const input=parameterInput(cellPath(i,k));if(input)input.value=v;}
+       },false,{'data-dkts-parameter-path':cellPath(index,key),'aria-label':logical+' '+(index+1)+' '+label},false,true);
       }
       sweepSegmentActions(line,{removeId:'smu-pulse-segment-remove-'+index,addId:'smu-pulse-segment-add',index,rows:list.length,
        remove:()=>writeSegments(rows().filter((_,i)=>i!==index)),add:()=>{writeSegments(insertSweepSegment(rows(),index));

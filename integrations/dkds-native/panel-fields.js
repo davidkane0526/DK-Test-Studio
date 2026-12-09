@@ -8,7 +8,7 @@
   const {model,units,segmentDrafts,fieldIssues,measurementRuntime,touchNumeric}=app;
   Object.assign(app,{scalarField,numericField,validatedField,terminalPeaks,currentRanges,rangeChoices,
    terminalChoice,renderSweepAxis,renderTerminalBadge,renderTerminalCaption,sweepSegmentActions,
-   segmentStepFor,nextSweepSegment,insertSweepSegment,focusParameter,parameterInput,orientStepInput});
+   segmentStepFor,nextSweepSegment,insertSweepSegment,editSweepSegment,focusParameter,parameterInput,orientStepInput});
   function scalarField(host,label,value,commit,disabled=false,attributes={},readOnly=false,live=false){
    if(readOnly)return fsproField(host,{kind:'input',label,value,attributes,readOnly});
    let committed=String(value??'').trim();
@@ -246,6 +246,26 @@
     if(size===0&&next[start]!==next[stop]){const a=plainNumber(next[start]),b=plainNumber(next[stop]);if(a!==null&&b!==null)next[step]=cleanNumber((b-a)/10);}
    }
    return next;
+  }
+  // R-20261209-044: one rule for every segmented sweep (DC, Pulse I–V, SMU pulse): Start/Stop set the
+  // Step sign, and a changed Stop carries into the next segment's Start when it was joined to it.
+  // Returns the new rows and the [index,key,value] cells that changed besides the edited one.
+  function editSweepSegment(list,index,key,value,{start='start',stop='stop',step='step'}={}){
+   const rows=list.map(row=>({...row})),changed=[];
+   const before=rows[index][key];
+   rows[index][key]=String(value);
+   const orient=i=>{
+    if(!Object.hasOwn(rows[i],step))return;
+    const next=segmentStepFor(rows[i][start],rows[i][stop],rows[i][step]);
+    if(next!==null&&next!==rows[i][step]){rows[i][step]=next;changed.push([i,step,next]);}
+   };
+   if(key===start||key===stop)orient(index);
+   const after=rows[index+1];
+   if(key===stop&&after&&after[start]===before){
+    after[start]=String(value);changed.push([index+1,start,after[start]]);
+    orient(index+1);
+   }
+   return {rows,changed};
   }
   // R-20261209-040: a segment can be inserted after any segment; the one after it starts where
   // the new segment stops, its Step following the new direction.

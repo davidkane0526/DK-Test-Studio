@@ -13,7 +13,7 @@ function load(){
 function segmentHelpers(){
  const src=read('panel-fields.js');
  const body=src.slice(src.indexOf('  const plainNumber='),src.indexOf('  function parameterInput('));
- return new Function(body+';return {segmentStepFor,nextSweepSegment,insertSweepSegment};')();
+ return new Function(body+';return {segmentStepFor,nextSweepSegment,insertSweepSegment,editSweepSegment};')();
 }
 test('a new segment starts at the last Stop, goes back to the last Start and Step follows the direction',()=>{
  const {segmentStepFor,nextSweepSegment}=segmentHelpers();
@@ -201,6 +201,28 @@ test('R-20261209-033: AI runs open results like UI runs; choosing axes never add
  assert.match(read('ai-workflow.js'),/options\.started\?\.\(spec\.routine\?spec\.sourcePages\[0\]:spec\.page,run\.runId,Boolean\(spec\.routine\)\)/);
  assert.match(read('plugin.js'),/started:\(page,runId,routine\)=>\{ws\.runPageId=page\.id;app\.openRunResults\(page,runId,routine\);\}/);
  assert.doesNotMatch(read('panel-results.js'),/settings\.sources\[index\]=LATEST/);
+});
+// R-20261209-044/045.
+test('R-20261209-044: Pulse I–V and SMU pulse segments follow the DC rule for Start, Stop and Step',()=>{
+ const {editSweepSegment}=segmentHelpers();
+ const rows=[{start:'0',stop:'1',step:'0.1'},{start:'1',stop:'2',step:'0.1'}];
+ let out=editSweepSegment(rows,0,'stop','3');
+ assert.deepEqual(out.rows,[{start:'0',stop:'3',step:'0.1'},{start:'3',stop:'2',step:'-0.1'}]);
+ assert.deepEqual(out.changed,[[1,'start','3'],[1,'step','-0.1']]);
+ out=editSweepSegment(rows,1,'stop','0');
+ assert.equal(out.rows[1].step,'-0.1');
+ out=editSweepSegment([{start:'0',stop:'1',step:'0.1'},{start:'5',stop:'6',step:'0.1'}],0,'stop','2');
+ assert.equal(out.rows[1].start,'5','a next segment that was not joined keeps its Start');
+ assert.equal(rows[0].stop,'1','the input rows are not changed');
+ const pulse=read('panel-pulse.js');
+ assert.equal((pulse.match(/editSweepSegment\(/g)||[]).length,2,'Pulse I–V and SMU pulse both use it');
+ assert.doesNotMatch(pulse,/if\(!index\)field\(fields,key,label,label,logical\)/);
+});
+test('R-20261209-045: a test switched to Pulse I–V draws its run in plot 1 and keeps its earlier records',()=>{
+ const results=read('panel-results.js'),plugin=read('plugin.js');
+ assert.match(results,/function fitRunPlots\(\)\{/);
+ assert.match(plugin,/update\.event==='measurement-started'\)\{fitRunPlots\(\);/);
+ assert.match(plugin,/const inScope=run=>ws\.plotScope==='page'\?run\.pageId===s\.activeId:/);
 });
 // R-20261209-037 … 043.
 test('R-20261209-037/041: startup restores tests first and loads records in the background; a project closed unsaved is not restored',()=>{
