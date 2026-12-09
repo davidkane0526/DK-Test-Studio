@@ -1460,7 +1460,7 @@ function parseStatusByte(raw){
              }
              if(j.cancelled)break;
              // R-20261209-006: only Outputs are read; the extra voltage read at compliance belongs to the optional C flag.
-             if(readVoltage||(j.compiled.markCompliance===true&&readings[role].status==='C')){
+             if(readVoltage){
               const voltage=parseTv(await command('TV'+voltageTrigger(channel),true),channel);
               Object.assign(readings[role],{voltageV:voltage.voltageV,voltageRaw:voltage.rawResponse,voltageStatus:voltage.status});
               if(voltage.status==='C')complianceRole=complianceRole||role;

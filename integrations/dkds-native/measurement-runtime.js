@@ -407,14 +407,32 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    const range=first?.method==='list'?'列表':first?.method==='constant'?first.value+' '+unit:[first?.start??'',...segs.map(s=>s.stop??'')].join('→')+' '+unit;
    return [key+' '+range,'限 '+limit,dc.preset==='optimized'?'优化':'逐点'].join(' · ');
   }
+  function savedColumns(page,prepared){
+   const input=prepared?.input||{},roles={d:'drain',g:'gate',s:'source',b:'body'};
+   const key=signal=>{const m=/^([IV])([dgsb])$/i.exec(String(signal||'').trim());return m?roles[m[2].toLowerCase()]+(m[1].toUpperCase()==='I'?'CurrentA':'VoltageV'):null;};
+   const signals=list=>(Array.isArray(list)?list:[]).map(key).filter(Boolean);
+   const pulse=page.kind==='pulse'?page.timing:page.kind==='time'&&page.timing?.mode===model.TIME_PMU_MODE?page.timing.pmu:null;
+   if(pulse){
+    const keep=model.pulseOutputQuantities(pulse),smu=page.kind==='pulse'&&pulse.testMode==='smu-sweep';
+    return [...(keep.V?[smu?'drainVoltageV':'pulseVoltageV']:['point']),...(keep.I?[smu?'drainCurrentA':'pulseCurrentA']:[]),
+     ...(smu?['plannedDrainVoltageV']:['plannedPVoltageV','plannedPBaseV','plannedPPeakV']),
+     ...(page.kind==='time'||pulse.mode==='waveform'?['timeS']:[])];
+   }
+   if(page.kind==='retention')return ['timeS','drainVoltageV','drainCurrentA','retentionResistanceOhm'];
+   if(page.kind==='time')return ['timeS',...signals(input.requestedOutputs)];
+   if(page.dc){
+    const xy=model.parseXyKind(model.dcOutputsKind(page)||'');
+    return [...new Set([...signals(input.requestedOutputs),...signals(input.plotSignals),xy?.x,'plannedPVoltageV','plannedPCurrentA'].filter(Boolean))];
+   }
+   return null;
+  }
   const measurementScope=(page,prepared)=>({
    pageId:page.id,routineId:page.routineId,pageName:page.name,pageKind:page.kind,
    settings:JSON.parse(JSON.stringify(page)),settingsSummary:settingsSummary(page),
    // R-20261209-006: compliance points are flagged only when the test asks for it.
    markCompliance:page.dc?.strategy?.markCompliance===true,
-   // R-20261209-013: a pulse test saves only the V/I quantities its Outputs name.
-   ...(()=>{const pulse=page.kind==='pulse'?page.timing:page.kind==='time'&&page.timing?.mode===model.TIME_PMU_MODE?page.timing.pmu:null;
-    return pulse?{pulseOutputs:model.pulseOutputQuantities(pulse)}:{};})(),
+   // R-20261209-014: the columns a record shows and saves follow the test's Outputs.
+   ...(()=>{const keys=savedColumns(page,prepared);return keys?{savedColumns:keys}:{};})(),
    // R-20261209-004: which columns are the test's Outputs (plot Y, compact export) and its Xsweep.
    ...(()=>{const xy=model.parseXyKind(model.dcOutputsKind(page)||'');return xy?{outputColumns:xy.y.slice(),xColumn:xy.x}:{};})(),
    ...(['time','retention'].includes(page.kind)&&prepared.input.executionMode==='system'?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),

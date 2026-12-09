@@ -125,14 +125,22 @@
    ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'脉冲内采样时刻',role:'raw'}:{name,role}),
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
   }));
-  // R-20261209-013: pulse Outputs decide which measured quantities are saved (the instrument measured both).
-  const keep=scope?.pulseOutputs,smuPulseRun=rows[0].source==='4200A-KXCI-SMU-PULSE';
-  if(keep&&(pulseRun||smuPulseRun)&&(keep.V||keep.I)){
-   const drop=new Set([...(keep.V?[]:[pulseRun?'pulseVoltageV':'drainVoltageV']),...(keep.I?[]:[pulseRun?'pulseCurrentA':'drainCurrentA'])]);
-   for(let i=columns.length-1;i>=0;i--)if(drop.has(columns[i].key))columns.splice(i,1);
+  // R-20261209-014: what Outputs lists is what is shown and saved. Besides those signals a table keeps
+  // only the programmed sweep/time axis, index columns that split curves (when they change) and, if
+  // the test asks for it, compliance marks.
+  const saved=Array.isArray(scope?.savedColumns)?new Set(scope.savedColumns):null;
+  if(saved){
+   const splits=new Set(['cycle','xRepeat','xSegment','pPoint','pRepeat','pSegment','routineCycle','stageIndex','timeSegment','eventIndex']);
+   const varies=c=>{const v=c.values.filter(Number.isFinite);return v.length>1&&v.some(n=>n!==v[0]);};
+   const kept=columns.filter(c=>saved.has(c.key)||c.key==='complianceFlag'||splits.has(c.key)&&varies(c));
+   if(kept.some(c=>saved.has(c.key)&&!['point','timeS'].includes(c.key)&&!c.key.startsWith('planned'))){
+    columns.splice(0,columns.length,...kept);
+    // A pulse table without the measured voltage plots against the pulse number.
+    if(pulseRun&&!saved.has('pulseVoltageV'))for(const c of columns)if(c.key==='point')c.role='x';
+   }
   }
   assignAxes(columns,{kind:scope?.pageKind,retention,pulseRun,scope});
-  for(const [key,name] of STRINGS.filter(([key])=>(pulseRun||!key.startsWith('pulse'))&&!(pulseRun&&STATUS_ROLES[key])&&(markCompliance||!COMPLIANCE_COLUMNS.has(key)))){
+  for(const [key,name] of STRINGS.filter(([key])=>(pulseRun||!key.startsWith('pulse'))&&!(pulseRun&&STATUS_ROLES[key])&&(markCompliance||!COMPLIANCE_COLUMNS.has(key))&&(!saved||markCompliance&&COMPLIANCE_COLUMNS.has(key)))){
    if(STATUS_ROLES[key]){columns.push({key,name,unit:'',role:'raw',dtype:'string',values:rows.map(row=>pointStatus(row,STATUS_ROLES[key]))});continue;}
    columns.push({key,name,unit:'',role:'raw',dtype:'string',
     values:rows.map(row=>
@@ -210,7 +218,7 @@ function publishSequence(ctx,opts){
  for(const [key,rows] of groups){
   const stage=stageResults.find(s=>s.routineCycle===rows[0].routineCycle&&s.stageIndex===rows[0].stageIndex);
   if(!stage||stage.pageId!==rows[0].pageId){errors.push('Stage '+key+' status missing');continue;}
-  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,pageKind:stage.pageKind,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{})};
+  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,pageKind:stage.pageKind,...(stage.savedColumns?{savedColumns:stage.savedColumns}:{}),markCompliance:stage.markCompliance===true,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{})};
   try{const p=publishRun(ctx,{...opts,scope,runId:opts.runId+'-c'+stage.routineCycle+'-s'+stage.stageIndex,runState:stage.state,rows});artifacts.push(...(p.artifacts||[p]));}
   catch(e){errors.push('Stage '+key+': '+String(e.message||e));}
  }

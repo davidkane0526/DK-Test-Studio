@@ -738,7 +738,8 @@ test('R-20261208-020/022: on limit defaults to Continue (every level applied, re
  try{
   const page=model.validate(model.initial()).pages.find(row=>row.kind==='dc');
   page.dc.preset='point-by-point';
-  page.dc.strategy.markCompliance=true;// R-20261209-006: C flags and the extra voltage read are opt-in
+  page.dc.strategy.markCompliance=true;// R-20261209-006: C flags are opt-in
+  page.dc.outputs='Id, Vd';// R-20261209-014: the voltage is read and saved only when Outputs lists it
   const seg=page.dc.terminals.D.segments[0];
   page.dc.terminals.D.segments=[{...seg,start:'0',stop:'0.2',step:'0.1'},{...seg,start:'0.2',stop:'0',step:'-0.1'}];
   await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
@@ -815,9 +816,8 @@ test('retention reuses verified SMU time reads, turns output off between reads, 
   assert.equal(artifact.metadata.timeOrigin,'host-receipt');
   const read=(key)=>artifact.columns.find(c=>c.key===key).values;
   assert.deepEqual(Array.from(read('retentionResistanceOhm'),Math.round),[100000000,100000000,100000000]);
-  assert.ok(read('timeS').every((t,i)=>t>=read('plannedTimeS')[i]));
-  assert.deepEqual(Array.from(read('retentionInstrumentTimeS')),[0,0,0]);
-  assert.deepEqual(Array.from(read('rawKxciResponse')),['N1E-9','N1E-9','N1E-9']);
+  // R-20261209-014: only Vd, Id, R and the time axis are saved.
+  assert.equal(artifact.columns.map(c=>c.key).sort().join(','),'drainCurrentA,drainVoltageV,retentionResistanceOhm,timeS');
   const store={columnMetadata:()=>artifact.columns.map(c=>({...c,length:c.values.length})),
    readColumnRange:(_,key,{start,limit})=>({values:read(key).slice(start,start+limit)})};
   const curves=model.curvesFromArtifacts([{artifactId:artifact.id,name:artifact.name}],store,{axis:'rt'});
@@ -927,6 +927,9 @@ test('Rev F scoped System Mode can run independently of the old User Mode gate',
   assert.ok(!fake.commands.some(c=>/^(DV|TI)/.test(c.command)));
   // R-20261209-012: only the Outputs signal (Id) is read.
   assert.deepEqual(fake.commands.filter(c=>c.command.startsWith('LI ')).map(c=>c.command),["LI 'I1'\0"]);
+  // R-20261209-014: the saved table is the Xsweep setting plus the Outputs signal, nothing else.
+  const table=fake.published.find(row=>row.columns);
+  assert.equal(table.columns.map(c=>c.key).sort().join(','),'drainCurrentA,plannedXVoltageV');
  }finally{await runtime.dispose();}
 });
 
@@ -1456,7 +1459,9 @@ test('segmented PMU scans finish all X segments before advancing Psweep and publ
      assert.deepEqual(column('xSegment'),[1,1,2,2,1,1,2,2,1,1,2,2]);
      assert.deepEqual(column('pPoint'),[1,1,1,1,2,2,2,2,3,3,3,3]);
      assert.deepEqual(column('plannedPBaseV'),[0,0,0,0,0.2,0.2,0.2,0.2,-0.1,-0.1,-0.1,-0.1]);
-     assert.deepEqual(column('timeS').slice(0,4),[0.00003,0.000061,0.00003,0.000061]);
+     // R-20261209-014: spot sample times are not an Output, so they are not saved.
+     assert.ok(!table.columns.some(col=>col.key==='timeS'));
+     assert.ok(table.columns.some(col=>col.key==='pulseCurrentA')&&table.columns.some(col=>col.key==='pulseVoltageV'));
     }
    }
   }finally{await runtime.dispose();}

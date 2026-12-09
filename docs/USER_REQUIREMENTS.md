@@ -1771,3 +1771,11 @@ PR #8 旧宿主分支安全功能应与新 Core 验证一致后由归档记录�
 原话：「也改成可选」（回答「脉冲测试的 Outputs 要不要也改成可选（只影响保存哪些列，不省时间）？」）
 
 验收：Pulse I–V（PMU、SMU 脉冲）与 PMU 时间扫描的 Outputs 可输入并带信号选择列表；保存的数据只含选中的 V/I 列（至少一个）；不改变仪器测量过程。
+
+### R-20261209-014 · 2026-12-09 · Outputs 就是显示和保存的数据；按 SMU 手册确认量程选项
+
+原话：「不管你怎么搞，我就一句话，Outputs有的就是显示的和保存的数据 / 我给你手册了，确定一下Clarius 里的三种量程和两个 Range的真实意思，她Best Fixed怎么实现的」（附 4200A-SMU-900-01 Rev. A, Dec 2020）
+
+验收：
+1. 每次测量在数据中心显示和保存的测量数据列只有 Outputs 列出的信号（作图所需的扫描设定值等非测量列另行说明）；不再额外保存未列出的实测信号、状态和原始应答列。
+2. 依据 SMU 手册页码说明 Force Range（Best Fixed / Auto / 指定档）、Measure Range（Auto / Limited Auto / Best Fixed / 指定档）、Low Range，以及 Best Fixed 的实现方式。

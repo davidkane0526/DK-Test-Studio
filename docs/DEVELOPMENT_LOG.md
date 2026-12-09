@@ -2364,3 +2364,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - `panel-dc.js` / `panel-time.js`：这些页面的 Outputs 可输入并带信号列表，信号名跟随当前脉冲端子；列表至少保留一个信号（DC、时间扫描同样）。保持、PUND、耐久的 Outputs 仍由测试类型目标决定，未改。
 - 测试：全量 431/431；SMU 脉冲用例新增 Outputs「Id」时不保存 drainVoltageV、错误信号报错。预览 1440×900：PMU 时间扫描取消 Vd 得「Id」，再取消 Id 被拒绝。
 - 未验证：实机运行。
+
+## 2026-12-09 · R-20261209-014 · Outputs 就是显示和保存的数据；SMU 手册量程选项 · 插件 0.8.132
+
+- `measurement-runtime.js`：每次测量的 scope 带 `savedColumns`：DC = Outputs 信号（+ 用户自写目标用到的信号）+ Xsweep 设定值 + Psweep 设定值；时间扫描 = 时间 + Outputs；保持 = 时间、Vd、Id、R；Pulse I–V / PMU 时间扫描 = 选中的实测 V/I + 设定值（波形或时间扫描再加时间；不存 V 时用脉冲序号作 X）。流程中的每一项沿用各自的 savedColumns。
+- `measurement-data.js`：有 savedColumns 时，表里只留这些列、会变化的分曲线序号列（循环、P 点、段等）和用户开启的限流标记列；不再保存原始应答、状态、来源、各端子设定电压等文字/辅助列。R-013 的脉冲专用过滤并入此处。
+- `kxci-measurement.js`：开启限流标记时不再额外读电压（Outputs 没有就不采）。
+- SMU 手册 4200A-SMU-900-01 Rev. A：Force Range 与 Low Range 见 3-19，Measure Range（Auto / Limited Auto / Best Fixed / 指定档）见 3-23；Best Fixed 测量档按限流值选一个固定档，源档按全部源值选一个固定档；Pulse Mode 只能用固定档或 Best Fixed（3-21）；Report Status 勾选时才记录状态（3-24）。
+- 测试：全量 431/431；更新依赖旧附加列的 4 个用例，新增优化加速只存 plannedXVoltageV + drainCurrentA 的断言。
+- 未验证：实机运行；数据中心里已有的旧记录不变。

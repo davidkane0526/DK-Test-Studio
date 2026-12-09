@@ -121,6 +121,8 @@ test('R-20261209-006: compliance points are flagged only when the strategy asks 
  const strategy=m.validate(m.initial()).pages.find(row=>row.kind==='dc').dc.strategy;
  assert.equal(strategy.markCompliance,false);
  assert.match(read('panel-dc.js'),/tr\('限流点标记','Compliance flag'\)/);
- assert.match(read('kxci-measurement.js'),/if\(readVoltage\|\|\(j\.compiled\.markCompliance===true&&readings\[role\]\.status==='C'\)\)/);
+ // R-20261209-014: a compliance mark never adds a voltage read that Outputs did not ask for.
+ assert.match(read('kxci-measurement.js'),/if\(readVoltage\)\{/);
+ assert.doesNotMatch(read('kxci-measurement.js'),/markCompliance===true&&readings/);
  assert.match(read('plugin.js'),/ps\?\.compliancePoints&&update\.markCompliance\?/);
 });
