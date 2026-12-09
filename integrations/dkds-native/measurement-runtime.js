@@ -414,7 +414,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    const pulse=page.kind==='pulse'?page.timing:page.kind==='time'&&page.timing?.mode===model.TIME_PMU_MODE?page.timing.pmu:null;
    if(pulse){
     const keep=model.pulseOutputQuantities(pulse),smu=page.kind==='pulse'&&pulse.testMode==='smu-sweep';
-    return [...(keep.V?[smu?'drainVoltageV':'pulseVoltageV']:['point']),...(keep.I?[smu?'drainCurrentA':'pulseCurrentA']:[]),
+    return [...(keep.V?[smu?'drainVoltageV':'pulseVoltageV']:[]),...(keep.I?[smu?'drainCurrentA':'pulseCurrentA']:[]),...(keep.N?['point']:[]),
      ...(smu?['plannedDrainVoltageV']:['plannedPVoltageV','plannedPBaseV','plannedPPeakV']),
      ...(page.kind==='time'||pulse.mode==='waveform'?['timeS']:[])];
    }

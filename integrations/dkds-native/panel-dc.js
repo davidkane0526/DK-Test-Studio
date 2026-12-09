@@ -102,22 +102,23 @@
   // measures V and I together. Tokens follow the current pulse terminal.
   function pulseOutputsText(settings,signal){
    const keep=model.pulseOutputQuantities(settings);
-   return [...(keep.I?['I'+signal]:[]),...(keep.V?['V'+signal]:[])].join(', ');
+   return [...(keep.I?['I'+signal]:[]),...(keep.V?['V'+signal]:[]),...(keep.N?['Index']:[])].join(', ');
   }
   function pulseOutputsField(refs,settings,signal){
-   const allowed=['I'+signal,'V'+signal];
+   const allowed=['I'+signal,'V'+signal,'Index'];
+   const measured=list=>list.some(name=>name!=='Index');
    const apply=value=>{
-    const list=String(value).split(/[\s,，;；]+/).filter(token=>allowed.some(a=>a.toLowerCase()===token.toLowerCase()));
-    if(list.length)settings.outputs=list.map(token=>allowed.find(a=>a.toLowerCase()===token.toLowerCase())).join(', ');
+    const list=String(value).split(/[\s,，;；]+/).map(token=>allowed.find(a=>a.toLowerCase()===token.toLowerCase())).filter(Boolean);
+    if(measured(list))settings.outputs=list.join(', ');
    };
    const field=dcInput(refs,'Outputs',pulseOutputsText(settings,signal),apply,{key:'outputs',path:'outputs',
-    help:tr('仪器每个脉冲同时测 V 和 I；这里决定保存哪些','The instrument measures V and I in each pulse; choose which are saved')});
-   outputsPicker(field,allowed,value=>{apply(value);updateEditorPlan('outputs');});
+    help:tr('仪器每个脉冲同时测 V 和 I；这里决定保存哪些，Index 为脉冲序号','The instrument measures V and I in each pulse; choose what is saved. Index is the pulse number')});
+   outputsPicker(field,allowed,value=>{apply(value);updateEditorPlan('outputs');},measured);
    return field;
   }
   // R-20261209-012: Outputs lists the allowed signals; a click adds or removes one and the field
   // is rewritten as "Id, Vg" (canonical case, no duplicates). Typing stays possible.
-  function outputsPicker(field,allowed,commit){
+  function outputsPicker(field,allowed,commit,valid=list=>list.length>0){
    const input=field?.control;
    if(!input||!allowed.length)return;
    const canonical=new Map(allowed.map(name=>[name.toLowerCase(),name]));
@@ -133,8 +134,8 @@
     const grid=units.layout.create(pop.body,{variant:'identity',className:'dkts-axis-column dkts-outputs-grid'});
     buttons=allowed.map(name=>[name,units.action.create(grid,{id:'outputs-'+name,label:name,variant:'quiet',direct:true,onInvoke:()=>{
      const list=parse(input.value),index=list.indexOf(name);
-     if(index>=0&&list.length===1)return; // keep at least one signal
      if(index>=0)list.splice(index,1);else list.push(name);
+     if(!valid(list))return; // keep at least one measured signal
      write(list);sync();
     }}).element]);
     sync();pop.reposition?.();

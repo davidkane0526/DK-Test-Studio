@@ -59,7 +59,7 @@
    if(timing.mode!==model.TIME_PMU_MODE)return timeOutputs(timing.events);
    if(!timing.pmu.biasSteps.segments.some(row=>row.measure))return '';
    const terminal=timing.pmu.terminal.toLowerCase(),keep=model.pulseOutputQuantities(timing.pmu);
-   return [...(keep.I?['I'+terminal]:[]),...(keep.V?['V'+terminal]:[])].join(', ');
+   return [...(keep.I?['I'+terminal]:[]),...(keep.V?['V'+terminal]:[]),...(keep.N?['Index']:[])].join(', ');
   };
   function renderTimeMode(host,settings){
    const smu=settings.mode===model.SMU_TIMED_MODE;

@@ -1779,3 +1779,9 @@ PR #8 旧宿主分支安全功能应与新 Core 验证一致后由归档记录�
 验收：
 1. 每次测量在数据中心显示和保存的测量数据列只有 Outputs 列出的信号（作图所需的扫描设定值等非测量列另行说明）；不再额外保存未列出的实测信号、状态和原始应答列。
 2. 依据 SMU 手册页码说明 Force Range（Best Fixed / Auto / 指定档）、Measure Range（Auto / Limited Auto / Best Fixed / 指定档）、Low Range，以及 Best Fixed 的实现方式。
+
+### R-20261209-015 · 2026-12-09 · 脉冲 Outputs 可选序号
+
+原话：「那你不如outputs中让我可以选序号或者电压，反正我数据图也可以选x轴」
+
+验收：Pulse I–V 与 PMU 时间扫描的 Outputs 列表增加「Index」（脉冲序号），与 V、I 一样点选；选了才保存序号列，不再在未选电压时自动加入序号；至少要选一个 V 或 I。

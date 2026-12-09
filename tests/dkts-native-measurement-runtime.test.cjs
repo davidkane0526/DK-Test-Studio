@@ -1120,9 +1120,12 @@ test('SMU Pulse I–V uses the installed LPT module and publishes only returned 
  }finally{await runtime.dispose();}
  // R-20261209-013: Outputs "Id" saves only the current; the module still measured both.
  {
-  assert.equal(JSON.stringify(model.pulseOutputQuantities({outputs:'Id'})),'{"V":false,"I":true}');
-  assert.equal(JSON.stringify(model.pulseOutputQuantities({outputs:''})),'{"V":true,"I":true}');
+  assert.equal(JSON.stringify(model.pulseOutputQuantities({outputs:'Id'})),'{"V":false,"I":true,"N":false}');
+  assert.equal(JSON.stringify(model.pulseOutputQuantities({outputs:''})),'{"V":true,"I":true,"N":false}');
   assert.throws(()=>model.timedSummary('pulse',{...page.timing,outputs:'Ix'}),/Outputs/);
+  // R-20261209-015: Index (pulse number) is an Output like V and I, but not on its own.
+  assert.equal(JSON.stringify(model.pulseOutputQuantities({outputs:'Id, Index'})),'{"V":false,"I":true,"N":true}');
+  assert.throws(()=>model.timedSummary('pulse',{...page.timing,outputs:'Index'}),/current or voltage/);
   const onlyI={...page,timing:{...page.timing,outputs:'Id'}};
   const fixture=makeInstrumentContext(modules,{smuPulse:true,kultNumericReply:true});
   const api=modules.get('measurementRuntime').createRuntime(fixture.ctx,{wait:async()=>{}});
@@ -1134,6 +1137,7 @@ test('SMU Pulse I–V uses the installed LPT module and publishes only returned 
    const keys=fixture.published[0].columns.map(c=>c.key);
    assert.ok(keys.includes('drainCurrentA'));
    assert.ok(!keys.includes('drainVoltageV'));
+   assert.ok(!keys.includes('point'),'Index is saved only when chosen');
   }finally{await api.dispose();}
  }
  for(const [options,message] of [

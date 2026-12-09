@@ -2373,3 +2373,9 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - SMU 手册 4200A-SMU-900-01 Rev. A：Force Range 与 Low Range 见 3-19，Measure Range（Auto / Limited Auto / Best Fixed / 指定档）见 3-23；Best Fixed 测量档按限流值选一个固定档，源档按全部源值选一个固定档；Pulse Mode 只能用固定档或 Best Fixed（3-21）；Report Status 勾选时才记录状态（3-24）。
 - 测试：全量 431/431；更新依赖旧附加列的 4 个用例，新增优化加速只存 plannedXVoltageV + drainCurrentA 的断言。
 - 未验证：实机运行；数据中心里已有的旧记录不变。
+
+## 2026-12-09 · R-20261209-015 · 脉冲 Outputs 可选 Index · 插件 0.8.133
+
+- Pulse I–V 与 PMU 时间扫描的 Outputs 列表为 Id、Vd、Index（脉冲序号）；选了 Index 才保存序号列，不再在没选电压时自动加入。至少要有一个 V 或 I（列表点选拒绝、模型校验报「Outputs needs a current or voltage」）。没存实测电压而存了 Index 时，Index 是默认 X 轴；数据图仍可自选 X。
+- 测试：全量 431/431；新增 Index 解析、仅 Index 报错、未选 Index 不存 point 的断言。预览 1440×900 PMU 时间扫描：点 Index 得「Id, Vd, Index」，去掉 Vd 得「Id, Index」，再去 Id 被拒绝。
+- 未验证：实机运行。

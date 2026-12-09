@@ -135,7 +135,7 @@
    const kept=columns.filter(c=>saved.has(c.key)||c.key==='complianceFlag'||splits.has(c.key)&&varies(c));
    if(kept.some(c=>saved.has(c.key)&&!['point','timeS'].includes(c.key)&&!c.key.startsWith('planned'))){
     columns.splice(0,columns.length,...kept);
-    // A pulse table without the measured voltage plots against the pulse number.
+    // R-20261209-015: without the measured voltage, a chosen Index is the default pulse X axis.
     if(pulseRun&&!saved.has('pulseVoltageV'))for(const c of columns)if(c.key==='point')c.role='x';
    }
   }

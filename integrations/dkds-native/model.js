@@ -395,11 +395,13 @@
   if(!Number.isFinite(durationS*cycles)||points*cycles>TIME_PLAN_MAX_POINTS)invalidField('cycles','Time plan exceeds the offline planning limit');
   return {...grid,cycles,points:points*cycles};
  }
- // R-20261209-013: which pulse quantities are saved ('' keeps both). Tokens are I<t>/V<t>.
+ // R-20261209-013/015: which pulse columns are saved. Tokens: I<t>, V<t> and Index (pulse number);
+ // without an I or V token both quantities are saved.
  function pulseOutputQuantities(settings){
   const tokens=String(settings?.outputs||'').split(/[\s,，;；]+/).filter(Boolean);
-  const picked=new Set(tokens.map(token=>/^([IV])[dgsb]$/i.exec(token)?.[1]?.toUpperCase()).filter(Boolean));
-  return picked.size?{V:picked.has('V'),I:picked.has('I')}:{V:true,I:true};
+  const picked=new Set(tokens.map(token=>/^index$/i.test(token)?'N':/^([IV])[dgsb]$/i.exec(token)?.[1]?.toUpperCase()).filter(Boolean));
+  const measured=picked.has('V')||picked.has('I');
+  return {V:!measured||picked.has('V'),I:!measured||picked.has('I'),N:picked.has('N')};
  }
  function timingSettings(kind,settings){
   const values={...clone(TIMED_DEFAULTS[kind]),...settings};
@@ -575,8 +577,11 @@
   const defaults=TIMED_DEFAULTS[kind];
   if(!defaults)return null;
   let v=timingSettings(kind,settings);
-  if(kind==='pulse'&&String(v.outputs||'').split(/[\s,，;；]+/).filter(Boolean).some(token=>!/^[IV][dgsb]$/i.test(token)))
-   invalidField('outputs','Outputs accepts I/V signals such as Id, Vd');
+  if(kind==='pulse'){
+   const tokens=String(v.outputs||'').split(/[\s,，;；]+/).filter(Boolean);
+   if(tokens.some(token=>!/^[IV][dgsb]$/i.test(token)&&!/^index$/i.test(token)))invalidField('outputs','Outputs accepts Id, Vd and Index');
+   if(tokens.length&&!tokens.some(token=>/^[IV][dgsb]$/i.test(token)))invalidField('outputs','Outputs needs a current or voltage');
+  }
   if(kind==='time')return v.mode===TIME_PMU_MODE?timedSummary('pulse',v.pmu,context):timeSummary(v,context);
   if(kind==='pulse'&&v.testMode==='smu-sweep')return smuPulseSummary(v.smu);
   if(kind==='pulse'&&v.testMode==='sweep'){
