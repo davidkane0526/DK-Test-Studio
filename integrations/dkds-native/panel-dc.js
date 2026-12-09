@@ -95,8 +95,39 @@
    },{key:'reference',path:'reference'});
    dcInput(refs,'Ref (V)',isGround(dc.reference)?'0':dc.referenceV,
     value=>{dc.referenceV=value;},{key:'referenceV',path:'referenceV',readOnly:isGround(dc.reference)});
-   dcInput(refs,'Outputs',dc.outputs,value=>{dc.outputs=value;},{key:'outputs',path:'outputs',
-    help:tr('以逗号或空格分隔：','Separate signals with commas or spaces: ')+model.dcOutputs(p).join(', ')});
+   const outputs=dcInput(refs,'Outputs',dc.outputs,value=>{dc.outputs=value;},{key:'outputs',path:'outputs',
+    help:tr('点选下方信号或直接输入，只采集这里列出的信号','Pick signals below or type them; only these signals are acquired')});
+   outputsPicker(outputs,model.dcOutputs(p,dc),value=>{dc.outputs=value;updateEditorPlan('outputs');});
+  }
+  // R-20261209-012: Outputs lists the allowed signals; a click adds or removes one and the field
+  // is rewritten as "Id, Vg" (canonical case, no duplicates). Typing stays possible.
+  function outputsPicker(field,allowed,commit){
+   const input=field?.control;
+   if(!input||!allowed.length)return;
+   const canonical=new Map(allowed.map(name=>[name.toLowerCase(),name]));
+   const parse=text=>[...new Set(String(text||'').split(/[\s,，;；]+/).filter(Boolean).map(name=>canonical.get(name.toLowerCase())||name))];
+   const write=list=>{const next=list.join(', ');if(input.value!==next){input.value=next;commit(next);}};
+   let pop=null,buttons=[];
+   const sync=()=>{const list=parse(input.value);for(const [name,button] of buttons)button?.setAttribute?.('aria-pressed',String(list.includes(name)));};
+   const open=()=>{
+    if(pop||input.readOnly||input.disabled)return;
+    const title=tr('可采集信号','Signals');
+    pop=units.popover.create(null,{variant:'picker',title,className:'dkts-axis-picker dkts-outputs-picker',role:'dialog',ariaLabel:title,
+     anchor:input,placement:'bottom-start',offset:4,dismissOnOutside:true,onClose:()=>{pop=null;buttons=[];}});
+    const grid=units.layout.create(pop.body,{variant:'identity',className:'dkts-axis-column dkts-outputs-grid'});
+    buttons=allowed.map(name=>[name,units.action.create(grid,{id:'outputs-'+name,label:name,variant:'quiet',direct:true,onInvoke:()=>{
+     const list=parse(input.value),index=list.indexOf(name);
+     if(index>=0)list.splice(index,1);else list.push(name);
+     write(list);sync();
+    }}).element]);
+    sync();pop.reposition?.();
+   };
+   input.setAttribute('aria-haspopup','dialog');
+   input.addEventListener?.('focus',open);
+   input.addEventListener?.('click',open);
+   input.addEventListener?.('input',sync);
+   input.addEventListener?.('blur',()=>write(parse(input.value)));
+   input.addEventListener?.('keydown',event=>{if(event.key==='Escape')pop?.close();});
   }
   function renderParameterControls(host,p){
    if(p.kind==='dc'||p.kind==='pulse'){renderIvControls(host,p);return;}
@@ -118,8 +149,26 @@
    dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV'});
    const outputs=p.kind==='time'?timePageOutputs(timing):
     p.kind==='retention'?'Vd, Id, R':p.targets.map(target=>target.name).join(', ');
+   if(p.kind==='time'&&timing.mode!==model.TIME_PMU_MODE){
+    // R-20261209-012: Outputs and the Target tab edit the same measured signals.
+    const allowed=model.visible(p).filter(term=>/^SMU/i.test(term.resource)).flatMap(term=>['I','V'].map(q=>q+term.logical.toLowerCase()));
+    const apply=value=>{
+     const sig=event=>(event.quantity==='Voltage'?'V':'I')+event.terminal.toLowerCase();
+     const list=String(value).split(/[\s,，;；]+/).map(name=>allowed.find(a=>a.toLowerCase()===name.toLowerCase())).filter(Boolean);
+     if(!list.length)return;
+     const kept=timing.events.filter(event=>list.includes(sig(event)));
+     const added=list.filter(name=>!kept.some(event=>sig(event)===name)).map(name=>({...timing.events[0],
+      terminal:name.slice(1).toUpperCase(),quantity:name[0]==='V'?'Voltage':'Current'}));
+     timing.events=[...kept,...added];
+    };
+    ws.parameterOutputs=dcInput(refs,'Outputs',outputs,apply,{key:'outputs',path:'events',
+     help:tr('点选下方信号或直接输入，只采集这里列出的信号','Pick signals below or type them; only these signals are acquired')});
+    outputsPicker(ws.parameterOutputs,allowed,value=>{apply(value);updateEditorPlan('events');});
+    return;
+   }
    ws.parameterOutputs=dcInput(refs,'Outputs',outputs,null,{readOnly:true,key:'outputs',
-    help:tr('在「目标」中设置测量输出。','Configure measurement outputs on the Target tab.')});
+    help:p.kind==='time'?tr('PMU 每个采样同时测得 V 和 I。','The PMU measures V and I together in each sample.'):
+     tr('由测试类型的目标决定。','Set by the test type targets.')});
   }
   function dcMeasurementRanges(term,row,segments,terminals,variables,dc){
    if(row.mode==='voltage'){

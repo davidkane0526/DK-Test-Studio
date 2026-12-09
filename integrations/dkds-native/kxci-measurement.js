@@ -198,12 +198,13 @@ function compileSystemPlan(compiled,input,inventory){
  if(timing)setup.push('WT '+fmt(timing.startS),'IN '+fmt(timing.intervalS),'NR '+count);
  const available=active.flatMap(r=>[{name:'V'+channels[r],role:r,quantity:'V'},{name:'I'+channels[r],role:r,quantity:'I'}]);
  const short={source:'s',drain:'d',gate:'g',body:'b'};
- const requested=[...(input.requestedOutputs||['Id']),...(input.plotSignals||[])];
- const required=new Set(['Vd','Id',...active.map(r=>(current(r)?'V':'I')+short[r]),...requested]);
+ // R-20261209-012: read only what Outputs (and a custom target) name; nothing is added on the user's behalf.
+ const outputs=(input.requestedOutputs||[]).filter(Boolean);
+ const required=new Set([...(outputs.length?outputs:['Id']),...(input.plotSignals||[])]);
  const key=s=>s.quantity+short[s.role];
  assert([...required].every(name=>available.some(s=>key(s)===name)),'测量目标未分配实际 SMU');
- const signals=available.length<=6?available:available.filter(s=>required.has(key(s)));
- assert(signals.length<=6,'LI 最多 6 项测量函数；保留漏极 V/I、各活动端保护读数及用户所选目标，请减少额外测量信号');
+ const signals=available.filter(s=>required.has(key(s)));
+ assert(signals.length<=6,'LI 最多 6 项测量函数；请减少 Outputs 中的信号');
  setup.push('LI '+signals.map(s=>"'"+s.name+"'").join(','),'MD');
  // Checked on 4200A 1498377: DO 'V1T' only answers ACK (no data), while
  // RD 'CH1T' returns the timestamps. Use the Rev F CH<n>T name for DO as well.
@@ -258,7 +259,7 @@ function systemRows(program,columns,cycle,offset,startIndex=0){
    if(v.status==='C')row.complianceRole=s.role;
   }
   row.measurementStatus=row.complianceRole?'C':Object.values(row.measurementStatusByRole).every(s=>s==='N')?'N':'unknown';
-  row.rawKxciResponse=row.rawKxciResponses['I'+program.channels.drain];
+  row.rawKxciResponse=row.rawKxciResponses['I'+program.channels.drain]??row.rawKxciResponses[program.signals[0].name];
   row.voltageV=row.drainVoltageV;row.currentA=row.drainCurrentA;
   const pRole=program.dcList?.pRole||program.pRole,pMode=program.dcList?.pMode||program.pMode;
   row.xVoltageV=row[program.xRole+'VoltageV'];row.pVoltageV=pRole?row[pRole+'VoltageV']:null;

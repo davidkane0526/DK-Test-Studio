@@ -1154,3 +1154,6 @@
 #dktsKeithley4200Page .dkts-timing-fields:has(>.dkts-plan-summary){display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 #dktsKeithley4200Page .dkts-timing-fields:has(>.dkts-plan-summary)>.dkts-parameter-issue-box{flex:0 1 auto;margin:0}
 #dktsKeithley4200Page .dkts-timing-fields>.dkts-plan-summary{flex:1 1 auto;min-width:0}
+/* R-20261209-012 · Outputs signal picker (same look as the axis picker). */
+.dkts-outputs-picker{inline-size:min(220px,calc(100vw - 16px))}
+.dkts-outputs-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 6px}

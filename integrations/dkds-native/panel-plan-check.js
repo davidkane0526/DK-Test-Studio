@@ -337,7 +337,8 @@
     if(ws.parameterIssueBox)ws.parameterIssueBox.hidden=!issue;
     if(ws.parameterJump)ws.parameterJump.hidden=!issue||!path;
    }
-   if(ws.parameterOutputs?.control){
+   // R-20261209-012: never overwrite what the user is typing into Outputs.
+   if(ws.parameterOutputs?.control&&ws.parameterOutputs.control.ownerDocument?.activeElement!==ws.parameterOutputs.control){
     if(page.kind==='time'){
      const timing=timeDrafts.get(page.id)?.settings||page.timing;
      ws.parameterOutputs.control.value=timePageOutputs(timing);

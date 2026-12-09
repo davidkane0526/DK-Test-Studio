@@ -2347,3 +2347,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - `kxci-measurement.js`：`compileSweep` 按模块清单给每个端子算出仪器默认下限 `autoFloors`（KXCI Rev. F 5-51：有前置放大器 1e-9，无 1e-7）；逐点 Auto 段在 DV 之后发送 `RG ch,默认值`，与优化加速 Auto 一致，防止沿用上一次测试的 RG。固定档仍发 RI，限制自动仍发用户值。
 - 测试：`dkts-native-measurement-runtime` 新增断言（RG 1,1e-7 在首个 TI 之前）；全量 431/431 通过。
 - 未验证：实机 4200A 上逐点 Auto 发 RG 后的读数（需台架）。
+
+## 2026-12-09 · R-20261209-012 · 只采集 Outputs；Outputs 信号选择 · 插件 0.8.130
+
+- 优化加速（System Mode）：以前不超过 6 项时把所有活动端子的 V/I 全部列入 `LI`；现在只读 Outputs（及用户自写目标公式用到的信号），Outputs 为空时只读 Id。`systemRows` 的原始应答改为取第一个已读信号；`measurement-data` 对 DO 记录按已读信号校验，漏极 V/I 未读时不再存成全空列。
+- Outputs 控件：DC 与 SMU 时间扫描（时间偏置、线性步进）可输入；聚焦弹出允许信号列表，点选即追加/取消，失焦统一成「Id, Vg」（规范大小写、去重，中英文逗号与空格均可）。时间扫描的 Outputs 与「目标」页的采集信号是同一份数据。PMU 时间扫描、脉冲、保持、PUND/耐久的 Outputs 仍为只读：这些测试一次测量同时得到 V 和 I，或由测试类型目标决定。
+- 未改：逐点模式（R-004 已只读 Outputs）；SMU 脉冲模块每个脉冲同时返回 vd/id，取舍需改模块并上台架。
+- 耗时表现状：`model.js` 的 SMU_TIMED_RANGE_MS 是时间偏置（Smutimed）每次读数按 PLC 与电流档的实测附加时间，测的是读数本身，没有分「读电压／不读电压」；Pulse I–V（Smupulse）没有按档位的耗时表。需台架补测。
+- 测试：全量 431/431；新增 LI 只含 'I1'、时间扫描不再读 I1 的断言。预览 1440×900：DC 点选 Ig、Vd 得「Id, Ig, Vd」，输入「id vg,ig id」失焦得「Id, Vg, Ig」；时间偏置点选 Vg 后目标页出现 G/Voltage。
+- 未验证：实机 4200A 优化加速只读部分信号的运行。

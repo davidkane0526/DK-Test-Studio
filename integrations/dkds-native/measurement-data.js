@@ -98,7 +98,7 @@
    // Time bias rows carry only the selected signals; a skipped reading stays empty.
    // R-20261209-004: Point By Point rows hold only the Outputs read (e.g. Ig without Id).
    const pointByPoint=row?.source==='4200A-KXCI-TI';
-   const hasSmuValues=timed||pointByPoint?(partial||TIMED_SIGNALS.some(key=>Number.isFinite(row?.[key]))||Number.isFinite(row?.bodyCurrentA)):(Number.isFinite(row?.drainCurrentA)||smuPulse&&partial&&row?.drainCurrentA===null)&&
+   const hasSmuValues=timed||pointByPoint||row?.source==='4200A-KXCI-DO'?(partial||TIMED_SIGNALS.some(key=>Number.isFinite(row?.[key]))||Number.isFinite(row?.bodyCurrentA)):(Number.isFinite(row?.drainCurrentA)||smuPulse&&partial&&row?.drainCurrentA===null)&&
     (Number.isFinite(row?.drainVoltageV)||partial&&['4200A-KXCI-TI','4200A-KXCI-SMU-PULSE'].includes(row?.source));
    if(!['4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD','4200A-KXCI-PMU','4200A-KXCI-SMU-PULSE','4200A-KXCI-SMU-TIMED'].includes(row?.source)||row.sequence!==i+1||
       !Number.isFinite(row.timeS)||!(pulse?Number.isFinite(row.pulseVoltageV)&&Number.isFinite(row.pulseCurrentA):hasSmuValues)||!row.rawKxciResponse||
@@ -119,7 +119,7 @@
   // a single test, unused planned levels …) are omitted instead of being stored
   // as all-NaN columns; core acquisition columns are always kept.
   const columns=FIELDS.filter(([key])=>!key.startsWith('retention')||retention).filter(([key])=>pulseRun?key!=='complianceFlag'&&rows.some(row=>row[key]!=null):
-   !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)&&(key==='complianceFlag'?markCompliance:ALWAYS_KEPT.has(key)||rows.some(row=>row[key]!=null))).map(([key,name,unit,role])=>({
+   !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)&&(key==='complianceFlag'?markCompliance:ALWAYS_KEPT.has(key)&&rows.some(row=>key in row)||rows.some(row=>row[key]!=null))).map(([key,name,unit,role])=>({
    key,unit,dtype:'float64',
    // U7: PMU spot readings carry the sample time inside each pulse, not when the pulse ran.
    ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'脉冲内采样时刻',role:'raw'}:{name,role}),

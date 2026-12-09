@@ -900,7 +900,9 @@ test('native time preserves selected gate signals and keeps results in the origi
   assert.deepEqual(Array.from(voltage[0].points,p=>p.y),[0.5,0.5]);
   assert.equal(model.curvesFromArtifacts([{...refs[0],timeSignals:['Vg']}],store,{axis:'it'}).length,0);
   const legacy=model.curvesFromArtifacts([{artifactId:artifact.id,name:artifact.name}],store,{axis:'it'});
-  assert.deepEqual(Array.from(legacy[0].points,p=>p.y),[1e-9,2e-9]);
+  // R-20261209-012: Id is not in this page's outputs, so it was not read and a legacy Id plot is empty.
+  assert.equal(legacy.length,0);
+  assert.ok(!fake.commands.some(c=>c.command==="DO 'I1' "));
  }finally{await runtime.dispose();}
 });
 
@@ -923,6 +925,8 @@ test('Rev F scoped System Mode can run independently of the old User Mode gate',
   assert.ok(fake.commands.some(c=>c.command==='IT3\0'));
   assert.ok(fake.commands.some(c=>c.command==='RG 1,0.000001\0'));
   assert.ok(!fake.commands.some(c=>/^(DV|TI)/.test(c.command)));
+  // R-20261209-012: only the Outputs signal (Id) is read.
+  assert.deepEqual(fake.commands.filter(c=>c.command.startsWith('LI ')).map(c=>c.command),["LI 'I1'\0"]);
  }finally{await runtime.dispose();}
 });
 
