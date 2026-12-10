@@ -260,7 +260,13 @@ test('R-20261210-007: sweep direction is a dropdown; a bipolar cycle mirrors one
 // R-20261209-037 … 043.
 test('R-20261209-037/041: startup restores tests first and loads records in the background; a project closed unsaved is not restored',()=>{
  const plugin=read('plugin.js');
- assert.match(plugin,/for\(const \[index,run\] of saved\.runs\.entries\(\)\)\{\s*await yieldFrame\(\);/);
+ // R-20261210-017: slices of about 8 ms, no per-record capture, plots still until the end.
+ assert.match(plugin,/if\(Date\.now\(\)-slice>=8\)\{await yieldFrame\(\);slice=Date\.now\(\);\}/);
+ assert.match(plugin,/\(ctx,\{\.\.\.run\.result,capture:false\}\)/);
+ assert.match(plugin,/\}finally\{ws\.historyLoading=null;\}\s*refreshData\(\);\s*ctx\.project\.capture\?\.\(\);/);
+ assert.doesNotMatch(plugin,/index%10===9\)refreshData/);
+ assert.match(read('panel-results.js'),/if\(ws\.historyLoading\)return \[\];/);
+ assert.match(read('measurement-data.js'),/if\(capture!==false\)ctx\.project\?\.capture\?\.\(\);/);
  assert.ok(plugin.indexOf('store.patch(restored)')<plugin.indexOf('await yieldFrame()'),'the tests show before the records load');
  assert.match(plugin,/listen\('dkds:project-closed',event=>\{\s*if\(!recovery\|\|event\?\.detail\?\.saved\)return;/);
  assert.match(plugin,/recoveryModule\.forgetProject\(recovery,recoveryStorage,current\)/);

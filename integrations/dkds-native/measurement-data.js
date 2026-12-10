@@ -92,7 +92,7 @@
  // FS-Pro style record name: test name #n (routine cycle), local wall time.
  function localStamp(value){const d=new Date(value);if(Number.isNaN(d.getTime()))return '';
   const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());}
- function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope}={}){
+ function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope,capture}={}){
   if(!ctx?.data?.model?.createTable||!ctx?.data?.artifacts?.publish)
    throw Error('DKDS Data Center model/Artifact publication is unavailable');
   if(!['completed','stopped','failed'].includes(runState))
@@ -176,7 +176,8 @@
   if(table.kind!=='data.table'||table.rowCount!==rows.length)
    throw Error('DKDS DataTable conversion did not preserve original row count');
   const result=ctx.data.artifacts.publish(table);
-  ctx.project?.capture?.();
+  // R-20261210-017: a batch (startup recovery) captures the project once at the end, not per record.
+  if(capture!==false)ctx.project?.capture?.();
   return Object.freeze({artifactId:table.id,rows:rows.length,published:result?.changed!==false,
    canonical:true,unprocessed:true});
  }

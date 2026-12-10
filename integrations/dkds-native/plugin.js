@@ -1,9 +1,9 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.148","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.149","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
-  const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,fitRunPlots,sameHost,updateInstrument,
+  const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
    disconnectInstrument,closeTimeTimingTip,createFramePlot,frameCsv,copyFrameText,openAxisPicker,
    exportFrameImage,frameDataMenu,applyFrameLayout,updateEditorLayout,render,scanPorts,connectFromToolbar,
    connectionLabel,instrumentIdle,instrumentButtonEnabled,openSmuIntegration,
@@ -548,15 +548,23 @@
      dropDrafts();
      store.patch(restored);ctx.project.capture?.();
      render();
-     let runs=0;
+     // R-20261210-017: while records load, plots and tables stay still (plot 1 shows the progress, not
+     // each record), the project is captured once at the end, and the work is cut into slices of about
+     // 8 ms so input and painting go on between them. The history list updates at most every 1.5 s.
+     let runs=0,lastList=Date.now();
      const yieldFrame=()=>new Promise(resolve=>{if(!ctx.ui.dom?.timeout?.(resolve,0))resolve();});
-     if(saved.runs.length)ctx.status.set(tr('正在后台加载历史数据…','Loading history in the background…'));
-     for(const [index,run] of saved.runs.entries()){
-      await yieldFrame();
-      try{(run.kind==='sequence'?measurementData.publishSequence:measurementData.publishRun)(ctx,run.result);runs++;}
-      catch(error){recoveryLog(error);}
-      if(index%10===9)refreshData();
-     }
+     const loadingLabel=()=>tr('正在后台加载历史数据 ','Loading history in the background ')+ws.historyLoading.done+' / '+ws.historyLoading.total;
+     if(saved.runs.length){ws.historyLoading={done:0,total:saved.runs.length};ctx.status.set(loadingLabel());for(const item of ws.plots)item?.requestRender?.('data-artifacts');}
+     try{
+      let slice=Date.now();
+      for(const run of saved.runs){
+       if(Date.now()-slice>=8){await yieldFrame();slice=Date.now();}
+       try{(run.kind==='sequence'?measurementData.publishSequence:measurementData.publishRun)(ctx,{...run.result,capture:false});runs++;}
+       catch(error){recoveryLog(error);}
+       ws.historyLoading.done++;
+       if(Date.now()-lastList>=1500){lastList=Date.now();if(ws.historyHost)renderHistory(state());ctx.status.set(loadingLabel());ws.plots[0]?.requestRender?.('data-artifacts');}
+      }
+     }finally{ws.historyLoading=null;}
      refreshData();
      ctx.project.capture?.();
      ctx.status.set(tr('已恢复上次未保存的工程：','Restored the last unsaved project: ')+restored.pages.length+

@@ -101,6 +101,8 @@
    return [...runSources(available).filter(ref=>!ids.includes(ref.artifactId)),...picked];
   }
   function runSources(available){
+   // R-20261210-017: records being restored at startup are not shown one by one.
+   if(ws.historyLoading)return [];
    const status=measurementRuntime.status();
    // A new round hides the previous one as soon as it starts.
    const focused=ws.foregroundRun&&status.activeProjectRun&&status.runId===ws.foregroundRun.id&&
