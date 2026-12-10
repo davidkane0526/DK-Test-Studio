@@ -4,6 +4,8 @@
  const SMU_INTEGRATION=Object.freeze({short:'IT1',medium:'IT2',long:'IT3'});
  const ROLE_BY_LOGICAL=Object.freeze({S:'source',D:'drain',G:'gate'});
  const text=value=>String(value??'').trim();
+ // R-20261210-020: start+i*step leaves float residue (2.3−23·0.1 = −4.44e-16); toPrecision keeps it.
+ const gridLevel=(value,step)=>Math.abs(value)<=Math.abs(step)*1e-9?0:Number(Number(value).toPrecision(12));
  const finite=(value,label)=>{
   if(value===undefined||value===null||text(value)==='')throw Error(label+' 不能为空');
   const number=Number(value);
@@ -119,7 +121,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    dualP=!!axes.P&&turns(dc.strategy.directionP)&&segmentCounts.P===1;
   const roundTrip=(a,direction)=>{
    const current=sourceModes[a.terminal]==='current',levels=[];
-   for(const seg of a.segments){const lo=current?seg.startA:seg.startV,hi=current?seg.stopA:seg.stopV,d=current?seg.stepA:seg.stepV;const count=lo===hi?1:Math.round((hi-lo)/d)+1;check(Number.isSafeInteger(count)&&count>=1&&count<=4096&&(count===1||Math.abs(lo+(count-1)*d-hi)<=Math.max(1e-15,Math.abs(d)*1e-8)),'双向扫描起止值与步长不匹配');for(let i=0;i<count;i++)levels.push({...seg,value:i===count-1?hi:Number((lo+i*d).toPrecision(12))});check(levels.length<=4096,'扫描点数超出单轴容量');}
+   for(const seg of a.segments){const lo=current?seg.startA:seg.startV,hi=current?seg.stopA:seg.stopV,d=current?seg.stepA:seg.stepV;const count=lo===hi?1:Math.round((hi-lo)/d)+1;check(Number.isSafeInteger(count)&&count>=1&&count<=4096&&(count===1||Math.abs(lo+(count-1)*d-hi)<=Math.max(1e-15,Math.abs(d)*1e-8)),'双向扫描起止值与步长不匹配');for(let i=0;i<count;i++)levels.push({...seg,value:i===count-1?hi:gridLevel(lo+i*d,d)});check(levels.length<=4096,'扫描点数超出单轴容量');}
    let ordered=[...levels,...levels.slice(0,-1).reverse()];
    if(direction==='bipolar'){
     const first=levels[0],last=levels.at(-1),step=levels.length>1?Math.abs(levels[1].value-first.value):0,legs=[];
@@ -128,7 +130,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
      if(Math.abs(to-from)<=Math.max(1e-15,step*1e-9))return;
      const count=Math.round(Math.abs(to-from)/step);
      check(step>0&&count>=1&&Math.abs(count*step-Math.abs(to-from))<=Math.max(1e-15,step*1e-8),'正负循环的起止值与步长不匹配');
-     for(let i=1;i<=count;i++)legs.push({...last,value:i===count?to:Number((from+Math.sign(to-from)*i*step).toPrecision(12))});
+     for(let i=1;i<=count;i++)legs.push({...last,value:i===count?to:gridLevel(from+Math.sign(to-from)*i*step,step)});
     };
     leg(last.value,-last.value);leg(-last.value,first.value);
     ordered=[...levels,...legs];
@@ -145,7 +147,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    const linear=x.segments.length===1&&((current?seg.stopA:seg.stopV)!==(current?seg.startA:seg.startV))&&Math.abs((current?seg.stopA-seg.startA:seg.stopV-seg.startV)/(current?seg.stepA:seg.stepV))+1<=1024&&(!current&&[seg.startV,seg.stopV,seg.stepV].every(z=>z===0||Math.abs(z)>=.001));
    let affine=linear&&hasGenerator&&!dualP;for(const [role,formula] of Object.entries(generatorFormulas)){try{if(sourceModes[role]!=='voltage')throw Error('current generator');generators[role]=model.dcAffine(formula,vars,dc.polarity);}catch{affine=false;}}
    if(!affine){for(const role of Object.keys(generators))delete generators[role];
-    const expand=a=>{const cur=sourceModes[a.terminal]==='current',values=[];for(const s of a.segments){const [lo,hi,step]=cur?[s.startA,s.stopA,s.stepA]:[s.startV,s.stopV,s.stepV];const count=lo===hi?1:Math.round((hi-lo)/step)+1;check(Number.isSafeInteger(count)&&count>=1&&count<=4096&&(count===1||Math.abs(lo+(count-1)*step-hi)<=Math.max(1e-15,Math.abs(step)*1e-8)),'Generator 列表轴参数无效');check(values.length+count<=4096,'Generator 列表超过 4096 点');for(let i=0;i<count;i++)values.push(i===count-1?hi:lo+i*step);}return values;};
+    const expand=a=>{const cur=sourceModes[a.terminal]==='current',values=[];for(const s of a.segments){const [lo,hi,step]=cur?[s.startA,s.stopA,s.stepA]:[s.startV,s.stopV,s.stepV];const count=lo===hi?1:Math.round((hi-lo)/step)+1;check(Number.isSafeInteger(count)&&count>=1&&count<=4096&&(count===1||Math.abs(lo+(count-1)*step-hi)<=Math.max(1e-15,Math.abs(step)*1e-8)),'Generator 列表轴参数无效');check(values.length+count<=4096,'Generator 列表超过 4096 点');for(let i=0;i<count;i++)values.push(i===count-1?hi:gridLevel(lo+i*step,step));}return values;};
     const xs=expand(x),ps=p?expand(p):[null];check(xs.length*ps.length<=4096,'Generator 单次列表最多 4096 点');
     const master=[],pLevels=[],evals=Object.fromEntries(Object.entries(generatorFormulas).map(([role,expr])=>[role,model.generatorEvaluator(expr,vars,dc.polarity,!!p)]));for(const role of Object.keys(evals))followers[role]=[];if(p)followers[p.terminal]=[];
     for(const pv of ps)for(const xv of xs){master.push(xv);if(p){followers[p.terminal].push(pv);pLevels.push(pv);}for(const [role,evalFn] of Object.entries(evals))followers[role].push(evalFn(xv,pv));}
@@ -438,7 +440,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    if(pulse){
     const keep=model.pulseOutputQuantities(pulse),smu=page.kind==='pulse'&&pulse.testMode==='smu-sweep';
     return [...(keep.V?[smu?'drainVoltageV':'pulseVoltageV']:[]),...(keep.I?[smu?'drainCurrentA':'pulseCurrentA']:[]),...(keep.N?['point']:[]),
-     ...(smu?['plannedDrainVoltageV']:['plannedPVoltageV','plannedPBaseV','plannedPPeakV']),
+     // R-20261210-020: the set level is always kept, so a record without V still has its X.
+     ...(smu?['plannedDrainVoltageV']:['plannedXVoltageV','plannedPVoltageV','plannedPBaseV','plannedPPeakV']),
      ...(page.kind==='time'||pulse.mode==='waveform'?['timeS']:[])];
    }
    if(page.kind==='retention')return ['timeS','drainVoltageV','drainCurrentA','retentionResistanceOhm'];

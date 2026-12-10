@@ -65,7 +65,10 @@
  const ROLE_TERMINAL=Object.freeze({Drain:'D',Gate:'G',Source:'S',Body:'B'});
  function sweepTerminal(role,scope){
   const saved=Object.entries(scope?.settings?.dc?.terminals||{}).find(([,row])=>row?.role===role)?.[0];
-  return scope?.sweepTerminals?.[role]||saved||null;
+  // A Pulse I–V sweeps its pulse terminal; its companion (Psweep) is timing.secondary.
+  const timing=scope?.settings?.kind==='pulse'?scope.settings.timing:null;
+  const pulse=timing?(role==='X'?timing.terminal:timing.secondary?.terminal):null;
+  return scope?.sweepTerminals?.[role]||saved||pulse||null;
  }
  function pulseTerminal(scope){
   const timing=scope?.settings?.timing;
@@ -172,6 +175,9 @@
     if(pulseRun&&!saved.has('pulseVoltageV'))for(const c of columns)if(c.key==='point')c.role='x';
    }
   }
+  // R-20261210-020: a pulse record plots against the level that was set, whatever was measured.
+  const plannedX=pulseRun&&columns.find(c=>c.key==='plannedXVoltageV'&&c.values.some(Number.isFinite));
+  if(plannedX){for(const c of columns)if(c.role==='x')c.role='raw';plannedX.role='x';}
   assignAxes(columns,{kind:scope?.pageKind,retention,pulseRun,scope});
   for(const [key,name] of STRINGS.filter(([key])=>(pulseRun||!key.startsWith('pulse'))&&!(pulseRun&&STATUS_ROLES[key])&&(markCompliance||!COMPLIANCE_COLUMNS.has(key))&&(!saved||markCompliance&&COMPLIANCE_COLUMNS.has(key)))){
    if(STATUS_ROLES[key]){columns.push({key,name,unit:'',role:'raw',dtype:'string',values:rows.map(row=>pointStatus(row,STATUS_ROLES[key]))});continue;}

@@ -1,5 +1,8 @@
 (() => {
  'use strict';
+ // R-20261210-020: start+i*step leaves float residue (2.3−23·0.1 = −4.44e-16); toPrecision keeps it.
+ // A level within a billionth of a step of zero is zero; others keep 12 significant digits.
+ const gridLevel=(value,step)=>Math.abs(value)<=Math.abs(step)*1e-9?0:Number(Number(value).toPrecision(12));
  const KINDS=Object.freeze([
   {id:'iv',label:'I–V 扫描',testType:'DC'},
   {id:'dc',label:'DC 测试',testType:'DC'},
@@ -498,7 +501,7 @@
  function bipolarSegmentRows(rows){
   const [row]=rows,start=Number(row?.start),stop=Number(row?.stop),step=Math.abs(Number(row?.step));
   if(rows.length!==1||![start,stop,step].every(Number.isFinite)||step===0)return rows;
-  const tidy=value=>String(Number(Number(value).toPrecision(12)));
+  const tidy=value=>String(gridLevel(Number(value),step));
   const leg=(from,to)=>{
    const span=Math.abs(to-from);
    if(span<=step*1e-9)return null;
@@ -817,7 +820,7 @@
    const seg=segments[i],length=segmentPoints(seg);
    if(cursor<length){
     const value=cursor===length-1?Number(seg.stop):
-     Number((Number(seg.start)+cursor*Number(seg.step)).toPrecision(13));
+     gridLevel(Number(seg.start)+cursor*Number(seg.step),Number(seg.step));
     return Object.freeze({segment:i+1,step:cursor+1,value,
      delayMs:Number(seg.delayMs),range:seg.range,speed:seg.speed||'Normal'});
    }
@@ -948,7 +951,7 @@
     if(c===0||Math.sign(c)!==Math.sign(b-a))throw Error('Invalid linsweep direction');
     const q=(b-a)/c,n=vectorLength(Math.round(q)+1);
     if(Math.abs(q-Math.round(q))>1e-8*Math.max(1,q))throw Error('linsweep endpoint is not reachable');
-    return Array.from({length:n},(_,i)=>i===n-1?b:a+i*c);
+    return Array.from({length:n},(_,i)=>i===n-1?b:gridLevel(a+i*c,c));
    }
    const n=vectorLength(c);if(n===1){if(a!==b)throw Error('Single-point range endpoints must match');return [a];}
    if(name==='logsweep'&&(a<=0||b<=0))throw Error('logsweep requires positive endpoints');
@@ -2026,11 +2029,15 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     vt:['times','time','elapsedseconds','seconds','t'],rt:['times','time','elapsedseconds','seconds','t'],target:[]
    };
    if(!xy&&!Object.prototype.hasOwnProperty.call(xkeys,axis))throw Error('Unknown graph axis');
-   const pulse=cols.some(c=>norm(c)==='pulsevoltagev')&&cols.some(c=>norm(c)==='pulsecurrenta');
+   // R-20261210-020: a PMU record is a pulse record even when its V or I column was not saved.
+   const pulse=cols.some(c=>['pulsevoltagev','pulsecurrenta'].includes(norm(c)));
    if(pulse&&axis==='transfer')continue;
    const targetCols=axis==='target'&&target?Object.fromEntries([...new Set([...Object.values(target.inputs).map(v=>v.key),...(target.pFilter?[target.pFilter.key]:[])])].map(key=>[key,cols.find(c=>norm(c)===key.toLowerCase())])):null;
    if(axis==='target'&&(!targetCols||Object.values(targetCols).some(c=>!c)))continue;
-   const x=xy?choose([xy.x.toLowerCase()],null,false):axis==='target'?Object.values(targetCols)[0]:pulse?choose(axis==='iv'?['pulsevoltagev']:xkeys[axis],'x',false):choose(xkeys[axis],'x',axis==='iv');
+   // R-20261210-020: X is the level that was set (the 4200A outputs what it is told); the measured
+   // voltage is the fallback for records saved before set levels were kept.
+   const planned=axis==='iv'?choose(pulse?['plannedxvoltagev']:['planneddrainvoltagev'],null,false):axis==='transfer'?choose(['plannedgatevoltagev'],null,false):null;
+   const x=xy?choose([xy.x.toLowerCase()],null,false):axis==='target'?Object.values(targetCols)[0]:planned||(pulse?choose(axis==='iv'?['pulsevoltagev']:xkeys[axis],'x',false):choose(xkeys[axis],'x',axis==='iv'));
    const y=axis==='target'?x:axis==='rt'?choose(['retentionresistanceohm'],'y',false):ref.plotSignal?choose([ref.plotSignal.key.toLowerCase()],'y',false):pulse?choose(axis==='vt'?['pulsevoltagev']:['pulsecurrenta'],'y',false):axis==='vt'?choose(['drainvoltagev','measuredvoltagev','measuredvoltage','voltagev','voltage','vd'],'y',false):
     choose(['draincurrenta','id','current','ids','i','draincurrent','y'],'y',axis!=='it');
       if(!x||!y||(axis!=='target'&&x===y))continue;

@@ -27,7 +27,7 @@
     for(let s=0;s<axis.segments.length;s++){
       const seg=axis.segments[s];
       for(let i=0;i<seg.points;i++){
-        const voltage=i===seg.points-1?seg.stopV:seg.startV+i*seg.stepV;
+        const voltage=i===seg.points-1?seg.stopV:gridLevel(seg.startV+i*seg.stepV,seg.stepV);
         callback(Object.freeze({voltageV:voltage,rangeA:seg.rangeA,
           delayMs:seg.delayMs??axis.delayMs,segmentIndex:s+1,position:position++}));
       }
@@ -39,7 +39,7 @@
       const segment=axis.segments[segmentIndex];
       if(offset<segment.points)return Object.freeze({
         voltageV:offset===segment.points-1?segment.stopV:
-          segment.startV+offset*segment.stepV,
+          gridLevel(segment.startV+offset*segment.stepV,segment.stepV),
         rangeA:segment.rangeA,delayMs:segment.delayMs??axis.delayMs,
         segmentIndex:segmentIndex+1,position:index
       });
@@ -74,6 +74,9 @@
       }
     }
   }
+// R-20261210-020: start+i*step leaves float residue (2.3−23·0.1 = −4.44e-16); toPrecision keeps it.
+// A level within a billionth of a step of zero is zero; others keep 12 significant digits.
+const gridLevel=(value,step)=>Math.abs(value)<=Math.abs(step)*1e-9?0:Number(Number(value).toPrecision(12));
 function systemNumber(value){
  const n=Number(value);if(!Number.isFinite(n))throw Error('KXCI number is not finite');
  if(n===0)return '0';
@@ -114,7 +117,7 @@ function compileSystemPlan(compiled,input,inventory){
  const current=r=>plan.sourceModes?.[r]==='current';
  const levels=(axis,s)=>current(axis.terminal)?[s.startA,s.stopA,s.stepA]:[s.startV,s.stopV,s.stepV];
  // Round step products to 12 significant digits: 0.1*3 must record 0.3, not 0.30000000000000004.
- const axisValues=axis=>axis.segments.flatMap(s=>{const [a,b,c]=levels(axis,s);return Array.from({length:s.points},(_,i)=>i===s.points-1?b:Number((a+i*c).toPrecision(12)));});
+ const axisValues=axis=>axis.segments.flatMap(s=>{const [a,b,c]=levels(axis,s);return Array.from({length:s.points},(_,i)=>i===s.points-1?b:gridLevel(a+i*c,c));});
  const compliance=r=>current(r)?plan.portSettings[r].complianceV:plan.portSettings[r].complianceA;
  const axisCount=axis=>axis.segments.reduce((sum,s)=>sum+s.points,0);
  const count=timing?timing.count:axisCount(x)*(p?axisCount(p):1);
@@ -465,16 +468,28 @@ function compilePulse(input,hardware){
  if(waveform)setup.push(cmd('TIMES:WAVEFORM',ch,pre,post));else setup.push(cmd('MEASURE:PIV',ch,1,0),cmd('TIMES:PIV',ch,begin/flat,(begin+window)/flat));
  setup.push(cmd('OUTPUT:STATE',ch,1));
  const countQuery=cmd('DATA:COUNT?',ch),statusQuery=':PMU:TEST:STATUS?',fields=waveform?'V,I,T,S':'VH,IH,TH,SH',offCommand=cmd('OUTPUT:STATE',ch,0);
- const pulse=Object.freeze({setup,reads:[countQuery,statusQuery],cleanup:[offCommand,':PMU:ABORT'],rdNames:[],count:65536,pulseChannel:ch,fields,countQuery,statusQuery,offCommand,resource:input.resource,role,waveform,expected,points,bursts,rate,peak,base,baseEnd,topA,topB,withRpm:rpm,rangeV:range,card,estimatedRecords:waveform?budget.sampleCountAtSelectedRate:expected});
+ // R-20261210-020: the set level of every sweep point (absolute pulse top for an amplitude sweep,
+ // the base for a base sweep), so each spot record carries its X even when V is not read.
+ const sweepLevels=Array.from({length:points},(_,k)=>{const level=k===points-1?b:gridLevel(a+k*step,step);
+  return v.sweep==='amplitude'?gridLevel(fixed+level,step||1):level;});
+ const plannedSweep=waveform?null:Object.freeze({x:Object.freeze({levels:sweepLevels,stride:bursts})});
+ const pulse=Object.freeze({plannedSweep,setup,reads:[countQuery,statusQuery],cleanup:[offCommand,':PMU:ABORT'],rdNames:[],count:65536,pulseChannel:ch,fields,countQuery,statusQuery,offCommand,resource:input.resource,role,waveform,expected,points,bursts,rate,peak,base,baseEnd,topA,topB,withRpm:rpm,rangeV:range,card,estimatedRecords:waveform?budget.sampleCountAtSelectedRate:expected});
  const physicalVerified=inventory?.physicalModelsVerified===true&&inventory?.hardwareLimitsVerified===true;
  return {plan:{kind:'pulse'},pulse,physicalVerified,capabilityVerified:true,requiresInterlock:peak>21,canExecute:physicalVerified&&peak<=21,channels:{[role]:ch},active:[role],totalPoints:pulse.estimatedRecords,commandMode:'KXCI-PMU'};
+}
+// R-20261210-020: record i of a spot run is pulse i; pulses run point by point (each point
+// repeats pulseCount times, the Psweep steps after a full Xsweep).
+const plannedAt=(axis,index)=>axis.levels[Math.floor(index/axis.stride)%axis.levels.length];
+function plannedPulseLevels(p,index){
+ const plan=p.plannedSweep;if(!plan)return {};
+ return {plannedXVoltageV:plannedAt(plan.x,index),...(plan.p?{plannedPVoltageV:plannedAt(plan.p,index)}:{})};
 }
 function parsePulseBlock(raw,p,offset){
  const src=String(raw??'').trim().replace(/;\s*$/,'');if(!src)return [];
  return src.split(';').map((record,i)=>{
  const f=record.split(',').map(x=>x.trim());if(f.length!==4||f.some(x=>!x))throw Error('PMU 字段错误');
  const [voltage,current,time]=f.slice(0,3).map(s=>{if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?$/i.test(s))throw Error('PMU 数值格式错误');const n=Number(s);if(!Number.isFinite(n)||Math.abs(n)>=9e37)throw Error('PMU 读数无效');return n});if(time<0)throw Error('PMU 时间戳无效');
- return {sequence:offset+i+1,cycle:1,point:offset+i+1,timeS:time,source:'4200A-KXCI-PMU',measurementCompleteness:'complete',measurementStatus:'unknown',pulseStatusRaw:f[3],pulseResource:p.resource,pulseMode:p.waveform?'waveform':'spot',pulseProgram:p.arb?'segment-arb':'pulse-sweep',pulseVoltageV:voltage,pulseCurrentA:current,[p.role+'VoltageV']:voltage,[p.role+'CurrentA']:current,rawKxciResponse:record,rawKxciResponses:{[p.resource]:record}};
+ return {...plannedPulseLevels(p,offset+i),sequence:offset+i+1,cycle:1,point:offset+i+1,timeS:time,source:'4200A-KXCI-PMU',measurementCompleteness:'complete',measurementStatus:'unknown',pulseStatusRaw:f[3],pulseResource:p.resource,pulseMode:p.waveform?'waveform':'spot',pulseProgram:p.arb?'segment-arb':'pulse-sweep',pulseVoltageV:voltage,pulseCurrentA:current,[p.role+'VoltageV']:voltage,[p.role+'CurrentA']:current,rawKxciResponse:record,rawKxciResponses:{[p.resource]:record}};
  });
 }
 // P1-03: SMU fixed bias held while a PMU pulse task runs. Only SMUs wired
@@ -674,7 +689,10 @@ function compilePulsePair(input,hardware){
  const companion=outer.pulse;
  if(condition&&(companion.points!==1||companion.base!==companion.topA||companion.base!==companion.baseEnd))
   throw Error('固定偏置须使用相同的 PMU 基线和峰值');
- const p=condition?{...companion,skipRead:true,estimatedRecords:0}:companion;
+ // Both channels record the same pulses: X sweeps inside, a stepped Psweep moves after each full X sweep.
+ const plannedSweep=x.plannedSweep&&Object.freeze({x:x.plannedSweep.x,
+  ...(!condition&&bs.points>1?{p:Object.freeze({levels:companion.plannedSweep.x.levels,stride:Number(a.pulseCount)*as.points})}:{})});
+ const p=condition?{...companion,plannedSweep,skipRead:true,estimatedRecords:0}:{...companion,plannedSweep};
  if(x.pulseChannel===p.pulseChannel)throw Error('PMU 通道重复');
  const power=hardware.capabilities.calculateChassisPower({inventory:hardware.inventory,activePulseChannels:[x,p].map(z=>({family:'PMU',cardIndex:z.card,rangeV:z.rangeV}))});
  if(!power.known||!power.withinLimit)throw Error('双通道机箱功耗超限或未核验');
@@ -686,7 +704,7 @@ function compilePulsePair(input,hardware){
  });
  // Rev F example programs VAR2 before VAR1; both are configured before enabling either output.
  const setup=['SS','ZE',':PMU:INIT 0',...x.setup.filter(c=>shared.test(c)&&!c.startsWith(':PMU:INIT ')),...pSetup,...xSetup,`:PMU:OUTPUT:STATE ${x.pulseChannel},1`,`:PMU:OUTPUT:STATE ${p.pulseChannel},1`];
- const pulse={...x,setup,reads:[x.statusQuery,x.countQuery,...(condition?[]:[p.countQuery])],cleanup:[x.offCommand,p.offCommand,':PMU:ABORT'],channels:[x,p],peak:Math.max(x.peak,p.peak),estimatedRecords:x.estimatedRecords+p.estimatedRecords,resources:[x.resource,p.resource],sweepPoints:waveform?as.points:as.points*bs.points,pairedMode:condition?'fixed-bias':waveform?'parallel-waveform':'nested-spot'};
+ const pulse={...x,plannedSweep,setup,reads:[x.statusQuery,x.countQuery,...(condition?[]:[p.countQuery])],cleanup:[x.offCommand,p.offCommand,':PMU:ABORT'],channels:[{...x,plannedSweep},p],peak:Math.max(x.peak,p.peak),estimatedRecords:x.estimatedRecords+p.estimatedRecords,resources:[x.resource,p.resource],sweepPoints:waveform?as.points:as.points*bs.points,pairedMode:condition?'fixed-bias':waveform?'parallel-waveform':'nested-spot'};
  return {...main,pulse,channels:{...main.channels,...outer.channels},active:[...main.active,...outer.active],totalPoints:pulse.estimatedRecords,requiresInterlock:main.requiresInterlock||outer.requiresInterlock,canExecute:main.canExecute&&outer.canExecute};
 }
 function compilePulseSegments(input,hardware){
@@ -721,7 +739,7 @@ function compilePulseSegments(input,hardware){
    if(!Number.isInteger(points)||points<1||points>4096||!Number.isFinite(start)||!Number.isFinite(stop)||!Number.isFinite(step)||
       (points===1?start!==stop||step!==0:step===0||Math.abs((stop-start)/step-(points-1))>=1e-6))throw Error('Psweep 点数不一致');
    for(let i=0;i<points;i++){
-    const level=i===points-1?stop:start+i*step;
+    const level=i===points-1?stop:gridLevel(start+i*step,step);
     const settings={...input.secondary.settings,...levels,start:String(level),stop:String(level),step:'0'};
     if(settings.sweep==='base')settings.basePeakV=String(basePeakV);
     const base=settings.sweep==='base'?level:Number(settings.fixedV);
@@ -818,7 +836,7 @@ function compileSmuPulse(input,hardware){
   check(Number.isFinite(start)&&Number.isFinite(stop)&&Number.isInteger(count)&&count>=1&&count<=points-levels.length&&
    (count===1?start===stop:start!==stop)&&(!listed||(count===1?step===0:Number.isFinite(step)&&step!==0&&Math.abs((stop-start)/step-(count-1))<1e-6)),
    'SMU 脉冲扫描范围或点数无效');
-  for(let i=0;i<count;i++)levels.push({segment:index+1,point:i+1,voltage:i===count-1?stop:start+(listed?step*i:(stop-start)*i/(count-1))});
+  for(let i=0;i<count;i++)levels.push({segment:index+1,point:i+1,voltage:i===count-1?stop:gridLevel(start+(listed?step*i:(stop-start)*i/(count-1)),listed?step:(stop-start)/(count-1))});
  }
  check(levels.length===points,'SMU 脉冲点数不一致');
  const voltages=listed?levels.map(point=>systemNumber(point.voltage)):null;

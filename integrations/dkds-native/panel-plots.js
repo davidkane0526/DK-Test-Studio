@@ -195,7 +195,8 @@
      const segment=[loop,timeAxis?1:r.cycle,r.pPoint||1,r.pRepeat||1,r.xRepeat||1,...(r.pulseResource?[r.xSegment||1]:[])].join(':');
      for(const signal of signals){
       const key=[signal?.signal,r.pulseResource,segment].filter(Boolean).join(' · ');
-      const x=xy?r[xy.x]:['it','vt','rt'].includes(kind)?r.timeS:kind==='transfer'?r.gateVoltageV:r.pulseVoltageV??r.drainVoltageV;
+      const x=xy?r[xy.x]:['it','vt','rt'].includes(kind)?r.timeS:kind==='transfer'?r.plannedGateVoltageV??r.gateVoltageV:
+       r.pulseResource?r.plannedXVoltageV??r.pulseVoltageV:r.plannedDrainVoltageV??r.drainVoltageV;
       const y=kind==='rt'?r.retentionResistanceOhm:signal?r[signal.key]:kind==='vt'?(r.pulseVoltageV??r.drainVoltageV):(r.pulseCurrentA??r.drainCurrentA);
       const point=isTargetPlot(kind)?model.evaluateTargetPoint(target,r):{x,y};
       if(!point||!Number.isFinite(point.x)||!Number.isFinite(point.y))continue;

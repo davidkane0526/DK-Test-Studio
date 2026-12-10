@@ -343,3 +343,36 @@ test('R-20261210-019: SI range labels everywhere, PMU channel beside basic pulse
  const history=read('panel-history.js');
  assert.match(history,/\{key:'Record',values:picked\.flatMap\(\(row,i\)=>Array\(row\.table\.rowCount\)\.fill\(i\+1\)\)\}/);
 });
+test('R-20261210-020: step products land on zero, never float residue the 12-character KXCI format rejects',()=>{
+ const modules=load(),m=modules.get('model'),r=modules.get('measurementRuntime'),k=modules.get('dkts-kxci-measurement');
+ const slots=[1,2,3].map(channel=>({family:'SMU',channel,type:'SMU',physicalType:'SMU',physicalIdentityVerified:true,ratingsVerified:true,powerClass:'medium',preamplifier:false}));
+ const hardware={inventory:{physicalModelsVerified:true,hardwareLimitsVerified:true,slots},capabilities:modules.get('dkts-capabilities')};
+ for(const [preset,segs,direction,points] of [['point-by-point',[['0','2.3','0.1']],'bipolar',93],
+  ['optimized',[['0','2.3','0.1'],['2.3','-2.3','-0.1'],['-2.3','0','0.1']],'forward',95]]){
+  const page=m.validate(m.initial()).pages.find(row=>row.kind==='dc');
+  Object.assign(page.dc,{preset});
+  page.dc.terminals.D.segments=segs.map(([start,stop,step])=>({...page.dc.terminals.D.segments[0],method:'step',start,stop,step}));
+  page.dc.strategy.direction=direction;
+  const compiled=k.compileSweep(r.pageToBasicProgram(page,m),hardware);
+  assert.equal(compiled.system?.count??compiled.totalPoints,points,preset);
+  assert.doesNotMatch(JSON.stringify(compiled),/\d\.\d+e-1\d/,preset+' carries no 1e-16 residue');
+ }
+ assert.deepEqual(m.bipolarSegmentRows([{start:'0',stop:'2.3',step:'0.1'}]).map(row=>row.stop),['2.3','-2.3','0']);
+});
+test('R-20261210-020: a pulse record keeps and plots its set X whether or not V was read',()=>{
+ const data=read('measurement-data.js');
+ const body=data.slice(data.indexOf(' const SYMBOLS'),data.indexOf(' // R-20261201-013'));
+ const name=new Function(body+';return columnName;')();
+ assert.equal(name('plannedXVoltageV','Xsweep V set',{settings:{kind:'pulse',timing:{terminal:'D'}}}),'Vd set');
+ assert.equal(name('plannedPVoltageV','Psweep V set',{settings:{kind:'pulse',timing:{terminal:'D',secondary:{terminal:'G'}}}}),'Vg set');
+ assert.match(data,/if\(plannedX\)\{for\(const c of columns\)if\(c\.role==='x'\)c\.role='raw';plannedX\.role='x';\}/);
+ assert.match(read('measurement-runtime.js'),/\['plannedXVoltageV','plannedPVoltageV','plannedPBaseV','plannedPPeakV'\]/);
+ assert.match(read('panel-plots.js'),/r\.pulseResource\?r\.plannedXVoltageV\?\?r\.pulseVoltageV:r\.plannedDrainVoltageV\?\?r\.drainVoltageV/);
+ // Saved records: a PMU table without its V column is still a pulse table, plotted against Vd set.
+ const m=load().get('model');
+ const columns=[{key:'point',role:'x',values:[1,2,3]},{key:'plannedXVoltageV',role:'raw',values:[0.1,0.2,0.3]},{key:'pulseCurrentA',role:'y',values:[1e-6,2e-6,3e-6]}];
+ const store={columnMetadata:()=>columns.map(({key,role,values})=>({key,role,dtype:'float64',length:values.length})),
+  readColumnRange:(id,key,span)=>({values:Float64Array.from(columns.find(c=>c.key===key).values.slice(span.start,span.start+span.limit))})};
+ const curves=m.curvesFromArtifacts([{artifactId:'a',label:'r'}],store,{axis:'iv'});
+ assert.deepEqual(Array.from(curves[0]?.points||[],p=>p.x),[0.1,0.2,0.3]);
+});
