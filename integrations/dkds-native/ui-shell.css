@@ -778,6 +778,12 @@
 
 #dktsKeithley4200Page [data-dkts-editor-kind="pulse"]{container-name:dkts-dc-page dkts-pulse-page}
 #dktsKeithley4200Page .dkts-dc-input-panel .dkts-parameter-issue-box{margin:8px 12px}
+/* R-20261210-019: PMU channel settings beside the basic pulse settings; stacked when narrow. */
+#dktsKeithley4200Page .dkts-pulse-pair{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:9px;align-items:stretch;min-width:0}
+#dktsKeithley4200Page .dkts-pulse-pair>*{min-width:0}
+@container dkts-pulse-page (max-width:760px){
+ #dktsKeithley4200Page .dkts-pulse-pair{grid-template-columns:minmax(0,1fr)}
+}
 #dktsKeithley4200Page .dkts-pulse-channel-panel>:dkds(panel-body){
  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0;padding:8px 14px 10px
 }

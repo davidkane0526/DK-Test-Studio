@@ -295,7 +295,7 @@
      const ranges=range&&port.pmuVerified?hardware.getPmuCurrentRanges(range,context.withRpm).map(String):[];
      const options=[{value:'',label:tr('请选择','Select')},...ranges.map(value=>({value,label:formatSi(value,'A')}))];
      if(values.currentRangeA&&!ranges.includes(values.currentRangeA))
-      options.push({value:values.currentRangeA,label:values.currentRangeA+' A · '+tr('待核对','Review')});
+      options.push({value:values.currentRangeA,label:formatSi(values.currentRangeA,'A')+' · '+tr('待核对','Review')});
      currentRangeControl?.setOptions?.(options,{value:values.currentRangeA});
     }
     try{

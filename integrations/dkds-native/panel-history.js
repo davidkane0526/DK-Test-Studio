@@ -132,8 +132,9 @@
    const keys=compact&&compact.every(Boolean)?[...new Set(compact.flat())]:
     [...new Set(picked.flatMap(row=>row.table.columns.map(column=>column.key)))];
    const label=key=>{const column=picked.map(row=>row.table.columns.find(item=>item.key===key)).find(Boolean);
-    return compact&&column?(model.XY_SIGNALS[key]?late.xyName(key):column.name||key)+(column.unit?' ('+column.unit+')':''):key;};
-   const columns=[{key:tr('记录','Record'),values:picked.flatMap(row=>Array(row.table.rowCount).fill(names.get(row.id)))},
+    return compact&&column?(column.name||key)+(column.unit?' ('+column.unit+')':''):key;};
+   // R-20261210-019: the file holds ASCII only (Origin); records are numbered in the order exported.
+   const columns=[{key:'Record',values:picked.flatMap((row,i)=>Array(row.table.rowCount).fill(i+1))},
     ...keys.map(key=>({key:label(key),values:picked.flatMap(row=>[...(row.table.columns.find(column=>column.key===key)?.values||Array(row.table.rowCount).fill(''))])}))];
    const csv=ctx.io.csv.table({columns,rowCount});
    if(picked.some(row=>ctx.data.artifacts.artifactRevision(row.id)!==row.revision))throw Error(tr('导出时数据有变化，请重试','Data changed during export; try again'));

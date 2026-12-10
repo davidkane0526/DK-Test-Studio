@@ -87,8 +87,8 @@
  }
  const PLOT_KINDS=Object.freeze(['iv','transfer','it','vt','rt','raw','target','target-h']);
  // R-20261202-008: a plot window may name its own columns: xy|x|y,y.
- const XY_SIGNALS=Object.freeze({timeS:['t','s'],drainVoltageV:['Vds','V'],gateVoltageV:['Vg','V'],sourceVoltageV:['Vs','V'],bodyVoltageV:['Vb','V'],
-  drainCurrentA:['Ids','A'],gateCurrentA:['Ig','A'],sourceCurrentA:['Is','A'],bodyCurrentA:['Ib','A'],
+ const XY_SIGNALS=Object.freeze({timeS:['Time','s'],drainVoltageV:['Vd','V'],gateVoltageV:['Vg','V'],sourceVoltageV:['Vs','V'],bodyVoltageV:['Vb','V'],
+  drainCurrentA:['Id','A'],gateCurrentA:['Ig','A'],sourceCurrentA:['Is','A'],bodyCurrentA:['Ib','A'],
   pulseVoltageV:['Vpulse','V'],pulseCurrentA:['Ipulse','A'],retentionResistanceOhm:['R','Ω'],
   plannedXVoltageV:['V','V'],plannedXCurrentA:['I','A']});
  // R-20261209-004: Outputs such as "Id, Ig" plotted against the programmed Xsweep level.

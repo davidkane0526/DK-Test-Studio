@@ -2578,3 +2578,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 数据标题：DKDS 数据中心表头副标题原为 `data.table · dkts:kxci:…`，改为「数据表」／「分析结果」，内部类型与 ID 只放悬停提示。
 - 列名（DKTS `measurement-data.js` `columnName`）：Vds、Ids、Vg、Ig、Vs、Is、Vb、Ib、t，与图窗坐标一致；设定值「Vds 设定」「Vg 设定」；扫描设定电压按端子写符号；PMU 脉冲电压、电流按脉冲端子（Pulse I–V 的 `timing.terminal`、PMU 时间的 `timing.pmu.terminal`），未知时 Vpulse／Ipulse；端子未知的扫描列保留 Xsweep 字样；序号、来源等非电学列保持中文。已保存在旧工程里的表格列名不改写。
 - 测试：DKTS npm test 285/285；DKDS npm run check PASS 529，提交 eca57062（已推 DKDS main，未推 dev，未发布）。
+
+## 2026-12-10 · R-20261210-019 · 插件 0.8.151
+
+- 量程下拉统一 SI 写法：`panel-fields.js` 的 `rangeChoices` 标签改用 `formatSi`（1 nA、100 µA、10 mA；电压测量量程用 V），存储值保持原指数写法以兼容旧测试；PMU 电流档、任意波形「待核对」项同样改为 SI。
+- Pulse I–V（PMU）：「PMU 通道设置」与「脉冲设置 · 基本」放进 `.dkts-pulse-pair` 同一行（1.5fr : 1fr，容器窄于 760px 时上下排）。
+- SMU 偏置端子行补上角色格（只读 Condition），与其他端子行对齐。
+- 数据列名全部 ASCII：Index、Time、Vd、Id、Vg、Ig、Vd set、Status、Status D、KXCI Raw…；时间列 Time，漏极 Vd/Id（不再是 Vds/Ids），图窗坐标同步；历史导出 CSV 的「记录」列改为 `Record`（按导出顺序编号），表头用列名不再用中文显示名。更正 R-018 的列名。
+- 测试：npm test 286/286；本地预览截图核对布局（栅极行、并排面板）。
+- 未验证：平板显示；旧工程里已存的表格列名不变；PMU 双通道同时输出未上机。

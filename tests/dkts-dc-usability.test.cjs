@@ -280,22 +280,25 @@ test('R-20261209-038: the programmed sweep is named after its terminal, never Xs
  const data=read('measurement-data.js');
  const body=data.slice(data.indexOf(' const SYMBOLS'),data.indexOf(' // R-20261201-013'));
  const name=new Function(body+';return columnName;')();
- // R-20261210-018: accepted symbols, the same as the plot axes; set values say 设定.
- assert.equal(name('plannedXVoltageV','Xsweep 设定电压',{sweepTerminals:{X:'G'}}),'Vg 设定');
- assert.equal(name('plannedXVoltageV','Xsweep 设定电压',{sweepTerminals:{X:'D'}}),'Vds 设定');
- assert.equal(name('plannedPVoltageV','Psweep 设定电压',{sweepTerminals:{X:'D',P:'G'}}),'Vg 设定');
- assert.equal(name('xSegment','Xsweep 扫描段',{sweepTerminals:{X:'D'}}),'Xsweep 扫描段','indices stay in words');
+ // R-20261210-019: ASCII names with the accepted symbols (Vd, Id, Time); set values say "set".
+ assert.equal(name('plannedXVoltageV','Xsweep V set',{sweepTerminals:{X:'G'}}),'Vg set');
+ assert.equal(name('plannedXVoltageV','Xsweep V set',{sweepTerminals:{X:'D'}}),'Vd set');
+ assert.equal(name('plannedPVoltageV','Psweep V set',{sweepTerminals:{X:'D',P:'G'}}),'Vg set');
+ assert.equal(name('xSegment','Xsweep Segment',{sweepTerminals:{X:'D'}}),'Xsweep Segment');
  // Older records take the terminal from their saved DC settings; Xsweep only when nothing is known.
- assert.equal(name('plannedXVoltageV','Xsweep 设定电压',{settings:{dc:{terminals:{D:{role:'X'},G:{role:'P'}}}}}),'Vds 设定');
- assert.equal(name('plannedXVoltageV','Xsweep 设定电压',{}),'Xsweep 设定电压');
- for(const [key,symbol] of [['drainVoltageV','Vds'],['drainCurrentA','Ids'],['gateVoltageV','Vg'],['gateCurrentA','Ig'],['timeS','t'],['plannedGateVoltageV','Vg 设定']])
+ assert.equal(name('plannedXVoltageV','Xsweep V set',{settings:{dc:{terminals:{D:{role:'X'},G:{role:'P'}}}}}),'Vd set');
+ assert.equal(name('plannedXVoltageV','Xsweep V set',{}),'Xsweep V set');
+ for(const [key,symbol] of [['drainVoltageV','Vd'],['drainCurrentA','Id'],['gateVoltageV','Vg'],['gateCurrentA','Ig'],['timeS','Time'],['plannedGateVoltageV','Vg set']])
   assert.equal(name(key,'x',{}),symbol);
  // PMU pulse columns take the pulse terminal.
- assert.equal(name('pulseCurrentA','脉冲实测电流',{settings:{kind:'pulse',timing:{terminal:'D'}}}),'Ids');
- assert.equal(name('pulseVoltageV','脉冲实测电压',{settings:{kind:'time',timing:{pmu:{terminal:'G'}}}}),'Vg');
- assert.equal(name('pulseVoltageV','脉冲实测电压',{}),'Vpulse');
+ assert.equal(name('pulseCurrentA','Ipulse',{settings:{kind:'pulse',timing:{terminal:'D'}}}),'Id');
+ assert.equal(name('pulseVoltageV','Vpulse',{settings:{kind:'time',timing:{pmu:{terminal:'G'}}}}),'Vg');
+ assert.equal(name('pulseVoltageV','Vpulse',{}),'Vpulse');
  assert.match(read('plugin.js'),/model\.XY_SIGNALS\[column\]\[0\]:role\+'sweep';/);
- assert.equal(name('pulseResource','脉冲通道',{}),'脉冲通道','non-electrical columns stay in words');
+ // No Chinese in the data: every column name in the field table is ASCII.
+ const fields=data.slice(data.indexOf(' const FIELDS=['),data.indexOf(' const STATUS_ROLES'));
+ for(const [,label] of fields.matchAll(/\['[A-Za-z]+','([^']*)'/g))assert.match(label,/^[\x20-\x7e]*$/,label);
+ assert.equal(name('pulseResource','Pulse Channel',{}),'Pulse Channel');
 });
 test('R-20261209-039: records put in a plot get a plot type that actually draws points',()=>{
  const results=read('panel-results.js');
@@ -327,4 +330,16 @@ test('R-20261209-006: compliance points are flagged only when the strategy asks 
  assert.match(read('kxci-measurement.js'),/if\(readVoltage\)\{/);
  assert.doesNotMatch(read('kxci-measurement.js'),/markCompliance===true&&readings/);
  assert.match(read('plugin.js'),/ps\?\.compliancePoints&&update\.markCompliance\?/);
+});
+test('R-20261210-019: SI range labels everywhere, PMU channel beside basic pulse settings, SMU bias row has its role cell',()=>{
+ const fields=read('panel-fields.js'),pulse=read('panel-pulse.js');
+ assert.match(fields,/label:late\.formatSi\(value,unit\)/);
+ assert.doesNotMatch(pulse,/String\(range\)\+' A'/);
+ assert.doesNotMatch(read('panel-waveform.js'),/values\.currentRangeA\+' A/);
+ assert.match(pulse,/const pair=dcLayout\(host,'dkts-pulse-pair'\);/);
+ assert.match(pulse,/panel\('脉冲设置 · 基本','Pulse Settings · Basic',pair\)/);
+ assert.match(pulse,/dcSelect\(modeFields,false,'condition',\[\{value:'condition',label:'Condition'\}\],null,\{key:'pulse-role-'\+logical/);
+ assert.match(read('ui-shell.css'),/\.dkts-pulse-pair\{display:grid;grid-template-columns:minmax\(0,1\.5fr\) minmax\(0,1fr\)/);
+ const history=read('panel-history.js');
+ assert.match(history,/\{key:'Record',values:picked\.flatMap\(\(row,i\)=>Array\(row\.table\.rowCount\)\.fill\(i\+1\)\)\}/);
 });

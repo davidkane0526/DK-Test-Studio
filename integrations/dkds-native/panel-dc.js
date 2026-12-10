@@ -310,7 +310,7 @@
       else field('points','Points');
      }
      if(dc.preset==='point-by-point'&&role!=='CONDITION'){
-      const options=()=>rangeChoices(dcMeasurementRanges({...term,sourceMode:mode},row,[segment],terminals,p.variables,dc),segment.range);
+      const options=()=>rangeChoices(dcMeasurementRanges({...term,sourceMode:mode},row,[segment],terminals,p.variables,dc),segment.range,{unit:measurementUnit});
       const measurementUnit=mode==='voltage'?'A':'V';
       const field=dcSelect(fields,tr('测量量程','Meas. range')+' ('+measurementUnit+')',segment.range,options().choices,
        value=>{segment.range=value;redraw();},{key:'range',path:key+'.segments.'+index+'.range',terminal:key,

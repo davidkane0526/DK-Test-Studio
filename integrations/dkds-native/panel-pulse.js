@@ -107,6 +107,8 @@
      band?.setAttribute?.('data-dkts-pulse-terminal',logical);band?.setAttribute?.('data-dkts-pulse-role','smu-bias');
      dcSelect(identity,tr('参考','Ref'),groundRef,[{value:groundRef,label:groundRef}],null,{key:'pulse-ref-'+logical,terminal:logical,disabled:true});
      dcSelect(modeFields,tr('模式','Mode'),'voltage',[{value:'voltage',label:'Voltage'}],null,{key:'pulse-mode-'+logical,terminal:logical,disabled:true});
+     // R-20261210-019: the scan-role cell like every other row; an SMU bias is a Condition.
+     dcSelect(modeFields,false,'condition',[{value:'condition',label:'Condition'}],null,{key:'pulse-role-'+logical,terminal:logical,disabled:true,ariaLabel:logical+' '+tr('扫描角色','Scan role')});
      dcSelect(settings,tr('方法','Method'),'bias',[{value:'bias',label:tr('SMU 偏置','SMU bias')}],null,{key:'pulse-method-'+logical,terminal:logical,disabled:true});
      const fields=dcLayout(dcLayout(segments,'dkts-dc-primary'),'dkts-dc-segment-fields');
      const bias=validatedField(fields,tr('设定值 (V)','Value (V)'),term.bias,logical+'.bias',value=>model.edit(state(),logical,{bias:value}),{ariaLabel:logical+' '+tr('SMU 固定偏置 (V)','SMU fixed bias (V)')});
@@ -368,7 +370,7 @@
    const {resource,match,slot,pmuVerified,withRpm}=pulsePort(p,values);
    const pulseRanges=()=>{
     const ranges=pmuVerified?hardware.getPmuCurrentRanges(values.rangeV,withRpm):[];
-    const options=[['',tr('自动','Auto')],...ranges.map(range=>[String(range),String(range)+' A'])];
+    const options=[['',tr('自动','Auto')],...ranges.map(range=>[String(range),formatSi(range,'A')])];
     if(values.currentRangeA&&!ranges.includes(Number(values.currentRangeA)))
      options.push([values.currentRangeA,formatSi(values.currentRangeA,'A')+' · '+tr('待核验','Unverified')]);
     return options;
@@ -381,14 +383,16 @@
     if(pulse){
      const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
      mountParameterIssue(input);
-     const channels=dcPanel(host,tr('PMU 通道设置','PMU channel settings'),'dkts-pulse-channel-panel');
+     // R-20261210-019: PMU channel settings and the basic pulse settings share one row.
+     const pair=dcLayout(host,'dkts-pulse-pair');
+     const channels=dcPanel(pair,tr('PMU 通道设置','PMU channel settings'),'dkts-pulse-channel-panel');
      renderPulseSweepInputs(input,(logical,resource)=>{
       const channel=dcLayout(channels,'dkts-pulse-channel');
       units.note.create(channel,{variant:'meta',className:'dkts-pulse-channel-label',
        text:t(logicalNames[logical])+' · '+resource.replace(/^SMU(\d)$/,'SMU $1')});
       return dcLayout(channel,'dkts-pulse-channel-fields');
      },p,values,put,refreshTimingSummary);
-     const basic=panel('脉冲设置 · 基本','Pulse Settings · Basic');
+     const basic=panel('脉冲设置 · 基本','Pulse Settings · Basic',pair);
      fields(basic,[['periodUs','脉冲周期 (µs)','Pulse Period (µs)'],['widthUs','计划平顶时长 (µs)','Planned flat top (µs)']]);
      const advanced=panel('脉冲设置 · 高级','Pulse Settings · Advanced');
      if(['holdUs','baseDelayUs'].some(key=>Number(values[key])!==0)){

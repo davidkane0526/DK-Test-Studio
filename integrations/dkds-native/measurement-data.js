@@ -8,39 +8,39 @@
  // R-20261209-006: compliance flags appear only when the test asks for them; the raw KXCI responses keep the instrument's letters.
  const COMPLIANCE_COLUMNS=new Set(['complianceFlag','complianceRole','measurementStatus','drainStatus','gateStatus','sourceStatus','bodyStatus','measurementStatusByRole']);
  const FIELDS=[
-  ['sequence','序号','','index'],['routineSequence','流程接收顺序','','index'],['routineCycle','流程循环','','index'],['stageIndex','流程阶段','','index'],['timeSegment','时间偏置段','','index'],['timeS','测量时间','s','x'],
-  ['plannedTimeS','计划采样时间','s','raw'],
-  ['segmentStartS','段实际起始时间','s','raw'],['plannedSegmentStartS','段计划起始时间','s','raw'],['segmentWidthS','段实际时长','s','raw'],['readDurationS','读数耗时','s','raw'],
-  ['retentionTriggerS','读出触发时间','s','raw'],['retentionInstrumentTimeS','仪器读出内部时间','s','raw'],
-  ['retentionResistanceOhm','阻态保持电阻','Ω','derived'],['sampleStartS','主机采样起点','s','raw'],['sampleWindowOverrun','采样窗口超时','','raw'],
-  ['plannedXCurrentA','Xsweep 设定电流','A','raw'],['plannedPCurrentA','Psweep 设定电流','A','raw'],['xCurrentA','Xsweep 实测电流','A','raw'],['pCurrentA','Psweep 实测电流','A','raw'],
-  ['plannedSourceVoltageV','源极设定电压','V','raw'],['plannedDrainVoltageV','漏极设定电压','V','raw'],['plannedGateVoltageV','栅极设定电压','V','raw'],
-  ['plannedSourceCurrentA','源极设定电流','A','raw'],['plannedDrainCurrentA','漏极设定电流','A','raw'],['plannedGateCurrentA','栅极设定电流','A','raw'],
-  ['plannedXVoltageV','Xsweep 设定电压','V','raw'],['plannedPVoltageV','Psweep 设定电压','V','raw'],
-  ['plannedPBaseV','Psweep 基线设定','V','raw'],['plannedPPeakV','Psweep 峰值设定','V','raw'],
-  ['pulseChannelSequence','通道原始点序','','index'],['pulseRunSequence','任务接收顺序','','index'],
-  ['pulseVoltageV','脉冲实测电压','V','x'],['pulseCurrentA','脉冲实测电流','A','y'],
-  ['drainVoltageV','漏极电压','V','x'],['drainCurrentA','漏极电流','A','y'],
-  ['gateVoltageV','栅极电压','V','group'],['gateCurrentA','栅极电流','A','y'],
-  ['sourceVoltageV','源极电压','V','group'],['sourceCurrentA','源极电流','A','y'],['bodyVoltageV','衬底电压','V','group'],['bodyCurrentA','衬底电流','A','y'],
-  ['xVoltageV','Xsweep 电压','V','x'],['pVoltageV','Psweep 电压','V','group'],
-  ['cycle','整体循环','','index'],['xRepeat','Xsweep 重复','','index'],
-  ['xSegment','Xsweep 扫描段','','index'],['point','Xsweep 点序','','index'],
-  ['pRepeat','Psweep 重复','','index'],['pSegment','Psweep 扫描段','','index'],
-  ['pPoint','Psweep 点序','','index'],
-  ['complianceFlag','触及限流标记','','raw'],['instrumentSample','仪器采样序号','','index'],['eventIndex','测量事件','','index']
+  ['sequence','Index','','index'],['routineSequence','Routine Index','','index'],['routineCycle','Routine Cycle','','index'],['stageIndex','Stage','','index'],['timeSegment','Time Segment','','index'],['timeS','Time','s','x'],
+  ['plannedTimeS','Time set','s','raw'],
+  ['segmentStartS','Segment Start','s','raw'],['plannedSegmentStartS','Segment Start set','s','raw'],['segmentWidthS','Segment Width','s','raw'],['readDurationS','Read Duration','s','raw'],
+  ['retentionTriggerS','Read Trigger','s','raw'],['retentionInstrumentTimeS','Instrument Time','s','raw'],
+  ['retentionResistanceOhm','R','Ohm','derived'],['sampleStartS','Host Sample Start','s','raw'],['sampleWindowOverrun','Sample Window Overrun','','raw'],
+  ['plannedXCurrentA','Xsweep I set','A','raw'],['plannedPCurrentA','Psweep I set','A','raw'],['xCurrentA','Xsweep I','A','raw'],['pCurrentA','Psweep I','A','raw'],
+  ['plannedSourceVoltageV','Vs set','V','raw'],['plannedDrainVoltageV','Vd set','V','raw'],['plannedGateVoltageV','Vg set','V','raw'],
+  ['plannedSourceCurrentA','Is set','A','raw'],['plannedDrainCurrentA','Id set','A','raw'],['plannedGateCurrentA','Ig set','A','raw'],
+  ['plannedXVoltageV','Xsweep V set','V','raw'],['plannedPVoltageV','Psweep V set','V','raw'],
+  ['plannedPBaseV','Psweep Base set','V','raw'],['plannedPPeakV','Psweep Peak set','V','raw'],
+  ['pulseChannelSequence','Channel Index','','index'],['pulseRunSequence','Task Index','','index'],
+  ['pulseVoltageV','Vpulse','V','x'],['pulseCurrentA','Ipulse','A','y'],
+  ['drainVoltageV','Vd','V','x'],['drainCurrentA','Id','A','y'],
+  ['gateVoltageV','Vg','V','group'],['gateCurrentA','Ig','A','y'],
+  ['sourceVoltageV','Vs','V','group'],['sourceCurrentA','Is','A','y'],['bodyVoltageV','Vb','V','group'],['bodyCurrentA','Ib','A','y'],
+  ['xVoltageV','Xsweep V','V','x'],['pVoltageV','Psweep V','V','group'],
+  ['cycle','Cycle','','index'],['xRepeat','Xsweep Repeat','','index'],
+  ['xSegment','Xsweep Segment','','index'],['point','Xsweep Point','','index'],
+  ['pRepeat','Psweep Repeat','','index'],['pSegment','Psweep Segment','','index'],
+  ['pPoint','Psweep Point','','index'],
+  ['complianceFlag','Compliance','','raw'],['instrumentSample','Instrument Sample','','index'],['eventIndex','Event','','index']
  ];
  const STRINGS=[
-  ['pulseResource','脉冲通道'],['pulseMode','脉冲采集方式'],['pulseProgram','脉冲任务类型'],['pulseStatusRaw','脉冲原始状态'],
-  ['timeOrigin','时间来源'],['source','采集协议来源'],['measurementStatus','测量状态'],['measurementCompleteness','采样完整性'],
-  ['complianceRole','触及限流端口'],['rawKxciResponse','KXCI 原始响应'],
-  ['rawKxciResponses','各端口原始响应 JSON'],
-  ['measurementStatusByRole','端口状态 JSON'],
-  ['measurementOrder','采样端口顺序 JSON'],
+  ['pulseResource','Pulse Channel'],['pulseMode','Pulse Mode'],['pulseProgram','Pulse Program'],['pulseStatusRaw','Pulse Status Raw'],
+  ['timeOrigin','Time Origin'],['source','Source'],['measurementStatus','Status'],['measurementCompleteness','Completeness'],
+  ['complianceRole','Compliance Port'],['rawKxciResponse','KXCI Raw'],
+  ['rawKxciResponses','KXCI Raw by Port JSON'],
+  ['measurementStatusByRole','Status by Port JSON'],
+  ['measurementOrder','Port Order JSON'],
   // Rev F 5-2: every SMU reading carries a status letter (N normal, C in
   // compliance). Flat per-port columns let the Data Center filter/plot points
   // without parsing the JSON column above.
-  ['drainStatus','漏极点状态'],['gateStatus','栅极点状态'],['sourceStatus','源极点状态'],['bodyStatus','衬底点状态']
+  ['drainStatus','Status D'],['gateStatus','Status G'],['sourceStatus','Status S'],['bodyStatus','Status B']
  ];
  const STATUS_ROLES=Object.freeze({drainStatus:'drain',gateStatus:'gate',sourceStatus:'source',bodyStatus:'body'});
  // Per-point status as the instrument reported it; missing/unknown stays ''.
@@ -55,11 +55,11 @@
   return Object.freeze({compliancePoints,unknownPoints,complianceByRole:Object.freeze(byRole),firstComplianceSequence:first<0?null:rows[first].sequence});
  }
  const safeId=value=>String(value||'').trim();
- // R-20261210-018: electrical columns use the accepted symbols, the same as the plot axes
- // (Vds, Ids, Vg, Ig …); set values say 设定. A sweep or pulse column takes the symbol of its
- // terminal; only when no terminal is known does it keep the Xsweep / Psweep wording.
- const SYMBOLS=Object.freeze({D:['Vds','Ids'],G:['Vg','Ig'],S:['Vs','Is'],B:['Vb','Ib']});
- const MEASURED=Object.freeze({timeS:'t',drainVoltageV:'Vds',drainCurrentA:'Ids',gateVoltageV:'Vg',gateCurrentA:'Ig',
+ // R-20261210-018/019: column names are plain ASCII (Origin reads them) and use the accepted
+ // symbols, the same as the plot axes: Time, Vd, Id, Vg, Ig …; set values say "set". A sweep or
+ // pulse column takes the symbol of its terminal; only with no known terminal does it say Xsweep / Psweep.
+ const SYMBOLS=Object.freeze({D:['Vd','Id'],G:['Vg','Ig'],S:['Vs','Is'],B:['Vb','Ib']});
+ const MEASURED=Object.freeze({timeS:'Time',drainVoltageV:'Vd',drainCurrentA:'Id',gateVoltageV:'Vg',gateCurrentA:'Ig',
   sourceVoltageV:'Vs',sourceCurrentA:'Is',bodyVoltageV:'Vb',bodyCurrentA:'Ib'});
  const PLANNED=/^planned(Drain|Gate|Source|Body)(Voltage|Current)/;
  const ROLE_TERMINAL=Object.freeze({Drain:'D',Gate:'G',Source:'S',Body:'B'});
@@ -73,13 +73,13 @@
  }
  function columnName(key,name,scope){
   if(MEASURED[key])return MEASURED[key];
-  if(key==='plannedTimeS')return 't 计划';
+  if(key==='plannedTimeS')return 'Time set';
   const planned=PLANNED.exec(key);
-  if(planned)return SYMBOLS[ROLE_TERMINAL[planned[1]]][planned[2]==='Voltage'?0:1]+' 设定';
+  if(planned)return SYMBOLS[ROLE_TERMINAL[planned[1]]][planned[2]==='Voltage'?0:1]+' set';
   const sweep=/^(planned)?([xpXP])(Voltage|Current)/.exec(key);
   if(sweep){
    const symbol=SYMBOLS[sweepTerminal(sweep[2].toUpperCase(),scope)];
-   return symbol?symbol[sweep[3]==='Voltage'?0:1]+(sweep[1]?' 设定':''):name;
+   return symbol?symbol[sweep[3]==='Voltage'?0:1]+(sweep[1]?' set':''):name;
   }
   const pulse=/^pulse(Voltage|Current)/.exec(key);
   if(pulse){
@@ -155,7 +155,7 @@
    !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)&&(key==='complianceFlag'?markCompliance:ALWAYS_KEPT.has(key)&&rows.some(row=>key in row)||rows.some(row=>row[key]!=null))).map(([key,name,unit,role])=>({
    key,unit,dtype:'float64',
    // U7: PMU spot readings carry the sample time inside each pulse, not when the pulse ran.
-   ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'脉冲内采样时刻',role:'raw'}:{name:columnName(key,name,scope),role}),
+   ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'Time in Pulse',role:'raw'}:{name:columnName(key,name,scope),role}),
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
   }));
   // R-20261209-014: what Outputs lists is what is shown and saved. Besides those signals a table keeps

@@ -350,8 +350,10 @@ const ctx={
  assert.equal(pulseTiming().arb??null,null,'Pulse I–V does not carry the arbitrary waveform segments');
  const pulseRoleFields=record.fields.length;
  setPort('D','PMU1-1');
- // With the drain on a PMU, a gate on an SMU is a fixed bias and has no scan role.
- assert.ok(!record.fields.slice(pulseRoleFields).some(row=>row.spec.attributes?.['data-dkts-dc-field']==='pulse-role-G'));
+ // With the drain on a PMU, a gate on an SMU is a fixed bias: its role cell is a fixed Condition (R-20261210-019).
+ const biasRole=record.fields.slice(pulseRoleFields).findLast(row=>row.spec.attributes?.['data-dkts-dc-field']==='pulse-role-G');
+ assert.equal(biasRole?.spec.disabled,true);
+ assert.deepEqual(Array.from(biasRole.spec.options,row=>row.value),['condition']);
  setPort('G','PMU1-2');
  const gatePulseRole=()=>record.fields.findLast(row=>row.spec.attributes?.['data-dkts-dc-field']==='pulse-role-G');
  assert.deepEqual(Array.from(gatePulseRole().spec.options,row=>row.value),['off','x','psweep','condition']);

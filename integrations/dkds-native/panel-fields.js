@@ -67,15 +67,17 @@
    if(terminal?.sourceMode!=='voltage')return null;
    return measurementRuntime.currentRanges?.(terminal.resource,peaks)??null;
   }
-  function rangeChoices(available,saved,{auto=true}={}){
+  // R-20261210-019: every range list reads the same way, with SI prefixes (1 nA, 100 µA, 10 mA).
+  // The stored value keeps its old exponential form so saved tests still match.
+  function rangeChoices(available,saved,{auto=true,unit='A'}={}){
    const selected=available?.some(value=>value===Number(saved));
    const choices=available?.map(value=>{
     const formatted=value===1?'1':value.toExponential();
-    return {value:value===Number(saved)?String(saved):formatted,label:formatted};
+    return {value:value===Number(saved)?String(saved):formatted,label:late.formatSi(value,unit)};
    })||[];
    if(auto)choices.unshift({value:'auto',label:'Auto'});
    const invalid=saved&&saved!=='auto'&&!selected;
-   if(invalid)choices.push({value:saved,selected:true,disabled:true,label:String(saved)+' · '+
+   if(invalid)choices.push({value:saved,selected:true,disabled:true,label:(Number.isFinite(Number(saved))?late.formatSi(Number(saved),unit):String(saved))+' · '+
     (available===null?tr('待核验','Unverified'):tr('不适用','Unsupported'))});
    const help=available===null?tr('连接仪器并核验该 SMU 后显示可用量程。','Connect and verify the mapped SMU to see its ranges.'):
     tr('按实装 SMU、前放和所设电压筛选。','Filtered by the installed SMU, preamp and configured voltage.');
