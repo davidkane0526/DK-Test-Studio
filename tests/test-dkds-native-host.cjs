@@ -298,7 +298,7 @@ const ctx={
  assert.ok(exportOriginal);
  await exportOriginal.onInvoke();
  assert.equal(record.exports.length,1);
- assert.equal(record.exports[0].text,'VdSet,Id\n0,1e-9\n0.1,2e-9\n0.2,3e-9');
+ assert.equal(record.exports[0].text,'VdSet,Id\n0.000000E+00,1.000000E-09\n1.000000E-01,2.000000E-09\n2.000000E-01,3.000000E-09','R-20261210-021: one number length');
  assert.equal(record.fullReads,1);
  record.listItems.find(row=>row.title==='I–V 扫描').onInvoke();
  assert.equal(record.plots[0].getCurves().length,1,'test scope exposes its own run');

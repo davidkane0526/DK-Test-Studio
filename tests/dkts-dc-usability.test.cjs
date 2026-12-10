@@ -281,20 +281,21 @@ test('R-20261209-038: the programmed sweep is named after its terminal, never Xs
  const body=data.slice(data.indexOf(' const SYMBOLS'),data.indexOf(' // R-20261201-013'));
  const name=new Function(body+';return columnName;')();
  // R-20261210-019: ASCII names with the accepted symbols (Vd, Id, Time); set values say "set".
- assert.equal(name('plannedXVoltageV','Xsweep V set',{sweepTerminals:{X:'G'}}),'Vg set');
- assert.equal(name('plannedXVoltageV','Xsweep V set',{sweepTerminals:{X:'D'}}),'Vd set');
- assert.equal(name('plannedPVoltageV','Psweep V set',{sweepTerminals:{X:'D',P:'G'}}),'Vg set');
+ assert.equal(name('plannedXVoltageV','Xsweep V set',{sweepTerminals:{X:'G'}}),'Vg');
+ assert.equal(name('plannedXVoltageV','Xsweep V set',{sweepTerminals:{X:'D'}}),'Vd');
+ assert.equal(name('plannedPVoltageV','Psweep V set',{sweepTerminals:{X:'D',P:'G'}}),'Vg');
  assert.equal(name('xSegment','Xsweep Segment',{sweepTerminals:{X:'D'}}),'Xsweep Segment');
  // Older records take the terminal from their saved DC settings; Xsweep only when nothing is known.
- assert.equal(name('plannedXVoltageV','Xsweep V set',{settings:{dc:{terminals:{D:{role:'X'},G:{role:'P'}}}}}),'Vd set');
+ assert.equal(name('plannedXVoltageV','Xsweep V set',{settings:{dc:{terminals:{D:{role:'X'},G:{role:'P'}}}}}),'Vd');
  assert.equal(name('plannedXVoltageV','Xsweep V set',{}),'Xsweep V set');
- for(const [key,symbol] of [['drainVoltageV','Vd'],['drainCurrentA','Id'],['gateVoltageV','Vg'],['gateCurrentA','Ig'],['timeS','Time'],['plannedGateVoltageV','Vg set']])
+ // R-20261210-022: the set voltage is the bare symbol; a voltage read back is "meas"; a set current is "set".
+ for(const [key,symbol] of [['drainVoltageV','Vd meas'],['drainCurrentA','Id'],['gateVoltageV','Vg meas'],['gateCurrentA','Ig'],['timeS','Time'],['plannedGateVoltageV','Vg'],['plannedDrainCurrentA','Id set']])
   assert.equal(name(key,'x',{}),symbol);
  // PMU pulse columns take the pulse terminal.
  assert.equal(name('pulseCurrentA','Ipulse',{settings:{kind:'pulse',timing:{terminal:'D'}}}),'Id');
- assert.equal(name('pulseVoltageV','Vpulse',{settings:{kind:'time',timing:{pmu:{terminal:'G'}}}}),'Vg');
+ assert.equal(name('pulseVoltageV','Vpulse',{settings:{kind:'time',timing:{pmu:{terminal:'G'}}}}),'Vg meas');
  assert.equal(name('pulseVoltageV','Vpulse',{}),'Vpulse');
- assert.match(read('plugin.js'),/model\.XY_SIGNALS\[column\]\[0\]:role\+'sweep';/);
+ assert.match(read('plugin.js'),/\?\(current\?'I'\+terminal\.toLowerCase\(\)\+' set':'V'\+terminal\.toLowerCase\(\)\):role\+'sweep';/);
  // No Chinese in the data: every column name in the field table is ASCII.
  const fields=data.slice(data.indexOf(' const FIELDS=['),data.indexOf(' const STATUS_ROLES'));
  for(const [,label] of fields.matchAll(/\['[A-Za-z]+','([^']*)'/g))assert.match(label,/^[\x20-\x7e]*$/,label);
@@ -363,8 +364,8 @@ test('R-20261210-020: a pulse record keeps and plots its set X whether or not V 
  const data=read('measurement-data.js');
  const body=data.slice(data.indexOf(' const SYMBOLS'),data.indexOf(' // R-20261201-013'));
  const name=new Function(body+';return columnName;')();
- assert.equal(name('plannedXVoltageV','Xsweep V set',{settings:{kind:'pulse',timing:{terminal:'D'}}}),'Vd set');
- assert.equal(name('plannedPVoltageV','Psweep V set',{settings:{kind:'pulse',timing:{terminal:'D',secondary:{terminal:'G'}}}}),'Vg set');
+ assert.equal(name('plannedXVoltageV','Xsweep V set',{settings:{kind:'pulse',timing:{terminal:'D'}}}),'Vd');
+ assert.equal(name('plannedPVoltageV','Psweep V set',{settings:{kind:'pulse',timing:{terminal:'D',secondary:{terminal:'G'}}}}),'Vg');
  assert.match(data,/if\(plannedX\)\{for\(const c of columns\)if\(c\.role==='x'\)c\.role='raw';plannedX\.role='x';\}/);
  assert.match(read('measurement-runtime.js'),/\['plannedXVoltageV','plannedPVoltageV','plannedPBaseV','plannedPPeakV'\]/);
  assert.match(read('panel-plots.js'),/r\.pulseResource\?r\.plannedXVoltageV\?\?r\.pulseVoltageV:r\.plannedDrainVoltageV\?\?r\.drainVoltageV/);
@@ -375,4 +376,15 @@ test('R-20261210-020: a pulse record keeps and plots its set X whether or not V 
   readColumnRange:(id,key,span)=>({values:Float64Array.from(columns.find(c=>c.key===key).values.slice(span.start,span.start+span.limit))})};
  const curves=m.curvesFromArtifacts([{artifactId:'a',label:'r'}],store,{axis:'iv'});
  assert.deepEqual(Array.from(curves[0]?.points||[],p=>p.x),[0.1,0.2,0.3]);
+});
+test('R-20261210-021/022: numbers share one length; the set level is Vd, a read voltage is Vd meas',()=>{
+ const m=load().get('model');
+ assert.deepEqual(m.formatDataColumn([0.0000581441,0.012822,1e-12,2.3,NaN,null]),
+  ['5.814410E-05','1.282200E-02','1.000000E-12','2.300000E+00','','']);
+ assert.deepEqual(m.formatDataColumn([1,2,3]),['1','2','3'],'whole-number columns stay integers');
+ assert.deepEqual(m.formatDataColumn(['N','C']),['N','C']);
+ assert.match(read('panel-results.js'),/model\.formatDataColumn\(/);
+ assert.equal((read('panel-history.js').match(/model\.formatDataColumn\(/g)||[]).length,2,'both CSV exports');
+ assert.equal(m.XY_SIGNALS.drainVoltageV[0],'Vd meas');
+ assert.equal(m.XY_SIGNALS.drainCurrentA[0],'Id');
 });

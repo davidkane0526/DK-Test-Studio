@@ -233,8 +233,10 @@
     const blank=v=>v==null||v===''||(typeof v==='number'&&!Number.isFinite(v));
     const shown=cols.map((col,c)=>({col,values:slices[c]?.values})).filter(({values})=>
      Array.from({length:count},(_,i)=>values?.[i]).some(v=>!blank(v)));
-    const rows=Array.from({length:count},(_,i)=>Object.fromEntries(shown.map(({col,values})=>
-     [col.key||col.id,blank(values?.[i])?null:values[i]])));
+    // R-20261210-021: every number in a column shows with the same length.
+    const text=shown.map(({values})=>model.formatDataColumn(Array.from({length:count},(_,i)=>blank(values?.[i])?null:values[i])));
+    const rows=Array.from({length:count},(_,i)=>Object.fromEntries(shown.map(({col},c)=>
+     [col.key||col.id,text[c][i]===''?null:text[c][i]])));
     ws.frameTables[index].setData(shown.map(({col})=>({key:col.key||col.id,
      label:col.name||col.key||col.id})),rows);
    }

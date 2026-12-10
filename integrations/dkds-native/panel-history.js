@@ -136,7 +136,8 @@
    // R-20261210-019: the file holds ASCII only (Origin); records are numbered in the order exported.
    const columns=[{key:'Record',values:picked.flatMap((row,i)=>Array(row.table.rowCount).fill(i+1))},
     ...keys.map(key=>({key:label(key),values:picked.flatMap(row=>[...(row.table.columns.find(column=>column.key===key)?.values||Array(row.table.rowCount).fill(''))])}))];
-   const csv=ctx.io.csv.table({columns,rowCount});
+   // R-20261210-021: numbers in the file share one length (E notation, trailing zeros).
+   const csv=ctx.io.csv.table({columns:columns.map(column=>({...column,values:model.formatDataColumn(column.values)})),rowCount});
    if(picked.some(row=>ctx.data.artifacts.artifactRevision(row.id)!==row.revision))throw Error(tr('导出时数据有变化，请重试','Data changed during export; try again'));
    const name=ctx.io.names.safe(picked.length===1?names.get(picked[0].id):runNames.get(picked[0].id)+' ('+picked.length+')','Measurement').slice(0,96);
    if(await ctx.io.saveCsv(csv,'DKTS_4200A_'+name+'.csv')===false)return;
@@ -267,7 +268,7 @@
     throw Error('原始数据过大或行数无效，请使用数据中心的完整导出功能');
    if(table.columns.some(column=>column.values?.length!==table.rowCount))
     throw Error('导出数据行数与 Data Center 原始记录不一致');
-   const columns=table.columns.map(column=>({key:column.key,values:column.values}));
+   const columns=table.columns.map(column=>({key:column.key,values:model.formatDataColumn(column.values)}));
    const csv=ctx.io.csv.table({columns,rowCount:table.rowCount});
    const name=ctx.io.names.safe(ref.name,'Measurement').slice(0,96);
    if(ctx.data.artifacts.artifactRevision(ref.artifactId)!==rev)
