@@ -265,4 +265,8 @@
 #dktsKeithley4200Page .dkts-dc-terminal-caption{--dkds-look:line radius-5}
 #dktsKeithley4200Page .dkts-dc-terminal-caption .dkts-dc-terminal-name{--dkds-look:text size-14 weight-650}
 #dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-label-row){--dkds-look:line-right}
-#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field :dkds(field-label){--dkds-look:text-muted size-12}
+#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field :dkds(field-label){--dkds-look:text-muted size-12 lead-100}
+/* R-20261210-029: the terminal column has its own shade in every theme; the [D] name block a faint fill and shadow. */
+#dktsKeithley4200Page .dkts-dc-terminal-id{--dkds-look:soft header-tint}
+#dktsKeithley4200Page .dkts-dc-terminal-caption{--dkds-look:line radius-5 accent-soft surface-shadow}
+#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-control){--dkds-look:surface-shadow}

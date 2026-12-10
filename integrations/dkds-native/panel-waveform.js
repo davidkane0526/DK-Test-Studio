@@ -11,18 +11,37 @@
   function renderArbTiming(host,p,values,put,panel,timeSettings){
    const draft=ws.editorPlan.draft,byBias=values.testMode==='bias-steps',path=byBias?'biasSteps':'arb';
    // R-20261210-025: a time bias table has its second PMU channel in biasPartner.
-   const partnerKey=byBias?'biasPartner':'arbPartner',partner=values[partnerKey],partnerActive=Boolean(!byBias&&partner&&draft.arbChannel===1);
+   const partnerKey=byBias?'biasPartner':'arbPartner',partner=values[partnerKey];
    const partnerConfig=()=>byBias?(values.biasPartner?hardware.biasStepChannel(values,1):null):values.arbPartner;
    const modeNotes=[];
-   const current=()=>partnerActive?values.arbPartner:values,settings=current();
-   const putChannel=(key,value)=>{if(partnerActive)put('arbPartner',{...values.arbPartner,[key]:value});else put(key,value);};
-   const blockList=()=>byBias?[current().biasSteps]:current().arb.blocks||[current().arb];
+   // R-20261210-029: one table for every terminal, like the bias table. The second terminal of a
+   // waveform shares the durations and measure windows and keeps only its own levels.
+   const blocksOf=arbValue=>arbValue?.blocks||(arbValue?[arbValue]:[]);
+   const syncPartnerArb=(mainArb,partnerArb)=>{
+    const old=blocksOf(partnerArb);
+    let level=old[0]?.segments?.[0]?.startV??'0';
+    return {blocks:blocksOf(mainArb).map((block,b)=>({...block,segments:block.segments.map((s,i)=>{
+     const stopV=old[b]?.segments?.[i]?.stopV??level,row={...s,startV:level,stopV};
+     level=stopV;return row;
+    })}))};
+   };
+   const current=()=>values,settings=values;
+   const putArb=next=>{
+    put('arb',next);
+    if(values.arbPartner)put('arbPartner',{...values.arbPartner,arb:syncPartnerArb(next,values.arbPartner.arb)});
+   };
+   const putChannel=(key,value)=>{if(key==='arb')putArb(value);else put(key,value);};
+   if(!byBias&&partner){
+    const aligned=syncPartnerArb(values.arb,partner.arb);
+    if(JSON.stringify(aligned)!==JSON.stringify(partner.arb))put('arbPartner',{...partner,arb:aligned});
+   }
+   const blockList=()=>byBias?[values.biasSteps]:blocksOf(values.arb);
    const blocks=blockList(),selected=Math.max(0,Math.min(blocks.length-1,draft.arbBlock||0)),arb=blocks[selected];
    const previewBlock=draft.arbPreviewBlock??'';
    const clearPreview=()=>{draft.arbPreviewBlock='';draft.arbPreviewSegment='';};
    const change=(key,value)=>{
     if(byBias)put('biasSteps',{...values.biasSteps,[key]:value});
-    else putChannel('arb',{blocks:blockList().map((block,i)=>i===selected?{...block,[key]:value}:block)});
+    else putArb({blocks:blockList().map((block,i)=>i===selected?{...block,[key]:value}:block)});
     refresh();
    };
    const field=(target,label,value,onChange,path,disabled=false)=>scalarField(target,label,String(value),v=>{onChange(String(v));},disabled,
@@ -32,47 +51,29 @@
    if(ws.editorSection==='sweep'){
     const setup=byBias?dcLayout(host,'dkts-time-setup dkts-pmu-setup'):host;
     const input=byBias?panel('时间扫描 · 单周期','Time sweep · One cycle',setup):panel('输入设置','Input settings');
-    if(!byBias){
-     const candidates=['S','D','G'].filter(key=>key!==values.terminal).map(key=>({
-      value:key,label:t(logicalNames[key])+' · '+pulsePort(p,{...values,terminal:key}).resource
-     }));
-     dcSelect(input,tr('第二端子','Second terminal'),values.arbPartner?.terminal||'None',[
-      {value:'None',label:tr('未启用','Off')},...candidates
-     ],terminal=>{
-      if(terminal==='None'){draft.arbChannel=0;put('arbPartner',null);}
-      else{
-       const old=values.arbPartner;
-       put('arbPartner',old?{...old,terminal}:{terminal,channel:values.channel,rangeV:values.rangeV,
-        loadOhms:values.loadOhms,currentRangeA:values.currentRangeA,mode:values.mode,arb:JSON.parse(JSON.stringify(values.arb))});
-      }
-      draft.arbBlock=0;draft.arbPage=0;clearPreview();redrawDc();
-     },{key:'arb-second-terminal'});
-     if(partner)dcSelect(input,tr('编辑端子','Edit terminal'),partnerActive?'1':'0',[
-      {value:'0',label:t(logicalNames[values.terminal])},{value:'1',label:t(logicalNames[partner.terminal])}
-     ],v=>{draft.arbChannel=Number(v);draft.arbBlock=0;draft.arbPage=0;clearPreview();redrawDc();},{key:'arb-edit-terminal'});
-    }
-    if(byBias){
-     input?.classList?.add('dkts-pmu-time-settings');
-     renderTimeMode(input,timeSettings);
-    }
-    const choices=['S','D','G'].filter(k=>k!==(partnerActive?values.terminal:partner?.terminal));
-    const channelSelect=(target,key,label,options)=>dcSelect(target,label,String(settings[key]),options.map(([value,label])=>({value,label})),value=>{putChannel(key,value);render();},{key:'arb-'+key});
-    channelSelect(input,'terminal',tr('端子','Terminal'),choices.map(key=>[key,t(logicalNames[key])+' · '+pulsePort(p,{...values,...settings,terminal:key}).resource]));
-    const port=pulsePort(p,{...values,...settings});
-    if(!port.match?.[3])channelSelect(input,'channel',tr('卡内通道','Card channel'),[['1','CH1'],['2','CH2']]);
-    if(!byBias)channelSelect(input,'rangeV',tr('电压档','Voltage range'),[['10','10 V'],['40','40 V']]);
-    const loadLabel=tr('估计负载','Estimated load');
-    pmuLoadChooser(input,loadLabel,settings.loadOhms,v=>putChannel('loadOhms',v),render,
-     (host,label)=>field(host,label,settings.loadOhms,v=>{putChannel('loadOhms',v);refresh();},'loadOhms'),'time-'+(partnerActive?'partner':'main'));
-    const currentLabel=tr('固定电流档','Fixed current range');
-    if(byBias)currentRangeControl=dcSelect(input,currentLabel,settings.currentRangeA,
-     [{value:'',label:tr('请选择','Select')}],value=>{putChannel('currentRangeA',value);refresh();},{key:'arb-currentRangeA'});
+    input?.classList?.add('dkts-pmu-port-panel');
+    if(byBias)input?.classList?.add('dkts-pmu-time-settings');
+    const loadLabel=tr('估计负载','Estimated load'),currentLabel=tr('固定电流档','Fixed current range');
+    const otherChannel=values.channel==='1'?'2':'1';
+    const portLabel=(key,config)=>t(logicalNames[key])+' · '+pulsePort(p,{...values,...config,terminal:key}).resource;
+    // Row 1: the terminal and its output; a + at the row end adds the second terminal (row 2).
+    const mainRow=dcLayout(input,'dkts-pmu-port-row');
+    const mainSelect=(key,label,options)=>dcSelect(mainRow,label,String(values[key]),options.map(([value,label])=>({value,label})),
+     value=>{put(key,value);render();},{key:'arb-'+key,path:(byBias?'pmu.':'')+key});
+    mainSelect('terminal',tr('端子','Terminal'),['S','D','G'].filter(k=>k!==partner?.terminal).map(key=>[key,portLabel(key,{channel:values.channel})]));
+    const port=pulsePort(p,values);
+    if(!port.match?.[3])mainSelect('channel',tr('卡内通道','Card channel'),[['1','CH1'],['2','CH2']]);
+    if(!byBias)mainSelect('rangeV',tr('电压档','Voltage range'),[['10','10 V'],['40','40 V']]);
+    pmuLoadChooser(mainRow,loadLabel,values.loadOhms,v=>put('loadOhms',v),render,
+     (host,label)=>field(host,label,values.loadOhms,v=>{put('loadOhms',v);refresh();},'loadOhms'),'time-main');
+    if(byBias)currentRangeControl=dcSelect(mainRow,currentLabel,values.currentRangeA,
+     [{value:'',label:tr('请选择','Select')}],value=>{put('currentRangeA',value);refresh();},{key:'arb-currentRangeA'});
     else{
-     const ranges=port.pmuVerified?hardware.getPmuCurrentRanges(Number(settings.rangeV),port.withRpm):[];
-     channelSelect(input,'currentRangeA',currentLabel,[['',tr('选择档位','Select range')],...ranges.map(r=>[String(r),formatSi(r,'A')])]);
+     const ranges=port.pmuVerified?hardware.getPmuCurrentRanges(Number(values.rangeV),port.withRpm):[];
+     mainSelect('currentRangeA',currentLabel,[['',tr('选择档位','Select range')],...ranges.map(r=>[String(r),formatSi(r,'A')])]);
     }
     if(byBias){
-     renderSamplingField(input,draft,[
+     renderSamplingField(mainRow,draft,[
       [tr('采样步长 (µs)','Sampling step (µs)'),'pmu.sampleStepUs'],
       [tr('采样频率 (Sa/s)','Sample rate (Sa/s)'),'pmu.rateHz']
      ],showRate=>{
@@ -84,7 +85,7 @@
       refresh();
      });
      const edgeMode=arb.edgeUs===''?'auto':'manual';
-     dcSelect(input,tr('过渡方式','Transition mode'),edgeMode,[{value:'auto',label:tr('自动','Automatic')},
+     dcSelect(mainRow,tr('过渡方式','Transition mode'),edgeMode,[{value:'auto',label:tr('自动','Automatic')},
       {value:'manual',label:tr('手动','Manual')}],v=>{
       if(v==='auto')draft.manualEdgeUs=values.biasSteps.edgeUs;
       const automatic=edgeDisplay?.value?.split(' / ').at(-1);
@@ -92,38 +93,61 @@
       render();
      },{key:'pmu-edge-mode'});
      const edgeLabel=tr('过渡时间 (µs)','Transition (µs)');
-     const edge=edgeMode==='manual'?field(input,edgeLabel,arb.edgeUs,v=>change('edgeUs',v),'biasSteps.edgeUs'):
-      dcInput(input,edgeLabel,'—',null,{key:'pmu-edge-effective',readOnly:true});
+     const edge=edgeMode==='manual'?field(mainRow,edgeLabel,arb.edgeUs,v=>change('edgeUs',v),'biasSteps.edgeUs'):
+      dcInput(mainRow,edgeLabel,'—',null,{key:'pmu-edge-effective',readOnly:true});
      if(edgeMode==='auto')edgeDisplay=edge.control;
      timeHelp(edge.label,edgeLabel,tr('电压变化时才计入过渡。序列从 0 V 开始并回到 0 V。','Transitions apply when voltage changes. The sequence starts and ends at 0 V.'));
-     // R-20261210-025: the second PMU port is always offered here.
-     const second=panel('第二 PMU 通道','Second PMU channel',setup);
-     second?.classList?.add('dkts-pmu-time-settings');
-     const otherChannel=values.channel==='1'?'2':'1';
-     dcSelect(second,tr('第二端子','Second terminal'),values.biasPartner?.terminal||'None',[
-      {value:'None',label:tr('未启用','Off')},
-      ...['S','D','G'].filter(key=>key!==values.terminal).map(key=>({value:key,
-       label:t(logicalNames[key])+' · '+pulsePort(p,{...values,terminal:key,channel:values.biasPartner?.channel??otherChannel}).resource}))
-     ],terminal=>{
-      const old=values.biasPartner;
-      if(terminal==='None')put('biasPartner',null);
-      else{
-       put('biasPartner',old?{...old,terminal}:{terminal,channel:otherChannel,loadOhms:values.loadOhms,currentRangeA:'',mode:values.mode});
-       if(!old)put('biasSteps',{...values.biasSteps,segments:values.biasSteps.segments.map(row=>({...row,partnerBiasV:row.partnerBiasV??'0'}))});
-      }
-      redrawDc();
-     },{key:'pmu-second-terminal',path:'pmu.biasPartner.terminal'});
-     const pc=values.biasPartner;
-     units.note.create(second,{variant:'meta',text:tr('两通道须在同一块 PMU 卡上','Both channels must be on one PMU card')});
-     if(pc){
-      const putPartner=(key,value)=>put('biasPartner',{...values.biasPartner,[key]:value});
-      if(!pulsePort(p,{...values,...pc}).match?.[3])dcSelect(second,tr('卡内通道','Card channel'),String(pc.channel),[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],
-       value=>{putPartner('channel',value);render();},{key:'pmu-partner-channel',path:'pmu.biasPartner.channel'});
-      pmuLoadChooser(second,loadLabel,pc.loadOhms,v=>putPartner('loadOhms',v),render,
-       (host,label)=>field(host,label,pc.loadOhms,v=>{putPartner('loadOhms',v);refresh();},'biasPartner.loadOhms'),'time-second');
-      partnerRangeControl=dcSelect(second,currentLabel,pc.currentRangeA,[{value:'',label:tr('请选择','Select')}],
-       value=>{putPartner('currentRangeA',value);refresh();},{key:'pmu-partner-currentRangeA',path:'pmu.biasPartner.currentRangeA'});
+    }
+    mainRow?.style?.setProperty?.('--dkts-port-fields',String(mainRow.children?.length||5));
+    const candidates=['S','D','G'].filter(key=>key!==values.terminal);
+    const rowButton=(row,kind,label,onInvoke)=>{
+     const button=units.action.create(row,{id:'dkts-pmu-port-'+kind,label:kind==='add'?'+':'−',variant:'secondary',direct:true,onInvoke}).element;
+     ctx.ui.parts.markRowButton(button,kind);
+     button?.setAttribute?.('aria-label',label);
+     button?.setAttribute?.('data-dkds-tooltip',label);
+     button?.classList?.add('dkts-pmu-port-button');
+    };
+    if(!partner&&candidates.length)rowButton(mainRow,'add',tr('添加第二端子','Add a second terminal'),()=>{
+     // Prefer a terminal wired to a PMU channel.
+     const terminal=candidates.find(key=>/^PMU/.test(pulsePort(p,{...values,terminal:key,channel:otherChannel}).resource))||candidates[0];
+     if(byBias){
+      put('biasPartner',{terminal,channel:otherChannel,loadOhms:values.loadOhms,currentRangeA:'',mode:values.mode});
+      put('biasSteps',{...values.biasSteps,segments:values.biasSteps.segments.map(row=>({...row,partnerBiasV:row.partnerBiasV??'0'}))});
+     }else{
+      const zero={blocks:blocksOf(values.arb).map(block=>({...block,segments:block.segments.map(s=>({...s,startV:'0',stopV:'0'}))}))};
+      put('arbPartner',{terminal,channel:otherChannel,rangeV:values.rangeV,loadOhms:values.loadOhms,currentRangeA:'',mode:values.mode,
+       arb:syncPartnerArb(values.arb,zero)});
      }
+     clearPreview();redrawDc();
+    });
+    if(partner){
+     const pc=values[partnerKey],secondRow=dcLayout(input,'dkts-pmu-port-row dkts-pmu-port-second');
+     const putPartner=(key,value)=>put(partnerKey,{...values[partnerKey],[key]:value});
+     const pathFor=key=>(byBias?'pmu.biasPartner.':'arbPartner.')+key;
+     const second=dcSelect(secondRow,tr('端子','Terminal'),pc.terminal,candidates.map(key=>({value:key,label:portLabel(key,pc)})),
+      value=>{putPartner('terminal',value);redrawDc();},{key:'pmu-second-terminal',path:pathFor('terminal')});
+     timeHelp(second.label,tr('第二端子','Second terminal'),tr('两个端子须在同一块 PMU 卡的两个通道上（如 PMU1-1 与 PMU1-2）。',
+      'Both terminals must use the two channels of one PMU card (such as PMU1-1 and PMU1-2).'));
+     const pport=pulsePort(p,{...values,...pc});
+     if(!pport.match?.[3])dcSelect(secondRow,tr('卡内通道','Card channel'),String(pc.channel),[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],
+      value=>{putPartner('channel',value);render();},{key:'pmu-partner-channel',path:pathFor('channel')});
+     if(!byBias)dcSelect(secondRow,tr('电压档','Voltage range'),String(pc.rangeV),[{value:'10',label:'10 V'},{value:'40',label:'40 V'}],
+      value=>{putPartner('rangeV',value);render();},{key:'pmu-partner-rangeV',path:pathFor('rangeV')});
+     pmuLoadChooser(secondRow,loadLabel,pc.loadOhms,v=>putPartner('loadOhms',v),render,
+      (host,label)=>field(host,label,pc.loadOhms,v=>{putPartner('loadOhms',v);refresh();},(byBias?'biasPartner.':'arbPartner.')+'loadOhms'),'time-second');
+     if(byBias)partnerRangeControl=dcSelect(secondRow,currentLabel,pc.currentRangeA,[{value:'',label:tr('请选择','Select')}],
+      value=>{putPartner('currentRangeA',value);refresh();},{key:'pmu-partner-currentRangeA',path:pathFor('currentRangeA')});
+     else{
+      const ranges=pport.pmuVerified?hardware.getPmuCurrentRanges(Number(pc.rangeV),pport.withRpm):[];
+      dcSelect(secondRow,currentLabel,String(pc.currentRangeA),[{value:'',label:tr('选择档位','Select range')},...ranges.map(r=>({value:String(r),label:formatSi(r,'A')}))],
+       value=>{putPartner('currentRangeA',value);render();},{key:'pmu-partner-currentRangeA',path:pathFor('currentRangeA')});
+     }
+     // Both rows share one column count so the second lines up under the first.
+     const columns=String(Math.max(mainRow?.children?.length||0,secondRow?.children?.length||0)||5);
+     for(const row of [mainRow,secondRow])row?.style?.setProperty?.('--dkts-port-fields',columns);
+     rowButton(secondRow,'remove',tr('移除第二端子','Remove the second terminal'),()=>{put(partnerKey,null);clearPreview();redrawDc();});
+    }
+    if(byBias){
      const repeat=dcPanel(setup,tr('重复','Repeat'),'dkts-time-panel dkts-time-repeat');
      field(dcLayout(repeat,'dkts-time-grid-fields'),tr('循环次数','Cycles'),arb.loops,v=>change('loops',v),'biasSteps.loops');
     }
@@ -167,23 +191,40 @@
     const count=arb.segments.length;
     const pageCount=Math.ceil(count/32),pageIndex=Math.max(0,Math.min(pageCount-1,draft.arbPage||0));
     if(pageCount>1)dcSelect(seq,tr('段范围','Segments'),String(pageIndex),Array.from({length:pageCount},(_,i)=>({value:String(i),label:(i*32+1)+'–'+Math.min(count,(i+1)*32)})),v=>{draft.arbPage=Number(v);render();},{key:'arb-page'});
-    const edit=(i,key,val)=>change('segments',blockList()[selected].segments.map((s,j)=>j===i?{...s,[key]:val}:s));
-    const paired=byBias&&values.biasPartner;
-    const table=dcLayout(seq,byBias?'dkts-bias-step-table'+(paired?' dkts-bias-pair-table':''):'dkts-bias-step-table dkts-arb-step-table');
-    const biasLabel=terminal=>terminal+' · '+t(logicalNames[terminal])+' (V)';
-    const shapeFields=paired?[['biasV',biasLabel(values.terminal),biasLabel(values.terminal)],['partnerBiasV',biasLabel(paired.terminal),biasLabel(paired.terminal)],['durationUs','保持 (µs)','Hold (µs)']]:
-     byBias?[['biasV','偏置 (V)','Bias (V)'],['durationUs','保持 (µs)','Hold (µs)']]:
-     [['startV','起始 (V)','Start (V)'],['stopV','终止 (V)','Stop (V)'],['durationUs','时长 (µs)','Duration (µs)']];
+    // A waveform row ends at its level: the segment runs from the previous level to this one, so an equal
+    // level holds and a different one ramps. The next row (and sequence) starts where this one stops.
+    const setLevel=(arbValue,i,v)=>({blocks:blocksOf(arbValue).map((block,b)=>b!==selected?block:
+     {...block,segments:block.segments.map((s,j)=>j===i?{...s,stopV:v}:s)})});
+    const linkLevels=arbValue=>{
+     let level=blocksOf(arbValue)[0]?.segments?.[0]?.startV??'0';
+     return {blocks:blocksOf(arbValue).map(block=>({...block,segments:block.segments.map(s=>{const row={...s,startV:level};level=s.stopV;return row;})}))};
+    };
+    const editMain=(i,key,val)=>{
+     if(byBias){change('segments',values.biasSteps.segments.map((s,j)=>j===i?{...s,[key]:val}:s));return;}
+     if(key==='stopV'){putArb(linkLevels(setLevel(values.arb,i,val)));refresh();return;}
+     change('segments',blockList()[selected].segments.map((s,j)=>j===i?{...s,[key]:val}:s));
+    };
+    const editPartner=(i,val)=>{
+     if(byBias){change('segments',values.biasSteps.segments.map((s,j)=>j===i?{...s,partnerBiasV:val}:s));return;}
+     put('arbPartner',{...values.arbPartner,arb:linkLevels(setLevel(values.arbPartner.arb,i,val))});refresh();
+    };
+    const levelOf=(i,which)=>byBias?(which?values.biasSteps.segments[i].partnerBiasV??'0':values.biasSteps.segments[i].biasV):
+     (which?blocksOf(values.arbPartner.arb)[selected]?.segments?.[i]?.stopV??'0':arb.segments[i].stopV);
+    const terminals=[values.terminal,...(partner?[values[partnerKey].terminal]:[])];
+    const table=dcLayout(seq,'dkts-bias-step-table'+(partner?' dkts-bias-pair-table':''));
+    const levelLabel=terminal=>terminal+' · '+t(logicalNames[terminal])+' (V)';
     const header=dcLayout(table,'dkts-bias-step-header dkts-bias-step-row dkts-time-column-head');
-    const columns=[['段','No.'],...shapeFields.map(([,zh,en])=>[zh,en]),['测量','Measure'],
+    const holdLabel=byBias?['保持 (µs)','Hold (µs)']:['时长 (µs)','Duration (µs)'];
+    const columns=[['段','No.'],...terminals.map(term=>[levelLabel(term),levelLabel(term)]),holdLabel,['测量','Measure'],
      ['起点 (µs)','Start (µs)'],['终点 (µs)','Stop (µs)']];
     columns.forEach(([zh,en],index)=>{
      const label=tr(zh,en);
-     if(index===shapeFields.length+1){
+     if(index===terminals.length+2||!byBias&&index===1){
       const caption=dcLayout(header,'dkts-bias-column-caption');
       units.note.create(caption,{variant:'meta',text:label});
-      timeHelp(caption,label,byBias?tr(
-       '启用后可设置测量窗口。终点留空表示段末。','Enable to set the measurement window. Leave the stop blank for the segment end.'):
+      timeHelp(caption,label,index===1?tr('段结束时的电平。每段从上一段的电平线性变到这个值；与上一段相同就是保持。',
+       'The level at the end of the segment. Each segment ramps from the previous level to this one; the same level holds.'):
+       byBias?tr('启用后可设置测量窗口。终点留空表示段末。','Enable to set the measurement window. Leave the stop blank for the segment end.'):
        tr('启用后填写段内测量窗口。','Enable to set the measurement window within this segment.'));
      }else units.note.create(header,{variant:'meta',text:label});
     });
@@ -193,30 +234,32 @@
      units.note.create(row,{variant:'meta',text:String(i+1)});
      const rowPath=path+'.segments.'+i+'.';
      const labelFor=label=>tr('段 ','Segment ')+(i+1)+' · '+label;
-     for(const [key,zh,en] of shapeFields){
-      const label=tr(zh,en),input=field(row,label,s[key],v=>{
-       // R-20261209-004: the next segment starts where this one stops.
-       const list=blockList()[selected].segments,next=list[i+1];
-       if(key==='stopV'&&next&&next.startV===list[i].stopV){
-        change('segments',list.map((x,j)=>j===i?{...x,stopV:v}:j===i+1?{...x,startV:v}:x));
-        const nextInput=late.parameterInput(path+'.segments.'+(i+1)+'.startV');
-        if(nextInput)nextInput.value=v;
-       }else edit(i,key,v);
-      },rowPath+key);
+     terminals.forEach((term,which)=>{
+      const key=which?(byBias?'partnerBiasV':'stopV'):(byBias?'biasV':'stopV');
+      const label=levelLabel(term),input=field(row,label,levelOf(i,which),v=>which?editPartner(i,v):editMain(i,key,v),
+       which&&!byBias?'arbPartner.arb.blocks.'+selected+'.segments.'+i+'.stopV':rowPath+key);
       input.control?.setAttribute('aria-label',labelFor(label));
-     }
+     });
+     const duration=field(row,tr(...holdLabel),s.durationUs,v=>editMain(i,'durationUs',v),rowPath+'durationUs');
+     duration.control?.setAttribute('aria-label',labelFor(tr(...holdLabel)));
      dcSelect(row,tr('测量','Measure'),s.measure?'on':'off',[
       {value:'off',label:byBias?tr('不测量','Off'):tr('关','Off')},{value:'on',label:byBias?tr('测量','On'):tr('开','On')}
-     ],v=>{edit(i,'measure',v==='on');redrawDc();},{key:'arb-measure-'+i,ariaLabel:labelFor(tr('测量','Measure'))});
+     ],v=>{editMain(i,'measure',v==='on');redrawDc();},{key:'arb-measure-'+i,ariaLabel:labelFor(tr('测量','Measure'))});
      for(const [key,zh,en] of [['measureStartUs','测量起点 (µs)','Measure start (µs)'],
       ['measureStopUs','测量终点 (µs)','Measure stop (µs)']]){
-      const label=tr(zh,en),input=field(row,label,s.measure?s[key]:'',v=>edit(i,key,v),rowPath+key,!s.measure);
+      const label=tr(zh,en),input=field(row,label,s.measure?s[key]:'',v=>editMain(i,key,v),rowPath+key,!s.measure);
       input.control?.setAttribute('placeholder',byBias&&s.measure&&key==='measureStopUs'?tr('段末','Segment end'):'—');
       input.control?.setAttribute('aria-label',labelFor(label));
      }
      const remove=units.action.create(row,{id:'dkts-arb-remove-'+i,label:'−',variant:'secondary',direct:true,
       enabled:count>(byBias?1:3),onInvoke:()=>{
-       draft.arbPreviewSegment='';change('segments',blockList()[selected].segments.filter((_,j)=>i!==j));redrawDc();
+       draft.arbPreviewSegment='';
+       if(byBias)change('segments',values.biasSteps.segments.filter((_,j)=>i!==j));
+       else{
+        putArb(linkLevels({blocks:blockList().map((block,b)=>b===selected?{...block,segments:block.segments.filter((_,j)=>i!==j)}:block)}));
+        if(values.arbPartner)put('arbPartner',{...values.arbPartner,arb:linkLevels(values.arbPartner.arb)});
+       }
+       redrawDc();
       }}).element;
      ctx.ui.parts.markRowButton(remove,'remove');
      remove?.setAttribute?.('aria-label',tr('删除段 ','Remove segment ')+(i+1));
@@ -225,8 +268,10 @@
      units.action.create(seq,{id:'dkts-arb-add',label:'＋ '+(byBias?tr('新增时间段','Add time segment'):tr('新增时序段','Add segment')),
       variant:'secondary',className:'dkts-bias-step-add',direct:true,onInvoke:()=>{
        const segments=blockList()[selected].segments,last=segments.at(-1);
-       const voltage=byBias?{biasV:last.biasV,...(paired?{partnerBiasV:last.partnerBiasV??'0'}:{})}:{startV:last.stopV,stopV:last.stopV};
-       change('segments',[...segments,{...voltage,durationUs:'10',measure:false,measureStartUs:'0',measureStopUs:byBias?'':'0'}]);
+       const voltage=byBias?{biasV:last.biasV,...(partner?{partnerBiasV:last.partnerBiasV??'0'}:{})}:{startV:last.stopV,stopV:last.stopV};
+       const next=[...segments,{...voltage,durationUs:'10',measure:false,measureStartUs:'0',measureStopUs:byBias?'':'0'}];
+       if(byBias)change('segments',next);
+       else putArb(linkLevels({blocks:blockList().map((block,b)=>b===selected?{...block,segments:next}:block)}));
        draft.arbPage=Math.floor(count/32);redrawDc();
        late.focusParameter(path+'.segments.'+count+'.'+(byBias?'biasV':'stopV'));
       }});
@@ -316,6 +361,17 @@
        return [{x:startTicks/100,y:startV},{x:endTicks/100,y:stopV}];
       });
       data.curves.push({id:secondTerminal,label:secondTerminal+' · '+pulsePort(p,{...values,...values.biasPartner}).resource,color:terminalColor(secondTerminal),points:secondPoints});
+     }
+     // R-20261210-029: the second terminal of a waveform is drawn in its terminal colour.
+     if(!byBias&&values.arbPartner){
+      const pc=values.arbPartner,second={...values,...pc,arbPartner:null,secondary:null,rateHz:values.rateHz,testMode:'sequence'};
+      const secondPoints=hardware.segmentArbTimeline(second,previewBlock===''?null:Number(previewBlock)).filter(segment=>
+       !draft.arbPreviewSegment||draft.arbPreviewSegment===segment.sequence+'.'+segment.index).flatMap(({startTicks,endTicks,startV,stopV,sequence,index,window})=>{
+       data.rows.push({source:'planned',terminal:pc.terminal,sequence,segment:index,start_us:startTicks/100,end_us:endTicks/100,start_V:startV,end_V:stopV,
+        window_start_us:window?window.startTicks/100:'',window_end_us:window?window.endTicks/100:''});
+       return [{x:startTicks/100,y:startV},{x:endTicks/100,y:stopV}];
+      });
+      data.curves.push({id:'arb-partner-'+pc.terminal,label:pc.terminal+' · '+pulsePort(p,{...values,...pc}).resource,color:terminalColor(pc.terminal),strokeWidth:2.5,points:secondPoints});
      }
      if(byBias)data.curves.push(...windows);
      else data.curves.unshift(...windows);

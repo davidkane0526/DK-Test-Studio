@@ -152,11 +152,12 @@
    const row=dcLayout(host,'dkts-dc-reference dkts-page-reference');
    row?.setAttribute?.('data-dkts-parameter-controls','true');
    const type=dcLayout(row,'dkts-dc-preset');
-   dcInput(type,tr('类型','Type'),p.kind==='time'?tr('IVT · 时间扫描','IVT · Time sweep'):testTypeLabel(p.testType),
-    null,{readOnly:true,key:'test-type'});
+   const timing=ws.editorPlan?.draft.settings;
+   // R-20261210-029: a time sweep's 类型 picks its method (SMU bias / PMU segments / plan); no separate 方式 control.
+   if(p.kind==='time')late.renderTimeMode(type,timing,tr('类型','Type'));
+   else dcInput(type,tr('类型','Type'),testTypeLabel(p.testType),null,{readOnly:true,key:'test-type'});
    const refs=dcLayout(row,'dkts-dc-reference-fields');
    const ground=p.terminals.find(term=>term.resource==='GNDU');
-   const timing=ws.editorPlan?.draft.settings;
    if(p.kind==='time'&&timing.mode!==model.TIME_PMU_MODE){
     const options=model.timeGroundNodes(p).map(node=>({value:node,label:node==='GND'?'GND':node+' · GNDU'}));
     dcSelect(refs,'Ref Node',model.timeReference(p,timing),options,value=>{timing.reference=value;},

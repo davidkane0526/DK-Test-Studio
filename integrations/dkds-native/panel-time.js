@@ -63,9 +63,9 @@
    const terminals=[timing.pmu.terminal,timing.pmu.biasPartner?.terminal].filter(Boolean).map(terminal=>terminal.toLowerCase());
    return [...terminals.flatMap(terminal=>[...(keep.I?['I'+terminal]:[]),...(keep.V?['V'+terminal]:[])]),...(keep.N?['Index']:[])].join(', ');
   };
-  function renderTimeMode(host,settings){
+  function renderTimeMode(host,settings,label=tr('方式','Mode')){
    const smu=settings.mode===model.SMU_TIMED_MODE;
-   dcSelect(host,tr('方式','Mode'),smu?'smu-bias':settings.mode,[
+   dcSelect(host,label,smu?'smu-bias':settings.mode,[
     {value:'smu-bias',label:tr('时间偏置 · SMU','Time bias · SMU')},
     {value:model.TIME_PMU_MODE,label:tr('分段脉冲 · PMU','Segmented pulse · PMU')},
     {value:'linear-step',label:tr('线性步进 · 计划','Linear Step Plan')}
@@ -125,7 +125,6 @@
     const input=dcLayout(surface,'dkts-time-setup');
     const oneCycle=dcPanel(input,tr('时间扫描 · 单周期','Time sweep · One cycle'),'dkts-time-panel dkts-time-settings');
     const controls=dcLayout(oneCycle,'dkts-time-grid-fields');
-    renderTimeMode(controls,settings);
     if(timed){
      renderSamplingField(controls,draft,[
       [tr('采样间隔 (s)','Sampling interval (s)'),'sampleStepS'],

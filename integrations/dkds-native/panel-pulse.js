@@ -64,12 +64,14 @@
    const caption=dcLayout(labelRow,'dkts-dc-terminal-caption');
    units.note.create(caption,{variant:'meta',className:'dkts-terminal-badge dkts-dc-terminal-symbol',text:logical})
     ?.setAttribute?.('data-dkts-terminal-tone',logical);
-   units.note.create(caption,{variant:'meta',className:'dkts-dc-terminal-name',text:t(logicalNames[logical])});
+   units.note.create(caption,{variant:'meta',className:'dkts-dc-terminal-name',text:spacedName(t(logicalNames[logical]))});
    const settings=dcLayout(band,'dkts-dc-terminal-modes');
    const modeFields=dcLayout(settings,'dkts-dc-mode-fields');
    const segments=dcLayout(band,'dkts-dc-segments');
    return {band,identity,settings,modeFields,segments};
   }
+  // R-20261210-029: a two-character Chinese name reads 「漏 极」 in the terminal block.
+  const spacedName=name=>/^[\u4e00-\u9fff]{2}$/.test(name)?name[0]+' '+name[1]:name;
   // R-20261209-004/006: the 「双向扫描」 box of every Xsweep and Psweep row, beside its scan-role select.
   // R-20261210-007: sweep direction is a dropdown like the role select beside it: one way, both ways,
   // or a bipolar cycle (s→e, e→−e, −e→s). Only a single segment can turn; with more it is greyed out.

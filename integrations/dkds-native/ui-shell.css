@@ -1206,3 +1206,38 @@
  #dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field{inline-size:auto;flex:0 1 118px}
  #dktsKeithley4200Page .dkts-dc-terminal-label{display:flex;gap:8px}
 }
+/* R-20261210-029: 参考 sits at the foot of row 2 like the method select beside it; its prefix and value share one centre line. */
+#dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field{align-self:start;margin-block-start:12px}
+#dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-label-row){
+ inset-block:0;block-size:14px;margin-block:auto
+}
+#dktsKeithley4200Page .dkts-dc-terminal-caption .dkts-dc-terminal-name{flex:1 1 auto;text-align:center;white-space:pre}
+/* R-20261210-029: the 扫描 / 目标 / 策略 tabs and 类型 / Ref Node / Ref (V) / Outputs stay on one row on
+   every width (tablet and phone included); a row that does not fit scrolls sideways instead of wrapping. */
+#dktsKeithley4200Page .dkts-editor-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference{flex:1 0 560px}
+@container dkts-dc-page (max-width:940px){
+ #dktsKeithley4200Page [data-dkts-iv-editor="true"] .dkts-editor-tabs{grid-template-columns:max-content minmax(600px,1fr)}
+ #dktsKeithley4200Page .dkts-dc-reference{grid-column:2/-1;grid-template-columns:minmax(170px,1fr) minmax(0,2fr)}
+ #dktsKeithley4200Page .dkts-dc-reference .dkts-native-field{grid-template-columns:auto minmax(0,1fr)}
+}
+@media(max-width:570px){
+ #dktsKeithley4200Page .dkts-page-reference{grid-template-columns:minmax(150px,1fr) minmax(0,3fr)}
+ #dktsKeithley4200Page .dkts-page-reference .dkts-native-field{grid-template-columns:auto minmax(0,1fr);align-items:center}
+}
+/* R-20261210-029: the terminal row ends in a + that adds the second terminal; the second row lines up
+   under the first and ends in a −. */
+#dktsKeithley4200Page .dkts-timing-fields>.dkts-pmu-port-row{
+ grid-column:1/-1;display:grid;grid-template-columns:repeat(var(--dkts-port-fields,5),minmax(0,1fr)) 30px;
+ gap:6px 9px;align-items:end;min-width:0
+}
+#dktsKeithley4200Page .dkts-pmu-port-row>.dkts-pmu-port-button{grid-column:-2/-1;grid-row:1;align-self:end}
+#dktsKeithley4200Page .dkts-pmu-port-row .dkts-native-field{min-width:0}
+@container dkts-dc-page (max-width:760px){
+ #dktsKeithley4200Page .dkts-timing-fields>.dkts-pmu-port-row{grid-template-columns:repeat(auto-fill,minmax(128px,1fr))}
+ #dktsKeithley4200Page .dkts-pmu-port-row>.dkts-pmu-port-button{grid-column:auto;grid-row:auto;justify-self:start}
+}
+/* R-20261210-029: 重复 stays under the one-cycle panel now that the second terminal lives in its rows. */
+#dktsKeithley4200Page .dkts-time-setup.dkts-pmu-setup{grid-template-columns:minmax(0,1fr)}
+/* R-20261210-029: a time sweep's 类型 names its method, so it gets the room the method needs. */
+#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference{grid-template-columns:minmax(210px,1fr) minmax(0,2.6fr)}
