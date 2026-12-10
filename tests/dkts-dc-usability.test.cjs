@@ -277,11 +277,12 @@ test('R-20261209-038: the programmed sweep is named after its terminal, never Xs
  assert.equal(name('Xsweep 设定电压',{sweepTerminals:{X:'G'}}),'栅极扫描设定电压');
  assert.equal(name('Xsweep 扫描段',{sweepTerminals:{X:'D'}}),'漏极扫描段');
  assert.equal(name('Psweep 设定电压',{sweepTerminals:{X:'D',P:'G'}}),'栅极扫描设定电压');
- // Older records: the terminal from their saved DC settings, else a plain name, never Xsweep.
+ // R-20261210-013: older records take the terminal from their saved DC settings; Xsweep only when nothing is known.
  assert.equal(name('Xsweep 设定电压',{settings:{dc:{terminals:{D:{role:'X'},G:{role:'P'}}}}}),'漏极扫描设定电压');
  assert.equal(name('Psweep 设定电压',{settings:{dc:{terminals:{D:{role:'X'},G:{role:'P'}}}}}),'栅极扫描设定电压');
- assert.equal(name('Xsweep 设定电压',{}),'主扫描设定电压');
- assert.equal(name('Psweep 设定电压',{}),'分组扫描设定电压');
+ assert.equal(name('Xsweep 设定电压',{}),'Xsweep 设定电压');
+ assert.equal(name('Psweep 设定电压',{}),'Psweep 设定电压');
+ assert.match(read('plugin.js'),/model\.XY_SIGNALS\[column\]\[0\]:role\+'sweep';/);
  assert.equal(name('漏极电流',{}),'漏极电流');
 });
 test('R-20261209-039: records put in a plot get a plot type that actually draws points',()=>{

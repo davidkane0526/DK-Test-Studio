@@ -2550,3 +2550,9 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 导出列名：`measurement-data.js` `sweepColumnName` 回退到 `scope.settings.dc.terminals`，再回退「主扫描／分组扫描」。已存进旧工程文件的表格列名在发布时已定，不会被改写。
 - 未做：SMU 多段脉冲逐段显示（一次 `Smupulselist` 读回）需实机评估段间时序；平板、窄屏、密集悬停、4200A 点序仍未实测。
 - 测试：见提交。
+
+## 2026-12-10 · R-20261210-013 扫描名称回退更正（插件 0.8.147）
+
+- `measurement-data.js` `sweepColumnName`：不知道端子时保留 `Xsweep／Psweep` 原名（撤回 0.8.146 的「主扫描／分组扫描」）。
+- `plugin.js` `sweepName`：坐标轴、图型名、Psweep 图例不知道端子时显示 `Xsweep`／`Psweep`，不再显示光秃秃的 `V`／`I`。
+- SMU 多段脉冲：不拆分。查证 KXCI 在用户模块运行期间拒绝 `GN`（-980，2026-11 实机记录），手册说明 KXCI 调用的 UTM 不能用 PostDataDoubleBuffer，所以一次 `Smupulselist` 期间读不出部分数据。替代方案（按计划时间显示段进度）待用户确认后再做。
