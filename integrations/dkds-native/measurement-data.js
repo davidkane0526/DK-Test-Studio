@@ -55,16 +55,38 @@
   return Object.freeze({compliancePoints,unknownPoints,complianceByRole:Object.freeze(byRole),firstComplianceSequence:first<0?null:rows[first].sequence});
  }
  const safeId=value=>String(value||'').trim();
- // R-20261209-038: "Xsweep 设定电压" becomes "漏极扫描设定电压" when the record knows its sweep terminal.
- const TERMINAL_NAMES=Object.freeze({S:'源极',D:'漏极',G:'栅极',B:'衬底'});
- function sweepColumnName(name,scope){
-  const m=/^([XP])sweep (?:扫描)?(.*)$/.exec(String(name||''));
-  if(!m)return name;
-  // R-20261210-013: name what is on the sweep. Older records carry no sweepTerminals: take the
-  // terminal from their saved DC settings; only when even that is missing keep Xsweep / Psweep.
-  const saved=Object.entries(scope?.settings?.dc?.terminals||{}).find(([,row])=>row?.role===m[1])?.[0];
-  const terminal=TERMINAL_NAMES[scope?.sweepTerminals?.[m[1]]||saved];
-  return terminal?terminal+'扫描'+m[2]:name;
+ // R-20261210-018: electrical columns use the accepted symbols, the same as the plot axes
+ // (Vds, Ids, Vg, Ig …); set values say 设定. A sweep or pulse column takes the symbol of its
+ // terminal; only when no terminal is known does it keep the Xsweep / Psweep wording.
+ const SYMBOLS=Object.freeze({D:['Vds','Ids'],G:['Vg','Ig'],S:['Vs','Is'],B:['Vb','Ib']});
+ const MEASURED=Object.freeze({timeS:'t',drainVoltageV:'Vds',drainCurrentA:'Ids',gateVoltageV:'Vg',gateCurrentA:'Ig',
+  sourceVoltageV:'Vs',sourceCurrentA:'Is',bodyVoltageV:'Vb',bodyCurrentA:'Ib'});
+ const PLANNED=/^planned(Drain|Gate|Source|Body)(Voltage|Current)/;
+ const ROLE_TERMINAL=Object.freeze({Drain:'D',Gate:'G',Source:'S',Body:'B'});
+ function sweepTerminal(role,scope){
+  const saved=Object.entries(scope?.settings?.dc?.terminals||{}).find(([,row])=>row?.role===role)?.[0];
+  return scope?.sweepTerminals?.[role]||saved||null;
+ }
+ function pulseTerminal(scope){
+  const timing=scope?.settings?.timing;
+  return (scope?.settings?.kind==='time'?timing?.pmu?.terminal:timing?.terminal)||null;
+ }
+ function columnName(key,name,scope){
+  if(MEASURED[key])return MEASURED[key];
+  if(key==='plannedTimeS')return 't 计划';
+  const planned=PLANNED.exec(key);
+  if(planned)return SYMBOLS[ROLE_TERMINAL[planned[1]]][planned[2]==='Voltage'?0:1]+' 设定';
+  const sweep=/^(planned)?([xpXP])(Voltage|Current)/.exec(key);
+  if(sweep){
+   const symbol=SYMBOLS[sweepTerminal(sweep[2].toUpperCase(),scope)];
+   return symbol?symbol[sweep[3]==='Voltage'?0:1]+(sweep[1]?' 设定':''):name;
+  }
+  const pulse=/^pulse(Voltage|Current)/.exec(key);
+  if(pulse){
+   const symbol=SYMBOLS[pulseTerminal(scope)];
+   return symbol?symbol[pulse[1]==='Voltage'?0:1]:pulse[1]==='Voltage'?'Vpulse':'Ipulse';
+  }
+  return name;
  }
  // R-20261201-013 (FS-Pro organisation): one test = one X axis. DC tables use the
  // Xsweep terminal's voltage, time tests use the measurement time; a Psweep is
@@ -133,7 +155,7 @@
    !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)&&(key==='complianceFlag'?markCompliance:ALWAYS_KEPT.has(key)&&rows.some(row=>key in row)||rows.some(row=>row[key]!=null))).map(([key,name,unit,role])=>({
    key,unit,dtype:'float64',
    // U7: PMU spot readings carry the sample time inside each pulse, not when the pulse ran.
-   ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'脉冲内采样时刻',role:'raw'}:{name:sweepColumnName(name,scope),role}),
+   ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'脉冲内采样时刻',role:'raw'}:{name:columnName(key,name,scope),role}),
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
   }));
   // R-20261209-014: what Outputs lists is what is shown and saved. Besides those signals a table keeps

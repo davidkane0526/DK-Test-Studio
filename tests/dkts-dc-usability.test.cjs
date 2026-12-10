@@ -278,18 +278,24 @@ test('R-20261209-038: the programmed sweep is named after its terminal, never Xs
  assert.match(read('plugin.js'),/const xyName=key=>key==='plannedXVoltageV'\?sweepName\('X'\)/);
  assert.match(read('panel-plots.js'),/late\.sweepName\('P'\)\+' = '/);
  const data=read('measurement-data.js');
- const body=data.slice(data.indexOf(' const TERMINAL_NAMES'),data.indexOf(' // R-20261201-013'));
- const name=new Function(body+';return sweepColumnName;')();
- assert.equal(name('Xsweep 设定电压',{sweepTerminals:{X:'G'}}),'栅极扫描设定电压');
- assert.equal(name('Xsweep 扫描段',{sweepTerminals:{X:'D'}}),'漏极扫描段');
- assert.equal(name('Psweep 设定电压',{sweepTerminals:{X:'D',P:'G'}}),'栅极扫描设定电压');
- // R-20261210-013: older records take the terminal from their saved DC settings; Xsweep only when nothing is known.
- assert.equal(name('Xsweep 设定电压',{settings:{dc:{terminals:{D:{role:'X'},G:{role:'P'}}}}}),'漏极扫描设定电压');
- assert.equal(name('Psweep 设定电压',{settings:{dc:{terminals:{D:{role:'X'},G:{role:'P'}}}}}),'栅极扫描设定电压');
- assert.equal(name('Xsweep 设定电压',{}),'Xsweep 设定电压');
- assert.equal(name('Psweep 设定电压',{}),'Psweep 设定电压');
+ const body=data.slice(data.indexOf(' const SYMBOLS'),data.indexOf(' // R-20261201-013'));
+ const name=new Function(body+';return columnName;')();
+ // R-20261210-018: accepted symbols, the same as the plot axes; set values say 设定.
+ assert.equal(name('plannedXVoltageV','Xsweep 设定电压',{sweepTerminals:{X:'G'}}),'Vg 设定');
+ assert.equal(name('plannedXVoltageV','Xsweep 设定电压',{sweepTerminals:{X:'D'}}),'Vds 设定');
+ assert.equal(name('plannedPVoltageV','Psweep 设定电压',{sweepTerminals:{X:'D',P:'G'}}),'Vg 设定');
+ assert.equal(name('xSegment','Xsweep 扫描段',{sweepTerminals:{X:'D'}}),'Xsweep 扫描段','indices stay in words');
+ // Older records take the terminal from their saved DC settings; Xsweep only when nothing is known.
+ assert.equal(name('plannedXVoltageV','Xsweep 设定电压',{settings:{dc:{terminals:{D:{role:'X'},G:{role:'P'}}}}}),'Vds 设定');
+ assert.equal(name('plannedXVoltageV','Xsweep 设定电压',{}),'Xsweep 设定电压');
+ for(const [key,symbol] of [['drainVoltageV','Vds'],['drainCurrentA','Ids'],['gateVoltageV','Vg'],['gateCurrentA','Ig'],['timeS','t'],['plannedGateVoltageV','Vg 设定']])
+  assert.equal(name(key,'x',{}),symbol);
+ // PMU pulse columns take the pulse terminal.
+ assert.equal(name('pulseCurrentA','脉冲实测电流',{settings:{kind:'pulse',timing:{terminal:'D'}}}),'Ids');
+ assert.equal(name('pulseVoltageV','脉冲实测电压',{settings:{kind:'time',timing:{pmu:{terminal:'G'}}}}),'Vg');
+ assert.equal(name('pulseVoltageV','脉冲实测电压',{}),'Vpulse');
  assert.match(read('plugin.js'),/model\.XY_SIGNALS\[column\]\[0\]:role\+'sweep';/);
- assert.equal(name('漏极电流',{}),'漏极电流');
+ assert.equal(name('pulseResource','脉冲通道',{}),'脉冲通道','non-electrical columns stay in words');
 });
 test('R-20261209-039: records put in a plot get a plot type that actually draws points',()=>{
  const results=read('panel-results.js');
