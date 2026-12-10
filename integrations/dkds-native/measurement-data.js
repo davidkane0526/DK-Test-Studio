@@ -55,15 +55,21 @@
   return Object.freeze({compliancePoints,unknownPoints,complianceByRole:Object.freeze(byRole),firstComplianceSequence:first<0?null:rows[first].sequence});
  }
  const safeId=value=>String(value||'').trim();
- // R-20261210-018/019/022: column names are plain ASCII (Origin reads them) with the accepted
- // symbols, the same as the plot axes. The voltage that was set is the bare symbol (Vd, Vg …);
- // a voltage read back is "Vd meas". Currents read are Id, Ig …; a current that was set is "Id set".
+ // R-20261210-018/019/023: column names are plain ASCII (Origin reads them) with the accepted symbols.
+ // What was set is the bare symbol (a voltage source sets Vd, a current source sets Id). When the
+ // same quantity is also read back, the reading is "Vd real" / "Id real"; a quantity that was not
+ // set keeps the bare symbol (the current measured on a voltage source is Id).
  // A sweep or pulse column takes its terminal; only with no known terminal does it say Xsweep / Psweep.
  const SYMBOLS=Object.freeze({D:['Vd','Id'],G:['Vg','Ig'],S:['Vs','Is'],B:['Vb','Ib']});
- const setName=(symbol,voltage)=>voltage?symbol[0]:symbol[1]+' set';
- const readName=(symbol,voltage)=>voltage?symbol[0]+' meas':symbol[1];
- const MEASURED=Object.freeze({timeS:'Time',drainVoltageV:'Vd meas',drainCurrentA:'Id',gateVoltageV:'Vg meas',gateCurrentA:'Ig',
-  sourceVoltageV:'Vs meas',sourceCurrentA:'Is',bodyVoltageV:'Vb meas',bodyCurrentA:'Ib'});
+ const ROLE_LETTER=Object.freeze({drain:'D',gate:'G',source:'S',body:'B'});
+ // A terminal sources voltage unless its saved DC row says current (PMU and SMU pulses source voltage).
+ const sourcesCurrent=(terminal,scope)=>scope?.settings?.dc?.terminals?.[terminal]?.mode==='current';
+ const setName=symbol=>voltage=>voltage?symbol[0]:symbol[1];
+ const readName=(terminal,voltage,scope)=>{
+  const symbol=SYMBOLS[terminal],sourced=sourcesCurrent(terminal,scope)?!voltage:voltage;
+  return (voltage?symbol[0]:symbol[1])+(sourced?' real':'');
+ };
+ const MEASURED_KEY=/^(drain|gate|source|body)(Voltage|Current)/;
  const PLANNED=/^planned(Drain|Gate|Source|Body)(Voltage|Current)/;
  const ROLE_TERMINAL=Object.freeze({Drain:'D',Gate:'G',Source:'S',Body:'B'});
  function sweepTerminal(role,scope){
@@ -78,19 +84,21 @@
   return (scope?.settings?.kind==='time'?timing?.pmu?.terminal:timing?.terminal)||null;
  }
  function columnName(key,name,scope){
-  if(MEASURED[key])return MEASURED[key];
+  if(key==='timeS')return 'Time';
+  const read=MEASURED_KEY.exec(key);
+  if(read)return readName(ROLE_LETTER[read[1]],read[2]==='Voltage',scope);
   if(key==='plannedTimeS')return 'Time set';
   const planned=PLANNED.exec(key);
-  if(planned)return setName(SYMBOLS[ROLE_TERMINAL[planned[1]]],planned[2]==='Voltage');
+  if(planned)return setName(SYMBOLS[ROLE_TERMINAL[planned[1]]])(planned[2]==='Voltage');
   const sweep=/^(planned)?([xpXP])(Voltage|Current)/.exec(key);
   if(sweep){
-   const symbol=SYMBOLS[sweepTerminal(sweep[2].toUpperCase(),scope)];
-   return symbol?(sweep[1]?setName:readName)(symbol,sweep[3]==='Voltage'):name;
+   const terminal=sweepTerminal(sweep[2].toUpperCase(),scope),symbol=SYMBOLS[terminal];
+   return symbol?sweep[1]?setName(symbol)(sweep[3]==='Voltage'):readName(terminal,sweep[3]==='Voltage',scope):name;
   }
   const pulse=/^pulse(Voltage|Current)/.exec(key);
   if(pulse){
-   const symbol=SYMBOLS[pulseTerminal(scope)];
-   return symbol?readName(symbol,pulse[1]==='Voltage'):pulse[1]==='Voltage'?'Vpulse':'Ipulse';
+   const terminal=pulseTerminal(scope);
+   return SYMBOLS[terminal]?readName(terminal,pulse[1]==='Voltage',scope):pulse[1]==='Voltage'?'Vpulse':'Ipulse';
   }
   return name;
  }

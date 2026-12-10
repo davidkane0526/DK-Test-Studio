@@ -90,8 +90,8 @@
  }
  const PLOT_KINDS=Object.freeze(['iv','transfer','it','vt','rt','raw','target','target-h']);
  // R-20261202-008: a plot window may name its own columns: xy|x|y,y.
- // R-20261210-022: a voltage read back is "Vd meas"; the bare symbol belongs to the level that was set.
- const XY_SIGNALS=Object.freeze({timeS:['Time','s'],drainVoltageV:['Vd meas','V'],gateVoltageV:['Vg meas','V'],sourceVoltageV:['Vs meas','V'],bodyVoltageV:['Vb meas','V'],
+ // R-20261210-023: a voltage read back on a voltage source is "Vd real"; the bare symbol is the level that was set.
+ const XY_SIGNALS=Object.freeze({timeS:['Time','s'],drainVoltageV:['Vd real','V'],gateVoltageV:['Vg real','V'],sourceVoltageV:['Vs real','V'],bodyVoltageV:['Vb real','V'],
   drainCurrentA:['Id','A'],gateCurrentA:['Ig','A'],sourceCurrentA:['Is','A'],bodyCurrentA:['Ib','A'],
   pulseVoltageV:['Vpulse','V'],pulseCurrentA:['Ipulse','A'],retentionResistanceOhm:['R','Ω'],
   plannedXVoltageV:['V','V'],plannedXCurrentA:['I','A']});
@@ -415,13 +415,20 @@
  }
  // R-20261209-013/015: which pulse columns are saved. Tokens: I<t>, V<t> and Index (pulse number);
  // without an I or V token both quantities are saved.
- // R-20261210-021: numbers in a table or a data file all have the same length, padded with
- // trailing zeros: 7 significant digits in E notation (5.814410E-05, 1.282200E-02), which keeps
- // pA readings exact. A column of whole numbers (Index, Record, flags) stays plain integers.
+ // R-20261210-021/023: numbers are written like the user's reference file (C "%#.7g"): 7 significant
+ // digits padded with zeros, fixed notation for 1e-4 ≤ |v| < 1e7 (-3.000000, -0.9500000, 0.05000000,
+ // 0.000000), otherwise e notation with a two-digit exponent (1.923858e-13). Whole-number columns
+ // (Index, Record, flags) stay plain integers.
+ function formatSignificant(v){
+  if(v===0)return '0.000000';
+  const [mantissa,power]=v.toExponential(6).split('e'),e=Number(power);
+  if(e<-4||e>=7)return mantissa+'e'+(e<0?'-':'+')+String(Math.abs(e)).padStart(2,'0');
+  return v.toFixed(6-e);
+ }
  function formatDataColumn(values){
   const list=Array.from(values||[]);
   const whole=list.every(v=>v==null||v===''||typeof v!=='number'||!Number.isFinite(v)||Number.isInteger(v));
-  return list.map(v=>typeof v!=='number'?(v??''):!Number.isFinite(v)?'':whole?String(v):v.toExponential(6).toUpperCase().replace(/E([+-])(\d)$/,'E$10$2'));
+  return list.map(v=>typeof v!=='number'?(v??''):!Number.isFinite(v)?'':whole?String(v):formatSignificant(v));
  }
  function pulseOutputQuantities(settings){
   const tokens=String(settings?.outputs||'').split(/[\s,，;；]+/).filter(Boolean);
@@ -2142,6 +2149,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({formatDataColumn,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();
