@@ -25,10 +25,15 @@
   }
   // R-20261209-045: a plot that follows the run must be able to draw it. A test switched from DC to
   // Pulse I–V kept Ids–Vg, which skips PMU rows, so plot 1 waited forever; take this test's own plot.
+  // A custom X / Y on the programmed DC sweep level (Outputs vs Xsweep) has no column in a
+  // pulse or time run either, so it is replaced the same way.
   function fitRunPlots(){
-   const options=frameOptions(state()),allowed=new Set(options);
+   const s=state(),options=frameOptions(s),allowed=new Set(options);
+   const runKind=s.pages.find(page=>page.id===ws.runPageId)?.kind;
+   const dcOnly=kind=>{const xy=model.parseXyKind(kind);return !!xy&&[xy.x,...xy.y].some(key=>/^plannedX/.test(key));};
    ws.frameKinds.forEach((kind,index)=>{
-    if(!followsRun(index)||kind==='raw'||allowed.has(kind)||model.parseXyKind(kind))return;
+    if(!followsRun(index)||kind==='raw'||allowed.has(kind))return;
+    if(model.parseXyKind(kind)&&!(runKind&&runKind!=='dc'&&dcOnly(kind)))return;
     const own=options.find(option=>option!=='raw'&&!isTargetPlot(option));
     if(own)saveGraphSetting(index,'kind',own);
    });
@@ -253,17 +258,21 @@
    if(pageKind==='time')return 'it';
    return pagePlots[pageKind]?.[0]||null;
   }
-  // A plot draws a selection only when at least one point of it can be drawn.
-  const draws=(kind,refs)=>curves(kind,refs).some(curve=>(curve.points||[]).some(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.y)));
+  // A plot draws a selection only when a curve has a drawable point, and a curve of several
+  // points spreads along X: an output record on Id–Vg is a vertical stack at one Vg, not a curve.
+  const draws=(kind,refs)=>curves(kind,refs).some(curve=>{
+   const xs=(curve.points||[]).filter(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.y)).map(p=>p.x);
+   return xs.length===1||new Set(xs).size>1;
+  });
   function showRecords(index,ids){
    saveGraphSetting(index,'source',sourceWith(index,ids));
    const kind=ws.frameKinds[index];
    if(!ids.length||kind==='raw')return true;
    const refs=sources().filter(ref=>ids.includes(ref.artifactId));
    if(!refs.length)return true;
-   // Records of one kind get their own plot; otherwise the current plot stays if it draws them.
+   // R-20261209-039: the current plot stays when it draws them; otherwise their own plot.
    const own=[...new Set(refs.map(recordKind).filter(Boolean))];
-   const candidates=[...(own.length===1?[own[0]]:[]),kind,...own,
+   const candidates=[kind,...own,
     ...frameOptions(state()).filter(option=>option!=='raw'&&!isTargetPlot(option))];
    // A plot this view does not list is drawn as the same X / Y pair, which every view accepts.
    const allowed=new Set(frameOptions(state()));

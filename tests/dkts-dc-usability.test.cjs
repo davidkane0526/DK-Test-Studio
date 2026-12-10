@@ -221,6 +221,9 @@ test('R-20261209-044: Pulse I–V and SMU pulse segments follow the DC rule for 
 test('R-20261209-045: a test switched to Pulse I–V draws its run in plot 1 and keeps its earlier records',()=>{
  const results=read('panel-results.js'),plugin=read('plugin.js');
  assert.match(results,/function fitRunPlots\(\)\{/);
+ // A DC custom X / Y on the programmed Xsweep level does not survive a switch to a pulse or time run.
+ assert.match(results,/if\(model\.parseXyKind\(kind\)&&!\(runKind&&runKind!=='dc'&&dcOnly\(kind\)\)\)return;/);
+ assert.match(read('panel-plots.js'),/legend:\{placement:'top',maxRows:2\}/,'R-20261209-046: room is kept for two legend rows');
  assert.match(plugin,/update\.event==='measurement-started'\)\{fitRunPlots\(\);/);
  // R-20261210-004: Pulse I–V belongs to the DC family.
  assert.match(plugin,/const family=kind=>\['iv','transfer','output','dc','pulse'\]\.includes\(kind\)\?'dc':kind;/);
@@ -228,6 +231,9 @@ test('R-20261209-045: a test switched to Pulse I–V draws its run in plot 1 and
 // R-20261210-007.
 test('R-20261210-007: sweep direction is a dropdown; a bipolar cycle mirrors one segment about zero',()=>{
  const modules=load(),m=modules.get('model'),r=modules.get('measurementRuntime'),k=modules.get('dkts-kxci-measurement');
+ // A leg off the step grid is an error, never silently dropped (−1 → 0.25 by 1.25 gave 2 points).
+ assert.throws(()=>m.bipolarSegmentRows([{start:'-1',stop:'0.25',step:'1.25'}]),/正负循环的起止值与步长不匹配/);
+ assert.deepEqual(m.bipolarSegmentRows([{start:'-1',stop:'1',step:'0.5'}]).length,2);
  assert.deepEqual(m.bipolarSegmentRows([{start:'-3',stop:'3',step:'1'}]),[{start:'-3',stop:'3',step:'1'},{start:'2',stop:'-3',step:'-1'}]);
  assert.deepEqual(m.bipolarSegmentRows([{start:'0',stop:'3',step:'1'}]),[{start:'0',stop:'3',step:'1'},{start:'2',stop:'-3',step:'-1'},{start:'-2',stop:'0',step:'1'}]);
  assert.equal(m.bipolarSegmentRows([{start:'0',stop:'1',step:'1'},{start:'1',stop:'2',step:'1'}]).length,2,'more than one segment is left as is');
@@ -242,7 +248,11 @@ test('R-20261210-007: sweep direction is a dropdown; a bipolar cycle mirrors one
   page.dc.strategy.direction='bipolar';
   const program=r.pageToBasicProgram(page,m),compiled=k.compileSweep(program,hardware);
   assert.equal(compiled.system?.count??compiled.totalPoints,9,preset+' 0→1→−1→0');
+  page.dc.terminals.D.segments=[{...page.dc.terminals.D.segments[0],method:'step',start:'-1',stop:'0.25',step:'1.25'}];
+  assert.throws(()=>r.pageToBasicProgram(page,m),/正负循环的起止值与步长不匹配/,preset+' off-grid legs');
  }
+ assert.throws(()=>m.timedSummary('pulse',{start:'-1',stop:'0.25',step:'1.25',direction:'bipolar'}),/正负循环/);
+ assert.throws(()=>m.timedSummary('pulse',{testMode:'smu-sweep',smu:{start:'-1',stop:'0.25',step:'1.25',direction:'bipolar'}}),/正负循环/);
  const pulse=read('panel-pulse.js');
  assert.match(pulse,/\{value:'bipolar',label:tr\('正负循环','Bipolar cycle'\)\}/);
  assert.doesNotMatch(pulse,/units\.check\.create\(host,\{kind:'checkbox',label:tr\('双向扫描'/);
@@ -253,7 +263,8 @@ test('R-20261209-037/041: startup restores tests first and loads records in the 
  assert.match(plugin,/for\(const \[index,run\] of saved\.runs\.entries\(\)\)\{\s*await yieldFrame\(\);/);
  assert.ok(plugin.indexOf('store.patch(restored)')<plugin.indexOf('await yieldFrame()'),'the tests show before the records load');
  assert.match(plugin,/listen\('dkds:project-closed',event=>\{\s*if\(!recovery\|\|event\?\.detail\?\.saved\)return;/);
- assert.match(plugin,/recovery\.clear\(\)/);
+ assert.match(plugin,/recoveryModule\.forgetProject\(recovery,recoveryStorage,current\)/);
+ assert.doesNotMatch(plugin,/recovery\.clear\(\)/,'closing one project never wipes the records of another');
 });
 test('R-20261209-038: the programmed sweep is named after its terminal, never Xsweep',()=>{
  const m=load().get('model');
@@ -266,12 +277,18 @@ test('R-20261209-038: the programmed sweep is named after its terminal, never Xs
  assert.equal(name('Xsweep 设定电压',{sweepTerminals:{X:'G'}}),'栅极扫描设定电压');
  assert.equal(name('Xsweep 扫描段',{sweepTerminals:{X:'D'}}),'漏极扫描段');
  assert.equal(name('Psweep 设定电压',{sweepTerminals:{X:'D',P:'G'}}),'栅极扫描设定电压');
- assert.equal(name('Xsweep 设定电压',{}),'Xsweep 设定电压');
+ // Older records: the terminal from their saved DC settings, else a plain name, never Xsweep.
+ assert.equal(name('Xsweep 设定电压',{settings:{dc:{terminals:{D:{role:'X'},G:{role:'P'}}}}}),'漏极扫描设定电压');
+ assert.equal(name('Psweep 设定电压',{settings:{dc:{terminals:{D:{role:'X'},G:{role:'P'}}}}}),'栅极扫描设定电压');
+ assert.equal(name('Xsweep 设定电压',{}),'主扫描设定电压');
+ assert.equal(name('Psweep 设定电压',{}),'分组扫描设定电压');
+ assert.equal(name('漏极电流',{}),'漏极电流');
 });
 test('R-20261209-039: records put in a plot get a plot type that actually draws points',()=>{
  const results=read('panel-results.js');
  assert.match(results,/function recordKind\(ref\)/);
- assert.match(results,/const draws=\(kind,refs\)=>curves\(kind,refs\)\.some\(curve=>\(curve\.points\|\|\[\]\)\.some/);
+ assert.match(results,/return xs\.length===1\|\|new Set\(xs\)\.size>1;/);
+ assert.match(results,/const candidates=\[kind,\.\.\.own,/,'the current plot is tried first');
 });
 test('R-20261209-042/043: count and copy dialogs are comfortable; notices never sit on top or between segments',()=>{
  assert.match(read('panel-run.js'),/title:tr\('测试次数','Number of runs'\),message,size:'comfortable'/);

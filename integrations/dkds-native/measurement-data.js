@@ -59,8 +59,12 @@
  const TERMINAL_NAMES=Object.freeze({S:'源极',D:'漏极',G:'栅极',B:'衬底'});
  function sweepColumnName(name,scope){
   const m=/^([XP])sweep (?:扫描)?(.*)$/.exec(String(name||''));
-  const terminal=m&&TERMINAL_NAMES[scope?.sweepTerminals?.[m[1]]];
-  return terminal?terminal+'扫描'+m[2]:name;
+  if(!m)return name;
+  // Older records carry no sweepTerminals: take the terminal from their saved DC settings,
+  // and when even that is missing use a plain name, never Xsweep / Psweep.
+  const saved=Object.entries(scope?.settings?.dc?.terminals||{}).find(([,row])=>row?.role===m[1])?.[0];
+  const terminal=TERMINAL_NAMES[scope?.sweepTerminals?.[m[1]]||saved];
+  return (terminal?terminal+'扫描':m[1]==='X'?'主扫描':'分组扫描')+m[2];
  }
  // R-20261201-013 (FS-Pro organisation): one test = one X axis. DC tables use the
  // Xsweep terminal's voltage, time tests use the measurement time; a Psweep is

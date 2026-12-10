@@ -98,7 +98,7 @@
    const yTitleText=xy?axisTitle(rightKeys.length?xy.y.slice(0,1):xy.y):isTargetPlot(kind)?(target?target.y.signal+(target.y.unit?' ('+target.y.unit+')':''):'Y'):kind==='vt'?tr('电压 (V)','Voltage (V)'):kind==='rt'?tr('电阻 (Ω)','Resistance (Ω)'):tr('电流 (A)','Current (A)');
    baseTitles.x=title;baseTitles.y=yTitleText;
    instance=units.scientificPlot.create(host,{variant:'curve',minHeight:120,margin:{left:62,bottom:46},
-    legend:{placement:'top',maxRows:1},
+    legend:{placement:'top',maxRows:2},
     source:'dkts-native-frame-'+(index+1),xTickFormat:scaledTickFormat(scale,'x'),yTickFormat:scaledTickFormat(scale,'y'),y2TickFormat:scaledTickFormat(scale,'y2'),
     xTitle:title,yTitle:yTitleText,...(baseTitles.y2?{y2Title:baseTitles.y2}:{}),
     yScaleType:logFrames().has(String(index))?'log':'linear',onDisplayScaleChanged:({axis,type})=>{if(axis==='y')rememberScale(index,type);},

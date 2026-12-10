@@ -2538,3 +2538,15 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 提交：DKTS `5142958`；DKDS `main` `fff5bae7`（V3.72.34，尚未推 `dev` 发布，等用户确认）。第二次 DKDS 全量检查只有已知不稳定的内存基准 `test-v36878-column-access-benchmark.js` 失败，单独重跑通过。
 - 依赖：悬停提示和紧凑标题栏要 DKTS 跟随 DKDS V3.72.34 后才在安装包里出现；插件 0.8.145 在 V3.72.33 上也能运行（没有提示、标题栏仍 42 px）。
 - 未验证：4200A 实机正负循环扫描；平板实机（语言图标需新 APK）；不编译 EXE/APK。
+
+## 2026-12-10 · R-20261210-012 核查缺口修复（插件 0.8.146）
+
+- 需求：R-20261210-012（另一 AI 核查报告中的 6 条）。
+- 正负循环：`model.bipolarSegmentRows` 与 `measurement-runtime.js` `roundTrip` 不再把短于一步的回程当作零长度丢掉；只有真正零长度的回程才省略，不在步长网格上的回程报错。原先 −1 → 0.25、步长 1.25 在四种执行方式下都只得 2 点。
+- 关闭恢复：新增 `workspace-recovery.js` `forgetProject`，关闭未保存项目时只用当前项目的快照替换（无当前项目则删除快照），然后 `prune`；不再 `recovery.clear()`。被关项目的原始记录变成未引用，`load` 不再恢复，`prune` 按期清理。
+- 历史选图：`panel-results.js` `showRecords` 先试当前图；`draws` 要求多点曲线沿 X 展开（输出特性记录在 Id–Vg 上是同一 Vg 的竖排点，不算画得出）。
+- 图窗跟随：`fitRunPlots` 在运行页不是 DC 时，替换含 `plannedX*` 的自定义 X/Y。
+- 图例：`panel-plots.js` `legend.maxRows` 1 → 2（DKDS 最多取 2）。
+- 导出列名：`measurement-data.js` `sweepColumnName` 回退到 `scope.settings.dc.terminals`，再回退「主扫描／分组扫描」。已存进旧工程文件的表格列名在发布时已定，不会被改写。
+- 未做：SMU 多段脉冲逐段显示（一次 `Smupulselist` 读回）需实机评估段间时序；平板、窄屏、密集悬停、4200A 点序仍未实测。
+- 测试：见提交。

@@ -500,7 +500,11 @@
   if(rows.length!==1||![start,stop,step].every(Number.isFinite)||step===0)return rows;
   const tidy=value=>String(Number(Number(value).toPrecision(12)));
   const leg=(from,to)=>{
-   if(Math.abs(to-from)<step*(1-1e-9))return null;
+   const span=Math.abs(to-from);
+   if(span<=step*1e-9)return null;
+   // A leg off the step grid is an error, never a silently dropped leg (−1→0.25 by 1.25).
+   if(Math.abs(Math.round(span/step)*step-span)>Math.max(1e-15,step*1e-8)||Math.round(span/step)<1)
+    throw Error('SWEEP_STEP: 正负循环的起止值与步长不匹配');
    const signed=Math.sign(to-from)*step;
    return {...row,start:tidy(from+signed),stop:tidy(to),step:tidy(signed)};
   };

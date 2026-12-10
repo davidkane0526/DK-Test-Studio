@@ -125,9 +125,9 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
     const first=levels[0],last=levels.at(-1),step=levels.length>1?Math.abs(levels[1].value-first.value):0,legs=[];
     // Mirror about zero: last → −last, then −last → first; each leg on the same step grid.
     const leg=(from,to)=>{
-     if(!step||Math.abs(to-from)<step*(1-1e-9))return;
+     if(Math.abs(to-from)<=Math.max(1e-15,step*1e-9))return;
      const count=Math.round(Math.abs(to-from)/step);
-     check(Math.abs(count*step-Math.abs(to-from))<=Math.max(1e-15,step*1e-8),'正负循环的起止值与步长不匹配');
+     check(step>0&&count>=1&&Math.abs(count*step-Math.abs(to-from))<=Math.max(1e-15,step*1e-8),'正负循环的起止值与步长不匹配');
      for(let i=1;i<=count;i++)legs.push({...last,value:i===count?to:Number((from+Math.sign(to-from)*i*step).toPrecision(12))});
     };
     leg(last.value,-last.value);leg(-last.value,first.value);

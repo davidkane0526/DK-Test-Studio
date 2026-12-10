@@ -17,6 +17,21 @@ test('restores the snapshot state and only the runs still in that project',async
  assert.equal(loaded.runs[0].result.rows[0].rawKxciResponse,'0.1');
 });
 
+test('R-20261209-041: closing an unsaved project keeps the raw records of the project still open',async()=>{
+ const storage=recovery.memoryStorage(),r=recovery.create(storage);
+ await r.savePublication(run('closed',['dkts:kxci:closed'],1));
+ await r.savePublication(run('open',['dkts:kxci:open'],2));
+ await r.saveSnapshot({state:{pages:[{id:'closed'}]},artifactIds:['dkts:kxci:closed']});
+ await recovery.forgetProject(r,storage,{state:{pages:[{id:'open'}]},artifactIds:['dkts:kxci:open']});
+ const loaded=await r.load();
+ assert.deepEqual(loaded.state,{pages:[{id:'open'}]});
+ assert.deepEqual(loaded.runs.map(x=>x.runId),['open']);
+ assert.equal(loaded.runs[0].result.rows[0].rawKxciResponse,'0.1');
+ await recovery.forgetProject(r,storage,null);
+ assert.equal(await r.load(),null,'nothing open: nothing comes back');
+ assert.equal((await r.runs()).length,2,'raw records are only expired by prune');
+});
+
 test('no snapshot means nothing to restore; bad publications are rejected',async()=>{
  const r=recovery.create(recovery.memoryStorage());
  assert.equal(await r.load(),null);
