@@ -102,7 +102,7 @@
     source:'dkts-native-frame-'+(index+1),xTickFormat:scaledTickFormat(scale,'x'),yTickFormat:scaledTickFormat(scale,'y'),y2TickFormat:scaledTickFormat(scale,'y2'),
     xTitle:title,yTitle:yTitleText,...(baseTitles.y2?{y2Title:baseTitles.y2}:{}),
     yScaleType:logFrames().has(String(index))?'log':'linear',onDisplayScaleChanged:({axis,type})=>{if(axis==='y')rememberScale(index,type);},
-    emptyText:()=>index===0&&measurementRuntime.status().activeProjectRun&&measurementRuntime.status().run.running?tr('等待本轮数据','Waiting for this run'):tr('暂无可显示的数据','No data to display'),
+    emptyText:()=>index===0&&measurementRuntime.status().activeProjectRun&&measurementRuntime.status().run.running?late.smuProgressLabel?.(measurementRuntime.status().run.moduleTimer)||tr('等待本轮数据','Waiting for this run'):tr('暂无可显示的数据','No data to display'),
     getCurves:curvesWithAxes,getMarkers:()=>[],
     // R-20261210-010: hovering a point shows its number and its x and y with names and SI units.
     formatPointTooltip:({curve,point,index:at})=>{

@@ -1545,6 +1545,13 @@ test('segmented SMU scans pass one KULT voltage list and preserve point order, r
    const args=/Smupulselist\(1,2,([^,]+),6,5,20,1.2,/.exec(prepared.compiled.smuPulse.moduleExecute);
    assert.ok(args,prepared.compiled.smuPulse.moduleExecute);
    assert.deepEqual(args[1].split(';').map(Number),[0.1,0.2,0.3,0.1,-0.1,0.25]);
+   // R-20261210-014: one module call; progress comes from the plan, 25 ms a point, segments end at 2, 5, 6.
+   assert.deepEqual(JSON.parse(JSON.stringify(prepared.compiled.smuPulse.progressPlan)),{pointMs:25,segmentEnds:[2,5,6],points:6});
+   const timer={...prepared.compiled.smuPulse.progressPlan,startedAt:1000},plain=value=>JSON.parse(JSON.stringify(value));
+   assert.deepEqual(plain(model.smuPulseProgress(timer,1000)),{segment:1,segments:3,leftS:1,reading:false});
+   assert.deepEqual(plain(model.smuPulseProgress(timer,1060)),{segment:2,segments:3,leftS:1,reading:false});
+   assert.deepEqual(plain(model.smuPulseProgress(timer,1130)),{segment:3,segments:3,leftS:1,reading:false});
+   assert.equal(model.smuPulseProgress(timer,1200).reading,true);
    runtime.start(page,true);
    const result=await runtime.waitForCompletion();
    const commands=fixture.commands.map(row=>row.command);
@@ -1741,7 +1748,7 @@ test('R-20261207-009: SMU time bias runs on Smutimed and publishes only returned
   await notConnected.connectAndInspect(endpoint);
   notConnected.start(page,true);
   const result=await notConnected.waitForCompletion();
-  assert.match(result.run.error,/输出失败（返回 -6，LPT 状态 -233）。SMU 没有接通：.*RPM 接线/);
+  assert.match(result.run.error,/输出失败（返回 -6，LPT 状态 -233）。SMU 没有接通：.*端口 界面.*RPM/);
  }finally{await notConnected.dispose();}
  // Stop never aborts Smutimed (AB left KXCI busy on the 4200A): it waits for the planned end and keeps the data.
  const stopping=makeInstrumentContext(modules,{smuPulse:true,smuTimed:true});

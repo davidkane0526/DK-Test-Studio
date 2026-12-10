@@ -851,7 +851,11 @@ function compileSmuPulse(input,hardware){
  }
  const moduleExecute='EX DKTSsmu '+module+'('+[...numerics,'',points,'',points,'',points,''].join(',')+')';
  const reads=['GN receipt',...['vd','id','elapsed'].map(name=>'GN '+name+' '+points)];
+ // R-20261210-014: one module call returns nothing until it ends (GN is refused while it runs),
+ // so progress is told from the plan: each point takes onMs + offMs; segment ends in points.
+ const segmentEnds=[];levels.forEach((point,i)=>{if(levels[i+1]?.segment!==point.segment)segmentEnds.push(i+1);});
  const smuPulse={setup:['UL',moduleExecute],reads:[description,...reads],cleanup:['AB','DE','SS','ZE'],rdNames:[],count:points,
+  progressPlan:Object.freeze({pointMs:onMs+offMs,segmentEnds:Object.freeze(segmentEnds),points}),
   module,description,signature,moduleExecute,receipt:reads[0],columns:reads.slice(1),token,levels,listed,gateV:gate?gateV:null,
   resources:[input.drain,...(gate?[input.gate]:[])],peak:Math.max(drainPeak,gate?Math.abs(gateV):0),
   currentPeak:Math.max(drainLimitA,gate?gateLimitA:0)};
@@ -1005,6 +1009,7 @@ async function executeSmuPulseTask(p,io){
   if(!cancelled()){
    attempted=true;
    await command(p.moduleExecute);
+   if(p.progressPlan)io.onModuleStarted?.({...p.progressPlan,startedAt:Date.now()});
    // Smutimed is never interrupted: AB during the module left KXCI busy until restarted
    // (4200A 1498377, 2026-12-08). A stop waits for the planned end and keeps the data.
    const planS=p.timed?Math.ceil(p.timed.cycles*p.timed.plan.cycleMs/1000)+15:180;
@@ -1017,7 +1022,7 @@ async function executeSmuPulseTask(p,io){
      const lpt=await command('GN ed 1',true).then(r=>smuPulseValues(r,1)[0].value).catch(()=>null);
      const what=SMU_TIMED_ERRORS[code];
      // LPT -233: the SMU is behind an RPM that was not switched to it, i.e. the RPM wiring is wrong.
-     const hint=lpt===-233?(p.rpmRoutes?.length?'。SMU 没有接通：请在 端口 → RPM 接线 里核对这个 SMU 接的是哪一路 RPM':'。SMU 没有接通：它接在 RPM 上，请在 端口 → RPM 接线 里登记'):'';
+     const hint=lpt===-233?(p.rpmRoutes?.length?'。SMU 没有接通：请在 端口 界面核对各路 RPM 所接的 SMU':'。SMU 没有接通：它接在 RPM 上，请在 端口 界面为它所在的 RPM 选上这个 SMU'):'';
      throw Error('时间偏置模块未完成'+(what?'：'+what:'')+(code!==null&&code<0?'（返回 '+code+(lpt?'，LPT 状态 '+lpt:'')+'）':'')+hint);
     }
     if(receipt.value!==p.token)throw Error('SMU 脉冲没有返回本次运行的关断回执');
@@ -1098,6 +1103,7 @@ async function executeNativeSequence(compiled,io){
     io.beginProgram(program);entered=true;
     result=await (stage.compiled.pulse?executePulseTask:stage.compiled.smuPulse?executeSmuPulseTask:executeSystemProgram)(program,{command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
      onBatch:rows=>io.onBatch(rows.map(row=>({...row,...stageInfo,stageSequence:++local,sequence:++sequence}))),
+     onModuleStarted:timer=>io.onModuleStarted?.(timer),
      onPreview:rows=>io.onPreview(rows.map((row,i)=>({...row,...stageInfo,stageSequence:local+i+1,sequence:sequence+i+1})))});
     }
    }catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}
@@ -1276,7 +1282,7 @@ function parseStatusByte(raw){
         totalPoints:j.compiled.totalPoints,totalRows:j.rows.length,
         nextCursor:from+rows.length,rows,liveRows:j.state==='running'?[...j.rows.slice(-4096).filter(r=>!j.currentStage||r.stageIndex===j.currentStage.stageIndex),...(j.previewRows||[])].slice(-4096):[],currentStage:j.currentStage||null,
         timeSignals:j.currentStage?.timeSignals||(j.compiled.system?.timing||j.compiled.system?.timeList?j.compiled.system.requestedOutputs:null),
-        stageResults:j.stageResults?.slice()||[],error:j.error,
+        stageResults:j.stageResults?.slice()||[],error:j.error,moduleTimer:j.state==='running'&&j.moduleTimer||null,
         shutdown:j.shutdown,startedAt:j.startedAt,finishedAt:j.finishedAt};
     }
     async function command(cmd,reply=false){
@@ -1326,6 +1332,7 @@ function parseStatusByte(raw){
         const result=await task(program,{command,wait,waitForPoll:delay=>waitForPoll(j,delay),cancelled:()=>j.cancelled,
           onShutdown:status=>recordShutdown(j,status),
           onBatch:rows=>{j.rows.push(...rows);progress();},
+          onModuleStarted:timer=>{j.moduleTimer=timer;progress();},
           onPreview:rows=>{j.previewRows=rows.slice();progress();}});
         Object.assign(j,result);
       }catch(error){j.state='failed';j.error=String(error.message||error);j.shutdown='unconfirmed';}
@@ -1334,7 +1341,7 @@ function parseStatusByte(raw){
     }
     async function executeRoutine(j,lease){
      try{j.stageResults=[];
-      const result=await executeNativeSequence(j.compiled,{command,wait,waitForPoll:delay=>waitForPoll(j,delay),onShutdown:status=>recordShutdown(j,status),cancelled:()=>j.cancelled,beginProgram:p=>controller.beginSystemProgram(p),executeUser:(compiled,onBatch)=>executeUserStage(j,compiled,onBatch),endProgram:()=>controller.endSystemProgram(),onStage:s=>{j.currentStage=s;j.shutdown='pending';progress();},onStageResult:r=>{j.stageResults.push(r);progress();},onBatch:rows=>{j.rows.push(...rows);progress();},onPreview:rows=>{j.previewRows=rows;progress();}});Object.assign(j,result);
+      const result=await executeNativeSequence(j.compiled,{command,wait,waitForPoll:delay=>waitForPoll(j,delay),onShutdown:status=>recordShutdown(j,status),cancelled:()=>j.cancelled,beginProgram:p=>controller.beginSystemProgram(p),executeUser:(compiled,onBatch)=>executeUserStage(j,compiled,onBatch),endProgram:()=>controller.endSystemProgram(),onStage:s=>{j.currentStage=s;j.moduleTimer=null;j.shutdown='pending';progress();},onModuleStarted:timer=>{j.moduleTimer=timer;progress();},onStageResult:r=>{j.stageResults.push(r);progress();},onBatch:rows=>{j.rows.push(...rows);progress();},onPreview:rows=>{j.previewRows=rows;progress();}});Object.assign(j,result);
      }catch(e){j.state='failed';j.error=String(e.message||e);j.shutdown='unconfirmed';}
      finally{j.previewRows=[];j.finishedAt=new Date().toISOString();lease.end();}return publicState(0);
     }

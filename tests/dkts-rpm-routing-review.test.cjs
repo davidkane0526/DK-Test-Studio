@@ -14,3 +14,13 @@ test('R-20261207-006: RPM wiring is chosen from a list of free SMUs, not typed',
  assert.match(wiring,/\{value:'None',label:tr\('未接 SMU'/);
  assert.doesNotMatch(wiring,/toUpperCase\(\)/);
 });
+test('R-20261210-014: the port scan picks each RPM channel\'s SMU in place and saves it at once',()=>{
+ const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../integrations/dkds-native/panel-connection.js'),'utf8');
+ assert.match(source,/'data-dkts-rpm-link':port\.id/);
+ assert.match(source,/onChange:event=>saveRpmLink\(connection,rpms,port\.id,String\(event\.target\.value\),wiring\)/);
+ assert.match(source,/smu!=='None'&&old===smu\?'None':old/,'an SMU chosen here is freed on the other channel');
+ assert.doesNotMatch(source,/id:'dkts-port-wiring'/,'no separate dialog chain from the port scan');
+ // Choosing SMU2 for PMU1-2 moves it off PMU1-1; the result still passes the topology check.
+ const links=[{pmu:'PMU1-1',smu:'None'},{pmu:'PMU1-2',smu:'SMU2'}];
+ assert.equal(p.confirmTopology(inventory,'mock',links).links[1].smu,'SMU2');
+});

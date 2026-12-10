@@ -79,6 +79,26 @@
    wiringPreferences.set({profile:JSON.stringify(profile)});
    ctx.status.set(tr('已保存 RPM 接线。','RPM wiring saved.'));
   }
+  // The saved RPM ↔ SMU links for this instrument, or none when it was saved for another set of modules.
+  function savedWiring(connection){
+   const protocol=ctx.modules.require('dkts-kxci');
+   let prior=null;try{prior=JSON.parse(wiringPreferences.get('profile')||'null');}catch{}
+   return prior?.signature===protocol.topologySignature(connection.inventory,connection.identity?.serial)&&Array.isArray(prior.links)?prior.links:[];
+  }
+  // One SMU sits behind one RPM: choosing it for this channel frees it on the other.
+  function saveRpmLink(connection,rpms,pmu,smu,wiring){
+   if(!instrumentIdle()){renderPortScan(measurementRuntime.status().connection);return;}
+   const links=rpms.map(port=>{
+    const old=wiring.find(link=>link.pmu===port.id)?.smu||'None';
+    return {pmu:port.id,smu:port.id===pmu?smu:smu!=='None'&&old===smu?'None':old};
+   });
+   try{
+    const profile=measurementRuntime.confirmWiring(links);
+    wiringPreferences.set({profile:JSON.stringify(profile)});
+    ctx.status.set(tr('已保存 RPM 接线：','RPM wiring saved: ')+links.map(l=>l.pmu+' ↔ '+(l.smu==='None'?tr('未接','none'):l.smu)).join('，'));
+   }catch(error){ctx.status.set(String(error.message||error));}
+   renderPortScan(measurementRuntime.status().connection);
+  }
   function instrumentRecords(inv){
    return [...(inv?.instrumentInfoRecords||[]),...(inv?.remoteModuleInfoRecords||[])].map(record=>[
     tr('槽位 ','Slot ')+record.slotNo,record.name,record.model,record.serialNo&&'S/N '+record.serialNo,
@@ -115,6 +135,9 @@
      text:tr('核验失败的模块暂不可用于选择实装档位。','Hardware ranges require verification.')});
    }
    const terminalMap=model.visible(active());
+   // R-20261210-014: each RPM channel picks its SMU right here; a change is saved at once.
+   const rpms=ports.filter(port=>port.verified&&port.hasRpm),smus=ports.filter(port=>port.family==='SMU'&&port.verified).map(port=>port.id);
+   const wiring=savedWiring(connection);
    for(const port of ports){
     const slot=inv.slots.find(row=>row.slot===port.slot);
     const mapped=terminalMap.filter(term=>term.resource===port.id).map(term=>term.logical).join('/');
@@ -125,6 +148,14 @@
      slot.preamplifier?'PA':'',port.hasRpm?'RPM':'',
      port.verified?tr('已核验','Verified'):tr('待核验','Unverified'),slot.inventoryReason];
     units.note.create(line,{variant:'meta',text:extras.filter(Boolean).join(' · ')});
+    if(rpms.includes(port)){
+     line.classList.add('dkts-port-scan-rpm');
+     const value=wiring.find(link=>link.pmu===port.id)?.smu||'None';
+     fsproField(line,{kind:'select',label:false,value,disabled:!instrumentIdle(),
+      options:[...smus.map(smu=>({value:smu,label:tr('接 ','To ')+smu})),{value:'None',label:tr('未接 SMU','No SMU')}],
+      attributes:{'aria-label':port.id+' RPM '+tr('连接的 SMU','connected SMU'),'data-dkts-rpm-link':port.id},
+      onChange:event=>saveRpmLink(connection,rpms,port.id,String(event.target.value),wiring)});
+    }
    }
    const records=instrumentRecords(inv);
    const trace=(connection.inventoryTrace||[]).map(item=>item.command+' → '+(item.error||item.response||'∅'));
@@ -142,11 +173,6 @@
    const actions=units.layout.create(body,{variant:'row-wrap'});
    units.action.create(actions,{id:'dkts-rescan-ports',label:tr('重新扫描','Rescan'),
     variant:'quiet',direct:true,onInvoke:()=>void scanPorts()});
-   if(ports.some(port=>port.verified&&port.hasRpm))units.action.create(actions,{id:'dkts-port-wiring',
-    label:tr('RPM 接线','RPM wiring'),variant:'quiet',direct:true,onInvoke:()=>{
-     if(!instrumentIdle())return;
-     pop.close();void configureWiring(measurementRuntime.status().connection).catch(error=>ctx.status.set(String(error.message||error)));
-    }});
    pop.reposition();
   }
   // Older hosts invoke title-bar actions without the clicked button. Open such

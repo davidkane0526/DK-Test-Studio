@@ -860,6 +860,8 @@
  gap:10px;padding-block:6px;
  --dkds-look:line-bottom-faint
 }
+/* R-20261210-014: an RPM channel row carries its SMU picker at the end. */
+.dkts-port-scan-row.dkts-port-scan-rpm{grid-template-columns:minmax(82px,auto) minmax(0,1fr) minmax(108px,auto);align-items:center}
 
 /* DKTS test-type icons: one stroke set, one size; drawn with mask so they follow text colour. */
 #dktsKeithley4200Page [data-dkts-test-icon]>:dkds(list-item-leading),

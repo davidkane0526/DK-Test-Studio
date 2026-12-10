@@ -2556,3 +2556,10 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - `measurement-data.js` `sweepColumnName`：不知道端子时保留 `Xsweep／Psweep` 原名（撤回 0.8.146 的「主扫描／分组扫描」）。
 - `plugin.js` `sweepName`：坐标轴、图型名、Psweep 图例不知道端子时显示 `Xsweep`／`Psweep`，不再显示光秃秃的 `V`／`I`。
 - SMU 多段脉冲：不拆分。查证 KXCI 在用户模块运行期间拒绝 `GN`（-980，2026-11 实机记录），手册说明 KXCI 调用的 UTM 不能用 PostDataDoubleBuffer，所以一次 `Smupulselist` 期间读不出部分数据。替代方案（按计划时间显示段进度）待用户确认后再做。
+
+## 2026-12-10 · R-20261210-014 SMU 脉冲进度、端口界面 RPM 接线（插件 0.8.148）
+
+- SMU 脉冲进度：`compileSmuPulse` 增加 `progressPlan`（每点 onMs+offMs、各段结束点数）；`executeSmuPulseTask` 在 `EX` 发出后报 `onModuleStarted`，单测与流程两条路径都存进 `moduleTimer` 并放进 `publicState`。`model.smuPulseProgress` 按计划时间算当前段、总段数、剩余秒数；`plugin.js` 每 0.5 s 刷新状态栏，图窗 1 的空白提示显示同一文字（「SMU 脉冲 · 第 n/N 段 · 约剩 x s」，计划时间过后「正在读回数据」）。不画点，不拆 `Smupulselist`。
+- 端口界面：端口扫描弹窗里每路 RPM 行末尾直接有「接 SMUx／未接 SMU」下拉，选完立即 `confirmWiring` 并保存；选中的 SMU 若在另一路上，另一路自动改为未接；测量中下拉不可用。去掉弹窗底部「RPM 接线」按钮（仪器连接对话框里的「接线」保留）。-233 提示改为指向端口界面。
+- 问答：模块运行期间 KXCI 只回 `SP`，`GN` 被拒（-980），4200A 进程内存无外部读取途径，所以不能「从内存直接拿」。SMU1 接 PMU1-1 且在端口界面登记后，漏极映射 SMU1 的 Pulse I–V 由 `resolvePulseResource` 换成 PMU1-1，走 PMU 脉冲；未登记时按 SMU 处理，而 SMU 脉冲模块不支持经 RPM 输出。
+- 测试：npm test 285/285。未验证：端口弹窗下拉的实际外观（本地预览无仪器，弹不出 RPM 行）、平板显示、实机进度与实际耗时的偏差（每点模块开销未计入）。
