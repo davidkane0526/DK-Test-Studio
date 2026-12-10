@@ -2515,3 +2515,10 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 测试：删除只测旧代码的测试；`hardware-capabilities.test.cjs` 改测插件能力库（PMU 手册内容已取到，断言随之更新）；`android-shell.test.cjs` 换成只检查 Core 的 `core-android.test.cjs`；`npm test` 281/281。本地用固定 DKDS（V3.72.33）构建同源预览和网页站点成功；插件包通过 DKDS 安装器检查。`test-dkds-native-host.cjs` 通过。
 - 已有问题（不是本轮造成，未改）：`test-dkds-native-plugin.cjs` 第 96 行断言期待 `native-fixed`，实际为 `smu-timed`，清理前就失败；DKDS SDK `validate integrations/dkds-native` 报 1 个错（`ui-shell.css` 自设控件最小高度，SDK 认为应由 Core 决定），所以 `ci.yml` 暂不加这一步。
 - 未验证：GitHub 上 `core-pages.yml` 实际部署（推送后核对）；4200A 实机；不编译 EXE/APK。
+
+## 2026-12-10 · R-20261210-003 过期插件测试；SDK 控件尺寸报错
+
+- 插件专项测试 `tests/test-dkds-native-plugin.cjs` 有两处过期：新建时间测试默认是 `smu-timed`（R-20261207-009 起），不是 `native-fixed`；模拟旧工程时只删了 `onLimit`、留着新字段 `limitPolicy:3`，迁移就不补 `onLimit`，而真实旧工程两者都没有。两处按插件当前行为修正，整份测试通过。插件代码未改。
+- SDK 报错 `PLUGIN_OWNS_CONTROL_GEOMETRY` 来自 `ui-shell.css` 的 `#dktsKeithley4200Page .dkts-dc-target textarea{min-height:52px}`（DC「目标」页公式框）。在本地预览实测：插件页面由 Core 工作台渲染，位于 `.dkds-analysis-workbench` 内，Core 的 `.dkds-analysis-workbench textarea{min-height:64px}` 在更高的样式层，所以这条 52px 从未生效；桌面（1440×900）和平板模式（960×640）去掉它后公式框都仍是 64px。判断：不改 DKDS，只删插件这一行死规则。
+- 核对：删除前后「目标」页 72 个可见元素的位置尺寸签名相同；`dev-preview-shots` 扫描首屏平板截图逐字节相同，桌面截图只有状态栏内存读数不同。DKDS SDK `validate integrations/dkds-native` 通过；`ci.yml` 恢复这一步，并新增 `tests/plugin-sdk-contract.test.cjs` 让 `npm test` 也检查。`npm test` 282/282。
+- 插件版本不变（0.8.144），界面无变化，不需要发插件更新。未验证：真机（无可见变化）。

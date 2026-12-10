@@ -2009,3 +2009,9 @@ PR #8 旧宿主分支安全功能应与新 Core 验证一致后由归档记录�
 原话：「开始清理」（同意上一条回答里的清理计划：删掉旧独立框架 `src/`、`desktop/`、`web/`、旧安卓 App 源码、`start:legacy`/`plugin:build` 以及只会编译旧版的两个工作流；改写依赖旧代码的测试，让 KXCI/测量领域逻辑只剩插件一份；更新 `ARCHITECTURE_TARGET.md` 和 `follow-dkds.yml`。）
 
 验收：仓库中 KXCI 协议、测量计划、硬件能力库、身份识别只有 `integrations/dkds-native/` 一份；没有任何脚本、测试、工作流能用旧 `src/shared` 等旧代码编出安装包；发布签名指纹等新路线仍需要的文件保留；`npm start`、插件构建、网页预览、源码 ZIP、正式发布工作流引用的文件都还在；全量测试通过后推送 `main`；不编译 EXE/APK。
+
+### R-20261210-003 · 2026-12-10 · 修过期插件测试；SDK 控件尺寸报错在不改界面的前提下处理
+
+原话：「第一个修掉，第二个 前提是不改变任何当前UI，你去看看改dkds还是改什么、怎么改」
+
+验收：`tests/test-dkds-native-plugin.cjs` 的过期断言按插件当前行为修正并通过；查明 DKDS SDK `validate integrations/dkds-native` 报 `PLUGIN_OWNS_CONTROL_GEOMETRY` 的规则来源和对应 CSS，判断应改 DKDS 还是插件；修改后桌面与平板宽度下的界面截图与修改前一致（控件尺寸、位置不变），SDK 检查通过后再把这一步放回 `ci.yml`。

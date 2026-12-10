@@ -1132,7 +1132,6 @@
 #dktsKeithley4200Page .dkts-dc-strategy-fields~:dkds(meta){margin-top:10px}
 #dktsKeithley4200Page .dkts-dc-plot :dkds(panel-body){grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;row-gap:8px}
 #dktsKeithley4200Page .dkts-dc-editor .dkts-dc-plot .dkts-native-field :is(input,select){width:100%;min-width:0;max-width:none}
-#dktsKeithley4200Page .dkts-dc-target textarea{min-height:52px}
 #dktsKeithley4200Page .dkts-dc-quote :dkds(panel-body){gap:4px}
 /* R-20261209-004: plan issue with its fix and a jump button; the field it points at flashes once. */
 #dktsKeithley4200Page .dkts-parameter-issue-box{display:flex;align-items:flex-start;gap:8px;min-width:0}

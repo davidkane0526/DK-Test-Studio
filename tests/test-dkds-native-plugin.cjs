@@ -93,7 +93,8 @@ legacySeed.pages=legacySeed.pages.slice(0,1);
 legacySeed.sequence=1;
 const orig=api.editPage(legacySeed,{kind:'iv'});
 const nativeTime=api.add(orig,'time');
-assert.equal(nativeTime.pages.at(-1).timing.mode,'native-fixed');
+// A new time test starts on the SMU timed bias module (R-20261207-009, KULT Smutimed).
+assert.equal(nativeTime.pages.at(-1).timing.mode,'smu-timed');
 const time=api.editTiming(nativeTime,{mode:'linear-step'});
 const timeSettings=time.pages.at(-1).timing;
 assert.equal(api.timedSummary('time',timeSettings).points,9);
@@ -451,6 +452,8 @@ const priorDc=prior.pages[1].dc;
 delete priorDc.preset;
 delete priorDc.strategy.hold;
 delete priorDc.strategy.onLimit;
+// A pre-policy save has no limitPolicy either; policy 3 always carries onLimit.
+delete priorDc.strategy.limitPolicy;
 delete priorDc.strategy.direction;
 for(const terminal of Object.values(priorDc.terminals))delete terminal.segments[0].range;
 priorDc.terminals.D.role='CONDITION';
