@@ -3,7 +3,7 @@
  // DC, transfer and output parameters.
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
-  const {tr,t,testTypeLabel,fsproField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
+  const {tr,t,testTypeLabel,fsproField,numberField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
    terminalInputRow,dualSweepBox,timeHelp,sweepSegmentActions,segmentStepFor,nextSweepSegment,insertSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
    render}=late;
   const {model,units,timingDrafts,dcDrafts,hardware,measurementRuntime,touchNumeric}=app;
@@ -18,6 +18,13 @@
     if(path)updateEditorPlan(path);
    }:undefined;
    const numeric=['start','stop','step','points','value','referenceV','hold','delay'].includes(key)||/^(limits|strategy)\./.test(path||'')||key==='limitI'||key==='limitV';
+   const onInput=commit?event=>commit(event.target.value,event.target):undefined;
+   // R-20261211-003: number boxes are Core number fields where the host has them (on touch the Core pad, which
+   // writes back by input). DC values may be expressions of variables, so other characters stay allowed.
+   if(numeric&&commit&&!readOnly&&!disabled&&kind==='input'){
+    const field=numberField(host,{label,value,attributes,size,onInput,numbersOnly:false});
+    if(field)return field;
+   }
    return fsproField(host,{kind,label,value,disabled,readOnly,attributes,size,
     ...(numeric&&commit&&!readOnly&&!disabled?{inputMode:touchNumeric?'none':'decimal',
      onFocus:event=>{const input=event.target;openNumericPad(input,label||attributes['aria-label'],next=>{input.value=next;commit(next,input);});}}:{}),
@@ -125,6 +132,8 @@
   function outputsPicker(field,allowed,commit,valid=list=>list.length>0){
    const input=field?.control;
    if(!input||!allowed.length)return;
+   // R-20261211-003: on a touch screen Outputs is filled from the signal picker, never the system keyboard.
+   if(touchNumeric)input.inputMode='none';
    const canonical=new Map(allowed.map(name=>[name.toLowerCase(),name]));
    const parse=text=>[...new Set(String(text||'').split(/[\s,，;；]+/).filter(Boolean).map(name=>canonical.get(name.toLowerCase())||name))];
    const write=list=>{const next=list.join(', ');if(input.value!==next){input.value=next;commit(next);}};

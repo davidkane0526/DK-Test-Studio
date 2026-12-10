@@ -4,7 +4,7 @@
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
   const {tr,t,fsproField,state,active,saveProject,commitTransaction,changeSegment,removeSweepSegment,
-   openNumericPad,dcLayout,planMessage,refreshParameterIssue}=late;
+   openNumericPad,numberField,dcLayout,planMessage,refreshParameterIssue}=late;
   const {model,units,segmentDrafts,fieldIssues,measurementRuntime,touchNumeric}=app;
   Object.assign(app,{scalarField,numericField,validatedField,terminalPeaks,currentRanges,rangeChoices,
    terminalChoice,renderSweepAxis,renderTerminalBadge,renderTerminalCaption,sweepSegmentActions,
@@ -13,16 +13,16 @@
    if(readOnly)return fsproField(host,{kind:'input',label,value,attributes,readOnly});
    let committed=String(value??'').trim();
    const save=value=>{committed=String(value??'').trim();commit(value);};
-   const field=fsproField(host,{kind:'input',label,value,attributes,
+   // R-20261211-003: the Core number field (number characters only, Core pad on touch) where the host has it.
+   const blurSave=event=>{if(!touchNumeric&&String(event.target.value??'').trim()!==committed)save(event.target.value);};
+   const field=numberField(host,{label,value,attributes,disabled,onCommit:live?undefined:save,
+    onInput:live?event=>save(event.target.value):undefined,onBlur:blurSave})||fsproField(host,{kind:'input',label,value,attributes,
     inputMode:touchNumeric?'none':'decimal',disabled,
     onFocus:event=>openNumericPad(event.target,label||attributes['aria-label'],next=>{
      event.target.value=next;save(next);
     }),
     onInput:live?event=>save(event.target.value):undefined,
-    onBlur:event=>{
-     if(!touchNumeric&&String(event.target.value??'').trim()!==committed)
-      save(event.target.value);
-    }
+    onBlur:blurSave
    });
    return {...field,setValue:next=>{
     committed=String(next??'').trim();

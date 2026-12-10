@@ -2699,3 +2699,15 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 未验证：
   - 安卓实机还没看。平板上装的 DKDS 是 V3.72.35，没有只显示字段，插件会退回原来的端子块（保留了原来的实测数字）。DKDS 发布新版后才会用上新写法。
   - 双 PMU 未上机。
+
+## 2026-12-11 · R-20261211-003 · plugin 0.8.161 · DKDS main 3e27c12
+
+**Addressed**
+1. Title-bar +/−: Core gave row buttons `align-self:end` (to line up with field bottoms), which also applied in title bars. DKDS now centres a row button inside `.dkds-surface-header`/`.dkds-content-header`. The plugin puts the button in a zero-height box, so the PMU title bar and 重复 are both 34.6px, the same as every other title bar. The button is centred on the title line. In a title bar the button's fill is a 10% tint over the bar instead of an opaque block (DKDS `--dkds-row-base:transparent` in headers).
+2. Android top-bar lines: below 940px the old rule for a wrapped bar added a top line over the reference block and removed the dividers. The bar is one row at every width, so that rule no longer applies to the top bar. Locally at tablet width: no top border, dividers on 类型 and Ref Node, and all four controls 28px on the same top.
+3. Outputs: `inputmode=none` on touch, so only the signal picker opens.
+4/5. DKDS `ctx.ui.parts.createNumericField`: keeps only number characters (with `numbersOnly:false` to allow expressions) and, on touch, opens the Core number pad instead of the system keyboard. The plugin's `scalarField` (sampling, durations, bias values, cycles) and the DC number boxes now use it. Older hosts fall back to the previous field. DKDS read-only boxes are no longer focused by a tap, so 单周期总采样点, 切换步数, 起始, 过渡时间 and the GNDU 设定值 no longer call up a keyboard. Ref (V) has a minimum width of two digits.
+6. DKDS: main 8c4e015 → 7a417c6 → 8a3d4d8 → 3e27c12 (new test `tests/test-v37236-numeric-field.js`). The full `npm run check` passed except the known `test-v36878-column-access-benchmark`, which also fails on clean main without `--expose-gc`.
+
+**Tests**: DKTS `npm test` 294/294.
+**Unverified**: on the physical Android tablet: separator rendering, the Core pad on each listed field, and Outputs without the IME. The local preview cannot emulate a coarse pointer or the RN client stylesheet.

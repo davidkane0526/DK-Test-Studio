@@ -408,3 +408,15 @@ test('R-20261211-002: terminal block is a Core display field; panel +/- is the r
  assert.match(shell,/\.dkts-time-setup>\*\{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:0\}/);
  assert.match(shell,/\.dkts-dc-terminal-id:has\(>\.dkts-dc-terminal-head\)\{row-gap:8px\}/);
 });
+
+test('R-20261211-003: Core number fields, Outputs without the system keyboard, centred title-bar +/-, one-row bar lines', () => {
+ const plugin=read('plugin.js'),fields=read('panel-fields.js'),dc=read('panel-dc.js'),shell=read('ui-shell.css');
+ assert.match(plugin,/function numberField\(host,spec\)\{\s*if\(!uiParts\.createNumericField\)return null;/);
+ assert.match(fields,/const field=numberField\(host,\{label,value,attributes,disabled,onCommit:live\?undefined:save,/);
+ assert.match(dc,/const field=numberField\(host,\{label,value,attributes,size,onInput,numbersOnly:false\}\);/);
+ assert.match(dc,/if\(touchNumeric\)input\.inputMode='none';/,'Outputs is filled from the signal picker on touch');
+ assert.match(read('panel-waveform.js'),/host\.classList\?\.add\?\.\('dkts-pmu-port-host'\);/);
+ assert.match(shell,/\.dkts-pmu-port-host\{display:flex;align-items:center;block-size:0;overflow:visible\}/);
+ assert.match(shell,/\.dkts-editor-tabs>\.dkts-page-reference\{--dkds-look:no-line-top\}/);
+ assert.match(shell,/\[data-dkts-dc-field="referenceV"\]\{\s*min-inline-size:calc\(2ch/);
+});

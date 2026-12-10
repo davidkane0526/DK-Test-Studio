@@ -76,6 +76,7 @@
     // is the same Core row button as the DC segment +/− (outline and shadow), so it is seen.
     const portButton=host=>{
      if(!host||!partner&&!candidates.length)return;
+     host.classList?.add?.('dkts-pmu-port-host');
      const kind=partner?'remove':'add',label=partner?tr('移除第二端子','Remove the second terminal'):tr('添加第二端子','Add a second terminal');
      const button=units.action.create(host,{id:'dkts-pmu-port-'+kind,label:'',title:label,variant:'secondary',direct:true,
       onInvoke:partner?()=>{put(partnerKey,null);clearPreview();redrawDc();}:addPartner}).element;

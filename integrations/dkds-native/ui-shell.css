@@ -1289,3 +1289,18 @@
 #dktsKeithley4200Page .dkts-editor-tabs .dkts-dc-reference-fields>:not(:last-child){flex-shrink:0;min-width:auto}
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields{min-width:auto}
 #dktsKeithley4200Page .dkts-editor-tabs .dkts-dc-reference-fields>:last-child{min-width:96px}
+/* R-20261211-003: the 类型 … Outputs bar is one row at every width, so the ≤940px rule for a wrapped bar (a top
+   line over the reference block, no dividers) must not apply: on Android it doubled the line under the port
+   bar on the right half only and dropped the dividers. */
+@container dkts-dc-page (max-width:940px){
+ #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference{--dkds-look:no-line-top}
+ #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>:is(.dkts-dc-preset,.dkts-dc-reference-fields){--dkds-look:line-start}
+}
+/* R-20261211-003: the title-bar +/− takes no height of its own (a zero-height box centred in the bar; Core
+   centres a row button in a title bar), so the bar keeps the height of every other title bar and the button has
+   the same room above and below. */
+#dktsKeithley4200Page .dkts-pmu-port-host{display:flex;align-items:center;block-size:0;overflow:visible}
+/* R-20261211-003: Ref (V) is at least two digits wide. */
+#dktsKeithley4200Page .dkts-editor-tabs [data-dkts-dc-field="referenceV"]{
+ min-inline-size:calc(2ch + 2 * var(--dkds-field-control-padding-inline,8px) + 2px)
+}
