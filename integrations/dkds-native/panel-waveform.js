@@ -72,11 +72,19 @@
      }
      clearPreview();redrawDc();
     };
-    // R-20261211-001: the + (or − once there is a second terminal) sits at the right of the panel title.
-    const portAction=partner?[{id:'dkts-pmu-port-remove',label:'－',title:tr('移除第二端子','Remove the second terminal'),variant:'quiet',
-     onInvoke:()=>{put(partnerKey,null);clearPreview();redrawDc();}}]:
-     candidates.length?[{id:'dkts-pmu-port-add',label:'＋',title:tr('添加第二端子','Add a second terminal'),variant:'quiet',onInvoke:addPartner}]:undefined;
-    const input=byBias?panel('时间扫描 · 单周期','Time sweep · One cycle',setup,portAction):panel('输入设置','Input settings',undefined,portAction);
+    // R-20261211-001/002: the + (or − once there is a second terminal) sits at the right of the panel title and
+    // is the same Core row button as the DC segment +/− (outline and shadow), so it is seen.
+    const portButton=host=>{
+     if(!host||!partner&&!candidates.length)return;
+     const kind=partner?'remove':'add',label=partner?tr('移除第二端子','Remove the second terminal'):tr('添加第二端子','Add a second terminal');
+     const button=units.action.create(host,{id:'dkts-pmu-port-'+kind,label:'',title:label,variant:'secondary',direct:true,
+      onInvoke:partner?()=>{put(partnerKey,null);clearPreview();redrawDc();}:addPartner}).element;
+     ctx.ui.parts.markRowButton(button,kind);
+     button?.setAttribute?.('data-dkts-segment-icon',kind==='add'?'plus':'minus');
+     button?.setAttribute?.('aria-label',label);
+     button?.classList?.add('dkts-pmu-port-button');
+    };
+    const input=byBias?panel('时间扫描 · 单周期','Time sweep · One cycle',setup,portButton):panel('输入设置','Input settings',undefined,portButton);
     input?.classList?.add('dkts-pmu-port-panel');
     if(byBias)input?.classList?.add('dkts-pmu-time-settings');
     const loadLabel=tr('估计负载','Estimated load'),currentLabel=tr('固定电流档','Fixed current range');

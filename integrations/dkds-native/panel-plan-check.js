@@ -8,9 +8,12 @@
    fieldIssues,runButtons,hardware,measurementRuntime}=app;
   Object.assign(app,{planMessage,pageParameterIssue,syncRunButton,refreshParameterIssue,updateEditorPlan,jumpToParameter,planAdvice});
   const dcLayout=(host,className)=>units.layout.create(host,{variant:'identity',className});
-  const dcPanel=(host,title,className,{actions,sizing='content'}={})=>units.panel.create(host,{
-   variant:'headed',title,sizing,className,actions
-  }).body;
+  // R-20261211-001/002: onHeader(host) adds controls at the right of the title (the panel +/−).
+  const dcPanel=(host,title,className,{actions,sizing='content',onHeader}={})=>{
+   const panel=units.panel.create(host,{variant:'headed',title,sizing,className,actions,...(onHeader?{actionHost:true}:{})});
+   if(onHeader)onHeader(panel.header?.actionHost||panel.header?.actions);
+   return panel.body;
+  };
   function planMessage(error){
    const message=String(error.message||error);
    if(message.startsWith('Invalid numeric input'))return '请输入有效数值。';

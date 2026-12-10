@@ -75,14 +75,14 @@
     for(const key of Object.keys(settings))if(!(key in next))delete settings[key];
     Object.assign(settings,next);
     redrawDc();
-   },{key:'time-mode',path:'mode'});
+   },{key:'time-mode',path:'mode',size:'content'});
   }
   function renderTime(host,p){
    const draft=ws.editorPlan.draft,settings=draft.settings,timed=settings.mode===model.SMU_TIMED_MODE;
    const surface=dcLayout(host,'dkts-dc-editor dkts-time-editor');
    surface?.setAttribute?.('data-dkts-time-editor',ws.editorSection);
    if(settings.mode===model.TIME_PMU_MODE){
-    const panel=(zh,en,target=surface,actions)=>dcLayout(dcPanel(target,tr(zh,en),'dkts-timing-panel',{actions}),'dkts-timing-fields');
+    const panel=(zh,en,target=surface,onHeader)=>dcLayout(dcPanel(target,tr(zh,en),'dkts-timing-panel',{onHeader}),'dkts-timing-fields');
     settings.pmu.rangeV='auto';
     renderArbTiming(surface,p,settings.pmu,(key,value)=>{
      settings.pmu[key]=value;

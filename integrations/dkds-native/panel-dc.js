@@ -8,7 +8,7 @@
    render}=late;
   const {model,units,timingDrafts,dcDrafts,hardware,measurementRuntime,touchNumeric}=app;
   Object.assign(app,{dcInput,dcSelect,dcDraft,redrawDc,renderParameterControls,renderDcLimitTable,renderDc});
-  function dcInput(host,label,value,change,{key,terminal,path,disabled=false,kind='input',readOnly=false,help,placeholder}={}){
+  function dcInput(host,label,value,change,{key,terminal,path,disabled=false,kind='input',readOnly=false,help,placeholder,size}={}){
    const attributes={...(key?{'data-dkts-dc-field':key}:{}),...(placeholder?{placeholder}:{}),...(terminal?{'aria-label':terminal+(label?' '+label:'')}:{}),
     ...(path?{'data-dkts-parameter-path':path}:{}),...(help?{'data-dkds-tooltip':help}:{})};
    const commit=change?(next,input)=>{
@@ -18,16 +18,16 @@
     if(path)updateEditorPlan(path);
    }:undefined;
    const numeric=['start','stop','step','points','value','referenceV','hold','delay'].includes(key)||/^(limits|strategy)\./.test(path||'')||key==='limitI'||key==='limitV';
-   return fsproField(host,{kind,label,value,disabled,readOnly,attributes,
+   return fsproField(host,{kind,label,value,disabled,readOnly,attributes,size,
     ...(numeric&&commit&&!readOnly&&!disabled?{inputMode:touchNumeric?'none':'decimal',
      onFocus:event=>{const input=event.target;openNumericPad(input,label||attributes['aria-label'],next=>{input.value=next;commit(next,input);});}}:{}),
     onInput:commit?event=>commit(event.target.value,event.target):undefined});
   }
-  function dcSelect(host,label,value,options,change,{key,terminal,ariaLabel,path,disabled=false,help,className}={}){
+  function dcSelect(host,label,value,options,change,{key,terminal,ariaLabel,path,disabled=false,help,className,size}={}){
    const values=options.map(option=>typeof option==='string'?{value:option,label:option}:option);
    if(!values.some(option=>option.value===value))
     values.push({value,label:value+' · '+tr('待调整','Review')});
-   return fsproField(host,{kind:'select',label,value,options:values,disabled,className,
+   return fsproField(host,{kind:'select',label,value,options:values,disabled,className,size,
     attributes:{...(key?{'data-dkts-dc-field':key}:{}),...(path?{'data-dkts-parameter-path':path}:{}),
      ...(ariaLabel||terminal?{'aria-label':ariaLabel||terminal+' '+label}:{}),
      ...(help?{'data-dkds-tooltip':help}:{})},
@@ -66,7 +66,7 @@
      ws.editorSection='sweep';
      return updated;
     });
-   },{key:'preset'});
+   },{key:'preset',size:'content'});
   }
   function renderIvControls(host,p){
    const row=dcLayout(host,'dkts-dc-reference dkts-page-reference');
@@ -77,8 +77,8 @@
     const ground=p.terminals.find(term=>term.resource==='GNDU')?.logical||'GND';
     const active=measurementRuntime.pulseSweepPlan(p,settings).settings;
     const signal=active.testMode==='smu-sweep'?'d':active.terminal.toLowerCase();
-    dcSelect(refs,'Ref Node',ground,[ground],null,{key:'reference',help:tr('脉冲参考为仪器地。','Pulse measurements use instrument ground.')});
-    dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV'});
+    dcSelect(refs,'Ref Node',ground,[ground],null,{key:'reference',size:'content',help:tr('脉冲参考为仪器地。','Pulse measurements use instrument ground.')});
+    dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV',size:'content'});
     ws.parameterOutputs=pulseOutputsField(refs,settings,signal);
     return;
    }
@@ -95,9 +95,9 @@
      dc.terminals[term.logical].ref=value;
     if(isGround(value))dc.referenceV='0';
     redrawDc();
-   },{key:'reference',path:'reference'});
+   },{key:'reference',path:'reference',size:'content'});
    dcInput(refs,'Ref (V)',isGround(dc.reference)?'0':dc.referenceV,
-    value=>{dc.referenceV=value;},{key:'referenceV',path:'referenceV',readOnly:isGround(dc.reference)});
+    value=>{dc.referenceV=value;},{key:'referenceV',path:'referenceV',readOnly:isGround(dc.reference),size:'content'});
    const outputs=dcInput(refs,'Outputs',dc.outputs,value=>{dc.outputs=value;},{key:'outputs',path:'outputs',
     help:tr('点选下方信号或直接输入，只采集这里列出的信号','Pick signals below or type them; only these signals are acquired')});
    outputsPicker(outputs,model.dcOutputs(p,dc),value=>{dc.outputs=value;updateEditorPlan('outputs');});
@@ -159,17 +159,17 @@
    const timing=ws.editorPlan?.draft.settings;
    // R-20261210-029: a time sweep's 类型 picks its method (SMU bias / PMU segments / plan); no separate 方式 control.
    if(p.kind==='time')late.renderTimeMode(type,timing,tr('类型','Type'));
-   else dcInput(type,tr('类型','Type'),testTypeLabel(p.testType),null,{readOnly:true,key:'test-type'});
+   else dcInput(type,tr('类型','Type'),testTypeLabel(p.testType),null,{readOnly:true,key:'test-type',size:'content'});
    const refs=dcLayout(row,'dkts-dc-reference-fields');
    const ground=p.terminals.find(term=>term.resource==='GNDU');
    if(p.kind==='time'&&timing.mode!==model.TIME_PMU_MODE){
     const options=model.timeGroundNodes(p).map(node=>({value:node,label:node==='GND'?'GND':node+' · GNDU'}));
     dcSelect(refs,'Ref Node',model.timeReference(p,timing),options,value=>{timing.reference=value;},
-     {key:'reference',path:'reference',help:tr('时间扫描以 0 V 为参考，可选 GND 或接到 GNDU 的端子。','Time sweeps use a 0 V reference. Select GND or a terminal mapped to GNDU.')});
+     {key:'reference',path:'reference',size:'content',help:tr('时间扫描以 0 V 为参考，可选 GND 或接到 GNDU 的端子。','Time sweeps use a 0 V reference. Select GND or a terminal mapped to GNDU.')});
    }else{
-    dcInput(refs,'Ref Node',ground?ground.logical+' · GNDU':'GND',null,{readOnly:true,key:'reference'});
+    dcInput(refs,'Ref Node',ground?ground.logical+' · GNDU':'GND',null,{readOnly:true,key:'reference',size:'content'});
    }
-   dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV'});
+   dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV',size:'content'});
    const outputs=p.kind==='time'?timePageOutputs(timing):
     p.kind==='retention'?'Vd, Id, R':p.targets.map(target=>target.name).join(', ');
    if(p.kind==='time'&&timing.mode!==model.TIME_PMU_MODE){

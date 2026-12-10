@@ -54,13 +54,30 @@
   function terminalInputRow(host,logical,resource){
    const band=dcLayout(host,'dkts-dc-terminal');
    const identity=dcLayout(band,'dkts-dc-terminal-id');
-   // R-20261210-028: a narrow column of three equal-width rows: ● resource, [D] name, 参考 | S.
+   const resourceText=resource==='None'?t('None'):resource.replace(/^SMU(\d)$/,'SMU $1');
+   // R-20261211-002: on a host with Core display fields, [D] 漏 极 is one: it has the label row (● SMU 1),
+   // height, radius and border of the selects beside it, so it lines up with them by construction.
+   if(ctx.ui.parts.createDisplayField){
+    const head=dcLayout(identity,'dkts-dc-terminal-head');
+    const field=ctx.ui.parts.createDisplayField(units,head,{label:resourceText,className:'dkts-native-field dkts-dc-terminal-field'});
+    const dot=units.note.create(field.labelRow||head,{variant:'meta',className:'dkts-dc-terminal-dot',text:''});
+    dot?.setAttribute?.('data-dkts-terminal-tone',logical);
+    if(field.labelRow&&dot)field.labelRow.prepend(dot);
+    units.note.create(field.control,{variant:'meta',className:'dkts-terminal-badge dkts-dc-terminal-symbol',text:logical})
+     ?.setAttribute?.('data-dkts-terminal-tone',logical);
+    units.note.create(field.control,{variant:'meta',className:'dkts-dc-terminal-name',text:spacedName(t(logicalNames[logical]))});
+    const settings=dcLayout(band,'dkts-dc-terminal-modes');
+    const modeFields=dcLayout(settings,'dkts-dc-mode-fields');
+    const segments=dcLayout(band,'dkts-dc-segments');
+    return {band,identity,settings,modeFields,segments};
+   }
+   // Older hosts: R-20261210-028: a narrow column of three equal-width rows: ● resource, [D] name, 参考 | S.
    const labelRow=dcLayout(identity,'dkts-dc-terminal-label');
    const resourceLine=dcLayout(labelRow,'dkts-dc-terminal-resource-line');
    units.note.create(resourceLine,{variant:'meta',className:'dkts-dc-terminal-dot',text:''})
     ?.setAttribute?.('data-dkts-terminal-tone',logical);
    units.note.create(resourceLine,{variant:'meta',className:'dkts-dc-terminal-resource',
-    text:resource==='None'?t('None'):resource.replace(/^SMU(\d)$/,'SMU $1')});
+    text:resourceText});
    const caption=dcLayout(labelRow,'dkts-dc-terminal-caption');
    units.note.create(caption,{variant:'meta',className:'dkts-terminal-badge dkts-dc-terminal-symbol',text:logical})
     ?.setAttribute?.('data-dkts-terminal-tone',logical);
@@ -362,8 +379,9 @@
     const valid=updateEditorPlan(issuePath);
     if(valid&&selected?.requiresPmu&&measurementRuntime.pulseSweepPlan(p,values).settings.testMode!==values.testMode)render();
    };
-   const panel=(zh,en,target=host,actions)=>{
-    const group=units.panel.create(target,{variant:'headed',title:tr(zh,en),sizing:'content',className:'dkts-timing-panel',actions});
+   const panel=(zh,en,target=host,onHeader)=>{
+    const group=units.panel.create(target,{variant:'headed',title:tr(zh,en),sizing:'content',className:'dkts-timing-panel',...(onHeader?{actionHost:true}:{})});
+    if(onHeader)onHeader(group.header?.actionHost||group.header?.actions);
     return units.layout.create(group.body,{variant:'identity',className:'dkts-timing-fields'});
    };
    const fields=(target,specs)=>{
