@@ -54,13 +54,17 @@
   function terminalInputRow(host,logical,resource){
    const band=dcLayout(host,'dkts-dc-terminal');
    const identity=dcLayout(band,'dkts-dc-terminal-id');
+   // R-20261210-028: a narrow column of three equal-width rows: ● resource, [D] name, 参考 | S.
    const labelRow=dcLayout(identity,'dkts-dc-terminal-label');
-   units.note.create(labelRow,{variant:'meta',className:'dkts-terminal-badge dkts-dc-terminal-symbol',text:logical})
+   const resourceLine=dcLayout(labelRow,'dkts-dc-terminal-resource-line');
+   units.note.create(resourceLine,{variant:'meta',className:'dkts-dc-terminal-dot',text:''})
     ?.setAttribute?.('data-dkts-terminal-tone',logical);
-   const caption=dcLayout(labelRow,'dkts-dc-terminal-caption');
-   units.note.create(caption,{variant:'meta',className:'dkts-dc-terminal-name',text:t(logicalNames[logical])});
-   units.note.create(caption,{variant:'meta',className:'dkts-dc-terminal-resource',
+   units.note.create(resourceLine,{variant:'meta',className:'dkts-dc-terminal-resource',
     text:resource==='None'?t('None'):resource.replace(/^SMU(\d)$/,'SMU $1')});
+   const caption=dcLayout(labelRow,'dkts-dc-terminal-caption');
+   units.note.create(caption,{variant:'meta',className:'dkts-terminal-badge dkts-dc-terminal-symbol',text:logical})
+    ?.setAttribute?.('data-dkts-terminal-tone',logical);
+   units.note.create(caption,{variant:'meta',className:'dkts-dc-terminal-name',text:t(logicalNames[logical])});
    const settings=dcLayout(band,'dkts-dc-terminal-modes');
    const modeFields=dcLayout(settings,'dkts-dc-mode-fields');
    const segments=dcLayout(band,'dkts-dc-segments');

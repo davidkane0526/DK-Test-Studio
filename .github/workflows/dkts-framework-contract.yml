@@ -12,7 +12,7 @@ on:
       hold:
         description: Keep the packages and wait for approval before publishing
         type: boolean
-        default: true
+        default: false
 permissions:
   actions: read
   contents: read

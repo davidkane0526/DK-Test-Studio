@@ -1,7 +1,7 @@
 name: Follow DKDS releases
 # Every hour: when DKDS has a new release (tag vX.Y.Z with EXE and APK), move DKTS to it,
 # raise the DKTS version, run the tests, push to main and build the lab edition.
-# The build waits for approval; nothing is published until publish-held-build.yml runs.
+# R-20261210-026: a build that passes is published right away (hold=false).
 on:
   schedule:
     - cron: '23 * * * *'
@@ -59,7 +59,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add package.json README.md BUILD-INFO.md tools/dkds-pin.json
-          git commit -q -m "Follow DKDS V$VERSION: DKTS V$app, waiting for approval to publish"
+          git commit -q -m "Follow DKDS V$VERSION: DKTS V$app, build and publish"
           git push origin HEAD:main
           sha="$(git rev-parse HEAD)"
           # A push by this workflow does not start other workflows, so start them here.
@@ -69,9 +69,9 @@ jobs:
             [ "$n" -gt 0 ] && break; sleep 5
           done
           [ "$n" -gt 0 ] || { echo "::error::ui-update.yml did not start"; exit 1; }
-          gh workflow run dkts-framework-contract.yml --repo "$GITHUB_REPOSITORY" --ref main -f hold=true
+          gh workflow run dkts-framework-contract.yml --repo "$GITHUB_REPOSITORY" --ref main -f hold=false
           gh workflow run core-pages.yml --repo "$GITHUB_REPOSITORY" --ref main
-          echo "DKTS V$app follows DKDS V$VERSION ($sha). Build started; it will open an Issue when ready." >> "$GITHUB_STEP_SUMMARY"
+          echo "DKTS V$app follows DKDS V$VERSION ($sha). Build started; it publishes when it passes." >> "$GITHUB_STEP_SUMMARY"
       - name: Report a failed follow
         if: failure() && steps.check.outputs.newer == 'true'
         env:

@@ -1175,3 +1175,34 @@
  #dktsKeithley4200Page .dkts-bias-pair-table [data-dkts-bias-row]>:nth-child(4){grid-column:auto}
  #dktsKeithley4200Page .dkts-bias-pair-table [data-dkts-bias-row]>:nth-child(5){grid-column:1/-1}
 }
+
+/* R-20261210-028: the terminal column is three equal-width rows — ● resource, [D] name block,
+   参考 | S — so it can be narrow; the mode / method column and the values keep their size. */
+#dktsKeithley4200Page .dkts-dc-terminal-label{display:grid;grid-template-columns:minmax(0,1fr);row-gap:4px;align-items:center;min-width:0}
+#dktsKeithley4200Page .dkts-dc-terminal-resource-line{display:flex;align-items:center;gap:6px;min-width:0;block-size:17px}
+#dktsKeithley4200Page .dkts-dc-terminal-dot{flex:none;inline-size:6px;block-size:6px;padding:0;min-inline-size:0}
+#dktsKeithley4200Page .dkts-dc-terminal-resource{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#dktsKeithley4200Page .dkts-dc-terminal-caption{
+ display:flex;align-items:center;gap:8px;min-width:0;block-size:var(--dkts-dc-control-height,28px);padding-inline:3px 8px
+}
+#dktsKeithley4200Page .dkts-dc-terminal-caption .dkts-dc-terminal-symbol{
+ --dkts-dc-terminal-marker:calc(var(--dkts-dc-control-height,28px) - 6px)
+}
+#dktsKeithley4200Page .dkts-dc-terminal-name{overflow:hidden;text-overflow:ellipsis}
+#dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field{
+ position:relative;display:grid;grid-template-columns:minmax(0,1fr);max-width:none;inline-size:100%
+}
+#dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-label-row){
+ position:absolute;inset-block:7px 8px;inset-inline-start:0;display:flex;align-items:center;margin:0;
+ padding-inline:7px 5px;pointer-events:none;z-index:1
+}
+#dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-control){
+ grid-column:1/-1;grid-row:1;width:100%;inline-size:100%;min-inline-size:0;max-inline-size:none;text-indent:31px
+}
+@container dkts-dc-page (min-width:670px){
+ #dktsKeithley4200Page [data-dkts-editor-kind] .dkts-dc-terminal{grid-template-columns:118px 226px minmax(0,1fr)}
+}
+@container dkts-dc-page (max-width:440px){
+ #dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field{inline-size:auto;flex:0 1 118px}
+ #dktsKeithley4200Page .dkts-dc-terminal-label{display:flex;gap:8px}
+}

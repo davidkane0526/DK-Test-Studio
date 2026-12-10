@@ -114,6 +114,7 @@
       redrawDc();
      },{key:'pmu-second-terminal',path:'pmu.biasPartner.terminal'});
      const pc=values.biasPartner;
+     units.note.create(second,{variant:'meta',text:tr('两通道须在同一块 PMU 卡上','Both channels must be on one PMU card')});
      if(pc){
       const putPartner=(key,value)=>put('biasPartner',{...values.biasPartner,[key]:value});
       if(!pulsePort(p,{...values,...pc}).match?.[3])dcSelect(second,tr('卡内通道','Card channel'),String(pc.channel),[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],

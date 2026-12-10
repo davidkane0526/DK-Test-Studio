@@ -15,9 +15,9 @@ test('unified Windows and Android release is gated by an explicit final main com
   assert.match(content, /npx electron-builder --win nsis portable/);
   assert.match(content, /app-core-fixed-signed\.apk/);
   assert.match(content, /publish-core-preview:/);
-  // Only follow-dkds.yml starts it by hand, and such a build waits for approval before publishing.
+  // Only follow-dkds.yml starts it by hand; R-20261210-026: a passing build publishes right away.
   assert.doesNotMatch(triggers('dkts-framework-contract.yml'), /\bpull_request:/);
-  assert.match(triggers('dkts-framework-contract.yml'), /workflow_dispatch:\s*\n\s+inputs:\s*\n\s+hold:[\s\S]*default: true/);
+  assert.match(triggers('dkts-framework-contract.yml'), /workflow_dispatch:\s*\n\s+inputs:\s*\n\s+hold:[\s\S]*default: false/);
   const publisher = content.slice(content.indexOf('  publish-core-preview:'));
   assert.match(publisher, /github\.event_name == 'push'/);
   assert(publisher.includes("if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.hold) }}"), 'a held build must not publish');
@@ -25,7 +25,8 @@ test('unified Windows and Android release is gated by an explicit final main com
   const approve = get('publish-held-build.yml');
   assert.doesNotMatch(triggers('publish-held-build.yml'), /\bpush:|\bschedule:|\bpull_request:/, 'only a person starts publishing');
   assert.match(approve, /tools\/create-dkts-release\.sh/);
-  assert.doesNotMatch(get('follow-dkds.yml'), /create-dkts-release|gh release create|hold=false/, 'following DKDS never publishes');
+  assert.doesNotMatch(get('follow-dkds.yml'), /create-dkts-release|gh release create/, 'following DKDS publishes only through the verified build');
+  assert.match(get('follow-dkds.yml'), /-f hold=false/, 'R-20261210-026: no approval wait');
   assert.match(publisher, /github\.ref == 'refs\/heads\/main'/);
 });
 

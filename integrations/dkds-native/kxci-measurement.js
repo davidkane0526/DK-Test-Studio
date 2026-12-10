@@ -798,6 +798,10 @@ function compileSegmentArbPair(input,hardware){
  const a=compileSegmentArb({...input,settings:{...input.settings,arbPartner:null}},hardware),b=compileSegmentArb({...input,...input.arbPartner,settings:{...input.arbPartner.settings,arbPartner:null}},hardware);
  const x=a.pulse,y=b.pulse;
  if(x.role===y.role||x.pulseChannel===y.pulseChannel)throw Error('两个时序端子不能共享物理输出');
+ // R-20261210-027: PMU manual 4-11 lets each channel run its own Segment Arb; :PMU:SAMPLE:RATE and
+ // :PMU:EXECUTE act on the whole test, and starting two cards together needs a TRIGGER OUT/IN cable
+ // (manual 2-13) that KXCI does not set up. So both channels must be on one card.
+ if(x.card!==y.card)throw Error('两个 PMU 通道须在同一块 PMU 卡上（如 PMU1-1 与 PMU1-2）');
  if(x.durationTicksExact!==y.durationTicksExact||x.durationTicksExact!==summary.durationTicksExact)throw Error('时序总时长不一致');
  const power=hardware.capabilities.calculateChassisPower({inventory:hardware.inventory,activePulseChannels:[x,y].map(z=>({family:'PMU',cardIndex:z.card,rangeV:z.rangeV}))});
  if(!power.known||!power.withinLimit)throw Error('双通道机箱功耗超限或未核验');

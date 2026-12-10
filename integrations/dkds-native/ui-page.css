@@ -258,3 +258,11 @@
 :dkds(action-group):has(>button[data-action-id="mobile-port-map"]){--dkds-look:edge-clear clear flat}
 /* R-20261209-004: the field reached from 「跳到该设置」 is tinted for a moment. */
 #dktsKeithley4200Page .dkts-parameter-jump-flash :is(input,select){--dkds-look:edge-danger accent-soft}
+
+/* R-20261210-028: resource dot, the [D] name block and the 参考 prefix. */
+#dktsKeithley4200Page .dkts-dc-terminal-dot{--dkds-look:round tone-fill}
+#dktsKeithley4200Page .dkts-dc-terminal-resource{--dkds-look:text-muted size-12}
+#dktsKeithley4200Page .dkts-dc-terminal-caption{--dkds-look:line radius-5}
+#dktsKeithley4200Page .dkts-dc-terminal-caption .dkts-dc-terminal-name{--dkds-look:text size-14 weight-650}
+#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-label-row){--dkds-look:line-right}
+#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field :dkds(field-label){--dkds-look:text-muted size-12}

@@ -2624,3 +2624,16 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
   - `panel-time.js` 输出列含两个端子；`panel-plan-check.js` 检查第二通道负载和电流档。
 - 测试：新增双通道编译测试；`npm test` 291 通过。本地预览核对第二通道面板、双列偏置表和两条预览曲线，控制台无错误。
 - 未验证：未上机；两通道在不同卡上时的同步启动；第二通道的读数列命名在实测数据里的效果。
+
+## 2026-12-10 · R-20261210-026 / 027 / 028 · 直接发布；双 PMU 手册核对；端子左侧收窄（插件 0.8.156）
+
+- R-026：follow-dkds 改为 `hold=false`，通过即发布；`dkts-framework-contract.yml` 手动运行默认不再等待；`core-pages.yml` 在手动运行的编译完成后也刷新网页和更新通道；AGENTS.md 与 `tests/final-only-build-policy.test.cjs` 同步。已运行 publish-held-build（run 48564745089）发布 V0.3.89（编译 48561347143），关闭过时的 Issue #37。
+- R-027：查 4200A-PMU-900-01C 与 4200A-KXCI-907-01F：
+  - PMU 手册 4-11：每个脉冲通道可输出各自独立的 Segment Arb 波形；段的时间、电压、测量窗口逐段可设；每个波形 3–2048 段、最多 512 序列。
+  - KXCI 7-55 / 7-59：`:PMU:SARB:SEQ:TIME`、`:PMU:SARB:WFM:SEQ:LIST` 都按通道号设置，没有要求两通道段数或段时长相同。
+  - KXCI 7-25：`:PMU:SAMPLE:RATE` 无通道参数，所有通道共用一个采样率；7-9 `:PMU:EXECUTE` 一次启动整个测试；`:PMU:INIT` 复位整块卡的两个通道。
+  - PMU 手册 4-11：两通道同时用时，只有通道 1 的段触发电平送到 TRIGGER OUT；2-13：多块卡同步启动要把 TRIGGER OUT 接到另一块卡的 TRIGGER IN，KXCI 手册没有说明 SARB 跨卡同步。
+  - 结论与改动：两通道段时长相同不是仪器要求，而是时间偏置表「共用时间列」的设计选择（保持）。双通道总时长相等是本软件的保守检查（保持）。新增：成对 SARB 的两个通道必须在同一块 PMU 卡上（`compileSegmentArbPair` 报错并有测试），第二 PMU 通道面板写明此要求。
+- R-028：`panel-pulse.js` 的 `terminalInputRow` 改成三行：● 资源（圆点用端子色）、[D] 名称块、「参考 | S」前缀下拉框；左列 ≥670px 时从 146px 收窄到 118px，模式 / 方法列保持 226px。DC、Pulse I–V 等所有用这一行的页面同时生效。样式全部用 `--dkds-look` 令牌，无颜色 / 边框属性。
+- 测试：`npm test` 292 通过；本地预览截图核对 DC 与 Pulse I–V（桌面浅色、平板、深色）。
+- 未验证：手机宽度（≤440px）下的端子行只做了规则，未截图；双 PMU 未上机。

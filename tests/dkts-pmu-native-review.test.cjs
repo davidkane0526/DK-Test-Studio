@@ -39,3 +39,13 @@ test('time bias table with a second PMU channel compiles to one paired SARB',()=
  assert.equal(compiled.pulse.setup.filter(c=>c.startsWith(':PMU:OUTPUT:STATE ')).length,2);
  assert.throws(()=>h.normalizeArbPair({...settings,biasPartner:{...settings.biasPartner,terminal:'D'}}),/不同/);
 });
+
+// R-20261210-027: two channels of one Segment Arb test must share a card (no KXCI cross-card start).
+test('paired SARB on two different PMU cards is refused',()=>{
+ const two={...inventory,slots:[...inventory.slots,{...inventory.slots[0],channel:2}]};
+ const settings={terminal:'D',channel:'1',rangeV:'auto',loadOhms:'1000000',currentRangeA:'0.00001',mode:'waveform',rateHz:'1000000',sampleStepUs:'',testMode:'bias-steps',
+  biasSteps:{edgeUs:'',loops:'1',segments:[{biasV:'1',partnerBiasV:'2',durationUs:'10',measure:true,measureStartUs:'0',measureStopUs:''}]},
+  biasPartner:{terminal:'G',channel:'1',loadOhms:'1000000',currentRangeA:'0.00001',mode:'waveform'}};
+ assert.throws(()=>k.compileSweep({executionMode:'pulse',settings,resource:'PMU1-1',wiringConfirmed:true,
+  arbPartner:{settings:h.biasStepChannel(settings,1),resource:'PMU2-1',wiringConfirmed:true}},{inventory:two,capabilities:h}),/同一块 PMU 卡/);
+});
