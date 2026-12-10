@@ -102,8 +102,9 @@
   }
   function runSources(available){
    // R-20261210-017: records being restored at startup are not shown one by one.
-   if(ws.historyLoading)return [];
    const status=measurementRuntime.status();
+   // R-20261211-001: a measurement started while the history loads still shows its own data.
+   if(ws.historyLoading&&!status.activeProjectRun)return [];
    // A new round hides the previous one as soon as it starts.
    const focused=ws.foregroundRun&&status.activeProjectRun&&status.runId===ws.foregroundRun.id&&
     (scopeId(state())===ws.foregroundRun.scope||status.run.running&&runInScope());

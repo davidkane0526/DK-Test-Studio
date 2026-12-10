@@ -82,7 +82,7 @@
    const surface=dcLayout(host,'dkts-dc-editor dkts-time-editor');
    surface?.setAttribute?.('data-dkts-time-editor',ws.editorSection);
    if(settings.mode===model.TIME_PMU_MODE){
-    const panel=(zh,en,target=surface)=>dcLayout(dcPanel(target,tr(zh,en),'dkts-timing-panel'),'dkts-timing-fields');
+    const panel=(zh,en,target=surface,actions)=>dcLayout(dcPanel(target,tr(zh,en),'dkts-timing-panel',{actions}),'dkts-timing-fields');
     settings.pmu.rangeV='auto';
     renderArbTiming(surface,p,settings.pmu,(key,value)=>{
      settings.pmu[key]=value;

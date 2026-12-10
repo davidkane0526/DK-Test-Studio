@@ -362,8 +362,8 @@
     const valid=updateEditorPlan(issuePath);
     if(valid&&selected?.requiresPmu&&measurementRuntime.pulseSweepPlan(p,values).settings.testMode!==values.testMode)render();
    };
-   const panel=(zh,en,target=host)=>{
-    const group=units.panel.create(target,{variant:'headed',title:tr(zh,en),sizing:'content',className:'dkts-timing-panel'});
+   const panel=(zh,en,target=host,actions)=>{
+    const group=units.panel.create(target,{variant:'headed',title:tr(zh,en),sizing:'content',className:'dkts-timing-panel',actions});
     return units.layout.create(group.body,{variant:'identity',className:'dkts-timing-fields'});
    };
    const fields=(target,specs)=>{

@@ -89,6 +89,10 @@
    dcSelect(refs,'Ref Node',dc.reference,['GND',...references.map(term=>term.logical)],value=>{
     dc.reference=value;
     if(value!=='GND')dc.terminals[value].ref='GND';
+    // R-20261211-001: Ref Node is copied one way to every voltage terminal's 参考 (not the node itself, not
+    // GNDU); a terminal changed afterwards keeps its own choice.
+    for(const term of terminals)if(term.logical!==value&&term.resource!=='GNDU'&&dc.terminals[term.logical]?.mode==='voltage')
+     dc.terminals[term.logical].ref=value;
     if(isGround(value))dc.referenceV='0';
     redrawDc();
    },{key:'reference',path:'reference'});

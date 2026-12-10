@@ -50,13 +50,39 @@
    let sequenceLayout,edgeDisplay,rangeDisplay,currentRangeControl,partnerRangeControl;
    if(ws.editorSection==='sweep'){
     const setup=byBias?dcLayout(host,'dkts-time-setup dkts-pmu-setup'):host;
-    const input=byBias?panel('时间扫描 · 单周期','Time sweep · One cycle',setup):panel('输入设置','Input settings');
+    // R-20261210-030: a terminal on GNDU can never be a PMU channel, so it is not offered.
+    const mappedTo=key=>p.terminals.find(term=>term.logical===key)?.resource||'None';
+    const candidates=['S','D','G'].filter(key=>key!==values.terminal&&mappedTo(key)!=='GNDU');
+    const otherChannelOf=values.channel==='1'?'2':'1';
+    const addPartner=()=>{
+     const otherChannel=otherChannelOf,port=pulsePort(p,values);
+     // R-20261210-030: take the terminal wired to the other channel of the same PMU card (PMU1-1 → PMU1-2),
+     // else any terminal on a PMU channel.
+     const card=/^PMU(\d)/.exec(port.resource)?.[1];
+     const resourceOf=key=>pulsePort(p,{...values,terminal:key,channel:otherChannel}).resource;
+     const terminal=candidates.find(key=>card&&resourceOf(key)==='PMU'+card+'-'+otherChannel)||
+      candidates.find(key=>/^PMU/.test(resourceOf(key)))||candidates[0];
+     if(byBias){
+      put('biasPartner',{terminal,channel:otherChannel,loadOhms:values.loadOhms,currentRangeA:'',mode:values.mode});
+      put('biasSteps',{...values.biasSteps,segments:values.biasSteps.segments.map(row=>({...row,partnerBiasV:row.partnerBiasV??'0'}))});
+     }else{
+      const zero={blocks:blocksOf(values.arb).map(block=>({...block,segments:block.segments.map(s=>({...s,startV:'0',stopV:'0'}))}))};
+      put('arbPartner',{terminal,channel:otherChannel,rangeV:values.rangeV,loadOhms:values.loadOhms,currentRangeA:'',mode:values.mode,
+       arb:syncPartnerArb(values.arb,zero)});
+     }
+     clearPreview();redrawDc();
+    };
+    // R-20261211-001: the + (or − once there is a second terminal) sits at the right of the panel title.
+    const portAction=partner?[{id:'dkts-pmu-port-remove',label:'－',title:tr('移除第二端子','Remove the second terminal'),variant:'quiet',
+     onInvoke:()=>{put(partnerKey,null);clearPreview();redrawDc();}}]:
+     candidates.length?[{id:'dkts-pmu-port-add',label:'＋',title:tr('添加第二端子','Add a second terminal'),variant:'quiet',onInvoke:addPartner}]:undefined;
+    const input=byBias?panel('时间扫描 · 单周期','Time sweep · One cycle',setup,portAction):panel('输入设置','Input settings',undefined,portAction);
     input?.classList?.add('dkts-pmu-port-panel');
     if(byBias)input?.classList?.add('dkts-pmu-time-settings');
     const loadLabel=tr('估计负载','Estimated load'),currentLabel=tr('固定电流档','Fixed current range');
     const otherChannel=values.channel==='1'?'2':'1';
     const portLabel=(key,config)=>t(logicalNames[key])+' · '+pulsePort(p,{...values,...config,terminal:key}).resource;
-    // Row 1: the terminal and its output; a + at the row end adds the second terminal (row 2).
+    // Row 1: the terminal and its output; the + in the panel title adds the second terminal (row 2).
     const mainRow=dcLayout(input,'dkts-pmu-port-row');
     const mainSelect=(key,label,options)=>dcSelect(mainRow,label,String(values[key]),options.map(([value,label])=>({value,label})),
      value=>{put(key,value);render();},{key:'arb-'+key,path:(byBias?'pmu.':'')+key});
@@ -104,35 +130,6 @@
      timeHelp(edge.label,edgeLabel,tr('电压变化时才计入过渡。序列从 0 V 开始并回到 0 V。','Transitions apply when voltage changes. The sequence starts and ends at 0 V.'));
     }
     mainRow?.style?.setProperty?.('--dkts-port-fields',String(mainRow.children?.length||5));
-    // R-20261210-030: a terminal on GNDU can never be a PMU channel, so it is not offered.
-    const mappedTo=key=>p.terminals.find(term=>term.logical===key)?.resource||'None';
-    const candidates=['S','D','G'].filter(key=>key!==values.terminal&&mappedTo(key)!=='GNDU');
-    const rowButton=(row,kind,label,onInvoke)=>{
-     // The same Core row button as the DC segment +/−.
-     const button=units.action.create(row,{id:'dkts-pmu-port-'+kind,label:'',title:label,variant:'secondary',direct:true,onInvoke}).element;
-     ctx.ui.parts.markRowButton(button,kind);
-     button?.setAttribute?.('data-dkts-segment-icon',kind==='add'?'plus':'minus');
-     button?.setAttribute?.('aria-label',label);
-     button?.setAttribute?.('data-dkds-tooltip',label);
-     button?.classList?.add('dkts-pmu-port-button');
-    };
-    if(!partner&&candidates.length)rowButton(mainRow,'add',tr('添加第二端子','Add a second terminal'),()=>{
-     // R-20261210-030: take the terminal wired to the other channel of the same PMU card (PMU1-1 → PMU1-2),
-     // else any terminal on a PMU channel.
-     const card=/^PMU(\d)/.exec(port.resource)?.[1];
-     const resourceOf=key=>pulsePort(p,{...values,terminal:key,channel:otherChannel}).resource;
-     const terminal=candidates.find(key=>card&&resourceOf(key)==='PMU'+card+'-'+otherChannel)||
-      candidates.find(key=>/^PMU/.test(resourceOf(key)))||candidates[0];
-     if(byBias){
-      put('biasPartner',{terminal,channel:otherChannel,loadOhms:values.loadOhms,currentRangeA:'',mode:values.mode});
-      put('biasSteps',{...values.biasSteps,segments:values.biasSteps.segments.map(row=>({...row,partnerBiasV:row.partnerBiasV??'0'}))});
-     }else{
-      const zero={blocks:blocksOf(values.arb).map(block=>({...block,segments:block.segments.map(s=>({...s,startV:'0',stopV:'0'}))}))};
-      put('arbPartner',{terminal,channel:otherChannel,rangeV:values.rangeV,loadOhms:values.loadOhms,currentRangeA:'',mode:values.mode,
-       arb:syncPartnerArb(values.arb,zero)});
-     }
-     clearPreview();redrawDc();
-    });
     if(partner){
      const pc=values[partnerKey],secondRow=dcLayout(input,'dkts-pmu-port-row dkts-pmu-port-second');
      const putPartner=(key,value)=>put(partnerKey,{...values[partnerKey],[key]:value});
@@ -157,7 +154,6 @@
      // Both rows share one column count so the second lines up under the first.
      const columns=String(Math.max(mainRow?.children?.length||0,secondRow?.children?.length||0)||5);
      for(const row of [mainRow,secondRow])row?.style?.setProperty?.('--dkts-port-fields',columns);
-     rowButton(secondRow,'remove',tr('移除第二端子','Remove the second terminal'),()=>{put(partnerKey,null);clearPreview();redrawDc();});
     }
     if(byBias){
      const repeat=dcPanel(setup,tr('重复','Repeat'),'dkts-time-panel dkts-time-repeat');

@@ -105,7 +105,7 @@ async function main(){
     page=await openPage(browser,device);
     if(name!=='首页')await openTest(page,name);
     // DKTS_SHOT_ACTION: page script run before the shot (choose a type, press +), e.g. to show a second terminal.
-    if(process.env.DKTS_SHOT_ACTION){await page.evaluate(`(async()=>{${process.env.DKTS_SHOT_ACTION}})()`);await page.settle();}
+    if(process.env.DKTS_SHOT_ACTION){const out=await page.evaluate(`(async()=>{${process.env.DKTS_SHOT_ACTION}})()`);await page.settle();if(out!==undefined)console.log(device.name,name,JSON.stringify(out));}
     const file=path.join(out,`${device.name}-${name.replace(/\s+/g,'')}.png`);
     await page.shot(file);console.log(path.relative(ROOT,file));
    }catch(error){failed++;console.error(`${device.name} ${name}: ${error.message}`);}

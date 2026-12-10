@@ -895,8 +895,8 @@
 
 #dktsKeithley4200Page[data-dkds-nav-rail="true"] [data-dkts-nav-toggle][data-action-id="close-project-drawer"],#dktsKeithley4200Page [data-dkds-nav-rail="true"] [data-action-id="close-project-drawer"]{scale:-1 1}
 /* Other settings may keep compact fields. Sweeps and timing fill their tracks. */
-#dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-segment *,.dkts-dc-reference *)) :is(input:not([type]),input[type=text],input[type=number]):not([readonly]){--dkds-look:max-w-118}
-#dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-source-modes *,.dkts-dc-reference *)) select{--dkds-look:max-w-240}
+#dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-segment *,.dkts-dc-reference *,.dkts-pmu-port-row *,.dkts-bias-step-row *)) :is(input:not([type]),input[type=text],input[type=number]):not([readonly]){--dkds-look:max-w-118}
+#dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-source-modes *,.dkts-dc-reference *,.dkts-pmu-port-row *,.dkts-bias-step-row *)) select{--dkds-look:max-w-240}
 #dktsKeithley4200Page .dkts-dc-limit-row,#dktsKeithley4200Page .dkts-dc-limit-with-range .dkts-dc-limit-row{grid-template-columns:30px repeat(2,minmax(0,96px)) minmax(132px,max-content);justify-content:start;column-gap:10px}
 #dktsKeithley4200Page .dkts-dc-limit-row>:dkds(meta){white-space:nowrap}
 #dktsKeithley4200Page .dkts-dc-limit-single .dkts-dc-limit-row{grid-template-columns:30px minmax(0,96px)}
@@ -1222,25 +1222,36 @@
  #dktsKeithley4200Page .dkts-page-reference{grid-template-columns:minmax(150px,1fr) minmax(0,3fr)}
  #dktsKeithley4200Page .dkts-page-reference .dkts-native-field{grid-template-columns:auto minmax(0,1fr);align-items:center}
 }
-/* R-20261210-029: the terminal row ends in a + that adds the second terminal; the second row lines up
-   under the first and ends in a −. */
+/* R-20261210-029 / R-20261211-001: the second terminal row lines up under the first; its +/− is in the
+   panel title. */
 #dktsKeithley4200Page .dkts-timing-fields>.dkts-pmu-port-row{
- grid-column:1/-1;display:grid;grid-template-columns:repeat(var(--dkts-port-fields,5),minmax(0,1fr)) 30px;
+ grid-column:1/-1;display:grid;grid-template-columns:repeat(var(--dkts-port-fields,5),minmax(0,1fr));
  gap:6px 9px;align-items:end;min-width:0
 }
-#dktsKeithley4200Page .dkts-pmu-port-row>.dkts-pmu-port-button{grid-column:-2/-1;grid-row:1;align-self:end}
 #dktsKeithley4200Page .dkts-pmu-port-row .dkts-native-field{min-width:0}
 @container dkts-dc-page (max-width:760px){
  #dktsKeithley4200Page .dkts-timing-fields>.dkts-pmu-port-row{grid-template-columns:repeat(auto-fill,minmax(128px,1fr))}
- #dktsKeithley4200Page .dkts-pmu-port-row>.dkts-pmu-port-button{grid-column:auto;grid-row:auto;justify-self:start}
 }
 /* R-20261210-029: a time sweep's 类型 names its method, so it gets the room the method needs. */
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference{grid-template-columns:minmax(210px,1fr) minmax(0,2.6fr)}
 /* R-20261210-030: port-row and bias-table controls fill their columns; the +/− is the DC segment row button. */
 #dktsKeithley4200Page :is(.dkts-pmu-port-row,.dkts-bias-step-row) .dkts-native-field :is(input,select){inline-size:100%;max-inline-size:none;min-inline-size:0}
-#dktsKeithley4200Page .dkts-pmu-port-row>.dkts-pmu-port-button{display:inline-grid;place-items:center;justify-self:end}
-/* R-20261210-030: the [D] block takes the height of the select beside it (label row + 1fr), whatever size
-   Core gives controls on this device; its letter is that height minus 6px. */
-#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-dc-terminal-label{align-self:stretch;grid-template-rows:auto minmax(0,1fr)}
-#dktsKeithley4200Page .dkts-dc-terminal-label>.dkts-dc-terminal-caption{block-size:auto;min-block-size:0}
-#dktsKeithley4200Page .dkts-dc-terminal-caption>.dkts-dc-terminal-symbol{block-size:calc(100% - 6px);inline-size:auto;aspect-ratio:1}
+/* R-20261211-001 (measured): the first row is as tall as Core's field label row (17.4px), so the block starts
+   where the select starts, and the block is the control height (28px), so it ends where the select ends. The
+   name no longer sets a 28px line box, which had made the block 30px. The letter square is centred. */
+#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-dc-terminal-label{align-self:stretch;grid-template-rows:17.4px auto;align-content:start}
+#dktsKeithley4200Page .dkts-dc-terminal-label>.dkts-dc-terminal-resource-line{block-size:auto}
+#dktsKeithley4200Page .dkts-dc-terminal-caption .dkts-dc-terminal-name{line-height:normal}
+#dktsKeithley4200Page .dkts-dc-terminal-caption>.dkts-dc-terminal-symbol{padding:0;place-items:center;text-align:center}
+#dktsKeithley4200Page .dkts-dc-terminal-label>.dkts-dc-terminal-caption{block-size:var(--dkts-dc-control-height,28px);min-block-size:0;align-self:start}
+#dktsKeithley4200Page .dkts-dc-terminal-caption>.dkts-dc-terminal-symbol{block-size:calc(var(--dkts-dc-control-height,28px) - 8px);inline-size:calc(var(--dkts-dc-control-height,28px) - 8px);display:grid}
+/* R-20261211-001: the top bar shares its width by content. 类型, Ref Node and Ref (V) are as wide as what
+   they show; Outputs takes the rest, so it is never squeezed while the others hold empty room. */
+#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference{display:flex;flex:1 1 auto;min-width:0}
+#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-preset{flex:0 0 auto}
+#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields{display:flex;flex:1 1 auto;min-width:0;column-gap:14px}
+#dktsKeithley4200Page .dkts-editor-tabs .dkts-dc-reference-fields>*{flex:0 0 auto}
+#dktsKeithley4200Page .dkts-editor-tabs .dkts-dc-reference-fields>:last-child{flex:1 1 auto;min-width:150px}
+#dktsKeithley4200Page .dkts-editor-tabs .dkts-page-reference :is(.dkts-dc-preset,.dkts-dc-reference-fields>:not(:last-child)) :is(select,input){
+ field-sizing:content;inline-size:auto;min-inline-size:56px;min-width:48px;max-inline-size:none
+}
