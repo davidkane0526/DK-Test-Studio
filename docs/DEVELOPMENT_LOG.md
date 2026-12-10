@@ -2577,4 +2577,4 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 弹窗标题栏：原因在 DKDS。`.dkds-fixed-popover` 的 z-index 是 930，项目标签栏 `.project-tabs-bar` 是 1300、顶栏是 1400；从顶栏按钮弹出的端口扫描、积分弹窗落在标签栏位置，标题栏被盖住。DKDS `sdk-semantic-surfaces.css` 改为 1450（高于顶栏和标签栏，低于 1500 以上的全屏覆盖层），新增 `tests/test-v37235-popover-above-chrome.js`。本地预览用 `elementFromPoint` 核对：改前标题栏被 `project-tabs-bar` 盖住，改后标题栏与内容都在最上层。需要 DKDS 发布新版后桌面端才生效。
 - 数据标题：DKDS 数据中心表头副标题原为 `data.table · dkts:kxci:…`，改为「数据表」／「分析结果」，内部类型与 ID 只放悬停提示。
 - 列名（DKTS `measurement-data.js` `columnName`）：Vds、Ids、Vg、Ig、Vs、Is、Vb、Ib、t，与图窗坐标一致；设定值「Vds 设定」「Vg 设定」；扫描设定电压按端子写符号；PMU 脉冲电压、电流按脉冲端子（Pulse I–V 的 `timing.terminal`、PMU 时间的 `timing.pmu.terminal`），未知时 Vpulse／Ipulse；端子未知的扫描列保留 Xsweep 字样；序号、来源等非电学列保持中文。已保存在旧工程里的表格列名不改写。
-- 测试：DKTS npm test 285/285。
+- 测试：DKTS npm test 285/285；DKDS npm run check PASS 529，提交 eca57062（已推 DKDS main，未推 dev，未发布）。
