@@ -42,23 +42,19 @@ async function check(){
  return {newer:true,version:best.version,commit,pinned:version};
 }
 
-// Raise the DKTS version by one patch number and the Android versionCode by one.
+// Raise the DKTS version by one patch number. The Android versionCode comes from the build number (core-build-identity.cjs).
 function bump(){
  const read=file=>fs.readFileSync(path.join(ROOT,file),'utf8');
  const write=(file,text)=>fs.writeFileSync(path.join(ROOT,file),text);
  const pkg=JSON.parse(read('package.json')),old=pkg.version;
  const [a,b,c]=old.split('.').map(Number),next=[a,b,c+1].join('.');
  pkg.version=next;write('package.json',JSON.stringify(pkg,null,2)+'\n');
- const gradle=read('android/app/build.gradle');
- const code=Number(/versionCode (\d+)/.exec(gradle)?.[1]);
- if(!code||!gradle.includes("versionName '"+old+"'"))throw Error('android/app/build.gradle does not match package.json');
- write('android/app/build.gradle',gradle.replace('versionCode '+code,'versionCode '+(code+1)).replace("versionName '"+old+"'","versionName '"+next+"'"));
- for(const file of ['README.md','BUILD-INFO.md','web/index.html']){
+ for(const file of ['README.md','BUILD-INFO.md']){
   const text=read(file);
   if(!text.includes('V'+old))throw Error(file+' does not mention V'+old);
   write(file,text.replaceAll('V'+old,'V'+next));
  }
- return {from:old,to:next,versionCode:code+1};
+ return {from:old,to:next};
 }
 function apply(commit){
  if(!/^[0-9a-f]{40}$/.test(String(commit||'')))throw Error('Usage: node tools/follow-dkds.cjs apply <40-character DKDS commit>');

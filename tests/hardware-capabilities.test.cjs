@@ -1,8 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const caps = require('../src/shared/hardware-capabilities.js');
-const protocol = require('../src/shared/kxci-protocol.js');
+const caps = require('../integrations/dkds-native/hardware-capabilities.js');
+const protocol = require('../integrations/dkds-native/kxci-protocol.js');
 test('SMU module limits use the identified module and selected voltage range', () => {
   const medium = caps.getSmuLimits({ type: 'SMU', family: 'SMU' }, 200, 0.01);
   assert.equal(medium.maxComplianceA, 0.0105);
@@ -115,7 +115,7 @@ test('PMU and PGU load line and Segment Arb limits are module-specific', () => {
   assert.equal(caps.DATABASE.safetyPolicies.pulse.latestIndexListedKxciRevision, '4200A-KXCI-907-01F, 09 Oct 2026');
   assert.equal(caps.DATABASE.safetyPolicies.pulse.latestKxciRevisionContentVerified, false);
   const manualIndex = caps.DATABASE.sources.find(source => source.id === 'tek-4200a-current-manual-index');
-  assert.equal(manualIndex.observedManualRevisions.PMU.contentRetrieved, false);
+  assert.equal(manualIndex.observedManualRevisions.PMU.contentRetrieved, true);
   assert.equal(manualIndex.observedManualRevisions.PMU.partNumber, '4200A-PMU-900-01D');
   assert.equal(manualIndex.indexObservationCheckedAt, '2026-11-16');
   assert.equal(manualIndex.indexConflicts.PMU.openedModelSupportPage.partNumber, '4200A-PMU-900-01C');

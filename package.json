@@ -2,59 +2,16 @@
   "name": "dk-test-studio",
   "version": "0.3.87",
   "private": true,
-  "description": "Standalone Keithley 4200A research test control workspace",
-  "main": "desktop/main.cjs",
+  "description": "DK Test Studio: DKDS plus the Keithley 4200A plugin",
   "scripts": {
-    "test": "node tools/build-ui-system.cjs && node --test tests/*.test.cjs",
-    "identify": "node cli/identify.cjs",
-    "serve": "node tools/build-ui-system.cjs && node tools/prepare-dkds-plot-vendor.cjs && node src/server.cjs",
     "start": "node tools/launch-core-mainline.cjs",
-    "plugin:build": "node tools/build-ui-system.cjs && node tools/build-dkds-plugin.cjs",
     "icons:build": "node tools/generate-app-icons.cjs",
-    "prepare:plot-vendor": "node tools/prepare-dkds-plot-vendor.cjs",
     "hardware:export": "node tools/export-hardware-capabilities.cjs",
-    "build:ui": "node tools/build-ui-system.cjs",
     "plugin:native": "node tools/build-dkds-native-plugin.cjs",
-    "start:legacy": "node tools/build-ui-system.cjs && node tools/prepare-dkds-plot-vendor.cjs && electron desktop/main.cjs",
-    "dist:win:legacy": "node tools/build-ui-system.cjs && node tools/prepare-dkds-plot-vendor.cjs && electron-builder --win portable"
+    "test": "node --test tests/*.test.cjs"
   },
   "engines": {
     "node": ">=20.0.0"
-  },
-  "devDependencies": {
-    "electron": "^39.0.0",
-    "electron-builder": "^26.0.0"
-  },
-  "build": {
-    "appId": "studio.dk.test",
-    "productName": "DK Test Studio",
-    "files": [
-      "desktop/**",
-      "src/**",
-      "web/**",
-      "package.json",
-      "README.md",
-      "build/icon.ico",
-      "build/icon.png"
-    ],
-    "win": {
-      "target": [
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "icon": "build/icon.ico",
-      "executableName": "DK Test Studio"
-    },
-    "portable": {
-      "artifactName": "DK-Test-Studio-Portable-${version}-${arch}.${ext}"
-    },
-    "extraMetadata": {
-      "description": "DK Test Studio · Keithley 4200A scientific measurement"
-    }
   },
   "dependencies": {
     "d3": "7.9.0"

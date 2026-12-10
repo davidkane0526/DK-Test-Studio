@@ -1,6 +1,6 @@
 # DKTS architecture target — DKDS Core host with FS-Pro testing
 
-Status: **binding target, migration in progress**, not a claim that existing standalone DKTS already uses the full DKDS host.
+Status: **binding target.** Since 2026-12-10 (R-20261210-002) the old standalone DKTS (`src/`, `desktop/`, `web/`, `cli/`, old Android app, `integrations/dkds/`) is deleted: DKTS is the pinned DKDS commit + the `integrations/dkds-native/` plugin + `product.json`, and the KXCI/measurement domain code exists only in the plugin. Gates B and D below still need device and instrument evidence.
 
 ## Ownership and composition
 
@@ -48,5 +48,5 @@ B. DKTS-branded Windows/Android host runs with themes, memory, SMB, AI, history,
 C. One shared FS-Pro Edit Page/Scan/Port component and one domain model, with regression tests for X/P loops, None, panel independence, keyboard and chart headers.
 D. Real 4200A read-only connection, KXCI instrument-output safety and raw capture independently validated. A build cannot substitute for instrument validation.
 
-## No upstream writes
-Developers may read/check out DKDS to build DKTS. No agent may push an upstream DKDS branch, PR, plugin, release, or fix in response to DKTS work without a fresh user instruction explicitly permitting it.
+## Where framework changes go
+Superseded 2026-12-04 by R-20261204-005 (see AGENTS.md「改哪里」): framework fixes go to DKDS `main` and DKTS moves its pin with `node tools/dkds-source.cjs update`. The DKDS copy under `.dkts-cache/` stays read-only and DKTS never patches the framework. Publishing a DKDS release still needs the user's yes.

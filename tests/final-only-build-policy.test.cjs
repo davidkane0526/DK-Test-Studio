@@ -31,9 +31,7 @@ test('unified Windows and Android release is gated by an explicit final main com
 
 test('parallel native and frontend build workflows cannot run automatically on main push', () => {
   const manual = [
-    'ci.yml', 'dkds-native-core-plugin.yml', 'dkts-core-host-preview-contract.yml',
-    'web-ui-demo.yml', 'android-dkds-smoke.yml', 'fspro-web-visual-pr.yml',
-    'pr-native-previews.yml'
+    'ci.yml', 'dkts-core-host-preview-contract.yml'
   ];
   for (const name of manual) {
     const on = triggers(name);
@@ -53,6 +51,5 @@ test('source archiving, build identity and the static Pages preview run on main'
   assert.match(pages, /build-same-source-preview\.cjs/);
   assert.match(pages, /actions\/deploy-pages@v4/);
   assert.doesNotMatch(pages, /electron-builder|gradlew|assembleRelease|gh release create/);
-  assert.doesNotMatch(get('web-ui-demo.yml'), /deploy-pages|upload-pages-artifact/);
   assert.match(fs.readFileSync(path.join(root, 'docs/USER_REQUIREMENTS.md'), 'utf8'), /R-20261118-005/);
 });

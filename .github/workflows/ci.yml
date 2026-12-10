@@ -17,20 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install scientific plot dependencies (no unused Electron binary)
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Install test dependencies
         run: npm install --no-audit --no-fund
-      - name: Validate portable updater PowerShell syntax
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile(
-            (Resolve-Path 'desktop/apply-portable-update.ps1').Path,
-            [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) { throw ($errors | Out-String) }
       - name: Run isolated instrument protocol tests
         run: npm test
   capability-database:
@@ -58,19 +46,13 @@ jobs:
           if-no-files-found: error
           retention-days: 90
   dkds-contract:
-    name: DKDS Plugin API 1.19 compatibility
+    name: 4200A plugin against the pinned DKDS SDK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install pinned standalone UI and D3 dependencies
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-        run: npm install --no-audit --no-fund
-      - name: Stage shared-core DKDS plugin
-        run: npm run plugin:build
       - name: Read the DKDS commit from tools/dkds-pin.json
         id: dkds
         shell: bash
@@ -82,15 +64,14 @@ jobs:
           ref: ${{ steps.dkds.outputs.commit }}
           path: compat/dkds
           persist-credentials: false
-      - name: Verify the DKDS package uses the external installation path
-        run: node tools/verify-dkds-installability.cjs compat/dkds
-      - name: Validate DKDS Plugin API and layout
-        run: node compat/dkds/sdk/tools/dkds-plugin.js validate dist/dkds-plugin
-      - name: Package using the official DKDS SDK
-        run: node compat/dkds/sdk/tools/dkds-plugin.js package dist/dkds-plugin dist/DK-Test-Studio-4200.dkplugin
-      - name: Upload DKDS plugin
+      - name: Build the plugin package
+        run: npm run plugin:native
+      - name: Check DKDS's own installer accepts the package
+        shell: bash
+        run: node tools/verify-native-dkds-install.cjs compat/dkds dist/DKTS-4200A-native-v$(jq -r .version integrations/dkds-native/plugin.json).dkplugin
+      - name: Upload the plugin package
         uses: actions/upload-artifact@v4
         with:
-          name: DK-Test-Studio-DKDS-Plugin
-          path: dist/DK-Test-Studio-4200.dkplugin
+          name: DKTS-4200A-native-plugin
+          path: dist/DKTS-4200A-native-v*.dkplugin
           if-no-files-found: error

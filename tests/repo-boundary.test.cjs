@@ -9,13 +9,9 @@ const root=path.resolve(__dirname,'..');
 const tracked=dir=>execFileSync('git',['ls-files'],{cwd:dir,encoding:'utf8'}).split(/\r?\n/).filter(Boolean);
 const ours=tracked(root).filter(file=>fs.existsSync(path.join(root,file)));
 
-// Copies of DKDS plot files used only by the old 4200A web page and the old shell.
-// Remove them together with the old shell. This list may only shrink.
-const OLD_SHELL_COPIES=new Set([
- 'web/vendor/dkds/chart-export.js','web/vendor/dkds/chart-runtime.js','web/vendor/dkds/display.js',
- 'web/vendor/dkds/heatmap-canvas.js','web/vendor/dkds/heatmap-selection.js','web/vendor/dkds/native-touch-drag.js',
- 'web/vendor/dkds/presentation.js','web/vendor/dkds/style-gate.js'
-]);
+// The old shell's copies of DKDS plot files were removed with the old shell (R-20261210-002).
+// None are allowed now.
+const OLD_SHELL_COPIES=new Set();
 
 test('no DKDS framework folders in DK Test Studio',()=>{
  const framework=/^(framework|mobile|sdk|src\/(core|app|plugins|styles|generated|plugin-window))\//;

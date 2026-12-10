@@ -554,24 +554,10 @@ function build() {
   fs.writeFileSync(path.join(buildDir, 'icon.png'), frames[frames.length - 1].bytes);
   // Prevent releasing a shell when the embedded Windows icon was not generated.
   if (fs.statSync(nativeIcon).size < 2048) throw Error('Generated Windows icon is unexpectedly small');
-  const density = [
-    ['mdpi', 48],
-    ['hdpi', 72],
-    ['xhdpi', 96],
-    ['xxhdpi', 144],
-    ['xxxhdpi', 192]
-  ];
-  for (const [name, size] of density) {
-    const dest = path.join(root, 'android', 'app', 'src', 'main', 'res', 'mipmap-' + name);
-    fs.mkdirSync(dest, { recursive: true });
-    const bytes = png(size);
-    fs.writeFileSync(path.join(dest, 'ic_launcher.png'), bytes);
-    fs.writeFileSync(path.join(dest, 'ic_launcher_round.png'), bytes);
-  }
   process.stdout.write(
-    'Generated DK Test Studio native icons: multi-resolution .ico, Electron .png, Android mipmap launcher assets\n'
+    'Generated DK Test Studio icons: multi-resolution .ico and .png in build/\n'
   );
-  return { frames: sizes, densities: density.map(([name]) => name) };
+  return { frames: sizes };
 }
 
 if (require.main === module) build();

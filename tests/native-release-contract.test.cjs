@@ -49,10 +49,9 @@ test('CSS-only changes still build full native packages and attach the hot bundl
 
 test('DKTS keeps the external-plugin and read-only DKDS ownership boundary',()=>{
  const native=JSON.parse(read('integrations/dkds-native/plugin.json'));
- const legacy=JSON.parse(read('integrations/dkds/plugin.json'));
- assert.equal(native.id,legacy.id);
+ assert.equal(native.id,'com.dkts.keithley-4200');
  assert.equal(native.pluginType,'workbench');
- assert.equal(legacy.pluginType,'developer');
+ assert.equal(fs.existsSync(path.resolve(__dirname,'..','integrations/dkds')),false,'the old developer plugin is gone');
  assert.ok(read('AGENTS.md').includes('never patch the framework inside DKTS'));
  assert.ok(read('docs/ARCHITECTURE_TARGET.md').includes('DKDS Core host'));
 });

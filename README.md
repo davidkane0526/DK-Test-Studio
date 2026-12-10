@@ -59,13 +59,10 @@ node tools/stage-dkds-host.cjs ../DK-Data-Studio dist/dkts-framework-staging
 
 - [DKTS Core 同源预览](https://davidkane0526.github.io/DK-Test-Studio/core/) 使用最新部署的 main 源码和固定 DKDS Core。可用 [部署信息](https://davidkane0526.github.io/DK-Test-Studio/core/preview.json) 核对当前源码 SHA。
 
-## 网页 UI Demo（旧版参考）
-- GitHub Pages（启用 **Settings → Pages → Build and deployment: GitHub Actions** 后）：
-  https://davidkane0526.github.io/DK-Test-Studio/
-- 手动运行 Actions → **DKTS Web UI Demo** 可生成可下载的 `DKTS-Web-UI-Demo-Offline` 静态网站包。
-- 本 Demo 现在由 **`web/fspro-workbench/` 的 FS-Pro 分层测试编辑工作区**构建（此前从旧版卡片页面构建的错误已纠正），使用 X/P 规划模型与 DKDS 绘图内核，只提供离线编辑；不可连接 Keithley 4200A、不可输出电压、不可把示例规划数据当作仪器原始测量。现有 Web UI 与目标 DKDS Core Host 仍不是同一阶段的架构，请勿把网页预览视为新宿主已完成。
-- 本地构建：`npm install && node tools/build-ui-system.cjs && node tools/prepare-dkds-plot-vendor.cjs && node tools/build-web-demo.cjs`，再通过静态 HTTP 服务打开 `dist/web-ui-demo/`。
-
+## 旧独立框架已删除（2026-12-10，R-20261210-002）
+- 早期独立版（`src/`、`desktop/`、`web/`、`cli/`、旧安卓 App、`integrations/dkds/` 以及 `start:legacy`／`plugin:build`）已从仓库删除。KXCI、测量方案、硬件能力库、身份核验只在 `integrations/dkds-native/` 保留一份。
+- 网页根地址 https://davidkane0526.github.io/DK-Test-Studio/ 直接跳到 Core 同源预览；`/app/`、`/plugin-2/` 更新通道不变。
+- 用户验收过的 FS-Pro 网页参照保存在 `docs/reference/fspro-accepted-20261116/web/`，只作参照，不再构建。
 
 ## 云端 ZIP 开发与单一分支策略
 - GitHub 仓库只保留 `main`。未经用户明确许可，不创建任何其他分支，不使用 feature/develop/临时分支或 PR 开发流程。

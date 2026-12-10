@@ -18,9 +18,19 @@ function publishCorePreview(preview, siteRoot, commit) {
   }
 
   const absoluteSite = path.resolve(siteRoot);
-  if (!fs.statSync(path.join(absoluteSite, 'index.html')).isFile()) {
-    throw new Error('Build the legacy demo before adding the Core preview');
-  }
+  // The site root only points at the Core preview; the old standalone web UI is gone.
+  fs.mkdirSync(absoluteSite, {recursive: true});
+  fs.writeFileSync(path.join(absoluteSite, 'index.html'), [
+    '<!doctype html>',
+    '<html lang="zh-CN">',
+    '<meta charset="utf-8">',
+    '<title>DK Test Studio 网页预览</title>',
+    '<meta http-equiv="refresh" content="0; url=core/">',
+    '<a href="core/">打开 DK Test Studio Core 网页预览</a>',
+    '</html>',
+    ''
+  ].join('\n'));
+  fs.writeFileSync(path.join(absoluteSite, '.nojekyll'), '');
   const output = path.join(absoluteSite, 'core');
   fs.mkdirSync(output);
 

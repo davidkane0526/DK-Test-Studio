@@ -2506,3 +2506,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - DKTS 安卓语言图标仍错行的原因：状态栏图标由原生外壳绘制，只能随 APK 更新；平板装的 V0.3.86 基于 DKDS V3.72.28，修复在 DKDS V3.72.33，插件更新和 UI 热更新不覆盖原生部分。
 - 用户「发布」：`publish-held-build.yml`（48461690700，编译 48331475887）成功，发布 `dkts-v0.3.87-a418`（DKDS V3.72.33），Issue #36 关闭。
 - 未验证：平板安装 V0.3.87 后的语言图标与图例显示；4200A 实机。
+
+## 2026-12-10 · R-20261210-002 清理旧独立框架
+
+- 删除：`src/`（旧服务器、`shared/` 领域旧副本、`controller/`、`protocol/`、`transport/`）、`desktop/`、`web/`、`cli/`、旧安卓 App 源码（只保留 `android/signing-certificate.sha256`，正式发布核对 APK 签名要用）、`integrations/dkds/` 旧开发者插件；旧工具 `build-ui-system`、`build-ui-bundle`、`sync-android-assets`、`build-dkds-plugin`、`stamp-native-ui`、`audit-hardware-capability-drift`、`build-web-demo(-single-file)`、`web-demo-visual-smoke`、`ui-visual-smoke`、`prepare-dkds-plot-vendor`、`verify-dkds-installability`；只编旧版的工作流 `pr-native-previews`、`android-dkds-smoke`、`web-ui-demo`、`fspro-web-visual-pr`，以及过期重复的 `dkds-native-core-plugin`。
+- 原因：`src/shared/` 的 KXCI／测量方案／能力库／身份核验停在 11 月，插件那份已更新到 12-09，两份已不一致；`plugin:build` 和两个手动工作流仍可能用旧逻辑编出包。
+- 改动：`package.json` 去掉旧脚本、`main`、electron-builder 配置和 electron 开发依赖（`npm test` 不再先跑 `build-ui-system`）；`ci.yml` 改为用固定 DKDS 的安装器检查插件包；`verify-native-dkds-install.cjs` 版本号改从 `plugin.json` 读；`follow-dkds.cjs/.yml` 不再改已删的 `android/app/build.gradle`、`web/index.html`（安卓 versionCode 本来就由编译号决定）；`generate-app-icons.cjs` 不再写安卓 mipmap；网页根地址改为跳到 `/core/`，`/app/`、`/plugin-2/` 更新通道不变；FS-Pro 验收网页基线原样移到 `docs/reference/fspro-accepted-20261116/web/`，哈希锁定不变；更新 `ARCHITECTURE_TARGET.md`（迁移状态、过时的「No upstream writes」）、`MODULE_MAP.md`、README。
+- 测试：删除只测旧代码的测试；`hardware-capabilities.test.cjs` 改测插件能力库（PMU 手册内容已取到，断言随之更新）；`android-shell.test.cjs` 换成只检查 Core 的 `core-android.test.cjs`；`npm test` 281/281。本地用固定 DKDS（V3.72.33）构建同源预览和网页站点成功；插件包通过 DKDS 安装器检查。`test-dkds-native-host.cjs` 通过。
+- 已有问题（不是本轮造成，未改）：`test-dkds-native-plugin.cjs` 第 96 行断言期待 `native-fixed`，实际为 `smu-timed`，清理前就失败；DKDS SDK `validate integrations/dkds-native` 报 1 个错（`ui-shell.css` 自设控件最小高度，SDK 认为应由 Core 决定），所以 `ci.yml` 暂不加这一步。
+- 未验证：GitHub 上 `core-pages.yml` 实际部署（推送后核对）；4200A 实机；不编译 EXE/APK。

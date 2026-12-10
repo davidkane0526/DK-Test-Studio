@@ -8,11 +8,12 @@ const pkg=require('../package.json');
 const launcher=fs.readFileSync(path.join(root,'tools/launch-core-mainline.cjs'),'utf8');
 const coreWorkflow=fs.readFileSync(path.join(root,'.github/workflows/dkts-framework-contract.yml'),'utf8');
 const legacyWorkflow=path.join(root,'.github/workflows/fspro-android-stable-sign.yml');
-test('main defaults to genuine DKDS Core and does not silently boot legacy shell',()=>{
+test('main starts genuine DKDS Core; the old standalone shell is gone',()=>{
  assert.equal(pkg.scripts.start,'node tools/launch-core-mainline.cjs');
- assert.match(pkg.scripts['start:legacy'],/electron desktop\/main\.cjs/);
- assert.equal(pkg.scripts['dist:win'],undefined);
- assert.match(pkg.scripts['dist:win:legacy'],/electron-builder/);
+ for(const name of ['start:legacy','dist:win','dist:win:legacy','plugin:build','serve'])
+  assert.equal(pkg.scripts[name],undefined,name);
+ for(const dir of ['src','desktop','web','cli','android/app','integrations/dkds'])
+  assert.equal(fs.existsSync(path.join(root,dir)),false,dir);
  assert.match(launcher,/const \{stage\}=require\('\.\/stage-dkds-host\.cjs'\)/);
  assert.match(launcher,/stage\(source,output\)/);
  assert.match(launcher,/staging\.appId!=='studio\.dk\.test'/);
