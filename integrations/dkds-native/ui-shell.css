@@ -1169,3 +1169,9 @@
 .dkts-outputs-picker{inline-size:min(208px,calc(100vw - 16px))}
 .dkts-outputs-picker>:dkds(popover-body-any){padding:6px;gap:0}
 .dkts-outputs-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+/* R-20261210-025: one bias column per PMU terminal. */
+#dktsKeithley4200Page .dkts-bias-pair-table{--dkts-pmu-segment-columns:22px repeat(6,minmax(0,1fr)) 30px}
+@container dkts-pmu-bias (max-width:330px){
+ #dktsKeithley4200Page .dkts-bias-pair-table [data-dkts-bias-row]>:nth-child(4){grid-column:auto}
+ #dktsKeithley4200Page .dkts-bias-pair-table [data-dkts-bias-row]>:nth-child(5){grid-column:1/-1}
+}

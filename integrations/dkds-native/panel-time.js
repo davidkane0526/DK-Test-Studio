@@ -58,8 +58,10 @@
   const timePageOutputs=timing=>{
    if(timing.mode!==model.TIME_PMU_MODE)return timeOutputs(timing.events);
    if(!timing.pmu.biasSteps.segments.some(row=>row.measure))return '';
-   const terminal=timing.pmu.terminal.toLowerCase(),keep=model.pulseOutputQuantities(timing.pmu);
-   return [...(keep.I?['I'+terminal]:[]),...(keep.V?['V'+terminal]:[]),...(keep.N?['Index']:[])].join(', ');
+   const keep=model.pulseOutputQuantities(timing.pmu);
+   // R-20261210-025: both PMU terminals are read.
+   const terminals=[timing.pmu.terminal,timing.pmu.biasPartner?.terminal].filter(Boolean).map(terminal=>terminal.toLowerCase());
+   return [...terminals.flatMap(terminal=>[...(keep.I?['I'+terminal]:[]),...(keep.V?['V'+terminal]:[])]),...(keep.N?['Index']:[])].join(', ');
   };
   function renderTimeMode(host,settings){
    const smu=settings.mode===model.SMU_TIMED_MODE;

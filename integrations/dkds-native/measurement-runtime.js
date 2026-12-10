@@ -377,7 +377,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   function smuPulseRouting(page,settings){return smuPulsePorts(page,settings,resolvePulsePort);}
   function pulseRouting(page,settings=page.timing){
    const connection=controller.status(),inventory=connection.inventory;
-   const companion=settings.testMode==='sequence'?settings.arbPartner:settings.testMode==='sweep'?settings.secondary:null;
+   const companion=settings.testMode==='sequence'?settings.arbPartner:settings.testMode==='sweep'?settings.secondary:settings.testMode==='bias-steps'?settings.biasPartner:null;
    const active=companion?[settings,companion]:[settings];
    const resources=[],issues=[];
    for(const source of active){
@@ -529,6 +529,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
         complianceA:Math.min(Math.max(Number(t.compliance)||1e-3,1e-9),0.1)}));
       }
      }
+     // R-20261210-025: the second PMU channel of a time bias table.
+     if(v.testMode==='bias-steps'&&v.biasPartner)input.arbPartner={settings:hardwareCapabilities.biasStepChannel(v,1),resource:companion,wiringConfirmed:true};
      if(v.testMode==='sequence'&&v.arbPartner){const settings={...v,...v.arbPartner,rateHz:v.rateHz,arbPartner:null,secondary:null};input.arbPartner={settings,resource:companion,wiringConfirmed:true};}
      if(v.secondary&&v.testMode==='sweep'){
       const settings=model.pulseSecondarySettings({...v,xSegments:[]});

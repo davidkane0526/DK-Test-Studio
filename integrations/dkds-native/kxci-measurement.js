@@ -1145,7 +1145,7 @@ async function executeNativeSequence(compiled,io){
     if(input.executionMode==='smu-timed')return compileSmuTimed(input,hardware);
     if(input.executionMode==='pulse'){
       const mode=input.settings?.testMode;
-      if(mode==='bias-steps')return compileSegmentArb(input,hardware);
+      if(mode==='bias-steps')return input.settings.biasPartner?compileSegmentArbPair(input,hardware):compileSegmentArb(input,hardware);
       if(mode==='sequence'||mode===undefined&&input.settings?.arb!=null)
         return input.settings.arbPartner?compileSegmentArbPair(input,hardware):compileSegmentArb(input,hardware);
       if(input.summary?.segments||input.settings?.xSegments?.length)return withSmuBias(compilePulseSegments(input,hardware),input);

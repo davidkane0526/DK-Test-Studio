@@ -21,3 +21,21 @@ test('PMU spot records carry their set X level (amplitude sweep = base + amplitu
  const wave=k.compilePulse({...input,settings:{...input.settings,mode:'waveform'}},{inventory,capabilities:h}).pulse;
  assert.equal(wave.plannedSweep,null,'waveform samples are plotted against time');
 });
+
+// R-20261210-025: a time bias table drives two PMU channels with shared holds and aligned transitions.
+test('time bias table with a second PMU channel compiles to one paired SARB',()=>{
+ const settings={terminal:'D',channel:'1',rangeV:'auto',loadOhms:'1000000',currentRangeA:'0.00001',mode:'waveform',rateHz:'1000000',sampleStepUs:'',testMode:'bias-steps',
+  biasSteps:{edgeUs:'',loops:'1',segments:[{biasV:'0',partnerBiasV:'0',durationUs:'10',measure:false},
+   {biasV:'1',partnerBiasV:'3',durationUs:'10',measure:true,measureStartUs:'0',measureStopUs:''},{biasV:'1',partnerBiasV:'0',durationUs:'10',measure:false}]},
+  biasPartner:{terminal:'G',channel:'2',loadOhms:'1000000',currentRangeA:'0.00001',mode:'waveform'}};
+ const summary=h.normalizeArbPair(settings);
+ assert.equal(summary.segments.length,summary.partner.segments.length,'one transition per change on both channels');
+ assert.equal(summary.durationTicksExact,summary.partner.durationTicksExact);
+ assert.deepEqual(summary.partner.segments.filter(s=>s.startV===s.stopV).map(s=>s.startV),[0,3,0,0],'the last flat piece is the shared return-to-0 transition');
+ const compiled=k.compileSweep({executionMode:'pulse',settings,resource:'PMU1-1',wiringConfirmed:true,
+  arbPartner:{settings:h.biasStepChannel(settings,1),resource:'PMU1-2',wiringConfirmed:true}},{inventory,capabilities:h});
+ assert.deepEqual(compiled.pulse.channels.map(c=>c.pulseChannel),[1,2]);
+ assert.deepEqual(compiled.active,['drain','gate']);
+ assert.equal(compiled.pulse.setup.filter(c=>c.startsWith(':PMU:OUTPUT:STATE ')).length,2);
+ assert.throws(()=>h.normalizeArbPair({...settings,biasPartner:{...settings.biasPartner,terminal:'D'}}),/不同/);
+});

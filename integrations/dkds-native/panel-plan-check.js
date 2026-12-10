@@ -278,6 +278,10 @@
       if(settings.loadOhms==='')return {path:'loadOhms',message:tr('请填写 PMU 脉冲端子的负载。','Enter the PMU sweep terminal load.')};
       if(settings.secondary?.loadOhms==='')return {path:'secondary.loadOhms',message:tr('请填写伴随 PMU 通道的负载。','Enter the companion PMU channel load.')};
      }
+     const second=page.kind==='time'?settings.pmu.biasPartner:null;
+     if(second&&second.loadOhms==='')return {path:'pmu.biasPartner.loadOhms',message:tr('请填写第二 PMU 通道的负载。','Enter the second PMU channel load.')};
+     if(second&&settings.pmu.biasSteps.segments.some(row=>row.measure)&&second.currentRangeA==='')
+      return {path:'pmu.biasPartner.currentRangeA',message:tr('请选择第二 PMU 通道的固定电流档。','Select the fixed current range of the second PMU channel.')};
     }
     if(page.kind==='time'&&settings.mode!==model.TIME_PMU_MODE){
      const unmapped=settings.events.findIndex(event=>!page.terminals.some(term=>term.logical===event.terminal&&isSmu(term)));

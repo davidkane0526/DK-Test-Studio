@@ -2612,3 +2612,15 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 测试：DKTS npm test 290/290。未上机。
 - 未照搬示例文件：首行标题行、每个输出前重复一列 X（vg,id,vg,is,vg,ig）。
 - 限制：图窗坐标名不随端子源模式变（电流源时测得电压坐标仍写 Vd real）。
+
+## 2026-12-10 · R-20261210-024 / 025 · 跟随 DKDS；时间扫描第二个 PMU 通道（插件 0.8.155）
+
+- R-024：原因是跟随流程只靠 GitHub 定时任务（cron 每小时），当天 05:47 之后 GitHub 没再触发；V0.3.88（DKDS V3.72.34）在 Issue #37 等确认。已手动运行 follow-dkds（run 48561224323），生成提交 2044b09「Follow DKDS V3.72.35: DKTS V0.3.89」并启动等待确认的编译。是否改成自动发布待用户决定。
+- R-025：
+  - `hardware-capabilities.js`：`biasStepChannel(settings, which)` 给出第一或第二通道的视图；`expandBiasSteps` 在双通道时任一通道变化都插入过渡段，时长取两通道（含有无 RPM）所需的较长者，两通道段数和总时长一致；`normalizeArbPair` 支持 bias-steps。
+  - `model.js` 默认值加 `biasPartner:null`；`timedSummary` 双通道时返回含 partner 的摘要。
+  - `measurement-runtime.js`：端口校验含第二通道；运行时传 `input.arbPartner`。`kxci-measurement.js`：bias-steps 有第二通道时编译为成对 SARB。
+  - `panel-waveform.js`：时间扫描「分段脉冲 · PMU」新增「第二 PMU 通道」面板（第二端子、卡内通道、估计负载、固定电流档）；分段偏置表每端子一列偏置；时序预览两条曲线；目标页两通道各自采样方式。
+  - `panel-time.js` 输出列含两个端子；`panel-plan-check.js` 检查第二通道负载和电流档。
+- 测试：新增双通道编译测试；`npm test` 291 通过。本地预览核对第二通道面板、双列偏置表和两条预览曲线，控制台无错误。
+- 未验证：未上机；两通道在不同卡上时的同步启动；第二通道的读数列命名在实测数据里的效果。
