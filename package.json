@@ -1,6 +1,6 @@
 {
   "name": "dk-test-studio",
-  "version": "0.3.87",
+  "version": "0.3.88",
   "private": true,
   "description": "DK Test Studio: DKDS plus the Keithley 4200A plugin",
   "scripts": {
