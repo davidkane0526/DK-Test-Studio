@@ -2,6 +2,7 @@
 'use strict';
 // Screenshot every main page of the running dev preview at desktop and tablet size.
 // Usage: node tools/dev-preview-shots.cjs [label] [page-name-substring...]
+// Optional: DKTS_SHOT_SCHEME=dark, DKTS_SHOT_ACTION='<async page script>'.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {spawn}=require('node:child_process');
 const ROOT=path.resolve(__dirname,'..');
@@ -51,7 +52,7 @@ async function openPage(browser,device){
  const send=(method,params)=>browser.send(method,params,sessionId);
  await send('Emulation.setDeviceMetricsOverride',{width:device.width,height:device.height,deviceScaleFactor:device.scale,mobile:!!device.touch});
  if(device.touch)await send('Emulation.setTouchEmulationEnabled',{enabled:true});
- await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'},{name:'prefers-reduced-motion',value:'reduce'}]});
+ await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:process.env.DKTS_SHOT_SCHEME||'light'},{name:'prefers-reduced-motion',value:'reduce'}]});
  await send('Page.navigate',{url:BASE+'/src/index.html'+device.query});
  const evaluate=async expression=>{
   const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
@@ -103,6 +104,8 @@ async function main(){
    try{
     page=await openPage(browser,device);
     if(name!=='首页')await openTest(page,name);
+    // DKTS_SHOT_ACTION: page script run before the shot (choose a type, press +), e.g. to show a second terminal.
+    if(process.env.DKTS_SHOT_ACTION){await page.evaluate(`(async()=>{${process.env.DKTS_SHOT_ACTION}})()`);await page.settle();}
     const file=path.join(out,`${device.name}-${name.replace(/\s+/g,'')}.png`);
     await page.shot(file);console.log(path.relative(ROOT,file));
    }catch(error){failed++;console.error(`${device.name} ${name}: ${error.message}`);}

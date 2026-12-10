@@ -69,7 +69,7 @@
    },{key:'preset'});
   }
   function renderIvControls(host,p){
-   const row=dcLayout(host,'dkts-dc-reference');
+   const row=dcLayout(host,'dkts-dc-reference dkts-page-reference');
    row?.setAttribute?.('data-dkts-iv-controls','true');
    renderIvType(dcLayout(row,'dkts-dc-preset'),p);
    const refs=dcLayout(row,'dkts-dc-reference-fields'),settings=ws.editorPlan.draft.settings;

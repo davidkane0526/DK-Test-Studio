@@ -111,7 +111,8 @@
    ws.editorTabs.replaceChildren();
    if(p.kind==='dc'&&ws.editorSection==='info')ws.editorSection='sweep';
    ws.editor?.setAttribute?.('data-dkts-editor-kind',p.kind);
-   ws.editor?.setAttribute?.('data-dkts-iv-editor',String(p.kind==='dc'||p.kind==='pulse'));
+   // R-20261210-030: DC and pulse pages use the time sweep's editor frame (tabs, margins, top row).
+   ws.editor?.setAttribute?.('data-dkts-iv-editor','false');
    ws.editor?.setAttribute?.('aria-label',p.name);
    function selectTab(id){
     if(!PAGE_TABS.some(row=>row[0]===id)||id===ws.editorSection)return;

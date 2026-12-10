@@ -522,9 +522,6 @@
  display:grid;grid-template-columns:var(--dkts-dc-columns);gap:0;align-items:stretch;
  padding-inline:var(--dkts-dc-inset);overflow:auto;scrollbar-gutter:stable both-edges;scrollbar-width:thin
 }
-#dktsKeithley4200Page :is([data-dkts-editor-kind="dc"],[data-dkts-editor-kind="pulse"]) .dkts-parameter-content{
- padding-inline:var(--dkts-dc-inset);scrollbar-gutter:stable both-edges
-}
 #dktsKeithley4200Page [data-dkts-iv-editor="true"] .dkts-tab-bar{display:flex;align-items:stretch;padding:0 8px 0 0}
 #dktsKeithley4200Page [data-dkts-iv-editor="true"] .dkts-fspro-tablist{gap:2px;width:100%}
 #dktsKeithley4200Page [data-dkts-iv-editor="true"] .dkts-fspro-tablist [role="tab"]{
@@ -1237,7 +1234,13 @@
  #dktsKeithley4200Page .dkts-timing-fields>.dkts-pmu-port-row{grid-template-columns:repeat(auto-fill,minmax(128px,1fr))}
  #dktsKeithley4200Page .dkts-pmu-port-row>.dkts-pmu-port-button{grid-column:auto;grid-row:auto;justify-self:start}
 }
-/* R-20261210-029: 重复 stays under the one-cycle panel now that the second terminal lives in its rows. */
-#dktsKeithley4200Page .dkts-time-setup.dkts-pmu-setup{grid-template-columns:minmax(0,1fr)}
 /* R-20261210-029: a time sweep's 类型 names its method, so it gets the room the method needs. */
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference{grid-template-columns:minmax(210px,1fr) minmax(0,2.6fr)}
+/* R-20261210-030: port-row and bias-table controls fill their columns; the +/− is the DC segment row button. */
+#dktsKeithley4200Page :is(.dkts-pmu-port-row,.dkts-bias-step-row) .dkts-native-field :is(input,select){inline-size:100%;max-inline-size:none;min-inline-size:0}
+#dktsKeithley4200Page .dkts-pmu-port-row>.dkts-pmu-port-button{display:inline-grid;place-items:center;justify-self:end}
+/* R-20261210-030: the [D] block takes the height of the select beside it (label row + 1fr), whatever size
+   Core gives controls on this device; its letter is that height minus 6px. */
+#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-dc-terminal-label{align-self:stretch;grid-template-rows:auto minmax(0,1fr)}
+#dktsKeithley4200Page .dkts-dc-terminal-label>.dkts-dc-terminal-caption{block-size:auto;min-block-size:0}
+#dktsKeithley4200Page .dkts-dc-terminal-caption>.dkts-dc-terminal-symbol{block-size:calc(100% - 6px);inline-size:auto;aspect-ratio:1}

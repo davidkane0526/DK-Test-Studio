@@ -268,5 +268,5 @@
 #dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field :dkds(field-label){--dkds-look:text-muted size-12 lead-100}
 /* R-20261210-029: the terminal column has its own shade in every theme; the [D] name block a faint fill and shadow. */
 #dktsKeithley4200Page .dkts-dc-terminal-id{--dkds-look:soft header-tint}
-#dktsKeithley4200Page .dkts-dc-terminal-caption{--dkds-look:line radius-5 accent-soft surface-shadow}
-#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-control){--dkds-look:surface-shadow}
+#dktsKeithley4200Page .dkts-dc-terminal-caption{--dkds-look:line radius-5 accent-soft}
+#dktsKeithley4200Page .dkts-pmu-port-row>.dkts-pmu-port-button{--dkds-look:w-28 min-w-28 h-28 min-h-28 pad-0 lead-100}

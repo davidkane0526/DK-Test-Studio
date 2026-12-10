@@ -62,7 +62,12 @@
      value=>{put(key,value);render();},{key:'arb-'+key,path:(byBias?'pmu.':'')+key});
     mainSelect('terminal',tr('端子','Terminal'),['S','D','G'].filter(k=>k!==partner?.terminal).map(key=>[key,portLabel(key,{channel:values.channel})]));
     const port=pulsePort(p,values);
-    if(!port.match?.[3])mainSelect('channel',tr('卡内通道','Card channel'),[['1','CH1'],['2','CH2']]);
+    // R-20261210-030: both rows always show 卡内通道 so their columns line up; a port that names its channel
+    // (PMU1-2) shows it greyed.
+    const channelField=(row,config,onChange,key,path)=>dcSelect(row,tr('卡内通道','Card channel'),
+     pulsePort(p,{...values,...config}).match?.[3]||String(config.channel),[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],
+     onChange,{key,path,disabled:Boolean(pulsePort(p,{...values,...config}).match?.[3])});
+    channelField(mainRow,values,value=>{put('channel',value);render();},'arb-channel',(byBias?'pmu.':'')+'channel');
     if(!byBias)mainSelect('rangeV',tr('电压档','Voltage range'),[['10','10 V'],['40','40 V']]);
     pmuLoadChooser(mainRow,loadLabel,values.loadOhms,v=>put('loadOhms',v),render,
      (host,label)=>field(host,label,values.loadOhms,v=>{put('loadOhms',v);refresh();},'loadOhms'),'time-main');
@@ -99,17 +104,25 @@
      timeHelp(edge.label,edgeLabel,tr('电压变化时才计入过渡。序列从 0 V 开始并回到 0 V。','Transitions apply when voltage changes. The sequence starts and ends at 0 V.'));
     }
     mainRow?.style?.setProperty?.('--dkts-port-fields',String(mainRow.children?.length||5));
-    const candidates=['S','D','G'].filter(key=>key!==values.terminal);
+    // R-20261210-030: a terminal on GNDU can never be a PMU channel, so it is not offered.
+    const mappedTo=key=>p.terminals.find(term=>term.logical===key)?.resource||'None';
+    const candidates=['S','D','G'].filter(key=>key!==values.terminal&&mappedTo(key)!=='GNDU');
     const rowButton=(row,kind,label,onInvoke)=>{
-     const button=units.action.create(row,{id:'dkts-pmu-port-'+kind,label:kind==='add'?'+':'−',variant:'secondary',direct:true,onInvoke}).element;
+     // The same Core row button as the DC segment +/−.
+     const button=units.action.create(row,{id:'dkts-pmu-port-'+kind,label:'',title:label,variant:'secondary',direct:true,onInvoke}).element;
      ctx.ui.parts.markRowButton(button,kind);
+     button?.setAttribute?.('data-dkts-segment-icon',kind==='add'?'plus':'minus');
      button?.setAttribute?.('aria-label',label);
      button?.setAttribute?.('data-dkds-tooltip',label);
      button?.classList?.add('dkts-pmu-port-button');
     };
     if(!partner&&candidates.length)rowButton(mainRow,'add',tr('添加第二端子','Add a second terminal'),()=>{
-     // Prefer a terminal wired to a PMU channel.
-     const terminal=candidates.find(key=>/^PMU/.test(pulsePort(p,{...values,terminal:key,channel:otherChannel}).resource))||candidates[0];
+     // R-20261210-030: take the terminal wired to the other channel of the same PMU card (PMU1-1 → PMU1-2),
+     // else any terminal on a PMU channel.
+     const card=/^PMU(\d)/.exec(port.resource)?.[1];
+     const resourceOf=key=>pulsePort(p,{...values,terminal:key,channel:otherChannel}).resource;
+     const terminal=candidates.find(key=>card&&resourceOf(key)==='PMU'+card+'-'+otherChannel)||
+      candidates.find(key=>/^PMU/.test(resourceOf(key)))||candidates[0];
      if(byBias){
       put('biasPartner',{terminal,channel:otherChannel,loadOhms:values.loadOhms,currentRangeA:'',mode:values.mode});
       put('biasSteps',{...values.biasSteps,segments:values.biasSteps.segments.map(row=>({...row,partnerBiasV:row.partnerBiasV??'0'}))});
@@ -129,8 +142,7 @@
      timeHelp(second.label,tr('第二端子','Second terminal'),tr('两个端子须在同一块 PMU 卡的两个通道上（如 PMU1-1 与 PMU1-2）。',
       'Both terminals must use the two channels of one PMU card (such as PMU1-1 and PMU1-2).'));
      const pport=pulsePort(p,{...values,...pc});
-     if(!pport.match?.[3])dcSelect(secondRow,tr('卡内通道','Card channel'),String(pc.channel),[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],
-      value=>{putPartner('channel',value);render();},{key:'pmu-partner-channel',path:pathFor('channel')});
+     channelField(secondRow,pc,value=>{putPartner('channel',value);render();},'pmu-partner-channel',pathFor('channel'));
      if(!byBias)dcSelect(secondRow,tr('电压档','Voltage range'),String(pc.rangeV),[{value:'10',label:'10 V'},{value:'40',label:'40 V'}],
       value=>{putPartner('rangeV',value);render();},{key:'pmu-partner-rangeV',path:pathFor('rangeV')});
      pmuLoadChooser(secondRow,loadLabel,pc.loadOhms,v=>putPartner('loadOhms',v),render,
