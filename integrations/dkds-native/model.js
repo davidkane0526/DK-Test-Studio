@@ -491,17 +491,33 @@
   }
   return [...rows,...back];
  }
+ // R-20261210-007: a bipolar cycle from one segment s→e: s→e, e→−e, −e→s, mirrored about zero
+ // (−3→3 adds 3→−3; 0→3 adds 3→−3 and −3→0). Each added segment starts one step past the
+ // turning level, which is already measured; a zero-length leg is left out.
+ const SWEEP_DIRECTIONS=Object.freeze(['forward','forward-reverse','bipolar']);
+ function bipolarSegmentRows(rows){
+  const [row]=rows,start=Number(row?.start),stop=Number(row?.stop),step=Math.abs(Number(row?.step));
+  if(rows.length!==1||![start,stop,step].every(Number.isFinite)||step===0)return rows;
+  const tidy=value=>String(Number(Number(value).toPrecision(12)));
+  const leg=(from,to)=>{
+   if(Math.abs(to-from)<step*(1-1e-9))return null;
+   const signed=Math.sign(to-from)*step;
+   return {...row,start:tidy(from+signed),stop:tidy(to),step:tidy(signed)};
+  };
+  return [row,leg(stop,-stop),leg(-stop,start)].filter(Boolean);
+ }
+ const sweepRows=(direction,rows)=>direction==='bipolar'?bipolarSegmentRows(rows):direction==='forward-reverse'?dualSegmentRows(rows):rows;
  function pulseDualSettings(v){
   let out=v;
   // R-20261209-027: dual sweep only for a single segment; extra segments switch it off.
-  if(v.direction==='forward-reverse'&&!(v.xSegments||[]).length){
-   const [first,...extras]=dualSegmentRows(pulseSweepSegments(v,v.xSegments));
+  if(['forward-reverse','bipolar'].includes(v.direction)&&!(v.xSegments||[]).length){
+   const [first,...extras]=sweepRows(v.direction,pulseSweepSegments(v,v.xSegments));
    out={...out,...first,xSegments:extras};
   }
   out={...out,direction:'forward'};
   const p=out.secondary;
-  if(p&&p.role!=='condition'&&p.direction==='forward-reverse'&&!(p.segments||[]).length){
-   const [first,...extras]=dualSegmentRows(pulseSweepSegments(p,p.segments??[]));
+  if(p&&p.role!=='condition'&&['forward-reverse','bipolar'].includes(p.direction)&&!(p.segments||[]).length){
+   const [first,...extras]=sweepRows(p.direction,pulseSweepSegments(p,p.segments??[]));
    out={...out,secondary:{...p,...first,segments:extras,direction:'forward'}};
   }
   return out;
@@ -532,7 +548,7 @@
    const gate=values.secondary?.terminal==='G'&&values.secondary.role==='condition';
    const smu={...SMU_PULSE_DEFAULTS,...values.smu,start:values.start,stop:values.stop,step:values.step,
     segments:values.xSegments.map(row=>Object.fromEntries(SMU_SEGMENT_FIELDS.map(key=>[key,row[key]]))),
-    gateRole:gate?'condition':'off',direction:values.direction==='forward-reverse'?'forward-reverse':'forward'};
+    gateRole:gate?'condition':'off',direction:SWEEP_DIRECTIONS.includes(values.direction)?values.direction:'forward'};
    if(gate)smu.gateV=values.secondary.conditionV;
    return {...values,testMode:mode,sweepMode:mode,smu};
   }
@@ -559,8 +575,8 @@
  }
  function smuPulseSummary(settings){
   let v={...SMU_PULSE_DEFAULTS,...settings};
-  if(v.direction==='forward-reverse'&&!(v.segments||[]).length){
-   const [first,...extras]=dualSegmentRows(pulseSweepSegments(v,v.segments,SMU_SEGMENT_FIELDS));
+  if(['forward-reverse','bipolar'].includes(v.direction)&&!(v.segments||[]).length){
+   const [first,...extras]=sweepRows(v.direction,pulseSweepSegments(v,v.segments,SMU_SEGMENT_FIELDS));
    v={...v,...first,segments:extras};
   }
   const n=key=>atField('smu.'+key,()=>numeric(v[key],key));
@@ -579,7 +595,7 @@
    if(!Number.isInteger(time)||time<5||time>20000)invalidField('smu.'+key,'SMU pulse timing requires 5–20000 whole milliseconds');
   if(points*(onMs+offMs)>120000)invalidField('smu.offMs','SMU pulse programmed waits exceed 120 s per run');
   if(!['off','condition'].includes(v.gateRole))invalidField('smu.gateRole','Invalid SMU gate role');
-  if(!['forward','forward-reverse'].includes(v.direction))invalidField('smu.direction','Invalid sweep direction');
+  if(!SWEEP_DIRECTIONS.includes(v.direction))invalidField('smu.direction','Invalid sweep direction');
   const gate=v.gateRole==='condition',gateV=gate?n('gateV'):0;
   if(Math.abs(gateV)>21)invalidField('smu.gateV','SMU pulse commissioning requires levels within ±21 V');
   const drainLimitA=n('drainLimitA'),gateLimitA=gate?n('gateLimitA'):0;
@@ -606,7 +622,7 @@
   if(Object.keys(p).some(key=>key==='segments'?!Array.isArray(p[key]):![...required,...optional].includes(key)||typeof p[key]!=='string')||
      required.some(key=>typeof p[key]!=='string'))throw Error('Invalid second pulse terminal parameters');
   if(p.role!==undefined&&!['psweep','condition'].includes(p.role))throw Error('Invalid second pulse terminal role');
-  if(p.direction!==undefined&&!['forward','forward-reverse'].includes(p.direction))throw Error('Invalid second pulse sweep direction');
+  if(p.direction!==undefined&&!SWEEP_DIRECTIONS.includes(p.direction))throw Error('Invalid second pulse sweep direction');
  }
  function timedSummary(kind,settings,context){
   const defaults=TIMED_DEFAULTS[kind];
@@ -621,7 +637,7 @@
   if(kind==='pulse'&&v.testMode==='smu-sweep')return smuPulseSummary(v.smu);
   if(kind==='pulse'&&v.testMode==='sweep'){
    validatePulseSecondary(v);
-   if(!['forward','forward-reverse'].includes(v.direction))invalidField('direction','Invalid sweep direction');
+   if(!SWEEP_DIRECTIONS.includes(v.direction))invalidField('direction','Invalid sweep direction');
    v=pulseDualSettings(v);
    if(!Array.isArray(v.xSegments)||v.xSegments.length>15)invalidField('xSegments','Pulse I–V supports up to 16 sweep segments');
    const psweep=v.secondary&&v.secondary.role!=='condition';
@@ -1133,8 +1149,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
      !dc.target||!['formula','x','y','h','p'].every(key=>text(dc.target[key],key==='formula'?4096:256))||
      !dc.strategy||!['global','local'].includes(dc.strategy.mode)||
      !['fast','normal','quiet','legacy'].includes(dc.strategy.integrationPreset??(dc.strategy.integration?.trim()?'legacy':'normal'))||!text(dc.strategy.integration)||!text(dc.strategy.delay)||!text(dc.strategy.hold)||
-     !['skip','stop'].includes(dc.strategy.onLimit)||!['forward','forward-reverse'].includes(dc.strategy.direction)||
-     !['forward','forward-reverse'].includes(dc.strategy.directionP)||typeof dc.strategy.markCompliance!=='boolean')
+     !['skip','stop'].includes(dc.strategy.onLimit)||!SWEEP_DIRECTIONS.includes(dc.strategy.direction)||
+     !SWEEP_DIRECTIONS.includes(dc.strategy.directionP)||typeof dc.strategy.markCompliance!=='boolean')
    throw Error('Invalid DC test parameters');
   for(const key of ['D','G','S','B']){
    const row=dc.terminals?.[key];
@@ -2096,6 +2112,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   }
   return out;
  }
- const api=Object.freeze({switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

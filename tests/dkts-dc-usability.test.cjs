@@ -123,8 +123,8 @@ test('R-20261209-006: dual sweep runs to the end and back on X and P of every sw
   if(preset==='optimized'&&p==='forward-reverse')
    assert.deepEqual(program.dcList.pValues.filter((_,i)=>i%program.dcList.xCount===0),[0,0.1,0.2,0.1,0]);
  }
- assert.match(read('panel-pulse.js'),/dualSweepBox\(settings,\{checked:!multi&&config\.direction==='forward-reverse',path:prefix\+'direction',disabled:waveformP\|\|multi/);
- assert.match(read('panel-pulse.js'),/if\(drain\)dualSweepBox\(mode,\{checked:!smuMulti&&settings\(\)\.direction==='forward-reverse',path:'smu\.direction'/);
+ assert.match(read('panel-pulse.js'),/dualSweepBox\(settings,\{value:config\.direction,path:prefix\+'direction',disabled:waveformP\|\|multi/);
+ assert.match(read('panel-pulse.js'),/if\(drain\)dualSweepBox\(mode,\{value:settings\(\)\.direction,path:'smu\.direction'/);
  assert.match(read('panel-dc.js'),/if\(\(role==='X'\|\|role==='P'\)&&!ground&&!root\)/);
 });
 // R-20261209-027: dual sweep acts on a single segment only; with more segments it is ignored and greyed out.
@@ -222,7 +222,30 @@ test('R-20261209-045: a test switched to Pulse I–V draws its run in plot 1 and
  const results=read('panel-results.js'),plugin=read('plugin.js');
  assert.match(results,/function fitRunPlots\(\)\{/);
  assert.match(plugin,/update\.event==='measurement-started'\)\{fitRunPlots\(\);/);
- assert.match(plugin,/const inScope=run=>ws\.plotScope==='page'\?run\.pageId===s\.activeId:/);
+ // R-20261210-004: Pulse I–V belongs to the DC family.
+ assert.match(plugin,/const family=kind=>\['iv','transfer','output','dc','pulse'\]\.includes\(kind\)\?'dc':kind;/);
+});
+// R-20261210-007.
+test('R-20261210-007: sweep direction is a dropdown; a bipolar cycle mirrors one segment about zero',()=>{
+ const modules=load(),m=modules.get('model'),r=modules.get('measurementRuntime'),k=modules.get('dkts-kxci-measurement');
+ assert.deepEqual(m.bipolarSegmentRows([{start:'-3',stop:'3',step:'1'}]),[{start:'-3',stop:'3',step:'1'},{start:'2',stop:'-3',step:'-1'}]);
+ assert.deepEqual(m.bipolarSegmentRows([{start:'0',stop:'3',step:'1'}]),[{start:'0',stop:'3',step:'1'},{start:'2',stop:'-3',step:'-1'},{start:'-2',stop:'0',step:'1'}]);
+ assert.equal(m.bipolarSegmentRows([{start:'0',stop:'1',step:'1'},{start:'1',stop:'2',step:'1'}]).length,2,'more than one segment is left as is');
+ assert.equal(m.timedSummary('pulse',{start:'0',stop:'1',step:'0.5',direction:'bipolar'}).points,9,'PMU Pulse I–V 0→1→−1→0');
+ assert.equal(m.timedSummary('pulse',{testMode:'smu-sweep',smu:{start:'-1',stop:'1',step:'0.5',direction:'bipolar'}}).points,9,'SMU pulse −1→1→−1');
+ const slots=[1,2,3].map(channel=>({family:'SMU',channel,type:'SMU',physicalType:'SMU',physicalIdentityVerified:true,ratingsVerified:true,powerClass:'medium',preamplifier:false}));
+ const hardware={inventory:{physicalModelsVerified:true,hardwareLimitsVerified:true,slots},capabilities:modules.get('dkts-capabilities')};
+ for(const preset of ['optimized','point-by-point']){
+  const page=m.validate(m.initial()).pages.find(row=>row.kind==='dc');
+  Object.assign(page.dc,{preset});
+  page.dc.terminals.D.segments=[{...page.dc.terminals.D.segments[0],method:'step',start:'0',stop:'1',step:'0.5'}];
+  page.dc.strategy.direction='bipolar';
+  const program=r.pageToBasicProgram(page,m),compiled=k.compileSweep(program,hardware);
+  assert.equal(compiled.system?.count??compiled.totalPoints,9,preset+' 0→1→−1→0');
+ }
+ const pulse=read('panel-pulse.js');
+ assert.match(pulse,/\{value:'bipolar',label:tr\('正负循环','Bipolar cycle'\)\}/);
+ assert.doesNotMatch(pulse,/units\.check\.create\(host,\{kind:'checkbox',label:tr\('双向扫描'/);
 });
 // R-20261209-037 … 043.
 test('R-20261209-037/041: startup restores tests first and loads records in the background; a project closed unsaved is not restored',()=>{

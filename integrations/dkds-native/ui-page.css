@@ -159,6 +159,9 @@
  align-self:stretch
 }
 #dktsKeithley4200Page .dkts-dc-terminal-id{--dkds-look:header-tint}
+/* R-20261210-009: the mode / method column gets a fainter shade than the terminal column, so it reads
+   apart from the Start / Stop / value area. */
+#dktsKeithley4200Page .dkts-dc-terminal-modes{--dkds-look:line-start header-half}
 #dktsKeithley4200Page [aria-describedby="dkts-parameter-issue"]{--dkds-look:edge-danger}
 #dktsKeithley4200Page .dkts-parameter-issue{--dkds-look:text-danger}
 #dktsKeithley4200Page .dkts-dc-terminal-name{
@@ -241,6 +244,8 @@
 .dkts-axis-picker:dkds(fixed-popover){z-index:2147483000}
 .dkts-axis-column button{justify-content:flex-start;text-align:start}
 .dkts-axis-column button[aria-pressed="true"]{--dkds-look:accent-select accent-bar square}
+/* R-20261210-011: Outputs signals sit as centred chips in two columns. */
+.dkts-axis-column.dkts-outputs-grid button{justify-content:center;text-align:center}
 @container dkts-dc-page (min-width:670px){
  #dktsKeithley4200Page .dkts-page-editor .dkts-dc-terminal .dkts-dc-segments{--dkds-look:no-line-top}
 }

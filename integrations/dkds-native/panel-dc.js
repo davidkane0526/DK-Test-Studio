@@ -23,11 +23,11 @@
      onFocus:event=>{const input=event.target;openNumericPad(input,label||attributes['aria-label'],next=>{input.value=next;commit(next,input);});}}:{}),
     onInput:commit?event=>commit(event.target.value,event.target):undefined});
   }
-  function dcSelect(host,label,value,options,change,{key,terminal,ariaLabel,path,disabled=false,help}={}){
+  function dcSelect(host,label,value,options,change,{key,terminal,ariaLabel,path,disabled=false,help,className}={}){
    const values=options.map(option=>typeof option==='string'?{value:option,label:option}:option);
    if(!values.some(option=>option.value===value))
     values.push({value,label:value+' · '+tr('待调整','Review')});
-   return fsproField(host,{kind:'select',label,value,options:values,disabled,
+   return fsproField(host,{kind:'select',label,value,options:values,disabled,className,
     attributes:{...(key?{'data-dkts-dc-field':key}:{}),...(path?{'data-dkts-parameter-path':path}:{}),
      ...(ariaLabel||terminal?{'aria-label':ariaLabel||terminal+' '+label}:{}),
      ...(help?{'data-dkds-tooltip':help}:{})},
@@ -264,9 +264,9 @@
      const key=role==='X'?'direction':'directionP';
      // R-20261209-027: dual sweep only for a single segment; with more segments it is greyed out and ignored.
      const multi=row.segments.length>1;
-     dualSweepBox(settings,{checked:!multi&&dc.strategy[key]==='forward-reverse',path:key,disabled:multi,
-      blockedTip:multi?tr('多段扫描不做双向扫描；只有单段扫描可以勾选。','Multi-segment sweeps do not run both ways; only a single segment can.'):'',
-      onChange:on=>{dc.strategy[key]=on?'forward-reverse':'forward';redraw();}});
+     dualSweepBox(settings,{value:dc.strategy[key],path:key,disabled:multi,
+      blockedTip:multi?tr('多段扫描不做双向扫描或正负循环；只有单段扫描可以选择。','Multi-segment sweeps do not turn back; only a single segment can.'):'',
+      onChange:next=>{dc.strategy[key]=next;redraw();}});
     }
     const segmentInputs=[];
     for(const [index,segment] of segmentList.entries()){

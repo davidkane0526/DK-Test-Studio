@@ -104,6 +104,14 @@
     yScaleType:logFrames().has(String(index))?'log':'linear',onDisplayScaleChanged:({axis,type})=>{if(axis==='y')rememberScale(index,type);},
     emptyText:()=>index===0&&measurementRuntime.status().activeProjectRun&&measurementRuntime.status().run.running?tr('等待本轮数据','Waiting for this run'):tr('暂无可显示的数据','No data to display'),
     getCurves:curvesWithAxes,getMarkers:()=>[],
+    // R-20261210-010: hovering a point shows its number and its x and y with names and SI units.
+    formatPointTooltip:({curve,point,index:at})=>{
+     const part=text=>{const m=/^(.*?)\s*\(([^()]*)\)\s*$/.exec(String(text||''));
+      return m?[m[1],m[2].replace(/^[GMkmµunpf](?=[AVΩsFS])/,'')]:[String(text||''),''];};
+     const [xName,xUnit]=part(baseTitles.x||title),[yName,yUnit]=part(curve.yAxis==='right'&&baseTitles.y2?baseTitles.y2:baseTitles.y||yTitleText);
+     return [...(curve.label?[curve.label]:[]),tr('序号 ','No. ')+(at+1),
+      xName+' = '+late.formatSi(point.x,xUnit),yName+' = '+late.formatSi(point.y,yUnit)];
+    },
     // R-20261209-004: a box drawn on the plot (no other box action here) zooms to that box.
     onRangeSelect:selection=>{
      const xs=[selection?.xMin,selection?.xMax],ys=[selection?.yMin,selection?.yMax];

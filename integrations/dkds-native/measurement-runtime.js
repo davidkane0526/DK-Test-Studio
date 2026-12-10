@@ -113,16 +113,31 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   // R-20261209-004/006: dual sweep on Xsweep and on Psweep. KXCI has no dual flag: the levels run to the end
   // and back, the turning point once. Optimized with a Psweep then runs as one native list (as Generator does).
   // R-20261209-027: only a single-segment axis runs both ways; with more segments the box is ignored.
-  const dualX=dc.strategy.direction==='forward-reverse'&&segmentCounts.X===1,
-   dualP=!!axes.P&&dc.strategy.directionP==='forward-reverse'&&segmentCounts.P===1;
-  const roundTrip=a=>{
+  // R-20261210-007: 'bipolar' adds e→−e and −e→s to a single segment s→e.
+  const turns=value=>['forward-reverse','bipolar'].includes(value);
+  const dualX=turns(dc.strategy.direction)&&segmentCounts.X===1,
+   dualP=!!axes.P&&turns(dc.strategy.directionP)&&segmentCounts.P===1;
+  const roundTrip=(a,direction)=>{
    const current=sourceModes[a.terminal]==='current',levels=[];
    for(const seg of a.segments){const lo=current?seg.startA:seg.startV,hi=current?seg.stopA:seg.stopV,d=current?seg.stepA:seg.stepV;const count=lo===hi?1:Math.round((hi-lo)/d)+1;check(Number.isSafeInteger(count)&&count>=1&&count<=4096&&(count===1||Math.abs(lo+(count-1)*d-hi)<=Math.max(1e-15,Math.abs(d)*1e-8)),'双向扫描起止值与步长不匹配');for(let i=0;i<count;i++)levels.push({...seg,value:i===count-1?hi:Number((lo+i*d).toPrecision(12))});check(levels.length<=4096,'扫描点数超出单轴容量');}
-   const ordered=[...levels,...levels.slice(0,-1).reverse()];check(ordered.length<=4096,'往返扫描最多 4096 点');
+   let ordered=[...levels,...levels.slice(0,-1).reverse()];
+   if(direction==='bipolar'){
+    const first=levels[0],last=levels.at(-1),step=levels.length>1?Math.abs(levels[1].value-first.value):0,legs=[];
+    // Mirror about zero: last → −last, then −last → first; each leg on the same step grid.
+    const leg=(from,to)=>{
+     if(!step||Math.abs(to-from)<step*(1-1e-9))return;
+     const count=Math.round(Math.abs(to-from)/step);
+     check(Math.abs(count*step-Math.abs(to-from))<=Math.max(1e-15,step*1e-8),'正负循环的起止值与步长不匹配');
+     for(let i=1;i<=count;i++)legs.push({...last,value:i===count?to:Number((from+Math.sign(to-from)*i*step).toPrecision(12))});
+    };
+    leg(last.value,-last.value);leg(-last.value,first.value);
+    ordered=[...levels,...legs];
+   }
+   check(ordered.length<=4096,'往返扫描最多 4096 点');
    return {...a,segments:ordered.map(({value,rangeA,delayMs})=>current?{startA:value,stopA:value,stepA:0,rangeA,delayMs}:segment(value,value,0,rangeA,delayMs))};
   };
-  if(dualX)axes.X=roundTrip(axes.X);
-  if(dualP)axes.P=roundTrip(axes.P);
+  if(dualX)axes.X=roundTrip(axes.X,dc.strategy.direction);
+  if(dualP)axes.P=roundTrip(axes.P,dc.strategy.directionP);
   const followers={};let dcList=null;
   const hasGenerator=Object.keys(generatorFormulas).length>0;
   if(hasGenerator||(dc.preset==='optimized'&&axes.P&&(dualX||dualP))){

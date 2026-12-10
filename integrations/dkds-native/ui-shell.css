@@ -602,7 +602,8 @@
  display:flex;gap:5px;align-items:center;min-width:0
 }
 #dktsKeithley4200Page .dkts-dc-spec-row{justify-content:space-between}
-#dktsKeithley4200Page .dkts-dc-bottom{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr);align-items:stretch}
+/* R-20261210-008: the limits table keeps its one-line headers; variables and specs give up the width. */
+#dktsKeithley4200Page .dkts-dc-bottom{grid-template-columns:minmax(max-content,1.6fr) minmax(0,1fr) minmax(0,1fr);align-items:stretch}
 #dktsKeithley4200Page .dkts-smu-pulse-options{grid-template-columns:minmax(0,1fr)}
 #dktsKeithley4200Page .dkts-dc-bottom>*{min-width:0;align-self:stretch}
 #dktsKeithley4200Page :is(.dkts-dc-bottom,.dkts-dc-target,.dkts-dc-strategy) :dkds(panel-body){
@@ -891,7 +892,8 @@
 /* Other settings may keep compact fields. Sweeps and timing fill their tracks. */
 #dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-segment *,.dkts-dc-reference *)) :is(input:not([type]),input[type=text],input[type=number]):not([readonly]){--dkds-look:max-w-118}
 #dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-source-modes *,.dkts-dc-reference *)) select{--dkds-look:max-w-240}
-#dktsKeithley4200Page .dkts-dc-limit-row,#dktsKeithley4200Page .dkts-dc-limit-with-range .dkts-dc-limit-row{grid-template-columns:30px repeat(2,minmax(0,96px)) minmax(0,132px);justify-content:start;column-gap:10px}
+#dktsKeithley4200Page .dkts-dc-limit-row,#dktsKeithley4200Page .dkts-dc-limit-with-range .dkts-dc-limit-row{grid-template-columns:30px repeat(2,minmax(0,96px)) minmax(132px,max-content);justify-content:start;column-gap:10px}
+#dktsKeithley4200Page .dkts-dc-limit-row>:dkds(meta){white-space:nowrap}
 #dktsKeithley4200Page .dkts-dc-limit-single .dkts-dc-limit-row{grid-template-columns:30px minmax(0,96px)}
 /* Tree rows: give the test name the width; settings/run stay 24 px touch targets. */
 
@@ -1155,5 +1157,7 @@
 #dktsKeithley4200Page .dkts-timing-fields:has(>.dkts-plan-summary)>.dkts-parameter-issue-box{flex:0 1 auto;margin:0}
 #dktsKeithley4200Page .dkts-timing-fields>.dkts-plan-summary{flex:1 1 auto;min-width:0}
 /* R-20261209-012 · Outputs signal picker (same look as the axis picker). */
-.dkts-outputs-picker{inline-size:min(220px,calc(100vw - 16px))}
-.dkts-outputs-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 6px}
+/* R-20261210-011: a tighter, even grid of signal chips; the compact 32 px header comes from the DKDS picker popover. */
+.dkts-outputs-picker{inline-size:min(208px,calc(100vw - 16px))}
+.dkts-outputs-picker>:dkds(popover-body-any){padding:6px;gap:0}
+.dkts-outputs-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}

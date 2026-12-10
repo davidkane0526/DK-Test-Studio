@@ -2522,3 +2522,18 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - SDK 报错 `PLUGIN_OWNS_CONTROL_GEOMETRY` 来自 `ui-shell.css` 的 `#dktsKeithley4200Page .dkts-dc-target textarea{min-height:52px}`（DC「目标」页公式框）。在本地预览实测：插件页面由 Core 工作台渲染，位于 `.dkds-analysis-workbench` 内，Core 的 `.dkds-analysis-workbench textarea{min-height:64px}` 在更高的样式层，所以这条 52px 从未生效；桌面（1440×900）和平板模式（960×640）去掉它后公式框都仍是 64px。判断：不改 DKDS，只删插件这一行死规则。
 - 核对：删除前后「目标」页 72 个可见元素的位置尺寸签名相同；`dev-preview-shots` 扫描首屏平板截图逐字节相同，桌面截图只有状态栏内存读数不同。DKDS SDK `validate integrations/dkds-native` 通过；`ci.yml` 恢复这一步，并新增 `tests/plugin-sdk-contract.test.cjs` 让 `npm test` 也检查。`npm test` 282/282。
 - 插件版本不变（0.8.144），界面无变化，不需要发插件更新。未验证：真机（无可见变化）。
+
+## 2026-12-10 · R-20261210-004～011 DC 大类历史、扫描方向下拉、限值表头、悬停数值、Outputs 弹窗（插件 0.8.145，DKDS V3.72.34）
+
+- R-004：历史「只显示同类型」按大类：DC 大类包含 DC 优化、DC 逐点、Pulse I–V（PMU 脉冲或 SMU 脉冲）和任意波形，时间扫描等其他大类不显示（`plugin.js` `sources()`）。记入记忆：Pulse I–V 属于 DC 测试。
+- R-005（问答）：Pulse I–V 按接线自动选仪器：漏极接 PMU → PMU 脉冲；接 SMU → SMU 脉冲（KULT mpulse）；SMU 后接 RPM 且设置需要 PMU → 经 RPM 用 PMU。用户截图 D=SMU1，所以走 SMU 脉冲。「任意波形 · PMU」是 PMU 分段任意波形（segment ARB），自定义电压-时间波形，不是 Pulse I–V。
+- R-006：DKDS `mobile/src/styles/shell-styles.ts`：「文」占 12 px 图标位上 8 px、「A」占下 8 px，两字重合一半高度（需新 APK）。
+- R-007：DC 和 Pulse 编辑器的「双向扫描」复选框改为与旁边一致的下拉框：单向扫描（默认）／双向扫描／正负循环。正负循环只给一段 s→e，补 e→−e 和 −e→s（−3→3 补 3→−3；0→3 补 3→−3、−3→0），PMU 脉冲、SMU 脉冲、DC 优化、DC 逐点都支持；多段扫描不允许回扫。`model.js` `bipolarSegmentRows`、`SWEEP_DIRECTIONS`；`measurement-runtime.js` `roundTrip`。
+- R-008：限值表头「最低电流档 (A)」不换行：底部三栏改为限值栏按内容宽、变量和关联规格两栏压缩；表头 `nowrap`。1000×667 下表头一行 16 px，三栏 404／157／157 px，无溢出；时间扫描、Pulse I–V 页面检查无换行。
+- R-009：模式／方法列加比端子列更淡的底色（`header-half`），浅色、深色主题都看过。
+- R-010：DKDS 新增通用悬停提示 `scientific-curve/point-tip.js`：鼠标靠近数据点显示曲线名、序号、x、y；插件可用 `formatPointTooltip` 自定义、`pointTooltip:false` 关闭；提示不接收鼠标事件，框选缩放、滚轮、点选曲线不变；靠近顶部时放到点下方，不被缩放工具条挡住。DKTS 图窗用轴名和 SI 单位（如「漏极电压 = 500 mV」「电流 = 8.71 µA」）。
+- R-011：DKDS 选择器类弹窗标题栏改为 32 px（原 42 px）；插件 Outputs 弹窗收窄到 208 px，信号两列居中。
+- 编号说明：本轮最初把这些写成 R-20261210-002～009，与同日另一工具已提交的 R-002（清理旧框架）、R-003（过期测试）重号，提交前改为 004～011。
+- 测试：DKTS `npm test` 283/283（新增正负循环、下拉框、大类过滤断言）；DKDS `npm run check` 528/528；插件通过固定 DKDS 的 SDK 校验。本地同源预览（1000×667）核对下拉框位置、限值表头、模式列底色、悬停提示、Outputs 弹窗。
+- 依赖：悬停提示和紧凑标题栏要 DKTS 跟随 DKDS V3.72.34 后才在安装包里出现；插件 0.8.145 在 V3.72.33 上也能运行（没有提示、标题栏仍 42 px）。
+- 未验证：4200A 实机正负循环扫描；平板实机（语言图标需新 APK）；不编译 EXE/APK。

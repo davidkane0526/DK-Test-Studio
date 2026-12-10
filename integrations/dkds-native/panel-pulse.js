@@ -67,13 +67,17 @@
    return {band,identity,settings,modeFields,segments};
   }
   // R-20261209-004/006: the 「双向扫描」 box of every Xsweep and Psweep row, beside its scan-role select.
-  function dualSweepBox(host,{checked,path,onChange,disabled=false,blockedTip=''}){
-   const box=units.check.create(host,{kind:'checkbox',label:tr('双向扫描','Dual sweep'),checked,className:'dkts-dc-dual-sweep',
-    disabled,onChange:event=>onChange(event.target.checked)});
-   box?.input?.setAttribute?.('data-dkts-parameter-path',path);
-   // R-20261209-007: no hover note; only a blocked box says why.
-   if(blockedTip)box?.element?.setAttribute?.('data-dkds-tooltip',blockedTip);
-   return box;
+  // R-20261210-007: sweep direction is a dropdown like the role select beside it: one way, both ways,
+  // or a bipolar cycle (s→e, e→−e, −e→s). Only a single segment can turn; with more it is greyed out.
+  function dualSweepBox(host,{value,path,onChange,disabled=false,blockedTip=''}){
+   const field=dcSelect(host,false,disabled?'forward':value||'forward',[
+    {value:'forward',label:tr('单向扫描','One way')},
+    {value:'forward-reverse',label:tr('双向扫描','Dual sweep')},
+    {value:'bipolar',label:tr('正负循环','Bipolar cycle')}],next=>onChange(next),
+    {key:'sweep-direction-'+path,path,disabled,ariaLabel:tr('扫描方向','Sweep direction'),className:'dkts-dc-dual-sweep'});
+   // R-20261209-007: no hover note; only a blocked field says why.
+   if(blockedTip)(field?.element||field?.control)?.setAttribute?.('data-dkds-tooltip',blockedTip);
+   return field;
   }
   function pulseSourceMode(host,logical,ground,family,key){
    const value=ground?'common':'voltage',label=tr('模式','Mode');
@@ -162,9 +166,9 @@
      const waveformP=values.mode!=='spot'&&values.secondary&&values.secondary.role!=='condition';
      // R-20261209-027: dual sweep only for a single segment; with more segments it is greyed out and ignored.
      const multi=((outer?config.segments:config.xSegments)||[]).length>0;
-     dualSweepBox(settings,{checked:!multi&&config.direction==='forward-reverse',path:prefix+'direction',disabled:waveformP||multi,
-      blockedTip:multi?tr('多段扫描不做双向扫描；只有单段扫描可以勾选。','Multi-segment sweeps do not run both ways; only a single segment can.'):waveformP?tr('窗内波形带 Psweep 时不能分段，也就不能双向扫描；改用窗内均值。','A Psweep with Window waveform cannot be segmented, so it cannot sweep both ways; use Spot mean.'):'',
-      onChange:on=>{set('direction',on?'forward-reverse':'forward');redrawDc();}});
+     dualSweepBox(settings,{value:config.direction,path:prefix+'direction',disabled:waveformP||multi,
+      blockedTip:multi?tr('多段扫描不做双向扫描或正负循环；只有单段扫描可以选择。','Multi-segment sweeps do not turn back; only a single segment can.'):waveformP?tr('窗内波形带 Psweep 时不能分段，也就不能双向扫描；改用窗内均值。','A Psweep with Window waveform cannot be segmented, so it cannot sweep both ways; use Spot mean.'):'',
+      onChange:next=>{set('direction',next);redrawDc();}});
     }
     if(!config&&!ground)continue;
     const segmentLine=()=>{
@@ -293,9 +297,9 @@
     },{terminal:logical,ariaLabel:logical+' '+tr('扫描角色','Scan role'),path:'smu.gateRole'});
     fixed(mode,tr('方法','Method'),drain?'Linear Step':role==='condition'?'Constant':'—');
     const smuMulti=(settings().segments||[]).length>0;
-    if(drain)dualSweepBox(mode,{checked:!smuMulti&&settings().direction==='forward-reverse',path:'smu.direction',
-     disabled:smuMulti,blockedTip:smuMulti?tr('多段扫描不做双向扫描；只有单段扫描可以勾选。','Multi-segment sweeps do not run both ways; only a single segment can.'):'',
-     onChange:on=>{change('direction',on?'forward-reverse':'forward');redrawDc();}});
+    if(drain)dualSweepBox(mode,{value:settings().direction,path:'smu.direction',
+     disabled:smuMulti,blockedTip:smuMulti?tr('多段扫描不做双向扫描或正负循环；只有单段扫描可以选择。','Multi-segment sweeps do not turn back; only a single segment can.'):'',
+     onChange:next=>{change('direction',next);redrawDc();}});
     const segmentLine=()=>{const line=dcLayout(segments,'dkts-dc-primary');return {line,fields:dcLayout(line,'dkts-dc-segment-fields')};};
     if(ground)dcInput(segmentLine().fields,tr('设定值 (V)','Value (V)'),'0',null,{terminal:logical,readOnly:true});
     else if(drain){
