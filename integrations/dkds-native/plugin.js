@@ -1,12 +1,12 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.172","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.173","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
    disconnectInstrument,closeTimeTimingTip,createFramePlot,frameCsv,copyFrameText,openAxisPicker,
    exportFrameImage,frameDataMenu,applyFrameLayout,updateEditorLayout,render,scanPorts,connectFromToolbar,
-   connectionLabel,instrumentIdle,instrumentButtonEnabled,openSmuIntegration,
+   connectionLabel,instrumentIdle,instrumentButtonEnabled,openSmuIntegration,openInstrumentProtection,
    runStatusPresentation,stopOrReviewShutdown,pluginInstaller,checkPluginUpdate,installPluginForAutomation}=late;
   const model=ctx.modules.require('model'),measurementData=ctx.modules.require('measurementData'),
    measurementRuntimeModule=ctx.modules.require('measurementRuntime'),units=ctx.ui.unitTemplates,
@@ -21,6 +21,7 @@
   ws.language=language.current();
   language.register(manifest.id,{...ctx.modules.require('languageEn'),...uiShell.table});
   const wiringPreferences=ctx.ui.settings.define('instrument-wiring',{defaults:{profile:''}});
+  const instrumentProtection=ctx.ui.settings.define('instrument-protection',{defaults:{smuOv:{},shortComp:false,offsetComp:false}});
   const navigationPreferences=ctx.ui.settings.define('workspace-navigation',{defaults:{templatesCollapsed:false,templateGroups:{}}});
   ws.templatesCollapsed=navigationPreferences.get('templatesCollapsed')===true;
   const templateGroups={...navigationPreferences.get('templateGroups')};
@@ -148,6 +149,7 @@
    ...(journal?{durableProjectId:()=>JOURNAL_SCOPE,
     createAcquisitionPump:(meta,read)=>acquisitionChunks.createBatchPump(journal,{...meta,projectName:ctx.project?.current?.()?.title||''},read)}:{}),
    getSmuIntegration:()=>state().smuIntegration,
+   getInstrumentSettings:()=>({smuOv:{...instrumentProtection.get('smuOv')},pmuComp:{short:instrumentProtection.get('shortComp')===true,offset:instrumentProtection.get('offsetComp')===true}}),
    readSafetyMarker:()=>outputSafety.get('pending'),
    writeSafetyMarker:pending=>outputSafety.set({pending}),
    onChange:update=>{
@@ -305,7 +307,7 @@
    return [...rows.values()].filter(row=>row.excluded!==true&&
     inScope(acquisition(row.meta||artifactMetadata(row.artifactId))));
   }
-  Object.assign(app,{model,measurementRuntimeModule,units,ACTIVITY,PAGE,wiringPreferences,navigationPreferences,
+  Object.assign(app,{model,measurementRuntimeModule,units,ACTIVITY,PAGE,wiringPreferences,instrumentProtection,navigationPreferences,
    templateGroups,userTemplates,tr,t,testIcons,testIconKey,ICON_SPACER,newTestKinds,testCategories,planOnlyKinds,
    popoverShouldSkip,popoverOpened,popoverClosed,segmentDrafts,targetPlotKeys,historyChoices,historyFilters,
    timingDrafts,dcDrafts,timeDrafts,fieldIssues,runButtons,hardware,connectionSettings,shutdownWarning,
@@ -333,7 +335,9 @@
     title:()=>tr('扫描并查看 4200A 实装端口','Scan and view installed 4200A ports'),
     onInvoke:({button}={})=>void scanPorts(button)},
    {id:'dkts-workspace-smu-integration',order:10,label:()=>tr('积分','Integration'),title:()=>tr('SMU 积分档','SMU integration'),enabled:instrumentButtonEnabled,
-    onInvoke:({button}={})=>openSmuIntegration(button)}
+    onInvoke:({button}={})=>openSmuIntegration(button)},
+   {id:'dkts-workspace-protection',order:11,label:()=>tr('保护','Protection'),title:()=>tr('SMU 过压上限与 PMU 连接补偿','SMU overvoltage limit and PMU connection compensation'),enabled:instrumentButtonEnabled,
+    onInvoke:({button}={})=>openInstrumentProtection(button)}
   ].map(action=>({variant:'quiet',...action}));
   // A dedicated plugin window (plain DKDS desktop) has no main-window toolbar and
   // refuses the contribution; there the same actions show through the native

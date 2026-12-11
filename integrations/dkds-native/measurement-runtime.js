@@ -559,6 +559,9 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
      // User mode switches these RPMs to SMU itself (R-20261201-008).
      input.rpmRoutes=routes;
     }
+    // R-20261211-018: instrument-wide SMU OV limits and PMU connection compensation.
+    const instrumentSettings=options.getInstrumentSettings?.();
+    if(instrumentSettings)input={...input,instrumentSettings};
     const compiled=measurement.compileSweep(input,{
      inventory:connection.inventory,capabilities:hardwareCapabilities
     });
@@ -718,7 +721,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   function startOwned(input,connection,runId,scope,description){
    // Do not overwrite the active run's marker, scope or trace on a rejected start.
    const previous=runner.status(0);
-   if(previous.running||monitorActive||saving||closing||unknownShutdown(previous))
+   if(previous.running||monitorActive||saving||closing||unknownShutdown(previous)||maintenance)
     throw Error('已有测量正在执行、归档或关断未获确认');
    const projectId=currentProject(),serial=connection.identity.serial;
    controller.clearMeasurementTrace();
@@ -751,6 +754,34 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    monitorTask=monitor(runId,serial,connection.route,scope,projectId,activePump,pumpError);
    notify('measurement-started');
    return initial;
+  }
+  // R-20261211-018: measure and store PMU connection compensation (KXCI Rev F 7-12).
+  // Short (type 1): both channel centre conductors on a common pad. Offset current (type 3): probes lifted.
+  let maintenance=false;
+  async function measurePmuCompensation(card,type){
+   if(disposed)throw Error('测量运行时已释放');
+   const run=runner.status(0);
+   if(run.running||monitorActive||saving||closing||maintenance||unknownShutdown(run))throw Error('仪器正忙或上次输出关断未确认');
+   const c=controller.status();
+   if(c.phase!=='connected')throw Error('请先连接 4200A');
+   card=Number(card);type=Number(type);
+   if(![1,2,3,4].includes(card)||![1,3].includes(type))throw Error('补偿参数无效');
+   if(!(c.inventory?.slots||[]).some(slot=>slot.family==='PMU'&&slot.channel===card&&slot.physicalIdentityVerified))throw Error('PMU'+card+' 未由模块识别确认');
+   const cmd=':PMU:MEASURE:CONNECTION:COMP '+(2*card-1)+', '+type;
+   maintenance=true;
+   controller.beginSystemProgram({setup:[cmd],reads:[],cleanup:[],rdNames:[],count:0});
+   try{
+    await controller.measurementExchange(':ERROR:LAST:CLEAR');
+    await controller.measurementExchange(cmd);
+    for(let i=0;;i++){
+     const flags=measurement.parseStatusByte(await controller.measurementExchange('SP',true));
+     if(flags.syntaxError)throw Error('仪器拒绝补偿指令：'+(measurement.kxciLastError(await controller.measurementExchange(':ERROR:LAST:GET',true))||'请查看 KXCI Console'));
+     if(!flags.busy)break;
+     if(i>=600)throw Error('补偿测量超时，请在仪器上核查');
+     await wait(100);
+    }
+    return Object.freeze({card,type,command:cmd});
+   }finally{controller.endSystemProgram();maintenance=false;notify('pmu-compensation');}
   }
   function start(page,confirmed){
    if(disposed)throw Error('测量运行时已释放');
@@ -821,7 +852,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   }
   return Object.freeze({smuPreamp:resource=>smuPreamp(controller.status(),resource),flushPendingResults,prepareToClose,acknowledgeShutdown,connect,inspectModules,connectAndInspect,checkConnection,disconnect,
    currentTcp:()=>hasShared()?shared('current'):null,
-   prepare,prepareRoutine,start,startRoutine,stop,status,telemetry,waitForCompletion,dispose,setTopologyProfile,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
+   prepare,prepareRoutine,measurePmuCompensation,start,startRoutine,stop,status,telemetry,waitForCompletion,dispose,setTopologyProfile,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
    currentRanges:(resource,voltagePeaks)=>hardwareCapabilities.verifiedCurrentRanges(
     controller.status(),resource,voltagePeaks)});
  }

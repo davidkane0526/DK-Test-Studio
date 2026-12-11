@@ -198,7 +198,7 @@ const ctx={
  assert.ok(record.fields.some(row=>row.spec.label==='漏极 · D'&&row.control.value==='SMU1'));
  assert.ok(record.fields.some(row=>row.spec.label==='栅极 · G'&&row.control.value==='SMU2'));
  assert.ok(record.fields.some(row=>row.spec.label==='体端 · B'&&row.control.value==='None'));
- assert.deepEqual(record.toolbar.map(row=>row.spec.id),['dkts-workspace-connect','dkts-workspace-scan','dkts-workspace-smu-integration']);
+ assert.deepEqual(record.toolbar.map(row=>row.spec.id),['dkts-workspace-connect','dkts-workspace-scan','dkts-workspace-smu-integration','dkts-workspace-protection']);
  assert.equal(record.runStatus.id,'dkts-run-status');
  assert.equal(record.runStatus.side,'right');
  assert.equal(record.runStatus.hidden,true);

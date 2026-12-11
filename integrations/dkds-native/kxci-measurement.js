@@ -1102,6 +1102,43 @@ async function executeSmuPulseTask(p,io){
  }
  return {state,shutdown,error};
 }
+// R-20261211-018: SMU overvoltage limit (KXCI Rev F 5-48, OV ch, V; 0 to 221 V, set before the
+// source turns on) and PMU connection compensation (Rev F 7-5, :PMU:CONNECTION:COMP ch, type, key;
+// :PMU:INIT resets it to disabled, so it follows every :PMU:INIT). ch is the card's lowest channel.
+function instrumentSettings(input){
+ const s=input?.instrumentSettings;if(!s)return null;
+ const ov=[];
+ for(const [name,value] of Object.entries(s.smuOv||{})){
+  const ch=Number(/^SMU([1-9])$/.exec(name)?.[1]);if(!ch||String(value??'').trim()==='')continue;
+  const v=Number(value);if(!Number.isFinite(v)||v<0||v>221)throw Error(name+' 过压上限须在 0 至 221 V');
+  ov.push([ch,v]);
+ }
+ ov.sort((a,b)=>a[0]-b[0]);
+ const comp=[s.pmuComp?.short?1:0,s.pmuComp?.offset?3:0].filter(Boolean);
+ return ov.length||comp.length?{ov:ov.map(([c,v])=>'OV '+c+', '+v),limits:new Map(ov),comp}:null;
+}
+function withInstrumentSettings(compiled,input){
+ const s=instrumentSettings(input);
+ if(!s||compiled.stages)return compiled;
+ const over=(ch,v)=>{const limit=s.limits.get(ch);if(limit!==undefined&&Math.abs(v)>limit+1e-9)throw Error('SMU'+ch+' 计划输出 '+Math.abs(v)+' V 超过设定的过压上限 '+limit+' V');};
+ const fields={};
+ if(compiled.roleMaxV)for(const [role,v] of Object.entries(compiled.roleMaxV))over(compiled.channels[role],v);
+ if(compiled.system)fields.system=Object.freeze({...compiled.system,setup:Object.freeze([...s.ov,...compiled.system.setup])});
+ else if(compiled.smuPulse)fields.smuPulse=Object.freeze({...compiled.smuPulse,setup:Object.freeze([...s.ov,...compiled.smuPulse.setup])});
+ else if(compiled.pulse){
+  const p=compiled.pulse;let setup=p.setup.slice();
+  for(const b of p.smuBias||[])over(b.channel,b.voltageV);
+  if(p.smuBias?.length)setup=[...s.ov,...setup];
+  const at=setup.findIndex(c=>c.startsWith(':PMU:INIT '));
+  if(s.comp.length&&at>=0){
+   const cards=[...new Set(setup.map(c=>/^:PMU:OUTPUT:STATE ([1-8]),1$/.exec(c)?.[1]).filter(Boolean).map(n=>2*Math.ceil(Number(n)/2)-1))].sort((a,b)=>a-b);
+   const comp=cards.flatMap(ch=>s.comp.map(t=>':PMU:CONNECTION:COMP '+ch+', '+t+', 1'));
+   setup=[...setup.slice(0,at+1),...comp,...setup.slice(at+1)];
+  }
+  fields.pulse=Object.freeze({...p,setup:Object.freeze(setup)});
+ }else if(s.ov.length)fields.instrumentSetup=Object.freeze(s.ov.slice());
+ return Object.freeze({...compiled,...fields,instrumentSettings:Object.freeze({overvoltage:Object.freeze(s.ov.slice()),compensation:Object.freeze(s.comp.slice())})});
+}
 function compileNativeSequence(input,hardware){
  const repeat=Number(input.repeat),entries=input.stages;
  if(!Number.isSafeInteger(repeat)||repeat<1||repeat>10000||!Array.isArray(entries)||!entries.length)throw Error('流程循环或测试页无效');
@@ -1151,7 +1188,8 @@ async function executeNativeSequence(compiled,io){
       ?require('./measurement-plan.js')
       :window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-plan');
   }
-  function compileSweep(input,hardware={}){
+  function compileSweep(input,hardware={}){return withInstrumentSettings(compileSweepCore(input,hardware),input);}
+  function compileSweepCore(input,hardware={}){
     if(input.executionMode==='routine')return compileNativeSequence(input,hardware);
     if(input.executionMode==='smu-pulse')return compileSmuPulse(input,hardware);
     if(input.executionMode==='smu-timed')return compileSmuTimed(input,hardware);
@@ -1191,13 +1229,13 @@ async function executeNativeSequence(compiled,io){
     // interlocks and incomplete identity block output, never invent a derating.
     const physicalVerified=hardware.inventory?.physicalModelsVerified===true &&
       hardware.inventory?.hardwareLimitsVerified===true;
-    let highestV=0;
+    let highestV=0;const roleMaxV={};
     for(const role of active){
       const axis=plan.xSweep.terminal===role?plan.xSweep:
         plan.pSweep?.terminal===role?plan.pSweep:null;
       const volts=plan.listFollowers?.[role]&&plan.sourceModes?.[role]!=='current'?plan.listFollowers[role].values:plan.generators?.[role]?plan.generators[role].segments.flatMap(s=>[s.startV,s.stopV]):plan.sourceModes?.[role]==='current'?[plan.portSettings[role].complianceV]:axis?axis.segments.flatMap(s=>[s.startV,s.stopV]):
         [plan.fixedVoltages[role]];
-      highestV=Math.max(highestV,...volts.map(v=>Math.abs(v)));
+      highestV=Math.max(highestV,...volts.map(v=>Math.abs(v)));roleMaxV[role]=Math.max(0,...volts.map(v=>Math.abs(v)));
     }
     const requiresInterlock=highestV>21||active.some(role=>
       plan.limitsByRole?.[role]?.segmentLimits?.some(s=>s.requiresInterlock));
@@ -1220,7 +1258,7 @@ async function executeNativeSequence(compiled,io){
     const slots=hardware.inventory?.slots||[];
     const autoFloors=Object.freeze(Object.fromEntries(active.map(role=>[role,
       slots.find(s=>s.family==='SMU'&&s.channel===channels[role])?.preamplifier?1e-9:1e-7])));
-    return Object.freeze({plan,channels,active,system,physicalVerified,userRpmRoutes,userReads,autoFloors,
+    return Object.freeze({plan,channels,active,system,physicalVerified,userRpmRoutes,userReads,autoFloors,roleMaxV:Object.freeze(roleMaxV),
       capabilityVerified:limitRoles,requiresInterlock,
       canExecute:physicalVerified&&limitRoles&&!requiresInterlock,
       commandMode:system?'KXCI-SYSTEM-ME1':'KXCI-US-DV-TI',measurementChannel:channels.drain,
@@ -1433,6 +1471,7 @@ function parseStatusByte(raw){
             await command('RP '+route.pmu+', 2');await settleRpm();
           }
         }
+        for(const c of j.compiled.instrumentSetup||[]){await command(c);await verifyError();}
         await command('US');
         await command('BC');
         // IT2 is the documented medium/default preset. Do not inherit IT1/IT3 from a previous run.

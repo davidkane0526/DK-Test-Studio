@@ -270,8 +270,10 @@
         throw Error('KXCI RI 参数越界');
       if(rg&&!(Number(rg[2])>0&&Number(rg[2])<=1))
         throw Error('KXCI RG 参数越界');
+      const ov=new RegExp('^OV ([1-9]), ('+n+')$').exec(cmd);
+      if(ov&&!(Number(ov[2])>=0&&Number(ov[2])<=221))throw Error('KXCI OV 参数越界');
       if(!systemAllowed&&!['US','DE','EM 1,0','BC','SP',':ERROR:LAST:CLEAR',':ERROR:LAST:GET',...PMU_LATCH_RELEASE,...USER_RPM_SWITCH].includes(cmd)&&!USER_RPM_PATTERN.test(cmd)&&
-         !/^DV[1-9]$/.test(cmd)&&!/^TI[1-9]$/.test(cmd)&&!/^TV(?:[1-4]|[7-9]|10)$/.test(cmd)&&!/^IT[123]$/.test(cmd)&&!dv&&!ri&&!rg)
+         !/^DV[1-9]$/.test(cmd)&&!/^TI[1-9]$/.test(cmd)&&!/^TV(?:[1-4]|[7-9]|10)$/.test(cmd)&&!/^IT[123]$/.test(cmd)&&!dv&&!ri&&!rg&&!ov)
         throw Error('禁止非测量白名单 KXCI 指令');
       if(expectReply&&!(systemRead||/^TI[1-9]$/.test(cmd)||/^TV(?:[1-4]|[7-9]|10)$/.test(cmd)||['SP',':ERROR:LAST:GET','GN result',':PMU:TEST:STATUS?'].includes(cmd)))
         throw Error('此 KXCI 指令没有测量响应');

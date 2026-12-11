@@ -5,8 +5,8 @@
  function attach({ctx,app,late,ws}){
   const {tr,t,popoverShouldSkip,popoverOpened,popoverClosed,shutdownWarning,fsproField,state,active,
    commitTransaction,smuIntegrationPresets,render,syncInstrumentButtons}=late;
-  const {model,units,wiringPreferences,timeDrafts,connectionSettings,measurementRuntime,manifest}=app;
-  Object.assign(app,{updateInstrument,disconnectInstrument,scanPorts,connectFromToolbar,openSmuIntegration,
+  const {model,units,wiringPreferences,instrumentProtection,timeDrafts,connectionSettings,measurementRuntime,manifest}=app;
+  Object.assign(app,{updateInstrument,disconnectInstrument,scanPorts,connectFromToolbar,openSmuIntegration,openInstrumentProtection,
    runStatusPresentation,stopOrReviewShutdown});
   const sameHost=(left,right)=>String(left||'').trim().toLowerCase()===String(right||'').trim().toLowerCase();
   async function updateInstrument({settings,session}={}){
@@ -278,6 +278,59 @@
    return !ws.instrumentBusy&&!run.running&&!closing&&!saving&&!shutdownUnknown;
   };
   const instrumentButtonEnabled=()=>ws.portScanPending||instrumentIdle();
+  // R-20261211-018: SMU overvoltage limit (KXCI OV) and PMU connection compensation.
+  // These belong to the instrument and cables, not to one test page, so they live in plugin settings.
+  function openInstrumentProtection(anchor){
+   if(!instrumentIdle())return;
+   if(popoverShouldSkip('instrument-protection',anchor,ws.protectionPopover))return;
+   ws.protectionPopover?.close?.();
+   const title=tr('过压上限与 PMU 补偿','Overvoltage limit and PMU compensation');
+   const pop=units.popover.create(null,{variant:'picker',className:'dkts-instrument-protection-popover',title,role:'dialog',ariaLabel:title,anchor,point:fallbackPoint(anchor),placement:'bottom-start',
+    dismissOnOutside:true,offset:4,onClose:()=>{popoverClosed('instrument-protection');if(ws.protectionPopover===pop)ws.protectionPopover=null;}});
+   ws.protectionPopover=pop;popoverOpened('instrument-protection',anchor);
+   const form=units.layout.create(pop.body,{variant:'stack-compact'});
+   const connection=measurementRuntime.status().connection,slots=connection.inventory?.slots||[];
+   const saved={...instrumentProtection.get('smuOv')};
+   const smus=[...new Set([...slots.filter(x=>x.family==='SMU').map(x=>'SMU'+x.channel),...Object.keys(saved)])]
+    .filter(name=>/^SMU[1-9]$/.test(name)).sort();
+   if(!smus.length)smus.push('SMU1','SMU2','SMU3','SMU4');
+   for(const name of smus){
+    fsproField(form,{kind:'number',label:name+' '+tr('过压上限 (V)','OV limit (V)'),value:saved[name]??'',min:0,max:221,step:1,
+     placeholder:tr('不设置','Not set'),onChange:event=>{
+      const raw=String(event.target.value??'').trim(),value=Number(raw);
+      if(raw&&!(Number.isFinite(value)&&value>=0&&value<=221)){event.target.value=saved[name]??'';ctx.status.set(tr('过压上限须在 0 至 221 V','OV limit must be 0 to 221 V'));return;}
+      const next={...instrumentProtection.get('smuOv')};
+      if(raw)next[name]=String(value);else delete next[name];
+      instrumentProtection.set({smuOv:next});saved[name]=next[name];render();
+     }});
+   }
+   units.note.create(form,{variant:'meta',text:tr('每次运行前发送 OV，超过上限的方案会在检查时被拦下。留空不发送，仪器沿用当前设定。',
+    'OV is sent before every run, and plans above it are stopped at the check. Blank sends nothing; the instrument keeps its current value.')});
+   for(const [key,label] of [['shortComp',tr('启用短路补偿','Enable short compensation')],['offsetComp',tr('启用开路漏电补偿','Enable offset-current compensation')]])
+    units.check.create(form,{kind:'checkbox',label,checked:instrumentProtection.get(key)===true,
+     onChange:event=>{instrumentProtection.set({[key]:event.target.checked===true});render();}});
+   const cards=slots.filter(x=>x.family==='PMU'&&x.physicalIdentityVerified).map(x=>x.channel).sort((a,b)=>a-b);
+   if(connection.phase==='connected'&&cards.length){
+    const actions=units.layout.create(form,{variant:'row-wrap'});
+    for(const card of cards)for(const [type,label,setup] of [
+     [1,tr('测短路','Measure short'),tr('把两个通道的探针压在同一块焊盘（或直通结构）上。','Land both channel probes on one common pad or THRU structure.')],
+     [3,tr('测开路漏电','Measure offset'),tr('抬起两个通道的探针，或取下器件。','Lift both channel probes or remove the device.')]])
+     units.action.create(actions,{id:'dkts-pmu-comp-'+card+'-'+type,label:'PMU'+card+' '+label,variant:'quiet',direct:true,onInvoke:async()=>{
+      pop.close();
+      const ok=await ctx.ui.dialogs.confirm({title:'PMU'+card+' '+label,message:setup,
+       detail:tr('仪器会测量并保存这张卡的补偿数据，测量时 PMU 会输出信号。','The instrument measures and stores compensation for this card; the PMU outputs signals while measuring.'),
+       confirmLabel:tr('开始测量','Measure'),cancelLabel:t('取消')});
+      if(!ok)return;
+      ws.instrumentBusy=true;syncInstrumentButtons();
+      try{ctx.status.set(tr('正在测量 PMU 补偿…','Measuring PMU compensation…'));await measurementRuntime.measurePmuCompensation(card,type);
+       ctx.status.set('PMU'+card+' '+tr('补偿已测量并保存在仪器中','compensation measured and stored on the instrument'));}
+      catch(error){ctx.status.set(tr('PMU 补偿失败','PMU compensation failed')+' · '+String(error?.message||error));}
+      finally{ws.instrumentBusy=false;render();}
+     }});
+   }
+   units.note.create(form,{variant:'meta',text:tr('补偿数据保存在仪器里（也可在 Clarius 的 Tools › PMU Connection Compensation 中测）。勾选后每次 PMU 初始化后都会重新启用。',
+    'Compensation data is stored on the instrument (Clarius Tools › PMU Connection Compensation also measures it). When ticked it is re-enabled after every PMU initialisation.')});
+  }
   function openSmuIntegration(anchor){
    if(!instrumentIdle())return;
    if(popoverShouldSkip('smu-integration',anchor,ws.smuIntegrationPopover))return;

@@ -2835,3 +2835,15 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - `panel-waveform.js`: − pulse width field; `plugin.js`, `ui-shell.css`, `ui-shell.js`, `language-en.js`: icons and English labels, including the category names.
 **Tests**: new `tests/dkts-memory-presets.test.cjs` (3 cases: both DC presets compile and keep limits on retyping, program/erase compiles with two reads, asymmetric widths and categories).
 **Unverified**: no instrument run. Default levels are generic starting points; Flash program/erase is not done.
+
+## 2026-12-11 · plugin 0.8.173 · R-20261211-018 SMU OV and PMU connection compensation
+
+- Cause: the user asked for the 4200A instrument functions the plugin did not expose: SMU hardware overvoltage limit and PMU cable (connection) compensation.
+- Addressed:
+  - `kxci-measurement.js`: `compileSweep` now wraps `compileSweepCore` with `withInstrumentSettings`. OV commands are prepended to system and SMU-pulse setup, to PMU setup when SMU bias is used, or kept as `instrumentSetup` for Point By Point (sent before `US`). The DC compiler records the highest planned |V| per role (`roleMaxV`) and a plan above a set OV throws. Compensation enable commands are inserted right after `:PMU:INIT` for each card whose output is turned on.
+  - `identity-core.js`: `OV ch, V` (0–221 V) joins the Point By Point whitelist; system programs whitelist their own setup as before.
+  - `measurement-runtime.js`: `getInstrumentSettings` option feeds `input.instrumentSettings`; new `measurePmuCompensation(card,type)` runs the measure command as a one-command system program, polls SP, reads the last error and blocks run starts while it works.
+  - `plugin.js` / `panel-connection.js`: `instrument-protection` settings, a 保护 toolbar button and popover with per-SMU OV fields, two compensation check boxes and per-card measure buttons with wiring confirmation.
+- Checked: compile output for forming (DC) and program/erase (PMU) with and without settings.
+- Tests: new `tests/dkts-instrument-protection.test.cjs`; host test lists the new toolbar action.
+- Unverified: no 4200A run. The KXCI reply text of the measure command, its duration, and whether OV persists across Clarius restarts are not checked on hardware. Blank OV sends nothing, so an earlier value stays on the instrument.
