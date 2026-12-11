@@ -708,6 +708,8 @@
   "DC 测试":"DC Test",
   "转移特性":"Transfer",
   "输出特性":"Output",
+  "双栅转移":"Dual-gate transfer",
+  "双栅同步":"Dual-gate sync",
   "耐久性":"Endurance",
   "保持特性":"Retention",
   "分段脉冲":"Segmented pulse",

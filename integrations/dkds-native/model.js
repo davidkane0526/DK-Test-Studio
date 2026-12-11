@@ -8,6 +8,8 @@
   {id:'dc',label:'DC 测试',testType:'DC'},
   {id:'transfer',label:'转移特性',testType:'DC'},
   {id:'output',label:'输出特性',testType:'DC'},
+  {id:'dualgate',label:'双栅转移',testType:'DC'},
+  {id:'dualgate-sync',label:'双栅同步',testType:'DC'},
   {id:'pund',label:'PUND',testType:'Pulse'},
   {id:'endurance',label:'耐久性',testType:'Cycle'},
   {id:'retention',label:'保持特性',testType:'Time'},
@@ -1520,6 +1522,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
       throw Error('DC Spec must belong to the same Device');
     }else delete p.dcAlternate;
    }
+   // A dual-gate kind only names a template; a saved page with it is a plain DC test.
+   if(DUAL_GATE_KINDS.includes(p.kind)){p.kind='dc';p.testType='DC';}
    if(p.kind==='dc'){
     if(p.dc===undefined)p.dc=defaultDc(p);
     else if(p.dc&&typeof p.dc==='object'){migrateDcPreset(p.dc);normalizeDcRefs(p.dc);}
@@ -1587,8 +1591,27 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   output:dc=>{
    Object.assign(dc.terminals.D,{role:'X'});Object.assign(dc.terminals.D.segments[0],{method:'step',start:'0',stop:'1',step:'0.1'});
    Object.assign(dc.terminals.G,{role:'P'});Object.assign(dc.terminals.G.segments[0],{method:'step',start:'0',stop:'1',step:'0.5'});
-  }
+  },
+  // R-20261211-011: dual gate. G is the top gate, B (body) the bottom/back gate, D at 0.1 V, S on GNDU.
+  // Both gates are limited to 1 µA so a leaky dielectric stops the step instead of breaking down.
+  dualgate:dc=>dualGate(dc,b=>{Object.assign(b,{role:'P'});Object.assign(b.segments[0],{method:'step',start:'-10',stop:'10',step:'5'});}),
+  'dualgate-sync':dc=>dualGate(dc,b=>{Object.assign(b,{role:'CONDITION'});Object.assign(b.segments[0],{method:'generator',formula:'getx()'});})
  });
+ function dualGate(dc,backGate){
+  for(const key of ['G','B'])Object.assign(dc.terminals[key],{mode:'voltage',limitI:'1e-6'});
+  Object.assign(dc.terminals.G,{role:'X'});Object.assign(dc.terminals.G.segments[0],{method:'step',start:'-2',stop:'2',step:'0.05'});
+  Object.assign(dc.terminals.D,{role:'CONDITION'});Object.assign(dc.terminals.D.segments[0],{method:'constant',value:'0.1'});
+  backGate(dc.terminals.B);
+  dc.outputs='Id, Ig, Ib';
+ }
+ const DUAL_GATE_KINDS=Object.freeze(['dualgate','dualgate-sync']);
+ // The back gate needs an SMU: keep the project's body SMU, else the first SMU the other terminals leave free.
+ function dualGateBody(s){
+  const taken=new Set(['S','D','G'].map(key=>s.portMapping[key]));
+  if(/^SMU[1-9]$/.test(s.portMapping.B||''))return s;
+  const free=['SMU3','SMU4','SMU1','SMU2','SMU5','SMU6','SMU7','SMU8','SMU9'].find(r=>!taken.has(r));
+  return free?editDcBody(s,free):s;
+ }
  function add(s,kind,routineId){
   s=validate(s);const id='page-'+(s.sequence+1);
   const target=routineId||s.activeRoutineId;
@@ -1602,9 +1625,10 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    if(taken.has(created.name)){let n=2;while(taken.has(created.name+' '+n))n++;created.name=created.name+' '+n;}}
   s.activeId=id;s.activeRoutineId=target;s=validate(s);
   if(preset){
+   if(DUAL_GATE_KINDS.includes(kind))s=dualGateBody(s);
    preset(s.pages.find(x=>x.id===id).dc);
    // A transfer test reads against gate voltage: open on the transfer view.
-   if(kind==='transfer')s.ui.scopedGraphs={...s.ui.scopedGraphs,[id]:{count:2,kinds:['transfer','iv','it','raw'],sources:['','','','']}};
+   if(kind==='transfer'||DUAL_GATE_KINDS.includes(kind))s.ui.scopedGraphs={...s.ui.scopedGraphs,[id]:{count:2,kinds:['transfer','iv','it','raw'],sources:['','','','']}};
    s=validate(s);
   }
   return s;
@@ -1801,7 +1825,16 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    if(patch.name===undefined)page.name=kind.label;
    // R-20261211-010: PUND is run as a Segment ARB pulse test.
    if(kind.id==='pund'){page.kind='pulse';page.timing=pundTiming();}
+   // R-20261211-011: a dual-gate type is a DC test with the dual-gate terminals.
+   const dualGateKind=DUAL_GATE_KINDS.includes(kind.id)?kind.id:null;
+   if(dualGateKind){page.kind='dc';page.testType='DC';}
    delete patch.kind;
+   if(dualGateKind){
+    Object.assign(page,patch);
+    s=dualGateBody(validate(s));
+    DC_TEMPLATE_PRESETS[dualGateKind](s.pages.find(p=>p.id===s.activeId).dc);
+    return validate(s);
+   }
   }
   Object.assign(page,patch);
   return validate(s);

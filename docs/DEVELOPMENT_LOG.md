@@ -2775,3 +2775,13 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 **Checked**: generated commands for the default page: `:PMU:INIT 1`, `SAMPLE:RATE 200000000`, 17 `SARB:SEQ` segments 10 µs each at 0/±3 V, measure type 2 over the whole segment, `WFM:SEQ:LIST 2,1,1`, fields V,I,T,S. Dev preview (Electron): panel renders, Vp 3→5 rewrites the segment levels and preview to ±5 V.
 **Tests**: npm test 305/305 (new `tests/dkts-pund-sarb.test.cjs`, 5 cases: waveform/windows, bounds and range, migration, synthetic charge C=10 pF Qs=0.2 nC → Pr 4 µC/cm² at 2500 µm², publication column/metadata); `test-dkds-native-plugin.cjs`, `test-dkds-native-host.cjs` pass.
 **Unverified**: no instrument run. The analysis assumes the PMU waveform timestamps run continuously from the start of the sequence; if the 4200A restarts T per segment the windows would be wrong. No preset pulse: P assumes the device starts in the negative state (as Keithley's `pundTest`). Leakage over the top of each pulse is not subtracted beyond the P−U / N−D difference.
+
+## 2026-12-11 · R-20261211-011 · plugin 0.8.167 · dual-gate templates
+
+**Cause**: no dual-gate entry; the user had to rebuild one from a DC test by hand. The 4200A has no dual-gate test type: it is a DC sweep with a second gate SMU.
+**Addressed**: `model.js` adds two built-in kinds that create optimized DC tests (G = top gate, B = bottom gate, D at 0.1 V, S on GNDU, outputs Id, Ig, Ib, both gates limited to 1 µA):
+- 「双栅转移」: G Xsweep −2→2 V step 0.05 V, B Psweep −10→10 V step 5 V (KXCI `VR1` + `VP`).
+- 「双栅同步」: G Xsweep the same, B Generator `getx()` (KXCI VAR1′: `RT 1`, `FS 0`), so the two gates move together; the ratio can be edited.
+- B keeps the project's body SMU, otherwise takes the first free SMU (SMU3 first). Changing a page's type to either kind gives the same configuration; a saved page with these kinds loads as a DC test. Template icons and English labels added.
+**Tests**: new `tests/dkts-dual-gate.test.cjs` (4 cases: compiled commands for both kinds, SMU choice and editPage, missing SMU3 rejected by the compiler).
+**Unverified**: no instrument run. Default voltages are generic (thin top dielectric, thicker bottom dielectric) and need the user's device values.
