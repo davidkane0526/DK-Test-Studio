@@ -277,7 +277,53 @@
    save:(value,message,pageId)=>{for(const drafts of [dcDrafts,timeDrafts,timingDrafts])drafts.delete(pageId);persist(value);ctx.status.set(message);},
    presence:{step:(...args)=>app.presenceStep?.(...args),arrived:(...args)=>app.presenceArrived?.(...args)}});
   const active=()=>{const s=state();return s.pages.find(x=>x.id===s.activeId);};
-  const saveProject=value=>{patchStore(value);ctx.project.capture?.();};
+  // R-20261211-019: undo/redo of project edits (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y through the DKDS edit
+  // history). Each content change keeps the project as it was before; quick edits of the same kind (typing in a
+  // field) fold into one step. Selecting a test is not an edit and is never undone on its own.
+  const editHistory={past:[],future:[]},EDIT_HISTORY_LIMIT=200,EDIT_MERGE_MS=1000;
+  // Plot choices (ui) are view settings saved on their own; an undo keeps the current ones.
+  const editContent=value=>{const {activeId,activeDeviceId,activeRoutineId,ui,...rest}=value||{};return JSON.stringify(rest);};
+  const editLabel=(before,after)=>{
+   const count=value=>value?.pages?.length||0,routines=value=>JSON.stringify(value?.routines||[]);
+   if(count(after)>count(before))return tr('添加测试','Add test');
+   if(count(after)<count(before))return tr('删除测试','Delete test');
+   if(routines(after)!==routines(before))return tr('流程修改','Routine change');
+   if(JSON.stringify(after?.devices||[])!==JSON.stringify(before?.devices||[]))return tr('器件修改','Device change');
+   return tr('参数修改','Parameter change');
+  };
+  const historyRow=row=>({label:row.label,createdAt:row.createdAt,updatedAt:row.updatedAt});
+  function recordEdit(before,after){
+   if(editContent(before)===editContent(after))return;
+   const now=Date.now(),label=editLabel(before,after),last=editHistory.past.at(-1);
+   if(last&&!editHistory.future.length&&last.label===label&&now-last.updatedAt<EDIT_MERGE_MS)last.updatedAt=now;
+   else{
+    editHistory.past.push({state:before,label,createdAt:now,updatedAt:now});
+    if(editHistory.past.length>EDIT_HISTORY_LIMIT)editHistory.past.splice(0,editHistory.past.length-EDIT_HISTORY_LIMIT);
+   }
+   editHistory.future.length=0;
+   ctx.ui.edit?.changed?.({reason:'edit'});
+  }
+  function stepEditHistory(direction){
+   const from=direction==='undo'?editHistory.past:editHistory.future,to=direction==='undo'?editHistory.future:editHistory.past;
+   const row=from.pop();
+   if(!row)return false;
+   const now=Date.now();
+   to.push({state:store.snapshot?.()||JSON.parse(JSON.stringify(store.get())),label:row.label,createdAt:row.createdAt,updatedAt:now});
+   store.set({...row.state,ui:store.get()?.ui??row.state.ui},{reason:direction});
+   scheduleRecoverySave();ctx.project.capture?.();
+   ctx.status.set((direction==='undo'?tr('已撤销：','Undone: '):tr('已重做：','Redone: '))+row.label);
+   ctx.ui.edit?.changed?.({reason:direction});
+   return true;
+  }
+  ctx.ui.edit?.register?.({id:'dkts-4200-edits',order:10,
+   canUndo:()=>editHistory.past.length>0,canRedo:()=>editHistory.future.length>0,
+   undo:()=>stepEditHistory('undo'),redo:()=>stepEditHistory('redo'),
+   historyState:()=>({canUndo:editHistory.past.length>0,canRedo:editHistory.future.length>0,
+    past:editHistory.past.map(historyRow),future:editHistory.future.map(historyRow)})});
+  const saveProject=value=>{
+   const before=store.snapshot?.()||JSON.parse(JSON.stringify(store.get()));
+   patchStore(value);recordEdit(before,store.get());ctx.project.capture?.();
+  };
   const persist=value=>{saveProject(model.validate(value));render();};
   const artifactMetadata=id=>ctx.data.artifacts.listMetadata?.({id})?.[0]||null;
   const acquisition=meta=>({...meta?.acquisition,...meta?.metadata?.acquisition,...meta?.metadata?.dktsRun,...meta?.metadata?.dktsScope});
@@ -550,6 +596,8 @@
   }
   const offProjectRestore=store.subscribe?.((_,meta)=>{
    if(!['project-restore','project-reset','undo','redo'].includes(meta?.reason))return;
+   // Another project is open now: its edits start a new history.
+   if(meta.reason!=='undo'&&meta.reason!=='redo'){editHistory.past.length=0;editHistory.future.length=0;ctx.ui.edit?.changed?.({reason:meta.reason});}
    dropDrafts();
    render();
   });

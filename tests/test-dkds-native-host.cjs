@@ -160,7 +160,7 @@ const ctx={
   assert.equal(options.projectSlice,'settings');
   assert.deepEqual(Array.from(init.pages,page=>page.kind),['dc','time']);
   state=ctx.modules.require('model').editPage(init,{kind:'iv'});
-  return {get:()=>state,patch:delta=>{state={...state,...delta};}}}},
+  return {get:()=>state,patch:delta=>{state={...state,...delta};},set:value=>{state=value;}}}},
  project:{capture:()=>record.captures++},
  status:{set:text=>record.status.push(text)},
  workspace:{openPage:id=>record.opened=id},
@@ -179,6 +179,7 @@ const ctx={
    alert:async spec=>{record.alerts??=[];record.alerts.push(spec);}},
   activities:{add:spec=>{record.activity=spec}},
   pages:{add:()=>el()},
+  edit:{register:spec=>{record.edit=spec},changed:()=>{}},
   topWorkspace:{register:spec=>{record.top=spec}}},
  capabilities:{register:()=>{},invoke:async()=>{throw Error('Mock TCP not connected');},
   get:id=>id==='network.tcp'?{id,methods:['open','exchange','close']}:null}
@@ -465,6 +466,16 @@ const ctx={
  assert.ok(!menuIds().includes('add-test-transfer')&&menuIds().includes('add-test-dc'));
  record.actions.findLast(row=>row.id==='dkts-template-category-dc').onInvoke();
  assert.ok(menuIds().includes('add-test-transfer'));
+ // R-20261211-019: adding a test and editing a value can be undone and redone; selection alone is not an edit.
+ const pagesBefore=state.pages.length;
+ record.actions.findLast(row=>row.id==='library-output').onInvoke();
+ assert.equal(state.pages.length,pagesBefore+1);
+ assert.equal(record.edit.historyState().past.at(-1).label,'添加测试');
+ assert.ok(record.edit.undo());
+ assert.equal(state.pages.length,pagesBefore);
+ assert.ok(record.edit.canRedo()&&record.edit.redo());
+ assert.equal(state.pages.length,pagesBefore+1);
+ assert.equal(record.edit.canRedo(),false);
  // R-20261211-012/013: a dual-gate sync template opens point by point on its own Generator: ratio and offset
  // boxes write k*getx()+b, and B picks its measurement range.
  record.actions.findLast(row=>row.id==='library-dualgate-sync').onInvoke();
