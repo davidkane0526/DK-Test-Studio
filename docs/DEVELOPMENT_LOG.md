@@ -2826,3 +2826,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 **Checked**: dev preview (Electron) shows the P-E panel and the pre-pulse plus four-triangle preview.
 **Tests**: new `tests/dkts-pe-loop.test.cjs` (3 cases: both methods with and without wake-up compile against SMU×4 + PMU/RPM; a simulated leaky hysteron capacitor gives Pr within 2 % and Ec within 5 % with DHM, while the single cycle shifts with leakage; published columns, metadata and the P–E plot key).
 **Unverified**: no instrument run. Small flakes may need a lower current range than 10 µA and slower frequencies; PMU settling on low RPM ranges was not checked against triangle rise times.
+
+## 2026-12-11 · R-20261211-017 · plugin 0.8.172 · resistive-memory built-ins
+
+**Cause**: the user asked for the Clarius memory modules not yet in the plugin (forming, ReRAM/PRAM endurance and program/erase, pundEndurance).
+**Addressed**
+- `model.js`: kinds `forming`, `reram-sweep` (DC presets via `twoTerminal`: D Xsweep, G at 0 V, outputs Id; forming 0→6 V / 20 mV / 100 µA / stop at limit; SET/RESET 0→±1.5 V bipolar / 1 mA) and `prog-erase` (endurance preset: resistance read, 1 cycle, ±2 V, 1 ms). `DC_KIND_PRESETS` covers creation, retyping and saved pages. Categories split into 铁电 and 阻变与存储. Endurance gains `widthMinusUs` (PUND reads keep the + width; continuous-cycle windows follow the − width).
+- `panel-waveform.js`: − pulse width field; `plugin.js`, `ui-shell.css`, `ui-shell.js`, `language-en.js`: icons and English labels, including the category names.
+**Tests**: new `tests/dkts-memory-presets.test.cjs` (3 cases: both DC presets compile and keep limits on retyping, program/erase compiles with two reads, asymmetric widths and categories).
+**Unverified**: no instrument run. Default levels are generic starting points; Flash program/erase is not done.

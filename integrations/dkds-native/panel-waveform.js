@@ -261,6 +261,8 @@
      endField('cycles',tr('循环次数','Cycles'),tr('一次循环 = 一个正脉冲加一个负脉冲。','One cycle is one + pulse and one − pulse.'));
      endField('riseUs',tr('上升/下降 (µs)','Rise/fall (µs)'));
      endField('widthUs',tr('脉宽 (µs)','Width (µs)'));
+     endField('widthMinusUs',tr('负脉冲脉宽 (µs)','− pulse width (µs)'),tr('留空则与正脉冲相同。相变存储常用短而高的 RESET、长而低的 SET；PUND 读取始终用正脉冲脉宽。',
+      'Empty uses the + width. Phase-change memory usually needs a short high RESET and a long low SET. A PUND read always uses the + width.'));
      endField('gapUs',tr('间隔 (µs)','Gap (µs)'));
      endField('perDecade',tr('每十倍读取点','Reads per decade'),tr('1 表示在 1、10、100… 次读取；填 3 表示 1、2、5、10、22、46…。读取点越多，序列越长。',
       '1 reads at 1, 10, 100… cycles; 3 reads at 1, 2, 5, 10, 22, 46… More reads make the sequence longer.'));

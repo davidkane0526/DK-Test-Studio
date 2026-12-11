@@ -13,6 +13,9 @@
   {id:'pund',label:'PUND',testType:'Pulse'},
   {id:'endurance',label:'耐久性',testType:'Cycle'},
   {id:'pe-loop',label:'P-E 回线',testType:'Pulse'},
+  {id:'forming',label:'阻变成型',testType:'DC'},
+  {id:'reram-sweep',label:'阻变 I–V',testType:'DC'},
+  {id:'prog-erase',label:'编程/擦除',testType:'Pulse'},
   {id:'retention',label:'保持特性',testType:'Time'},
   {id:'arb',label:'分段脉冲',testType:'Pulse'},
   {id:'time',label:'时间扫描',testType:'IVT'},
@@ -23,7 +26,8 @@
  const TEST_CATEGORIES=Object.freeze([
   {id:'transistor',label:'晶体管 I–V',kinds:['dc','transfer','output','dualgate','dualgate-sync']},
   {id:'pulse-time',label:'脉冲与时间',kinds:['pulse','time']},
-  {id:'ferro-memory',label:'铁电与存储',kinds:['pe-loop','pund','endurance','retention']},
+  {id:'ferro',label:'铁电',kinds:['pe-loop','pund']},
+  {id:'memory',label:'阻变与存储',kinds:['forming','reram-sweep','prog-erase','endurance','retention']},
   {id:'capacitance',label:'电容',kinds:['cv']}
  ]);
  // Kinds that are offered as new tests, by group; a kind in no group goes to 其他.
@@ -144,7 +148,7 @@
  //  continuous (不断电 · 一直读取): no separate read. At each checkpoint one stress cycle is sampled as it
  //   runs: the whole cycle (switching charge Q+ and Q−), or for resistance the hold at Vread between pulses,
  //   where the output stays at Vread for the whole test.
- const ENDURANCE_DEFAULTS=Object.freeze({readMode:'pulse',readType:'pund',vPlus:'3',vMinus:'-3',riseUs:'10',widthUs:'10',gapUs:'10',
+ const ENDURANCE_DEFAULTS=Object.freeze({readMode:'pulse',readType:'pund',vPlus:'3',vMinus:'-3',riseUs:'10',widthUs:'10',widthMinusUs:'',gapUs:'10',
   cycles:'1000000',perDecade:'1',vRead:'0.1',readWidthUs:'100',areaUm2:''});
  const ENDURANCE_MAX_CYCLES=1e10;
  function enduranceParams(raw){
@@ -158,6 +162,8 @@
   out.vMinus=num('vMinus','负向应力电压须小于 0 V',n=>n<0&&n>=-40);
   out.riseUs=num('riseUs','上升/下降时间须大于 0 µs',n=>n>0);
   out.widthUs=num('widthUs','脉宽须大于 0 µs',n=>n>0);
+  // R-20261211-017: PRAM and some RRAM need a different − pulse (short RESET, long SET); empty is the same width.
+  out.widthMinusUs=String(p.widthMinusUs??'').trim()===''?out.widthUs:num('widthMinusUs','负脉冲脉宽须大于 0 µs',n=>n>0);
   out.gapUs=num('gapUs','脉冲间隔须大于 0 µs',n=>n>0);
   out.cycles=num('cycles','循环次数须为 1–1e10 的整数',n=>Number.isInteger(n)&&n>=1&&n<=ENDURANCE_MAX_CYCLES);
   out.perDecade=num('perDecade','每十倍读取点须为 1–10',n=>Number.isInteger(n)&&n>=1&&n<=10);
@@ -181,14 +187,14 @@
   const p=enduranceParams(raw),text=n=>String(Number(Number(n).toPrecision(12))||0);
   const seg=(a,b,us,measure=false,from=0,to=us)=>({startV:text(a),stopV:text(b),durationUs:text(us),measure,
    measureStartUs:text(measure?from:0),measureStopUs:text(measure?to:0)});
-  const pulse=(h,v,measure)=>[seg(h,v,p.riseUs,measure),seg(v,v,p.widthUs,measure),seg(v,h,p.riseUs,measure)];
+  const pulse=(h,v,measure,width=v<0?p.widthMinusUs:p.widthUs)=>[seg(h,v,p.riseUs,measure),seg(v,v,width,measure),seg(v,h,p.riseUs,measure)];
   const resistance=p.readType==='resistance',hold=p.readMode==='continuous'&&resistance?p.vRead:0;
   const gap=p.readMode==='continuous'&&resistance?p.readWidthUs:p.gapUs;
   // One stress cycle at hold level h; `sample` measures all of it (whole) or only the holds (holds).
   // The last hold of a whole sampled cycle stops at 80 %, so two sampled cycles in a row stay apart in time.
   const cycle=(sample)=>[...pulse(hold,p.vPlus,sample==='whole'),seg(hold,hold,gap,sample!==false,sample==='holds'?gap*0.2:0,gap),
    ...pulse(hold,p.vMinus,sample==='whole'),seg(hold,hold,gap,sample!==false,sample==='holds'?gap*0.2:0,sample==='whole'?gap*0.8:gap)];
-  const pulseSpan=2*p.riseUs+p.widthUs;
+  const pulseSpan=2*p.riseUs+p.widthUs,minusSpan=2*p.riseUs+p.widthMinusUs;
   const checkpoints=enduranceCheckpoints(p),blocks=[],reads=[];
   const stress=loops=>{if(loops>0)blocks.push({loops:String(loops),segments:cycle(false)});};
   let previous=0;
@@ -196,7 +202,7 @@
    if(p.readMode==='pulse'&&p.readType==='pund'){
     stress(cycles-previous);
     const levels=[p.vPlus,p.vPlus,p.vMinus,p.vMinus],segments=[seg(0,0,p.gapUs,true)];
-    for(const v of levels)segments.push(...pulse(0,v,true),seg(0,0,p.gapUs,true));
+    for(const v of levels)segments.push(...pulse(0,v,true,p.widthUs),seg(0,0,p.gapUs,true));
     blocks.push({loops:'1',segments});
     reads.push({cycles,kind:'pund',durationUs:5*p.gapUs+4*pulseSpan,
      windows:['P','U','N','D'].map((name,i)=>({name,startUs:p.gapUs+i*(pulseSpan+p.gapUs),stopUs:p.gapUs+i*(pulseSpan+p.gapUs)+pulseSpan}))});
@@ -212,8 +218,8 @@
     if(index===0&&hold!==0)segments.unshift(seg(0,hold,p.riseUs),seg(hold,hold,p.riseUs));
     blocks.push({loops:'1',segments});
     if(resistance)for(const kind of ['after+','after-'])reads.push({cycles,kind,durationUs:gap*0.8,windows:[{name:kind,startUs:0,stopUs:gap*0.8}]});
-    else reads.push({cycles,kind:'cycle',durationUs:2*pulseSpan+1.8*gap,
-     windows:[{name:'+',startUs:0,stopUs:pulseSpan},{name:'-',startUs:pulseSpan+gap,stopUs:2*pulseSpan+gap}]});
+    else reads.push({cycles,kind:'cycle',durationUs:pulseSpan+minusSpan+1.8*gap,
+     windows:[{name:'+',startUs:0,stopUs:pulseSpan},{name:'-',startUs:pulseSpan+gap,stopUs:pulseSpan+minusSpan+gap}]});
    }
    previous=cycles;
   });
@@ -295,7 +301,9 @@
   catch{return false;}
  }
  // Built-in tests that are Segment ARB waveforms with their own parameter row (R-20261211-010, -015).
- const WAVEFORM_PRESETS=Object.freeze({pund:{timing:()=>pundTiming()},endurance:{timing:()=>enduranceTiming()},'pe-loop':{timing:()=>peTiming()}});
+ const WAVEFORM_PRESETS=Object.freeze({pund:{timing:()=>pundTiming()},endurance:{timing:()=>enduranceTiming()},'pe-loop':{timing:()=>peTiming()},
+  // R-20261211-017: one program (+) and one erase (−) pulse, each followed by a resistance read.
+  'prog-erase':{timing:()=>enduranceTiming({readType:'resistance',cycles:'1',vPlus:'2',vMinus:'-2',widthUs:'1000'})}});
  function pundTiming(raw){
   const pund={...PUND_DEFAULTS,...raw};
   return {...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',mode:'waveform',rangeV:Math.abs(Number(pund.vp))>10?'40':'10',
@@ -1698,7 +1706,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     }else delete p.dcAlternate;
    }
    // A dual-gate kind only names a template; a saved page with it is a plain DC test.
-   if(DUAL_GATE_KINDS.includes(p.kind)){p.kind='dc';p.testType='DC';}
+   if(DC_KIND_PRESETS.includes(p.kind)){p.kind='dc';p.testType='DC';}
    if(p.kind==='dc'){
     if(p.dc===undefined)p.dc=defaultDc(p);
     else if(p.dc&&typeof p.dc==='object'){migrateDcPreset(p.dc);normalizeDcRefs(p.dc);}
@@ -1770,8 +1778,21 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   // R-20261211-011: dual gate. G is the top gate, B (body) the bottom/back gate, D at 0.1 V, S on GNDU.
   // Both gates are limited to 1 µA so a leaky dielectric stops the step instead of breaking down.
   dualgate:dc=>dualGate(dc,b=>{Object.assign(b,{role:'P'});Object.assign(b.segments[0],{method:'step',start:'-10',stop:'10',step:'5'});}),
-  'dualgate-sync':dc=>dualGate(dc,b=>{Object.assign(b,{role:'CONDITION'});Object.assign(b.segments[0],{method:'generator',formula:'getx()'});})
+  'dualgate-sync':dc=>dualGate(dc,b=>{Object.assign(b,{role:'CONDITION'});Object.assign(b.segments[0],{method:'generator',formula:'getx()'});}),
+  // R-20261211-017: two-terminal resistive devices, top electrode on D, bottom on S (GNDU); G is held at 0 V.
+  // Forming (Clarius reramForming): one slow ramp to the forming voltage with a low current limit, stopped at
+  // the limit so the filament is not overdriven.
+  forming:dc=>twoTerminal(dc,{start:'0',stop:'6',step:'0.02',limitI:'1e-4',onLimit:'stop',direction:'forward'}),
+  // SET/RESET I–V (Clarius reramSweep): 0 → +V → 0 → −V → 0 with one current limit for both polarities.
+  'reram-sweep':dc=>twoTerminal(dc,{start:'0',stop:'1.5',step:'0.01',limitI:'1e-3',onLimit:'skip',direction:'bipolar'})
  });
+ function twoTerminal(dc,o){
+  Object.assign(dc.terminals.D,{role:'X',mode:'voltage',limitI:o.limitI});
+  Object.assign(dc.terminals.D.segments[0],{method:'step',start:o.start,stop:o.stop,step:o.step});
+  Object.assign(dc.terminals.G,{role:'CONDITION'});Object.assign(dc.terminals.G.segments[0],{method:'constant',value:'0'});
+  dc.strategy.onLimit=o.onLimit;dc.strategy.limitPolicy=3;dc.strategy.direction=o.direction;dc.strategy.markCompliance=true;
+  dc.outputs='Id';
+ }
  function dualGate(dc,backGate){
   for(const key of ['G','B'])Object.assign(dc.terminals[key],{mode:'voltage',limitI:'1e-6'});
   Object.assign(dc.terminals.G,{role:'X'});Object.assign(dc.terminals.G.segments[0],{method:'step',start:'-2',stop:'2',step:'0.05'});
@@ -1780,6 +1801,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   dc.outputs='Id, Ig, Ib';
  }
  const DUAL_GATE_KINDS=Object.freeze(['dualgate','dualgate-sync']);
+ // Kinds that are DC tests with preset terminals (R-20261211-011, -017).
+ const DC_KIND_PRESETS=Object.freeze([...DUAL_GATE_KINDS,'forming','reram-sweep']);
  // The back gate needs an SMU: keep the project's body SMU, else the first SMU the other terminals leave free.
  function dualGateBody(s){
   const taken=new Set(['S','D','G'].map(key=>s.portMapping[key]));
@@ -2044,12 +2067,12 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    // R-20261211-010: PUND is run as a Segment ARB pulse test.
    if(WAVEFORM_PRESETS[kind.id]){page.kind='pulse';page.testType='Pulse';page.timing=WAVEFORM_PRESETS[kind.id].timing();}
    // R-20261211-011: a dual-gate type is a DC test with the dual-gate terminals.
-   const dualGateKind=DUAL_GATE_KINDS.includes(kind.id)?kind.id:null;
+   const dualGateKind=DC_KIND_PRESETS.includes(kind.id)?kind.id:null;
    if(dualGateKind){page.kind='dc';page.testType='DC';}
    delete patch.kind;
    if(dualGateKind){
     Object.assign(page,patch);
-    s=dualGateBody(validate(s));
+    s=validate(s);if(DUAL_GATE_KINDS.includes(dualGateKind))s=dualGateBody(s);
     const converted=s.pages.find(p=>p.id===s.activeId);
     DC_TEMPLATE_PRESETS[dualGateKind](converted.dc);
     fillTemplateTypes(converted,dualGateKind);

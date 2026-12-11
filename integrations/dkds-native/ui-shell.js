@@ -552,6 +552,46 @@
   "输出特性",
   "Output"
  ],
+ "P-E 回线": [
+  "P-E 回线",
+  "P-E loop"
+ ],
+ "阻变成型": [
+  "阻变成型",
+  "Forming"
+ ],
+ "阻变 I–V": [
+  "阻变 I–V",
+  "RRAM I\u2013V"
+ ],
+ "编程/擦除": [
+  "编程/擦除",
+  "Program/erase"
+ ],
+ "晶体管 I–V": [
+  "晶体管 I–V",
+  "Transistor I\u2013V"
+ ],
+ "脉冲与时间": [
+  "脉冲与时间",
+  "Pulse and time"
+ ],
+ "铁电": [
+  "铁电",
+  "Ferroelectric"
+ ],
+ "阻变与存储": [
+  "阻变与存储",
+  "Resistive memory"
+ ],
+ "电容": [
+  "电容",
+  "Capacitance"
+ ],
+ "其他": [
+  "其他",
+  "Other"
+ ],
  "耐久性": [
   "耐久性",
   "Endurance"
