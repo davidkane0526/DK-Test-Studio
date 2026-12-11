@@ -542,7 +542,7 @@ async function executePulseTask(p,io){
  const integerReply=(s,max)=>{const raw=String(s).trim().replace(/,\s*$/,'');if(!/^\d+$/.test(raw)||Number(raw)>max)throw Error('PMU 状态或点数无效');return Number(raw)};
  const status=async()=>integerReply(await command(p.statusQuery,true),1);
  const verify=async()=>{const s=parseStatusByte(await command('SP',true));if(s.syntaxError)throw Error('仪器指令错误：'+(kxciLastError(await command(':ERROR:LAST:GET',true))||'请查看仪器 KXCI Console'));return s};
- let touched=false,started=false,acknowledged=false,state='completed',error='',shutdown='not-started',sequence=0,biasTouched=false;
+ let touched=false,started=false,acknowledged=false,state='completed',error='',shutdown='not-started',sequence=0,biasTouched=false,biasReadback=[];
  const channels=p.channels||[p],closed=new Set(),cursors=new Map(channels.map(c=>[c.pulseChannel,0])),counts=new Map();
  // TEST STATUS is the PMU task state; SP busy is the KXCI command state.
  // Neither proves physical output-off. Keep the existing commands-sent contract.
@@ -614,8 +614,13 @@ async function executePulseTask(p,io){
      biasTouched=true;await command(USER_MODE);
      for(const b of p.smuBias){await command(b.on);if((await verify()).busy)throw Error('SMU'+b.channel+' 固定偏置配置期间 Busy');
        // Read the output back before pulsing: proof the bias is really applied.
-       const m=/([+-]?\d+(?:\.\d*)?(?:E[+-]?\d+)?)\W*$/i.exec(String(await command('TV'+b.channel,true)).trim()),got=m?Number(m[1]):NaN;
-       if(!Number.isFinite(got)||Math.abs(got-b.voltageV)>0.02+Math.abs(b.voltageV)*0.01)throw Error('SMU'+b.channel+' 固定偏置回读 '+(m?m[1]:'无效')+' V，与设定 '+b.voltageV+' V 不符');}
+       // R-20261211-006: Rev F TV numbers SMU5-8 as 7-10 (5/6 are VM1/VM2), so
+       // use the shared trigger map and strict parser: the reply must name the
+       // requested channel and report Normal status, not just end in a number.
+       const tv=parseTv(await command('TV'+voltageTrigger(b.channel),true),b.channel);
+       biasReadback.push({channel:b.channel,trigger:tv.trigger,status:tv.status,voltageV:tv.voltageV,rawResponse:tv.rawResponse});
+       if(tv.status!=='N')throw Error('SMU'+b.channel+' 固定偏置回读状态为 '+tv.status+'（非正常 N），不启动脉冲');
+       if(Math.abs(tv.voltageV-b.voltageV)>0.02+Math.abs(b.voltageV)*0.01)throw Error('SMU'+b.channel+' 固定偏置回读 '+tv.voltageV+' V，与设定 '+b.voltageV+' V 不符');}
    }
    if(!cancelled()){
      started=true;await command(':PMU:EXECUTE');acknowledged=true;
@@ -673,7 +678,7 @@ async function executePulseTask(p,io){
      }
    }
  }
- return {state,shutdown,error};
+ return biasReadback.length?{state,shutdown,error,smuBiasReadback:biasReadback}:{state,shutdown,error};
 }
 function compilePulsePair(input,hardware){
  const a=input.settings,b=input.secondary.settings,as=input.summary,bs=input.secondary.summary;

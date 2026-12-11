@@ -55,7 +55,7 @@ SMU Pulse I–V 的「限值」沿用 DC 的端子表，D 与启用的固定偏�
 ## 平板与 4200A 台架调试流程（2026-12-01）
 
 - 当前正式版本 V0.3.67（[DKTS-FINAL-BUILD] 提交，2026-12-04），内置插件 0.8.107。日常迭代不编译 APK：改 `integrations/dkds-native/` → 同步升级 plugin.json、plugin.js 清单、`tools/build-dkds-native-plugin.cjs` 与两个插件测试中的版本号 → `npm run plugin:native` → `node tools/dev-plugin-install.cjs --adb <平板ADB地址>`（经 MCP 安装、ADB 重启并校验激活版本；需 `DKTS_MCP_TOKEN`）。
-- 台架直连：停止平板应用后，在平板上用 root busybox nc 把本地端口转发到 4200A KXCI 1225，再 `adb forward`，用 `node tools/bench-kxci.cjs <场景过滤>` 运行 `tools/bench-scenarios.cjs` 中的场景；结束后停止转发再启动应用。地址、端口和令牌不写入仓库。
+- 台架直连：停止平板应用后，在平板上用 root busybox nc 把本地端口转发到 4200A KXCI 1225，再 `adb forward`，用 `node tools/bench-kxci.cjs --run <场景过滤>` 运行 `tools/bench-scenarios.cjs` 中的场景（全部场景用 `--run --all`；不带 `--run` 只列出计划，不向仪器发任何指令，R-20261211-006）；结束后停止转发再启动应用。地址、端口和令牌不写入仓库。
 - 已验证的 KXCI 要点：SP 位 1=就绪、2=语法错误、16=忙；`:PMU:EXECUTE` 会锁存忙位，需用一次无输出 UL/EX/GN/DE 任务释放；系统模式只支持自动/有限自动量程，固定量程须用户模式；用户模式在 SMU1/SMU2 前先 `RP PMU1-x, 2`，结束恢复 `, 0`。接线 RPM1-1→SMU2、RPM1-2→SMU1，无 CVU，SMU1 带前置放大器。
 - 测试条件：开路、≤1 V；读数精度未验证。下一步见 [开发计划](DEVELOPMENT_PLAN_2026-11-30.md) 末节。
 

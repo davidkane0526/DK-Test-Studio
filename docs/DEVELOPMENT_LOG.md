@@ -2730,3 +2730,14 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 **Measured** (tablet width, title-bar group forced to `overflow-y:hidden` as on mobile): + and − both 20×20 at 104–124, title 104.22–123.78, title bar 35px = 重复 35px, group 20px (no clipping), glyph 8px.
 **Tests**: npm test 294/294.
 **Unverified**: the Android app itself; DKDS not yet released with the smaller −.
+
+## 2026-12-11 · R-20261211-006 · plugin 0.8.164 · DKDS pin unchanged
+
+**Cause**: the PMU + SMU fixed-bias readback in `executePulseTask` sent `'TV'+SMU number` and took the last number in the reply. Rev F numbers TV channels SMU5–8 as 7–10 (5/6 are VM1/VM2), so SMU5–8 bias was read from the wrong channel; the status letter (N/C) and the channel letter were never checked. The strict `voltageTrigger`/`parseTv` already existed in the same file for the user-mode path.
+**Addressed**
+- Bias readback now uses `voltageTrigger` + `parseTv`: the reply must name the requested channel and report N, and the reading must be within the existing tolerance; otherwise the pulse does not start and the existing shutdown path turns the bias off.
+- Each readback (channel, trigger, status, value, raw reply) is returned as `smuBiasReadback` on the pulse result.
+- `tools/bench-kxci.cjs` lists the plan only unless `--run` is given; `--run` needs name filters or `--all`. HANDOFF updated.
+- README: removed a committed merge-conflict block (left by R-20261211-004/005) and set the plugin version line to 0.8.164.
+**Tests**: npm test 298/298 (new `tests/dkts-pmu-bias-readback.test.cjs`, 4 cases, fake KXCI); `test-dkds-native-plugin.cjs` and `test-dkds-native-host.cjs` pass.
+**Unverified**: no instrument run. The TV reply format for SMU5–8 is taken from Rev F 5-42 as already encoded in `parseTv`; this 4200A has no SMU5–8 to confirm it on. Not addressed this round: PMU row status interpretation, crash recovery wiring (`createAcquisitionPump` still not passed by `plugin.js`), KXCI command/manual matrix.
