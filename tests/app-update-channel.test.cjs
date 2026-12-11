@@ -44,4 +44,6 @@ test('Pages keeps installers on every deploy and redeploys after a final build',
  assert.match(read('core-pages.yml'),/publish-app-channel\.cjs dist\/web-ui-demo\/app/);
  assert.match(read('core-pages.yml'),/workflow_run:\s+workflows: \['DKTS Unified Core Release \(read-only DKDS upstream\)'\]/);
  assert.match(read('dkts-framework-contract.yml'),/^name: DKTS Unified Core Release \(read-only DKDS upstream\)/);
+ // R-20261211-009: a dispatched (follow-dkds) build gets no workflow_run event, so it refreshes the channel itself.
+ assert.match(read('dkts-framework-contract.yml'),/Refresh the update channel after a dispatched release[\s\S]*?gh workflow run core-pages\.yml/);
 });

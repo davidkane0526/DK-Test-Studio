@@ -527,7 +527,7 @@ jobs:
     needs: [change-scope, resolve-build-identity, framework-readonly-check, windows-core-preview, android-core-preview, android-core-fixed-sign-preview]
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.change-scope.result == 'success' && (needs.change-scope.outputs.update_channel == 'full-app' || needs.change-scope.outputs.update_channel == 'ui-hot') && needs.framework-readonly-check.result == 'success' && needs.windows-core-preview.result == 'success' && needs.android-core-preview.result == 'success' && needs.android-core-fixed-sign-preview.result == 'success' }}
     permissions:
-      actions: read
+      actions: write
       contents: write
       issues: write
     runs-on: ubuntu-24.04
@@ -684,6 +684,15 @@ jobs:
           GH_TOKEN: ${{ secrets.DKTS_RELEASE_TOKEN || github.token }}
         shell: bash
         run: bash tools/create-dkts-release.sh out "${{ steps.identity.outputs.core_sha }}" "${{ steps.identity.outputs.ui_revision }}" "${{ steps.identity.outputs.android_signing }}"
+      # R-20261211-009: a build started by follow-dkds runs under GITHUB_TOKEN, and GitHub does not raise
+      # workflow_run for it, so core-pages.yml never republished the update channel and installed apps kept
+      # seeing the previous version. Start the channel refresh here, after the Release exists.
+      - name: Refresh the update channel after a dispatched release
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.hold }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh workflow run core-pages.yml --repo "$GITHUB_REPOSITORY" --ref main
       - name: Wait for approval before publishing
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.hold }}
         env:

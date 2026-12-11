@@ -2756,3 +2756,10 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 **Measured** (dev preview, Electron, pinned DKDS b215add): fig 3 label offset 12px from the row start (dot 6px + gap) on desktop and tablet; linear-step row at 960px tablet widths [94,57,118,93,90,90], no overflow; real IndexedDB: seeded interrupted run → dialog shown → 导入 → status 「已导入 1 次中断的测量，共 3 点原始数据」, next start no dialog and history shows 中断; same run re-seeded unarchived → archived silently by artifact match.
 **Tests**: npm test 300/300 (new `tests/dkts-acquisition-chunks-store.test.cjs`: lifecycle and prune on an in-memory IndexedDB stand-in); `test-dkds-native-plugin.cjs`, `test-dkds-native-host.cjs`, plugin package build pass.
 **Unverified**: no instrument run (the pump writing during a real KXCI acquisition is covered only by the existing pump/runtime tests); Android app itself; +/− in the installed app until a DKTS release follows DKDS v3.72.37. Journal is per device because Core exposes no stable project ID; a Core project ID would let recovery target the project directly.
+
+## 2026-12-11 · R-20261211-009 · update channel after a dispatched release
+
+**Cause**: installed apps read `app/releases.json` on GitHub Pages, written by core-pages.yml. A build started by follow-dkds runs under GITHUB_TOKEN, and GitHub raises no `workflow_run` for it, so the Pages channel was not republished after V0.3.91 a451's Release; follow-dkds had already dispatched core-pages at build start, before the Release existed. The channel only caught up on the next push (V0.3.90 reached it the same way, at the next push).
+**Addressed**: `publish-core-preview` (actions: write) dispatches core-pages.yml right after `create-dkts-release.sh` for a non-held dispatched build. This push also republishes the channel now.
+**Tests**: npm test; `tests/app-update-channel.test.cjs` checks the new step.
+**Unverified**: the installed app seeing V0.3.91 (the channel host is not reachable from this session).
