@@ -1,7 +1,7 @@
 {
   "id": "com.dkts.keithley-4200",
   "name": "DK Test Studio - Keithley 4200A",
-  "version": "0.8.164",
+  "version": "0.8.165",
   "apiVersion": "1.19.0",
   "entry": "plugin.js",
   "scripts": [
@@ -15,6 +15,7 @@
     "measurement-runtime.js",
     "ai-workflow.js",
     "workspace-recovery.js",
+    "acquisition-chunks.js",
     "language-en.js",
     "ui-shell.js",
     "panel-context.js",

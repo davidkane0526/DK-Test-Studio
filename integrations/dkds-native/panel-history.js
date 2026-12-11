@@ -63,7 +63,7 @@
    const sorts=list=>list.map(([key,zh,en])=>item('sort-'+(key||'new'),tr(zh,en),filter.sort===key,{sort:key}));
    const names=[...new Set(groups.map(group=>group.name))];
    const dayText={0:tr('全部时间','Any time'),1:tr('今天','Today'),7:tr('最近 7 天','Last 7 days'),30:tr('最近 30 天','Last 30 days')};
-   const stateText={'':tr('全部状态','Any status'),completed:tr('完成','Completed'),stopped:tr('已停止','Stopped'),failed:tr('失败','Failed')};
+   const stateText={'':tr('全部状态','Any status'),completed:tr('完成','Completed'),stopped:tr('已停止','Stopped'),failed:tr('失败','Failed'),interrupted:tr('中断','Interrupted')};
    const rowText=value=>value?'≥ '+value+tr(' 行',' rows'):tr('全部行数','Any size');
    const column=(id,label,active,items)=>{
     grouped.column(host,{key:id,id:'dkts-history-column-'+id,label,title:tr('筛选与排序','Filter and sort'),active,items});
@@ -208,7 +208,7 @@
     return;
    }
    const rows=grouped.records(panel.body);
-   const statusText=run=>({completed:tr('完成','Completed'),stopped:tr('已停止','Stopped'),failed:tr('失败','Failed')}[run?.runState]||'—');
+   const statusText=run=>({completed:tr('完成','Completed'),stopped:tr('已停止','Stopped'),failed:tr('失败','Failed'),interrupted:tr('中断','Interrupted')}[run?.runState]||'—');
    const timeText=(run,meta)=>{const stamp=run?.timestamp||meta?.createdAt;return stamp&&!Number.isNaN(Date.parse(stamp))?new Date(stamp).toLocaleString(ws.language):'—';};
    const order=all.map(entry=>entry.ref.artifactId);
    // Row click shows the row; the check box (or Ctrl / Shift) builds a selection.

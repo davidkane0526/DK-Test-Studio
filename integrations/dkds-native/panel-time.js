@@ -148,20 +148,22 @@
      },{scientificRate:true});
     }
     samplePoints=dcInput(controls,tr('单周期总采样点','Total Time Points'),'—',null,{readOnly:true,key:'time-points'}).control;
-    const repeat=dcPanel(input,tr('重复','Repeat'),'dkts-time-panel dkts-time-repeat');
-    plannedText(dcLayout(repeat,'dkts-time-grid-fields'),settings,'cycles','循环次数','Cycles');
-    const panels=dcLayout(surface,'dkts-time-workspace');
-    const inputs=dcPanel(panels,tr('时间偏置表','Time Bias Table'),'dkts-time-panel dkts-time-inputs');
-    const sourceSettings=dcLayout(inputs,'dkts-time-source-modes');
+    // R-20261211-007: each terminal's source mode (D · 漏极 输出, G · 栅极 输出) sits in the 时间扫描 · 单周期
+    // row after the sampling fields, not in the Time Bias Table.
     const unitFor=key=>settings.sourceModes[key]==='current'?'A':'V';
     for(const term of smus){
      const key=term.logical;
-     dcSelect(sourceSettings,key+' · '+t(logicalNames[key])+' '+tr('输出','Source'),settings.sourceModes[key],[
+     dcSelect(controls,key+' · '+t(logicalNames[key])+' '+tr('输出','Source'),settings.sourceModes[key],[
       {value:'voltage',label:tr('电压 (V)','Voltage (V)')},{value:'current',label:tr('电流 (A)','Current (A)')}
      ],value=>{settings.sourceModes[key]=value;redrawDc();},
      {key:'time-source-'+key,path:'sourceModes.'+key});
     }
+    const repeat=dcPanel(input,tr('重复','Repeat'),'dkts-time-panel dkts-time-repeat');
+    plannedText(dcLayout(repeat,'dkts-time-grid-fields'),settings,'cycles','循环次数','Cycles');
+    const panels=dcLayout(surface,'dkts-time-workspace');
+    const inputs=dcPanel(panels,tr('时间偏置表','Time Bias Table'),'dkts-time-panel dkts-time-inputs');
     if(timed&&smus.some(term=>settings.sourceModes[term.logical]==='current')){
+     const sourceSettings=dcLayout(inputs,'dkts-time-source-modes');
      for(const term of smus.filter(term=>settings.sourceModes[term.logical]==='current'))plannedText(sourceSettings,settings.voltageLimitsV,term.logical,term.logical+' · '+tr('电压保护 (V)','Voltage compliance (V)'),term.logical+' · Voltage compliance (V)','voltageLimitsV.'+term.logical);
     }
     const table=dcLayout(inputs,'dkts-time-table');

@@ -1269,6 +1269,10 @@
 #dktsKeithley4200Page .dkts-dc-terminal-head{min-width:0}
 #dktsKeithley4200Page .dkts-dc-terminal-field{min-width:0}
 #dktsKeithley4200Page .dkts-dc-terminal-field>:dkds(field-label-row){justify-content:flex-start;align-items:center;gap:6px}
+/* R-20261211-007 (fig 3): Core's unlayered field-label-row is justify-content:space-between, which beats the
+   flex-start above and pushed 「SMU 1」 to the right edge. An auto end margin on the label takes the free space,
+   so ● SMU 1 stays together on the left on every DKDS version. */
+#dktsKeithley4200Page .dkts-dc-terminal-field>:dkds(field-label-row)>:dkds(field-label){margin-inline-end:auto}
 #dktsKeithley4200Page .dkts-dc-terminal-field>:dkds(field-control){
  --dkts-terminal-mark:calc(var(--dkds-field-control-min-height,28px) - 8px);padding-inline:3px 6px;gap:6px
 }
@@ -1307,4 +1311,20 @@
 /* R-20261211-003: Ref (V) is at least two digits wide. */
 #dktsKeithley4200Page .dkts-editor-tabs [data-dkts-dc-field="referenceV"]{
  min-inline-size:calc(2ch + 2 * var(--dkds-field-control-padding-inline,8px) + 2px)
+}
+/* R-20261211-007: the 时间扫描 · 单周期 row also holds each terminal's 输出 (source mode) select. At tablet width and
+   above (Android included) it stays one row. Each field starts at the width of its whole label (controls are
+   sized to their value, not the browser's default 20 characters), so the ⇄ and ? next to a label stay visible,
+   and the spare width is shared out equally. Core fixes min-width:0 on fields and labels, so the flex basis
+   carries the label width. */
+@container dkts-dc-page (min-width:600px){
+ #dktsKeithley4200Page .dkts-time-setup .dkts-time-settings .dkts-time-grid-fields.dkts-time-grid-fields{
+  display:flex;flex-wrap:nowrap;gap:6px
+ }
+ #dktsKeithley4200Page .dkts-time-setup .dkts-time-settings .dkts-time-grid-fields.dkts-time-grid-fields>*{
+  flex:1 1 max-content
+ }
+ #dktsKeithley4200Page .dkts-time-setup .dkts-time-settings .dkts-time-grid-fields.dkts-time-grid-fields :is(input,select){
+  inline-size:100%;field-sizing:content
+ }
 }

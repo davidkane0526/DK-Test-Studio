@@ -128,10 +128,11 @@
  // FS-Pro style record name: test name #n (routine cycle), local wall time.
  function localStamp(value){const d=new Date(value);if(Number.isNaN(d.getTime()))return '';
   const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());}
- function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope,capture}={}){
+ function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope,capture,recovered}={}){
   if(!ctx?.data?.model?.createTable||!ctx?.data?.artifacts?.publish)
    throw Error('DKDS Data Center model/Artifact publication is unavailable');
-  if(!['completed','stopped','failed'].includes(runState))
+  // R-20261211-008: 'interrupted' is only for rows recovered from the device journal after a crash.
+  if(!['completed','stopped','failed'].includes(runState)&&!(recovered===true&&runState==='interrupted'))
    throw Error('Only finalized instrument runs can be published');
   const id=safeId(runId),instrument=safeId(serial);
   if(!/^[A-Za-z0-9._:-]{1,90}$/.test(id)||!instrument)
@@ -208,7 +209,7 @@
     rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),timeOrigin:retention?'host-receipt':rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
      pulseRun&&rows[0].xSegment!=null?'instrument-per-segment':pulseRun||rows[0].source!=='4200A-KXCI-TI'?'instrument':'host-elapsed',...(pulseRun?{pulseResource:rows[0].pulseResource,pulseMode:rows[0].pulseMode,pulseProgram:rows[0].pulseProgram||'pulse-sweep'}:{}),...(scope?.pageId&&scope?.routineId?{dktsScope:Object.fromEntries(Object.entries(scope).filter(([key])=>key!=='settings'))}:{}),...(scope?.settings?{dktsSettings:scope.settings}:{}),
     acquisition:{runId:id,timestamp:String(startedAt||''),sequenceIndex:0,provenance:'source'},
-    dktsRun:{finishedAt:String(finishedAt||''),runState,provenance:'kxci-native-acquisition'},
+    dktsRun:{finishedAt:String(finishedAt||''),runState,provenance:'kxci-native-acquisition',...(recovered===true?{recovered:true}:{})},
     dataAssignments:[OWNER]},
    columns
   });
