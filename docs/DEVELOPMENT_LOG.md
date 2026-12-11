@@ -2785,3 +2785,13 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - B keeps the project's body SMU, otherwise takes the first free SMU (SMU3 first). Changing a page's type to either kind gives the same configuration; a saved page with these kinds loads as a DC test. Template icons and English labels added.
 **Tests**: new `tests/dkts-dual-gate.test.cjs` (4 cases: compiled commands for both kinds, SMU choice and editPage, missing SMU3 rejected by the compiler).
 **Unverified**: no instrument run. Default voltages are generic (thin top dielectric, thicker bottom dielectric) and need the user's device values.
+
+## 2026-12-11 · R-20261211-012, R-20261211-013 · plugin 0.8.168 · Generator range and inputs; template types
+
+**Cause**: DC point by point showed a measurement range only on X and P rows, and refused Generator and the B terminal. The Generator box needed a hand-written `getx()` expression. Template pages configured only DC Optimized, so the type menu opened blank defaults for the other three types.
+**Addressed**
+- `kxci-measurement.js` / `measurement-runtime.js` / `measurement-plan.js`: user-mode plans accept affine generators (`k·X + b`), evaluated at each point; B runs in user mode and its planned voltage is recorded. A non-affine Generator in point by point is rejected by the plan check.
+- `panel-dc.js`: every read SMU row in point by point has its range select (Generator rows filtered by k × X ends); Generator shows Ratio k and Offset b, which write `k*getx()+b`; other expressions keep the expression box.
+- `model.js`: `fillTemplateTypes` sets `dcAlternate`, `ivAlternate` (Pulse I–V: swept terminal on its PMU channel, other terminal on the second channel) and `pulseAlternate` (Segment ARB triangle with the partner holding its level, 10 mA range) for transfer, output and both dual-gate kinds, on creation and on a type change through editPage.
+**Tests**: new `tests/dkts-template-types.test.cjs` (each template compiles under all four types against SMU×4 + PMU/RPM, type switching keeps settings, point-by-point Generator levels and body range); host test drives the k/b boxes; template preset test loads hardware capabilities.
+**Unverified**: no instrument run. Pulse and waveform defaults are generic; B in pulsed dual gate is an SMU fixed bias, and synchronous pulsed dual gate needs a second PMU.

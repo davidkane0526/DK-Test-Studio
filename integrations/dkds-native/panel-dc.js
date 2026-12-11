@@ -17,7 +17,7 @@
      if(linked!==input)linked.value=next;
     if(path)updateEditorPlan(path);
    }:undefined;
-   const numeric=['start','stop','step','points','value','referenceV','hold','delay'].includes(key)||/^(limits|strategy)\./.test(path||'')||key==='limitI'||key==='limitV';
+   const numeric=['start','stop','step','points','value','referenceV','hold','delay','ratio','offset'].includes(key)||/^(limits|strategy)\./.test(path||'')||key==='limitI'||key==='limitV';
    const onInput=commit?event=>commit(event.target.value,event.target):undefined;
    // R-20261211-003: number boxes are Core number fields where the host has them (on touch the Core pad, which
    // writes back by input). DC values may be expressions of variables, so other characters stay allowed.
@@ -209,12 +209,19 @@
   function dcMeasurementRanges(term,row,segments,terminals,variables,dc){
    if(row.mode==='voltage'){
     if(row.ref!=='GND'&&!terminals.some(t=>t.logical===row.ref&&t.resource==='GNDU'))return null;
-    if(segments.some(segment=>segment.method==='generator'))return null;
-    const values=segments.flatMap(segment=>segment.method==='constant'?[segment.value]:
-     segment.method==='list'?segment.list.split(/[,\n]/):[segment.start,segment.stop]);
     try{
      const vars=Object.fromEntries(variables.map(variable=>[variable.name,Number(variable.value)]));
-     return currentRanges(term,values.map(value=>model.dcExpression(value,vars,dc.polarity)));
+     const level=value=>model.dcExpression(value,vars,dc.polarity);
+     const ends=segment=>segment.method==='constant'?[segment.value]:
+      segment.method==='list'?segment.list.split(/[,\n]/):[segment.start,segment.stop];
+     // R-20261211-012: a Generator follows k × X + b, so its levels are the X ends through that line.
+     const xRow=Object.values(dc.terminals).find(other=>other.role==='X');
+     const values=segments.flatMap(segment=>{
+      if(segment.method!=='generator')return ends(segment).map(level);
+      const {ratio,offset}=model.dcAffine(segment.formula,vars,dc.polarity);
+      return (xRow?.segments??[]).flatMap(ends).map(x=>ratio*level(x)+offset);
+     });
+     return currentRanges(term,values);
     }catch{return [];}
    }
    const connection=measurementRuntime.status().connection;
@@ -222,6 +229,39 @@
    const slot=connection.inventory?.slots?.find(item=>item.family==='SMU'&&item.channel===Number(term.resource.slice(3)));
    if(!slot?.physicalIdentityVerified||!slot.ratingsVerified)return null;
    return hardware.getModuleCapability(slot.physicalType)?.electrical?.voltageRanges.map(range=>range.nominalV)??null;
+  }
+  // R-20261211-012: a Generator terminal follows the X terminal point by point: level = k × X + b.
+  // Two boxes, ratio k and offset b, write the expression k*getx()+b. An expression that is not of that form
+  // (Psweep getp(), page variables in a product...) keeps its expression box.
+  function generatorFormula(ratio,offset){
+   const tidy=v=>String(Number(Number(v).toPrecision(12)));
+   const b=Number(offset);
+   return tidy(ratio)+'*getx()'+(b===0?'':(b<0?'-':'+')+tidy(Math.abs(b)));
+  }
+  function generatorFields(fields,segment,{key,index,dc,variables,field,updateRanges}){
+   const vars=Object.fromEntries((variables||[]).map(variable=>[variable.name,Number(variable.value)]));
+   const xKey=Object.entries(dc.terminals).find(([,row])=>row.role==='X')?.[0]||'X';
+   let affine=null;
+   const text=String(segment.formula||'').trim();
+   // Only numbers and getx(): variables, scale() and getp() stay in the expression box.
+   if(!/[A-Za-z_]/.test(text.replace(/getx\s*\(\s*\)/g,'')))
+    try{affine=text?model.dcAffine(text,vars,dc.polarity):{ratio:1,offset:0};}catch{}
+   if(!affine){
+    field('formula',tr('表达式','Expression'));
+    return;
+   }
+   const help=tr('每个点：'+key+' = k × V('+xKey+') + b。k=1、b=0 与 '+xKey+' 相同；k=−1 反相；k=0.5、b=1 是一半再加 1 V。|k| ≤ 10，|b| ≤ 210 V。',
+    'At each point: '+key+' = k × V('+xKey+') + b. k=1, b=0 equals '+xKey+'; k=−1 inverts; k=0.5, b=1 is half plus 1 V. |k| ≤ 10, |b| ≤ 210 V.');
+   const write=(name,value)=>{
+    const number=Number(value);
+    if(String(value).trim()===''||!Number.isFinite(number))return;
+    affine={...affine,[name]:number};
+    segment.formula=generatorFormula(affine.ratio,affine.offset);
+    updateRanges();
+   };
+   const path=key+'.segments.'+index+'.formula';
+   dcInput(fields,tr('比例 k','Ratio k')+' (× '+xKey+')',String(affine.ratio),value=>write('ratio',value),{key:'ratio',path,terminal:key,help});
+   dcInput(fields,tr('偏置 b','Offset b')+' (V)',String(affine.offset),value=>write('offset',value),{key:'offset',path,terminal:key,help});
   }
   function renderDcSweep(host,p,s,dc,redraw){
    const terminals=model.dcTerminals(p),smus=terminals.filter(term=>term.resource!=='GNDU');
@@ -316,14 +356,16 @@
        'Supports Page Var, scale(), getx(), and getp() when a Psweep exists.'):undefined});inputs[name]=made?.control;return made;};
      if(segment.method==='constant')field('value',tr('设定值','Value')+' ('+unit+')');
      else if(segment.method==='list')field('list','List ('+unit+')');
-     else if(segment.method==='generator')field('formula',tr('表达式','Expression'));
+     else if(segment.method==='generator')generatorFields(fields,segment,{key,index,dc,variables:p.variables,field,updateRanges});
      else{
       field('start','Start ('+unit+')');
       field('stop','Stop ('+unit+')');
       if(segment.method==='step')field('step','Step ('+unit+')');
       else field('points','Points');
      }
-     if(dc.preset==='point-by-point'&&role!=='CONDITION'){
+     // R-20261211-012: in point by point every read terminal picks its range here, a fixed level or Generator too.
+     // Optimized sets the lowest range of each terminal in the Limits table.
+     if(dc.preset==='point-by-point'&&!ground&&!root){
       const options=()=>rangeChoices(dcMeasurementRanges({...term,sourceMode:mode},row,[segment],terminals,p.variables,dc),segment.range,{unit:measurementUnit});
       const measurementUnit=mode==='voltage'?'A':'V';
       const field=dcSelect(fields,tr('测量量程','Meas. range')+' ('+measurementUnit+')',segment.range,options().choices,

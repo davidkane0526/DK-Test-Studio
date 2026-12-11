@@ -1627,11 +1627,54 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   if(preset){
    if(DUAL_GATE_KINDS.includes(kind))s=dualGateBody(s);
    preset(s.pages.find(x=>x.id===id).dc);
+   fillTemplateTypes(s.pages.find(x=>x.id===id),kind);
    // A transfer test reads against gate voltage: open on the transfer view.
    if(kind==='transfer'||DUAL_GATE_KINDS.includes(kind))s.ui.scopedGraphs={...s.ui.scopedGraphs,[id]:{count:2,kinds:['transfer','iv','it','raw'],sources:['','','','']}};
    s=validate(s);
   }
   return s;
+ }
+ // R-20261211-013: a transfer, output or dual-gate test is set up for every I–V type at creation, so the type
+ // menu (DC, DC point by point, Pulse I–V, arbitrary waveform) opens on the same measurement in each.
+ // One PMU card has two channels: in the pulsed types G and D are pulsed and B (dual gate) holds an SMU bias.
+ const PULSED_TEMPLATES=Object.freeze({
+  transfer:{main:'G',other:'D',start:'0',stop:'1',step:'0.1',otherRole:'condition',otherV:'0.1'},
+  output:{main:'D',other:'G',start:'0',stop:'1',step:'0.1',otherRole:'psweep',otherStart:'0',otherStop:'1',otherStep:'0.5'},
+  dualgate:{main:'G',other:'D',start:'-2',stop:'2',step:'0.05',otherRole:'condition',otherV:'0.1'},
+  'dualgate-sync':{main:'G',other:'D',start:'-2',stop:'2',step:'0.05',otherRole:'condition',otherV:'0.1'}
+ });
+ const pmuChannel=terminal=>terminal==='D'?'1':'2';
+ function templatePulseTiming(kind){
+  const t=PULSED_TEMPLATES[kind];if(!t)return null;
+  const v={...clone(TIMED_DEFAULTS.pulse),terminal:t.main,channel:pmuChannel(t.main),start:t.start,stop:t.stop,step:t.step,fixedV:'0',
+   widthUs:'100',periodUs:'1000',riseUs:'10',fallUs:'10',windowStartUs:'50',windowTimeUs:'40'};
+  const companion={...pulseCompanion(v,t.other,t.otherRole),channel:pmuChannel(t.other)};
+  v.secondary=t.otherRole==='condition'?{...companion,conditionV:t.otherV}:
+   {...companion,start:t.otherStart,stop:t.otherStop,step:t.otherStep};
+  return v;
+ }
+ // Arbitrary waveform: the swept terminal runs a triangle (up, then back) while the other holds its level,
+ // with a short ramp in and out; the waveform is sampled throughout the two sweep segments.
+ function templateSequenceTiming(kind){
+  const t=PULSED_TEMPLATES[kind];if(!t)return null;
+  const hold=t.otherRole==='condition'?t.otherV:t.otherStop;
+  const seg=(startV,stopV,durationUs,measure)=>({startV,stopV,durationUs,measure,measureStartUs:'0',measureStopUs:durationUs});
+  const ramp='10',sweep='1000';
+  const main=[seg('0',t.start,ramp,false),seg(t.start,t.stop,sweep,true),seg(t.stop,t.start,sweep,true),seg(t.start,'0',ramp,false)];
+  const other=[seg('0',hold,ramp,false),seg(hold,hold,sweep,true),seg(hold,hold,sweep,true),seg(hold,'0',ramp,false)];
+  const peak=Math.max(...[t.start,t.stop,hold].map(x=>Math.abs(Number(x))));
+  const rangeV=peak>10?'40':'10';
+  // A waveform needs a fixed current range: 10 mA exists on both voltage ranges, with or without an RPM.
+  return {...clone(TIMED_DEFAULTS.pulse),terminal:t.main,channel:pmuChannel(t.main),testMode:'sequence',mode:'waveform',rangeV,
+   rateHz:'10000000',currentRangeA:'0.01',arb:{loops:'1',segments:main},
+   arbPartner:{terminal:t.other,channel:pmuChannel(t.other),rangeV,loadOhms:'1000000',currentRangeA:'0.01',mode:'waveform',arb:{blocks:[{loops:'1',segments:other}]}}};
+ }
+ function fillTemplateTypes(page,kind){
+  if(!PULSED_TEMPLATES[kind]||page.kind!=='dc')return;
+  page.template=kind;
+  page.dcAlternate={...clone(page.dc),preset:page.dc.preset==='optimized'?'point-by-point':'optimized'};
+  page.ivAlternate=templatePulseTiming(kind);
+  page.pulseAlternate=templateSequenceTiming(kind);
  }
  function templateSnapshot(state,kind,id){
   const s=validate(state);
@@ -1832,7 +1875,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    if(dualGateKind){
     Object.assign(page,patch);
     s=dualGateBody(validate(s));
-    DC_TEMPLATE_PRESETS[dualGateKind](s.pages.find(p=>p.id===s.activeId).dc);
+    const converted=s.pages.find(p=>p.id===s.activeId);
+    DC_TEMPLATE_PRESETS[dualGateKind](converted.dc);
+    fillTemplateTypes(converted,dualGateKind);
     return validate(s);
    }
   }

@@ -286,7 +286,7 @@
     for(const r of DC_ROLES){if(sourceModes[r]==='current'&&!/^SMU[1-9]$/.test(terminalChannels[r]))throw Error('电流源需要 SMU');if(sourceModes[r]==='current'&&fixedVoltages[r]!==0||sourceModes[r]==='voltage'&&fixedCurrents[r]!==0)throw Error('固定偏置单位不匹配');}
     const generators=Object.create(null);
     for(const [role,g] of Object.entries(program.generators||{})){
-      if(input.executionMode!=='system'||!DC_ROLES.includes(role)||!/^SMU[1-9]$/.test(terminalChannels[role])||role===x.terminal||role===p?.terminal||sourceModes[role]!=='voltage'||sourceModes[x.terminal]!=='voltage')throw Error('Generator 需要独立电压 SMU 和原生电压 Xsweep');
+      if(!['system','user'].includes(input.executionMode)||!DC_ROLES.includes(role)||!/^SMU[1-9]$/.test(terminalChannels[role])||role===x.terminal||role===p?.terminal||sourceModes[role]!=='voltage'||sourceModes[x.terminal]!=='voltage')throw Error('Generator 需要独立电压 SMU 和原生电压 Xsweep');
       const ratio=finite(g?.ratio,'Generator ratio',-10,10),offset=finite(g?.offset,'Generator offset',-210,210);
       if(fixedVoltages[role]!==0||fixedCurrents[role]!==0)throw Error('Generator 与固定输出冲突');
       const segments=x.segments.map(s=>{const a=s.startV*ratio+offset,b=s.stopV*ratio+offset;return {startV:finite(a,'Generator 起点',-210,210),stopV:finite(b,'Generator 终点',-210,210),rangeA:'auto'};});

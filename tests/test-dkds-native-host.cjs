@@ -454,6 +454,15 @@ const ctx={
  assert.equal(dcRun.disabled,false);
  assert.equal(state.pages.find(row=>row.id===state.activeId).dc.terminals.D.segments[0].points,'9');
  assert.equal(JSON.stringify(state.pages[0]),oldIv);
+ // R-20261211-012/013: a dual-gate sync template opens point by point on its own Generator: ratio and offset
+ // boxes write k*getx()+b, and B picks its measurement range.
+ record.actions.findLast(row=>row.id==='library-dualgate-sync').onInvoke();
+ pulseType().spec.onChange({target:{value:'point-by-point'}});
+ const bField=key=>record.fields.findLast(row=>row.spec.attributes?.['data-dkts-dc-field']===key&&row.spec.attributes?.['aria-label'].startsWith('B '));
+ assert.ok(bField('ratio')&&bField('offset')&&bField('range'));
+ bField('ratio').spec.onInput({target:{value:'0.5'}});
+ bField('offset').spec.onInput({target:{value:'-1'}});
+ assert.equal(state.pages.find(row=>row.id===state.activeId).dc.terminals.B.segments[0].formula,'0.5*getx()-1');
  const beforeTime=record.fields.length;
  record.actions.findLast(row=>row.id==='library-time').onInvoke();
  assert.ok(record.plotViews.some(view=>view.id.startsWith('dkts-plan-')&&view.spec.images));

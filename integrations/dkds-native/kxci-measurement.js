@@ -62,6 +62,9 @@
               const xp=pointOnAxis(x,xi),voltages={...plan.fixedVoltages,
                 [x.terminal]:xp.voltageV};
               if(pp)voltages[p.terminal]=pp.voltageV;
+              // R-20261211-012: point-by-point Generator: the follower is k·X + b at each point.
+              for(const [role,g] of Object.entries(plan.generators||{}))
+                voltages[role]=Number((g.ratio*xp.voltageV+g.offset).toPrecision(12));
               yield {cycle,pRepeat,pPoint:pi+1,xRepeat,xPoint:xi+1,
                 xSegment:xp.segmentIndex,pSegment:pp?.segmentIndex||null,
                 xVoltageV:xp.voltageV,pVoltageV:pp?.voltageV??null,
@@ -1165,7 +1168,6 @@ async function executeNativeSequence(compiled,io){
     const active=ROLES.filter(role=>channelNumber(plan.terminals[role])!==null);
     const channels=Object.fromEntries(active.map(role=>[role,channelNumber(plan.terminals[role])]));
     if(!channels.drain)throw Error('当前 KXCI 执行需要漏极 SMU');
-    if(channels.body&&input.executionMode!=='system')throw Error('B 端请使用原生 Optimized 执行');
     // KXCI SMU current-mode TI responses map SMU1..SMU8 to A..H.
     // An SMU9 assignment must not be accepted without protocol evidence.
     if(channels.drain>8)throw Error('当前 KXCI TI 电流回读仅核验 SMU1 至 SMU8，不能选择 SMU9 测量');
@@ -1541,7 +1543,7 @@ function parseStatusByte(raw){
               sourceVoltageV:readings.source?.voltageV??null,
               drainVoltageV:readings.drain?.voltageV??null,gateVoltageV:readings.gate?.voltageV??null,
               bodyCurrentA:readings.body?.currentA??null,bodyVoltageV:readings.body?.voltageV??null,
-              plannedSourceVoltageV:point.voltages.source,plannedDrainVoltageV:point.voltages.drain,plannedGateVoltageV:point.voltages.gate,
+              plannedSourceVoltageV:point.voltages.source,plannedDrainVoltageV:point.voltages.drain,plannedGateVoltageV:point.voltages.gate,plannedBodyVoltageV:point.voltages.body??null,
               xVoltageV:readings[plan.xSweep.terminal]?.voltageV??null,pVoltageV:plan.pSweep?readings[plan.pSweep.terminal]?.voltageV??null:null,
               plannedXVoltageV:point.xVoltageV,plannedPVoltageV:point.pVoltageV,timeOrigin:'host-elapsed',
               sequence:j.rows.length+1,cycle:point.cycle,pRepeat:point.pRepeat,

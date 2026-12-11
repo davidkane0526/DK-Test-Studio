@@ -5,7 +5,9 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 function loadModel(){
  const modules=new Map(),window={DKDSPluginModules:{define:(o,n,v)=>modules.set(n,v),require:(o,n)=>modules.get(n)}};
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../integrations/dkds-native/model.js'),'utf8'),{window,console});
+ // R-20261211-013: template pages also carry their pulse and waveform types, checked by hardware capabilities.
+ for(const name of ['hardware-capabilities.js','model.js'])
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../integrations/dkds-native',name),'utf8'),{window,console});
  return modules.get('model');
 }
 test('transfer and output templates are optimized DC tests within 1 V',()=>{

@@ -58,7 +58,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
  if(page.kind==='dc'){
   const dc=page.dc,info=model.dcSummary(page,dc);
   check(['optimized','point-by-point'].includes(dc.preset),'未知 DC 执行模式');
-  check(dc.bodyResource==='None'||dc.preset==='optimized','B 端当前使用原生 Optimized 执行');
+  // R-20261211-012: point by point drives and reads B like the other SMUs (the executor loops over every active role).
   // R-20261209-004: the default plot uses Outputs against the programmed Xsweep, so only a target the
   // user wrote (formula, X, Y or H) adds signals to read.
   const customTarget=['formula','x','y','h'].some(key=>String(dc.target?.[key]||'').trim());
@@ -91,7 +91,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    portSettings[r]={rangeMode:range!=='auto'?'fixed':floor?'limited-auto':'auto',
     rangeA:range!=='auto'?range:floor||'1e-6',complianceMode:'custom',
     ...(current?{complianceV:n(row.limitV,k+' 限压')}:{complianceA:n(row.limitI,k+' 限流')})};
-   if(row.role==='CONDITION'){const s=row.segments[0];if(s.method==='generator'){check(dc.preset==='optimized','Generator 使用 Optimized 原生扫描');generatorFormulas[r]=s.formula;}else{check(s.method==='constant','未知 Condition 模式');(current?fixedCurrents:fixedVoltages)[r]=v(s.value);}continue;}
+   if(row.role==='CONDITION'){const s=row.segments[0];if(s.method==='generator'){generatorFormulas[r]=s.formula;}else{check(s.method==='constant','未知 Condition 模式');(current?fixedCurrents:fixedVoltages)[r]=v(s.value);}continue;}
    const segs=[];
    let segmentRangeA=range;
    const make=(a,b,c)=>current?{startA:a,stopA:b,stepA:c,rangeA:segmentRangeA,delayMs:delay}:segment(a,b,c,segmentRangeA,delay);
@@ -145,7 +145,10 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   if(hasGenerator||(dc.preset==='optimized'&&axes.P&&(dualX||dualP))){
    const x=axes.X,p=axes.P,mode=sourceModes[x.terminal],seg=x.segments[0],current=mode==='current';
    const linear=x.segments.length===1&&((current?seg.stopA:seg.stopV)!==(current?seg.startA:seg.startV))&&Math.abs((current?seg.stopA-seg.startA:seg.stopV-seg.startV)/(current?seg.stepA:seg.stepV))+1<=1024&&(!current&&[seg.startV,seg.stopV,seg.stepV].every(z=>z===0||Math.abs(z)>=.001));
-   let affine=linear&&hasGenerator&&!dualP;for(const [role,formula] of Object.entries(generatorFormulas)){try{if(sourceModes[role]!=='voltage')throw Error('current generator');generators[role]=model.dcAffine(formula,vars,dc.polarity);}catch{affine=false;}}
+   // R-20261211-012: point by point sets the follower itself at each point, so any X axis works there.
+   const userMode=dc.preset!=='optimized';
+   let affine=(userMode||linear)&&hasGenerator&&!dualP;for(const [role,formula] of Object.entries(generatorFormulas)){try{if(sourceModes[role]!=='voltage')throw Error('current generator');generators[role]=model.dcAffine(formula,vars,dc.polarity);}catch{affine=false;}}
+   check(!userMode||!hasGenerator||affine,'逐点模式的 Generator 只支持 比例 × Xsweep + 偏置，且 Psweep 不能双向');
    if(!affine){for(const role of Object.keys(generators))delete generators[role];
     const expand=a=>{const cur=sourceModes[a.terminal]==='current',values=[];for(const s of a.segments){const [lo,hi,step]=cur?[s.startA,s.stopA,s.stepA]:[s.startV,s.stopV,s.stepV];const count=lo===hi?1:Math.round((hi-lo)/step)+1;check(Number.isSafeInteger(count)&&count>=1&&count<=4096&&(count===1||Math.abs(lo+(count-1)*step-hi)<=Math.max(1e-15,Math.abs(step)*1e-8)),'Generator 列表轴参数无效');check(values.length+count<=4096,'Generator 列表超过 4096 点');for(let i=0;i<count;i++)values.push(i===count-1?hi:gridLevel(lo+i*step,step));}return values;};
     const xs=expand(x),ps=p?expand(p):[null];check(xs.length*ps.length<=4096,'Generator 单次列表最多 4096 点');
