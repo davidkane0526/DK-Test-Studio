@@ -340,15 +340,14 @@ test('R-20261209-006: compliance points are flagged only when the strategy asks 
  assert.doesNotMatch(read('kxci-measurement.js'),/markCompliance===true&&readings/);
  assert.match(read('plugin.js'),/ps\?\.compliancePoints&&update\.markCompliance\?/);
 });
-test('SI range labels, a dedicated PMU channel row, paired pulse settings and an SMU bias role cell',()=>{
+test('SI range labels, a dedicated PMU channel row, shared pulse timing and an SMU bias role cell',()=>{
  const fields=read('panel-fields.js'),pulse=read('panel-pulse.js');
  assert.match(fields,/label:late\.formatSi\(value,unit\)/);
  assert.doesNotMatch(pulse,/String\(range\)\+' A'/);
  assert.doesNotMatch(read('panel-waveform.js'),/values\.currentRangeA\+' A/);
- assert.match(pulse,/const pair=dcLayout\(host,'dkts-pulse-pair'\);/);
  assert.match(pulse,/dcPanel\(host,tr\('PMU 通道设置','PMU channel settings'\),'dkts-pulse-channel-panel'\)/);
- assert.match(pulse,/panel\('脉冲设置 · 基本','Pulse Settings · Basic',pair\)/);
- assert.match(pulse,/panel\('脉冲设置 · 高级','Pulse Settings · Advanced',pair,/);
+ assert.match(pulse,/panel\(values.secondary\?'双通道脉冲设置'/);
+ assert.match(pulse,/panel\('测量窗口','Measurement window'/);
  assert.match(pulse,/dcSelect\(modeFields,false,'condition',\[\{value:'condition',label:'Condition'\}\],null,\{key:'pulse-role-'\+logical/);
  const history=read('panel-history.js');
  assert.match(history,/\{key:'Record',values:picked\.flatMap\(\(row,i\)=>Array\(row\.table\.rowCount\)\.fill\(i\+1\)\)\}/);

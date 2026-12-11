@@ -494,7 +494,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    // R-20261209-006: compliance points are flagged only when the test asks for it.
    markCompliance:page.dc?.strategy?.markCompliance===true,
    // R-20261211-010: PUND charges only when the waveform is still the generated one.
-   ...(page.kind==='pulse'&&model.pundMatches?.(page.timing)?{pund:{...page.timing.pund}}:{}),
+   ...(page.kind==='pulse'&&model.pundMatches?.(page.timing)?{pund:{...page.timing.pund,
+    riseUs:model.pundParams(page.timing.pund).riseUs}}:{}),
    // R-20261211-015: the endurance reads (cycle counts and charge windows) for the analysis.
    ...(page.kind==='pulse'&&model.enduranceMatches?.(page.timing)?{endurance:{...page.timing.endurance,rateHz:String(page.timing.rateHz),
     reads:JSON.parse(JSON.stringify(model.enduranceProgram(page.timing.endurance).reads))}}:{}),

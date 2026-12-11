@@ -378,6 +378,14 @@ function biasStepChannel(settings,which){
   biasSteps:{...settings.biasSteps,segments:rows.map(row=>({...row,biasV:row.partnerBiasV??'0'}))}}:{...settings,biasPartner:null};
  return {...view(which),biasPairedWith:view(1-which),biasChannel:which};
 }
+const DEFAULT_PMU_EDGE_PERCENT='0.1';
+function pulseEdgeUs(widthUs,edgePercent=DEFAULT_PMU_EDGE_PERCENT){
+ const width=Number(widthUs),percent=Number(edgePercent);
+ if(!String(edgePercent??'').trim()||!Number.isFinite(percent)||percent<=0||percent>100)
+  throw Object.assign(Error('上升/下降沿比例须大于 0% 且不超过 100%。'),{field:'edgePercent'});
+ if(!Number.isFinite(width)||width<=0)throw Error('边沿须对应大于 0 的脉宽。');
+ return Math.ceil(width*percent-1e-10)/100;
+}
 function expandBiasSteps(settings,{withRpm=false}={}){
  const plan=settings.biasSteps;
  if(!Array.isArray(plan?.segments)||plan.segments.length<1||plan.segments.length>2048)
@@ -418,21 +426,28 @@ function expandBiasSteps(settings,{withRpm=false}={}){
  };
  const segments=[],transitionTimes=new Set();
  let previous=0,previousOther=0;
- const transitionTo=(bias,otherBias=0)=>{
+ const transitionTo=(bias,otherBias,widthUs)=>{
   // Both channels change together: one transition segment on each, as long as the slower one needs.
   if(bias===previous&&(!other||otherBias===previousOther))return;
-  const durationUs=auto?Math.max(edgeFor(own,previous,bias),other?edgeFor(other,previousOther,otherBias):0):Number(plan.edgeUs);
+  const minimum=Math.max(edgeFor(own,previous,bias),other?edgeFor(other,previousOther,otherBias):0);
+  const ratio=plan.edgePercent!==undefined&&plan.edgePercent!=='';
+  const durationUs=ratio?pulseEdgeUs(widthUs,plan.edgePercent):auto?minimum:Number(plan.edgeUs);
+  if(ratio&&widthUs*Number(plan.edgePercent)/100<minimum-1e-12)
+   throw Object.assign(Error('计算边沿 '+durationUs+' µs，当前输出条件至少需要 '+minimum+' µs。请增大上升/下降沿比例。'),
+    {field:'biasSteps.edgePercent'});
   transitionTimes.add(durationUs);
   segments.push({startV:previous,stopV:bias,durationUs,measure:false});
   previous=bias;previousOther=otherBias;
  };
  for(const [index,row] of plan.segments.entries()){
   const voltage=own.levels[index];
-  transitionTo(voltage,other?other.levels[index]:0);
+  const prior=plan.segments[index-1],otherLevel=other?other.levels[index]:0;
+  const towardZero=Math.abs(voltage)+Math.abs(otherLevel)<Math.abs(previous)+Math.abs(previousOther);
+  transitionTo(voltage,otherLevel,towardZero?(prior?.durationUs??row.durationUs):row.durationUs);
   segments.push({startV:voltage,stopV:voltage,durationUs:row.durationUs,measure:row.measure,
    measureStartUs:row.measureStartUs??'0',measureStopUs:row.measureStopUs==null||row.measureStopUs===''?row.durationUs:row.measureStopUs});
  }
- transitionTo(0,0);
+ transitionTo(0,0,plan.segments.at(-1).durationUs);
  return {segments,loops:plan.loops,transitionUs:[...transitionTimes].sort((a,b)=>a-b)};
 }
 function normalizeSegmentArb(settings,context){
@@ -447,7 +462,10 @@ function normalizeSegmentArb(settings,context){
  if(arb?.blocks!==undefined){
   if(!Array.isArray(arb.blocks)||arb.blocks.length<1||arb.blocks.length>512)throw Error('序列数量须为 1–512');
   const limits=getSegmentArbLimits('pmu',Number(v.rangeV));
-  const blocks=arb.blocks.map((block,i)=>{try{return normalizeSegmentArb({...v,arb:{loops:block.loops,segments:block.segments}})}catch(e){throw Error('序列 '+(i+1)+'：'+e.message)}});
+  const blocks=arb.blocks.map((block,i)=>{
+   try{return normalizeSegmentArb({...v,arb:{loops:block.loops,segments:block.segments}},context);}
+   catch(error){throw Object.assign(Error('序列 '+(i+1)+'：'+error.message),{field:error.field});}
+  });
   if(blocks.reduce((n,b)=>n+b.segments.length,0)>limits.maxSegments)throw Error('单通道总定义段数超出 '+limits.maxSegments);
   for(let i=1;i<blocks.length;i++)if(blocks[i-1].segments.at(-1).stopV!==blocks[i].segments[0].startV)throw Error('序列 '+i+' 与 '+(i+1)+' 的连接电压不连续');
   let totalTicks=0n,measuredTicks=0,minWindow=Infinity,records=0,points=0;
@@ -474,6 +492,16 @@ function normalizeSegmentArb(settings,context){
  let peakV=0,minV=Infinity,maxV=-Infinity,previous=null,totalTicks=0,measureTicks=0,minMeasureTicks=Infinity,measureCount=0;
  const segments=arb.segments.map((s,i)=>{
   const label='第 '+(i+1)+' 段',startV=num(s.startV,label+' 起始电压'),stopV=num(s.stopV,label+' 终止电压'),durationTicks=ticks(s.durationUs,label+' 时长');
+  if(s.edgeBasisUs!==undefined&&startV!==stopV){
+   const withRpm=Boolean(context?.withRpm&&s.measure),selectedRange=Number(v.currentRangeA);
+   const current=s.measure&&getPmuCurrentRanges(rangeV,withRpm).includes(selectedRange)?selectedRange:null;
+   const timing=getPulseTimingRecommendation(rangeV,current,s.measure,'pmu',withRpm,
+    Math.max(Math.abs(startV),Math.abs(stopV),Math.abs(stopV-startV)));
+   const minimum=Math.max(limits.kxciMinSegmentS,timing.transitionMinS??timing.transitionMinSAbove10V??0)*1e6;
+   if(Number(s.edgeBasisUs)*Number(s.edgePercent)/100<minimum-1e-12)
+    throw Object.assign(Error(label+'计算边沿 '+s.durationUs+' µs，当前输出条件至少需要 '+Number(minimum.toPrecision(8))+' µs。请增大上升/下降沿比例。'),
+     {field:'edgePercent'});
+  }
   check(Math.abs(startV)<=rangeV&&Math.abs(stopV)<=rangeV,label+' 电压超出档位');
   check(previous===null||startV===previous,label+' 起始电压须等于上一段终止电压');
   previous=stopV;peakV=Math.max(peakV,Math.abs(startV),Math.abs(stopV));minV=Math.min(minV,startV,stopV);maxV=Math.max(maxV,startV,stopV);
@@ -508,11 +536,11 @@ function normalizeArbPair(settings,context){
   if(main.durationTicksExact!==second.durationTicksExact)throw Error('双通道总时长不一致');
   return Object.freeze({...main,partner:second,totalEstimatedRecords:main.estimatedRecords+second.estimatedRecords});
  }
- const main=normalizeSegmentArb(settings),partner=settings.arbPartner;
+ const main=normalizeSegmentArb(settings,context),partner=settings.arbPartner;
  if(!partner)return main;
  if(!partner.arb||partner.terminal===settings.terminal)throw Error('时序端子必须不同');
  const v={...settings,...partner,arbPartner:null,secondary:null,rateHz:settings.rateHz,testMode:'sequence'};
- const second=normalizeSegmentArb(v);
+ const second=normalizeSegmentArb(v,context);
  if(main.durationTicksExact!==second.durationTicksExact)throw Error('双通道总时长必须相等；请设置明确的等待段，不自动补齐');
  return Object.freeze({...main,partner:second,totalEstimatedRecords:main.estimatedRecords+second.estimatedRecords});
 }
@@ -692,7 +720,7 @@ function segmentArbTimeline(settings,blockIndex=null){
     });
   }
   function exportDatabase() { return JSON.parse(JSON.stringify(DATABASE)); }
-  const api = Object.freeze({ DATABASE, exportDatabase, getModuleCapability, getSmuLimits, verifiedCurrentRanges, getSourceLimits, getPulseOutputLimits, getSegmentArbLimits, normalizeSegmentArb, normalizeArbPair, biasStepChannel, segmentArbPreview, segmentArbTimeline, segmentArbSampleRate, segmentArbVoltageRange, getPmuCurrentRanges, getPmuCaptureBudget, getPulseTimingRecommendation, calculateChassisPower, getCvuCapabilities });
+  const api = Object.freeze({ DATABASE, DEFAULT_PMU_EDGE_PERCENT, pulseEdgeUs, exportDatabase, getModuleCapability, getSmuLimits, verifiedCurrentRanges, getSourceLimits, getPulseOutputLimits, getSegmentArbLimits, normalizeSegmentArb, normalizeArbPair, biasStepChannel, segmentArbPreview, segmentArbTimeline, segmentArbSampleRate, segmentArbVoltageRange, getPmuCurrentRanges, getPmuCaptureBudget, getPulseTimingRecommendation, calculateChassisPower, getCvuCapabilities });
   if (typeof window !== 'undefined') {
     if (window.DKDSPluginModules) window.DKDSPluginModules.define('com.dkts.keithley-4200', 'dkts-capabilities',api,{replace:true});
   }

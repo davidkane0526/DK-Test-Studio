@@ -145,10 +145,14 @@
       navigationPreferences.set({templateGroups});
       syncGroup();
      }}).element;
+    if(button){
+     const icon=units.layout.create(null,{variant:'identity',tagName:'span',className:'dkts-template-icon'});
+     icon?.setAttribute('aria-hidden','true');
+     icon?.setAttribute('data-dkts-icon',key==='builtIn'?'library':key==='routine'?'routine':'template-test');
+     button.prepend?.(icon);
+    }
     if(button&&group.insertBefore)group.insertBefore(button,list);
-    // Core action units default to align-self:end and centred text, which pushed
-    // the group toggle to the right; keep it flush with the navigation tree.
-    if(button)units.layout.apply(button,{variant:'identity',geometry:{alignSelf:'stretch',justifyContent:'space-between'}});
+    if(button)units.layout.apply(button,{variant:'identity',geometry:{alignSelf:'stretch',justifyContent:'flex-start'}});
     function syncGroup(){
      list.hidden=collapsed;
      button?.setAttribute('aria-expanded',String(!collapsed));
@@ -175,6 +179,9 @@
       const heading=tree.row(branch,{className:'dkts-template-base'});
       const leaves=category.kinds.length?tree.leaves(branch):null;
       if(leaves)leaves.id='dkts-template-category-'+category.id;
+      const base=category.parentKind;
+      if(base)templateItem(heading,base);
+      else units.note.create(heading,{variant:'meta',text:t(category.label)});
       const toggle=leaves?units.action.create(heading,{id:'dkts-template-category-'+category.id,label:'',variant:'quiet',direct:true,
        className:'dkts-template-fold',onInvoke:()=>{
         folded=!folded;templateGroups[groupKey]=folded;
@@ -182,10 +189,6 @@
         syncCategory();
        }}).element:null;
       toggle?.setAttribute('aria-label',tr('展开或收起 ','Expand or collapse ')+t(category.label));
-      if(!toggle)units.layout.create(heading,{variant:'identity',tagName:'span',className:'dkts-template-fold-space'});
-      const base=category.parentKind;
-      if(base)templateItem(heading,base);
-      else units.note.create(heading,{variant:'meta',text:t(category.label)});
       function syncCategory(){
        if(!leaves)return;
        leaves.hidden=folded;
@@ -194,7 +197,7 @@
       }
       syncCategory();
       for(const kind of category.kinds){
-       templateItem(tree.row(leaves,{className:'dkts-template-leaf'}),kind);
+       templateItem(tree.row(leaves,{leaf:true}),kind);
       }
      }
     }else{

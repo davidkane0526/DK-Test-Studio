@@ -342,7 +342,7 @@ const ctx={
  assert.equal(pulseTiming().mode,'waveform','R-20261209-019: arbitrary waveform defaults to Waveform');
  // R-20261211-020: one row per level: the ramp to 1 V and its hold are one row (edge 1 µs, flat top 10 µs).
  assert.equal(arbitraryField('arb.segments.0.stopV').control.value,'1');
- assert.equal(arbitraryField('arb.segments.0.durationUs').control.value,'1');
+ assert.equal(arbitraryField('arb.segments.0.durationUs'),undefined,'the editable table omits edge durations');
  assert.equal(arbitraryField('arb.segments.1.durationUs').control.value,'10');
  pulseType().spec.onChange({target:{value:'pulse'}});
  assert.equal(pulseTiming().mode,'spot','Pulse I–V defaults to Spot mean');

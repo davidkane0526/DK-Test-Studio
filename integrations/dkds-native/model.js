@@ -22,10 +22,9 @@
  ]);
  // R-20261211-014: built-in tests in groups, for the template tree and the + Page menu.
  // R-20261211-019: built-ins as base tests with the tests derived from them: DC 测试 (resistors and transistors),
- // Pulse I–V, 时间扫描 and C–V. The base test and each derived one open as a test and join the routine.
+ // 时间扫描 and C–V. The base test and each derived one open as a test and join the routine.
  const TEST_CATEGORIES=Object.freeze([
-  {id:'dc',parent:'dc',label:'DC 测试',hint:'电阻及晶体管',kinds:['transfer','output','dualgate','dualgate-sync']},
-  {id:'pulse',parent:'pulse',label:'Pulse I–V',hint:'脉冲 I–V 扫描',kinds:[]},
+  {id:'dc',parent:'dc',label:'DC 测试',hint:'电阻及晶体管',kinds:['transfer','output','dualgate','dualgate-sync','pulse']},
   {id:'arb',parent:'arb',label:'任意波形',hint:'分段波形、铁电与存储',kinds:['pund','pe-loop','endurance','prog-erase']},
   {id:'time',parent:'time',label:'时间扫描',hint:'偏置随时间',kinds:['retention']},
   {id:'cv',parent:'cv',label:'C–V 扫描',hint:'电容',kinds:[]}
@@ -106,6 +105,9 @@
  const sameLevel=(a,b)=>Number(a)===Number(b);
  const fullWindow=s=>!!s&&s.measure===true&&Number(s.measureStartUs||0)===0&&
   (s.measureStopUs===''||s.measureStopUs==null||Number(s.measureStopUs)===Number(s.durationUs));
+ const pulseCapabilities=()=>window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-capabilities');
+ const pulseEdgeUs=(width,percent)=>pulseCapabilities().pulseEdgeUs(width,percent);
+ const pulseEdge=(basis,percent)=>percent?{edgeBasisUs:basis,edgePercent:percent}:{};
  // Edge time when none is given: 1 % of the flat top, kept within 1–100 µs.
  function autoEdgeUs(holdUs){
   const hold=Number(holdUs);
@@ -132,7 +134,7 @@
   }
   return rows;
  }
- function arbFromLevelRows(rows,startLevel,partnerStart){
+ function arbFromLevelRows(rows,startLevel,partnerStart,edgePercent){
   let previous=String(startLevel??'0');
   let partnerPrevious=String(partnerStart??'0');
   const paired=partnerStart!==undefined;
@@ -153,8 +155,12 @@
    const measureEdge=measure==='all'||measure==='edge'||!hasHold&&measure==='top';
    const measureTop=measure==='all'||measure==='top'||!edge&&measure==='edge';
    if(edge){
-    const edgeUs=Number(row.edgeUs)>0?String(row.edgeUs).trim():autoEdgeUs(hasHold?holdUs:'');
+    const basis=hasHold?holdUs:row.ramp?.edgeBasisUs;
+    const storedEdge=Number(row.edgeUs)>0;
+    const ratio=(basis&&edgePercent)||(!storedEdge&&hasHold?pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT:'');
+    const edgeUs=ratio?String(pulseEdgeUs(basis,ratio)):storedEdge?String(row.edgeUs).trim():autoEdgeUs('');
     segments.push({startV:previous,stopV:level,durationUs:edgeUs,...window(row.ramp,edgeUs,measureEdge),
+     ...pulseEdge(basis,ratio||row.ramp?.edgePercent),
      ...(paired?{partnerStartV:partnerPrevious,partnerStopV:partnerLevel}:{})});
    }
    if(hasHold)segments.push({startV:level,stopV:level,durationUs:holdUs,...window(row.hold,holdUs,measureTop),
@@ -163,6 +169,32 @@
    partnerPrevious=partnerLevel;
   }
   return segments;
+ }
+ // Match the flat top on the pulse side of an edge. A free-standing slope keeps its own duration.
+ function arbEdgeBases(block,companion){
+  const rows=block.segments,other=companion?.segments;
+  const changes=i=>rows[i]&&(!sameLevel(rows[i].startV,rows[i].stopV)||
+   (other?.[i]&&!sameLevel(other[i].startV,other[i].stopV)));
+  const flat=i=>rows[i]&&!changes(i)?rows[i].durationUs:null;
+  return rows.map((row,i)=>{
+   if(!changes(i))return null;
+   const span=k=>Math.abs(Number(row[k])-Number(rows[0].startV))+
+    Math.abs(Number(other?.[i]?.[k]??0)-Number(other?.[0]?.startV??0));
+   return (span('startV')>span('stopV')?flat(i-1):flat(i+1))??row.edgeBasisUs??null;
+  });
+ }
+ function retimeArbEdges(main,companion,percent){
+  const blocks=main.blocks||[main],partner=companion&&(companion.blocks||[companion]);
+  const bases=blocks.map((block,i)=>arbEdgeBases(block,partner?.[i]));
+  const retime=(block,i)=>({...block,segments:block.segments.map((seg,j)=>{
+   const basis=bases[i][j];
+   if(basis==null)return seg;
+   const durationUs=String(pulseEdgeUs(basis,percent));
+   const scale=key=>String(Math.round(Number(seg[key]||0)*Number(durationUs)/Number(seg.durationUs)*100)/100);
+   return {...seg,durationUs,...pulseEdge(basis,percent),...(seg.measure?
+    {measureStartUs:scale('measureStartUs'),measureStopUs:scale('measureStopUs')}:{})};
+  })});
+  return {arb:{blocks:blocks.map(retime)},companion:partner?{blocks:partner.map(retime)}:undefined};
  }
  // Resolve only the executable copy so switching back to independent levels restores the saved edits.
  function resolveTimingVoltages(settings){
@@ -197,8 +229,8 @@
   const num=(key,label,check)=>{const text=String(p[key]??'').trim(),n=Number(text);
    if(!text||!Number.isFinite(n)||!check(n))throw Object.assign(Error(label),{field:'pund.'+key});return n;};
   out.vp=num('vp','PUND 脉冲幅值 Vp 须大于 0 V',n=>n>0);
-  out.riseUs=num('riseUs','PUND 上升/下降时间须大于 0 µs',n=>n>0);
   out.widthUs=num('widthUs','PUND 脉宽须大于 0 µs',n=>n>0);
+  out.riseUs=p.edgePercent?pulseEdgeUs(out.widthUs,p.edgePercent):num('riseUs','PUND 上升/下降时间须大于 0 µs',n=>n>0);
   out.delayUs=num('delayUs','PUND 脉冲间隔须大于 0 µs',n=>n>0);
   const area=String(p.areaUm2??'').trim();
   out.areaUm2=area===''?null:num('areaUm2','PUND 电容面积须大于 0 µm²',n=>n>0);
@@ -213,8 +245,9 @@
  function pundArb(raw){
   const p=pundParams(raw),text=n=>String(Number(n.toPrecision(12))||0);
   const seg=(a,b,us)=>({startV:text(a),stopV:text(b),durationUs:text(us),measure:true,measureStartUs:'0',measureStopUs:text(us)});
+  const edge=(a,b)=>({...seg(a,b,p.riseUs),...pulseEdge(p.widthUs,raw?.edgePercent)});
   const segments=[seg(0,0,p.delayUs)];
-  for(const w of pundWindows(raw))segments.push(seg(0,w.levelV,p.riseUs),seg(w.levelV,w.levelV,p.widthUs),seg(w.levelV,0,p.riseUs),seg(0,0,p.delayUs));
+  for(const w of pundWindows(raw))segments.push(edge(0,w.levelV),seg(w.levelV,w.levelV,p.widthUs),edge(w.levelV,0),seg(0,0,p.delayUs));
   return {loops:'1',segments};
  }
  // Highest PMU rate (200 MSa/s divided by a whole number) that keeps the whole waveform under 50 000 samples.
@@ -298,14 +331,16 @@
   }
   const seg=(a,b,us,measure=false,from=0,to=us)=>({startV:text(levels[a]),stopV:text(levels[b]),durationUs:text(us),measure,
    measureStartUs:text(measure?from:0),measureStopUs:text(measure?to:0)});
-  const pulse=(h,v,measure,width=v==='minus'?p.widthMinusUs:p.widthUs)=>[seg(h,v,p.riseUs,measure),seg(v,v,width,measure),seg(v,h,p.riseUs,measure)];
+  const rise=width=>raw?.edgePercent?pulseEdgeUs(width,raw.edgePercent):p.riseUs;
+  const edge=(a,b,width,measure)=>({...seg(a,b,rise(width),measure),...pulseEdge(width,raw?.edgePercent)});
+  const pulse=(h,v,measure,width=v==='minus'?p.widthMinusUs:p.widthUs)=>[edge(h,v,width,measure),seg(v,v,width,measure),edge(v,h,width,measure)];
   const resistance=p.readType==='resistance',hold=p.readMode==='continuous'&&resistance?'read':'zero';
   const gap=p.readMode==='continuous'&&resistance?p.readWidthUs:p.gapUs;
   // One stress cycle at hold level h; `sample` measures all of it (whole) or only the holds (holds).
   // The last hold of a whole sampled cycle stops at 80 %, so two sampled cycles in a row stay apart in time.
   const cycle=(sample)=>[...pulse(hold,'plus',sample==='whole'),seg(hold,hold,gap,sample!==false,sample==='holds'?gap*0.2:0,gap),
    ...pulse(hold,'minus',sample==='whole'),seg(hold,hold,gap,sample!==false,sample==='holds'?gap*0.2:0,sample==='whole'?gap*0.8:gap)];
-  const pulseSpan=2*p.riseUs+p.widthUs,minusSpan=2*p.riseUs+p.widthMinusUs;
+  const pulseSpan=2*rise(p.widthUs)+p.widthUs,minusSpan=2*rise(p.widthMinusUs)+p.widthMinusUs;
   const checkpoints=enduranceCheckpoints(p),blocks=[],reads=[];
   const stress=loops=>{if(loops>0)blocks.push({loops:String(loops),segments:cycle(false)});};
   let previous=0;
@@ -321,14 +356,14 @@
     // Resistance: one stress cycle with a read pulse after each stress pulse; the stress pulses are not sampled.
     stress(cycles-previous-1);
     const gapSegment=()=>seg('zero','zero',p.gapUs);
-    const read=()=>[seg('zero','read',p.riseUs),seg('read','read',p.readWidthUs,true,p.readWidthUs*0.2,p.readWidthUs),
-     seg('read','zero',p.riseUs),gapSegment()];
+    const read=()=>[edge('zero','read',p.readWidthUs),seg('read','read',p.readWidthUs,true,p.readWidthUs*0.2,p.readWidthUs),
+     edge('read','zero',p.readWidthUs),gapSegment()];
     blocks.push({loops:'1',segments:[...pulse('zero','plus',false),gapSegment(),...read(),...pulse('zero','minus',false),gapSegment(),...read()]});
     for(const kind of ['after+','after-'])reads.push({cycles,kind,durationUs:p.readWidthUs*0.8,windows:[{name:kind,startUs:0,stopUs:p.readWidthUs*0.8}]});
    }else{
     stress(cycles-previous-1);
     const segments=cycle(resistance?'holds':'whole');
-    if(index===0&&hold!=='zero')segments.unshift(seg('zero',hold,p.riseUs),seg(hold,hold,p.riseUs));
+    if(index===0&&hold!=='zero')segments.unshift(edge('zero',hold,p.readWidthUs),seg(hold,hold,rise(p.readWidthUs)));
     blocks.push({loops:'1',segments});
     if(resistance)for(const kind of ['after+','after-'])reads.push({cycles,kind,durationUs:gap*0.8,windows:[{name:kind,startUs:0,stopUs:gap*0.8}]});
     else reads.push({cycles,kind:'cycle',durationUs:pulseSpan+minusSpan+1.8*gap,
@@ -336,7 +371,7 @@
    }
    previous=cycles;
   });
-  if(hold!=='zero'){const last=blocks.at(-1).segments;last.push(seg(hold,'zero',p.riseUs),seg('zero','zero',p.riseUs));}
+  if(hold!=='zero'){const last=blocks.at(-1).segments;last.push(edge(hold,'zero',p.readWidthUs),seg('zero','zero',rise(p.readWidthUs)));}
   const segmentCount=blocks.reduce((n,b)=>n+b.segments.length,0);
   if(blocks.length>512||segmentCount>2048)throw Object.assign(Error('读取点太多（'+blocks.length+' 个序列、'+segmentCount+' 段，上限 512 个序列、2048 段）；请减少读取次数'),
    {field:p.legacyPerDecade?'endurance.perDecade':'endurance.readCount'});
@@ -415,12 +450,14 @@
    const rise=Number(autoEdgeUs(Math.min(p.writeUs,p.readUs)));
    const seg=(a,b,us,measure=false,from=0)=>({startV:text(a),stopV:text(b),durationUs:text(us),measure,
     measureStartUs:text(measure?from:0),measureStopUs:text(measure?us:0)});
+   const edge=(a,b,width)=>({...seg(a,b,raw.edgePercent?pulseEdgeUs(width,raw.edgePercent):rise),...pulseEdge(width,raw.edgePercent)});
    const writes=peWriteLevels(p),segments=[seg(0,0,p.gapUs)];
    // The read is averaged over its last 80 %, after the edge has settled.
-   for(const w of writes)segments.push(seg(0,w,rise),seg(w,w,p.writeUs),seg(w,0,rise),seg(0,0,p.gapUs),
-    seg(0,p.vRead,rise),seg(p.vRead,p.vRead,p.readUs,true,p.readUs*0.2),seg(p.vRead,0,rise),seg(0,0,p.gapUs));
+   for(const w of writes)segments.push(edge(0,w,p.writeUs),seg(w,w,p.writeUs),edge(w,0,p.writeUs),seg(0,0,p.gapUs),
+    edge(0,p.vRead,p.readUs),seg(p.vRead,p.vRead,p.readUs,true,p.readUs*0.2),edge(p.vRead,0,p.readUs),seg(0,0,p.gapUs));
    const measuredUs=writes.length*p.readUs*0.8,n=Math.max(1,Math.ceil(200e6*measuredUs*1e-6/50000-1e-9));
-   return Object.freeze({params:p,arb:{blocks:[{loops:'1',segments}]},windows:writes.map((writeV,i)=>({name:'W'+(i+1),writeV})),riseUs:rise,
+   return Object.freeze({params:p,arb:{blocks:[{loops:'1',segments}]},windows:writes.map((writeV,i)=>({name:'W'+(i+1),writeV})),
+    riseUs:raw.edgePercent?pulseEdgeUs(Math.min(p.writeUs,p.readUs),raw.edgePercent):rise,
     rateHz:String(Math.max(1000,Math.floor(200e6/n))),rangeV:p.vMax>10?'40':'10'});
   }
   const q=Number((1e6/(4*p.freqHz)).toFixed(2)),half=2*q,d=p.delayUs;
@@ -1003,11 +1040,10 @@
   const settings={...v,...secondary,secondary:null,direction:'forward',sweep:secondary?.sweep??'amplitude',
    xSegments:[],
    basePeakV:secondary?.basePeakV??'',rangePolicy:secondary?.rangePolicy??'fixed',
-   prePercent:secondary?.prePercent??v.prePercent??'0',postPercent:secondary?.postPercent??v.postPercent??'0'};
+   periodUs:v.periodUs,pulseCount:v.pulseCount,widthUs:v.widthUs,riseUs:v.riseUs,fallUs:v.fallUs,delayUs:v.delayUs,
+   windowStartUs:v.windowStartUs,windowTimeUs:v.windowTimeUs,prePercent:v.prePercent??'0',postPercent:v.postPercent??'0'};
   if(secondary?.role==='condition')Object.assign(settings,{
-   sweep:'amplitude',fixedV:secondary.conditionV,start:'0',stop:'0',step:'0',
-   widthUs:v.widthUs,riseUs:v.riseUs,fallUs:v.fallUs,delayUs:v.delayUs,
-   windowStartUs:v.windowStartUs,windowTimeUs:v.windowTimeUs,prePercent:v.prePercent,postPercent:v.postPercent
+   sweep:'amplitude',fixedV:secondary.conditionV,start:'0',stop:'0',step:'0'
   });
   return settings;
  }
@@ -1994,8 +2030,10 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    const segments=arbFromLevelRows([
     {level:'1',edgeUs:'10',holdUs:'100',measure:'top'},{level:'0',edgeUs:'10',holdUs:'10',measure:'off'}
    ],'0');
+   const arbEdgePercent=pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT;
+   const {arb}=retimeArbEdges({blocks:[{loops:'1',segments}]},null,arbEdgePercent);
    Object.assign(s.pages.at(-1),{name:'任意波形',timing:{...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',
-    currentRangeA:'0.01',arb:{blocks:[{loops:'1',segments}]}}});
+    currentRangeA:'0.01',arbEdgePercent,arb}});
   }
   // R-20261201-015: a new page never repeats an existing name in its routine.
   {const created=s.pages.at(-1),taken=new Set(s.pages.filter(p=>p!==created&&p.routineId===target).map(p=>p.name));
@@ -2690,6 +2728,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({PE_PULSE_READ,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({PE_PULSE_READ,arbEdgeBases,retimeArbEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

@@ -20,7 +20,7 @@ test('a ramp and the hold after it read as one level row',()=>{
 test('edges come and go with the level, and the flat top is measured by default',()=>{
  const rows=[{level:'0',holdUs:'10',measure:'off'},{level:'1',holdUs:'500',measure:'top'},{level:'1',holdUs:'20',measure:'top'}];
  const seg=J(m.arbFromLevelRows(rows,'0'));
- assert.deepEqual(seg.map(s=>[s.startV,s.stopV,s.durationUs,s.measure]),[['0','0','10',false],['0','1','5',false],['1','1','500',true],['1','1','20',true]]);
+ assert.deepEqual(seg.map(s=>[s.startV,s.stopV,s.durationUs,s.measure]),[['0','0','10',false],['0','1','0.5',false],['1','1','500',true],['1','1','20',true]]);
  assert.equal(seg[2].measureStopUs,'500');
  assert.equal(m.autoEdgeUs('10'),'1');
  assert.equal(m.autoEdgeUs('50000'),'100');
@@ -122,4 +122,44 @@ test('the arbitrary waveform template owns the sequence-derived tests and opens 
  assert.equal(page.kind,'pulse');
  assert.equal(page.timing.testMode,'sequence');
  assert.ok(m.timedSummary('pulse',page.timing).segments.length>=3);
+});
+
+test('pulse edge ratios preserve flat tops and reject unsupported transitions',()=>{
+ const cap=modules.get('dkts-capabilities');
+ assert.equal(cap.pulseEdgeUs('10'),0.01);
+ const timing=m.pundTiming();
+ const raw={...timing.pund,edgePercent:'0.1'};
+ const withEdges=params=>({...timing,pund:params,arb:m.pundArb(params),rateHz:m.pundRateHz(params)});
+ assert.throws(()=>m.timedSummary('pulse',withEdges(raw)),error=>error.field==='edgePercent'&&/增大/.test(error.message));
+ const accepted=withEdges({...raw,edgePercent:'0.2'});
+ assert.equal(m.pundParams(accepted.pund).riseUs,0.02);
+ assert.equal(m.timedSummary('pulse',accepted).segments[1].durationTicks,2);
+ assert.equal(m.timedSummary('pulse',accepted).segments[2].durationTicks,1000);
+ assert.ok(m.pundMatches(accepted));
+ assert.equal(timing.arb.segments[1].durationUs,'10','saved fixed edges stay fixed without an explicit percentage');
+});
+
+test('endurance derives phase edges without multiplying cycles in the waveform definition',()=>{
+ const raw={readMode:'continuous',readType:'pund',cycles:'1000',readCount:'2',widthUs:'80',widthMinusUs:'40',edgePercent:'0.1'};
+ const program=m.enduranceProgram(raw),stress=program.arb.blocks.find(block=>Number(block.loops)>1);
+ assert.equal(stress.loops,'998');
+ assert.equal(stress.segments.length,8);
+ assert.equal(stress.segments[0].durationUs,'0.08');
+ assert.equal(stress.segments[4].durationUs,'0.04');
+ const final=program.reads.at(-1);
+ assert.equal(final.cycles,1000);
+ assert.ok(Math.abs((final.windows[1].stopUs-final.windows[1].startUs)-40.08)<1e-8);
+});
+
+test('dual Pulse I–V timings are shared while channel voltage and measurement range remain separate',()=>{
+ const state=m.add(m.initial(),'pulse'),values=state.pages.find(row=>row.id===state.activeId).timing;
+ const primary={...values,widthUs:'90',delayUs:'3',windowTimeUs:'25',pulseCount:'2',currentRangeA:'0.01'};
+ const secondary={...m.pulseCompanion(primary,'G','psweep'),widthUs:'500',delayUs:'80',windowTimeUs:'75',currentRangeA:'0.001',start:'2'};
+ const settings=m.pulseSecondarySettings({...primary,secondary});
+ assert.equal(settings.widthUs,'90');
+ assert.equal(settings.delayUs,'3');
+ assert.equal(settings.windowTimeUs,'25');
+ assert.equal(settings.pulseCount,'2');
+ assert.equal(settings.currentRangeA,'0.001');
+ assert.equal(settings.start,'2');
 });

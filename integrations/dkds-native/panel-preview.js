@@ -15,6 +15,8 @@
     className:'dkts-segment-view-toggle',direct:true,onInvoke:onToggle}).element;
    button?.setAttribute('aria-label',label);
    button?.setAttribute('aria-pressed',String(showDetails));
+   button?.setAttribute('data-dkds-tooltip',label);
+   if(button)units.layout.create(button,{variant:'identity',tagName:'span',className:'dkts-segment-view-icon'})?.setAttribute('aria-hidden','true');
    if(count<=32)return;
    dcSelect(host,false,String(page),Array.from({length:Math.ceil(count/32)},(_,i)=>({
     value:String(i),label:(i*32+1)+'–'+Math.min(count,(i+1)*32)

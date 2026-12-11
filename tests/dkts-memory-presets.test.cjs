@@ -15,10 +15,10 @@ test('forming and SET/RESET I–V are no longer separate built-ins (R-20261211-0
  const ids=m.KINDS.map(k=>k.id);
  assert.ok(!ids.includes('forming')&&!ids.includes('reram-sweep'));
  const rows=m.testCategories(m.KINDS);
- assert.deepEqual(Array.from(rows.find(c=>c.id==='dc').kinds,k=>k.id),['transfer','output','dualgate','dualgate-sync']);
+ assert.deepEqual(Array.from(rows.find(c=>c.id==='dc').kinds,k=>k.id),['transfer','output','dualgate','dualgate-sync','pulse']);
  assert.equal(rows.find(c=>c.id==='dc').parentKind.id,'dc');
  assert.equal(rows.find(c=>c.id==='time').parentKind.id,'time');
- assert.equal(rows.find(c=>c.id==='pulse').parentKind.id,'pulse');
+ assert.equal(rows.find(c=>c.id==='arb').parentKind.id,'arb');
 });
 test('program/erase is one + and one − pulse with a read after each',()=>{
  const s=m.add(m.validate(m.initial()),'prog-erase'),p=s.pages.at(-1);
