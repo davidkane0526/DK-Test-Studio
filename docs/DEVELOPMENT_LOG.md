@@ -2711,3 +2711,10 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 
 **Tests**: DKTS `npm test` 294/294.
 **Unverified**: on the physical Android tablet: separator rendering, the Core pad on each listed field, and Outputs without the IME. The local preview cannot emulate a coarse pointer or the RN client stylesheet.
+
+## 2026-12-11 · R-20261211-004 · plugin 0.8.162
+
+**Addressed**: the title-bar +/− in 0.8.161 sat in a zero-height box and relied on the DKDS 3.72.36 rule that centres row buttons in title bars. On a host still running older DKDS, the button kept Core's `align-self:end`, so its bottom edge sat on the bar's centre line and the button floated above the bar (user screenshot: 任意波形 PMU 「输入设置」). The box is now exactly 28px tall, the same as the button, with -14px block margins. Bottom alignment and centre alignment therefore land in the same place, and the bar keeps its normal height.
+**Measured** (local preview): time sweep 分段脉冲 PMU and Pulse I–V 任意波形 PMU, desktop and tablet widths, with the new Core and with `align-self:end` forced to simulate old Core. The results were identical in every case. Title bar 34.56px, same as 重复. Button 197.78–225.78 against title 202–221.56: both centred at 211.78.
+**Tests**: npm test 294/294.
+**Unverified**: the Windows/Android apps themselves.
