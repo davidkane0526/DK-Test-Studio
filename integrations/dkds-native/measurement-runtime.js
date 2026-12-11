@@ -39,6 +39,15 @@ function pageToRetentionProgram(page,model,globalIntegration){
   segments:[{...time.segments[0],bias:{...time.segments[0].bias,D:String(summary.readV)}}],
   events:[{...time.events[0],startS:String(summary.readSettleS),intervalS:'0',points:'1'}]};
  const input=pageToBasicProgram(synthetic,model,globalIntegration);
+ // R-20261211-019: 不断电 keeps the read bias on the whole time (point by point: DV once, TI at each planned
+ // time); 断电 (default) turns the output off between reads, one instrument test per read.
+ if(summary.hold==='on'){
+  const schedule=summary.schedule;
+  return {...input,pageKind:'retention',executionMode:'user',requestedOutputs:['Vd','Id'],
+   timeProgram:{...input.timeProgram,durationS:schedule.at(-1),cycles:1,startS:schedule[0],intervalS:0,count:schedule.length,
+    windowS:Math.max(1,Math.min(10,schedule[0])),schedule:schedule.slice(),retention:true},
+   sweepProgram:{...input.sweepProgram,xSweep:{...input.sweepProgram.xSweep,repeats:schedule.length}}};
+ }
  return {...input,pageKind:'retention',requestedOutputs:['Vd','Id'],retentionSchedule:summary.schedule};
 }
 function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){

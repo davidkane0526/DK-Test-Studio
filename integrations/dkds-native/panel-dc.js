@@ -64,8 +64,13 @@
     {value:'pulse',label:'Pulse I–V'},
     {value:'pulse-sequence',label:tr('任意波形 · PMU','Arbitrary waveform · PMU')}
    ];
-   dcSelect(host,tr('类型','Type'),value,options,next=>{
-    if(next===value)return;
+   // R-20261211-019: types the test cannot run are listed but not selectable, with the reason.
+   const support=model.ivTypeSupport(p);
+   const reason=support.terminal?tr('该测试扫描第三个端子（'+support.terminal+'），脉冲测试只能驱动栅、漏两路 PMU，其他端子只能固定偏置',
+    'This test sweeps a third terminal ('+support.terminal+'). A pulse test drives only gate and drain on the PMU; other terminals take a fixed bias'):'';
+   for(const option of options)if(support.blocked.includes(option.value)){option.label+=' · '+tr('不支持','Not supported');option.disabled=true;}
+   const field=dcSelect(host,tr('类型','Type'),value,options,next=>{
+    if(next===value||support.blocked.includes(next))return;
     commitTransaction(()=>{
      const updated=model.setIvType(state(),next);
      dcDrafts.delete(p.id);
@@ -73,7 +78,9 @@
      ws.editorSection='sweep';
      return updated;
     });
-   },{key:'preset',size:'content'});
+   },{key:'preset',size:'content',...(reason?{help:reason}:{})});
+   for(const option of [...(field?.control?.options||[])])
+    if(support.blocked.includes(option.value))option.disabled=true;
   }
   function renderIvControls(host,p){
    const row=dcLayout(host,'dkts-dc-reference dkts-page-reference');

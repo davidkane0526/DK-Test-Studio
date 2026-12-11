@@ -1541,7 +1541,9 @@ function parseStatusByte(raw){
           }
           if(j.cancelled)break;
           if(timing&&timeOrigin===null)timeOrigin=Date.now();
-          const plannedS=timing?(point.cycle-1)*timing.durationS+timing.startS+(point.xRepeat-1)*timing.intervalS:null;
+          // R-20261211-019: a held retention read follows its own (log or linear) schedule.
+          const plannedS=timing?.schedule?timing.schedule[point.xRepeat-1]:
+            timing?(point.cycle-1)*timing.durationS+timing.startS+(point.xRepeat-1)*timing.intervalS:null;
           const deadline=timing?timeOrigin+plannedS*1000:null;
           const delay=timing?Math.max(0,deadline-Date.now()):point.delayMs+(point.changedP&&previousP!==null?point.pDelayMs:0);
           previousP=point.pPoint;
@@ -1609,6 +1611,8 @@ function parseStatusByte(raw){
                 Object.entries(readings).map(([role,value])=>[role,value.status==='C'||value.voltageStatus==='C'?'C':
                  [value.status,value.voltageStatus].filter(Boolean).every(status=>status==='N')?'N':'unknown'])),
               rawKxciResponses:Object.fromEntries(Object.entries(readings).flatMap(([role,value])=>[...(value.rawResponse?[[role+':I',value.rawResponse]]:[]),...(value.voltageRaw?[[role+':V',value.voltageRaw]]:[])])),
+              ...(timing?.retention?{retentionResistanceOhm:Number.isFinite(readings.drain?.voltageV/readings.drain?.currentA)&&readings.drain?.currentA!==0?
+                Math.abs(readings.drain.voltageV/readings.drain.currentA):null,retentionHold:true}:{}),
               rawKxciResponse:Object.values(readings).map(value=>value.rawResponse||value.voltageRaw).find(Boolean),source:'4200A-KXCI-TI'
             }));
             try{onProgress(publicState(0));}catch{}

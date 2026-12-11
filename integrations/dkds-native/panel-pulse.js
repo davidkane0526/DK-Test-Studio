@@ -455,6 +455,12 @@
        put('terminal','D');render();
       }});
      }
+     // R-20261211-019: retention shows its bias here: off between reads (断电) or held on (不断电), read voltage
+     // and compliance, so the input tab is a complete test on its own.
+     const between=select(input,'hold',tr('读出之间','Between reads'),[['off',tr('断电','Power off')],['on',tr('不断电','Bias on')]]);
+     timeHelp(between?.label,tr('读出之间','Between reads'),tr('断电：每次读出之间关闭输出，只在读出时加读出电压。不断电：读出电压从开始一直加在器件上，到时间读一次电流。',
+      'Power off: the output is off between reads and the read voltage is applied only to read. Bias on: the read voltage stays on from the start and current is read at each scheduled time.'));
+     fields(input,[['readV','读出电压 (V)','Read voltage (V)'],['complianceA','电流保护 (A)','Compliance (A)']]);
      const schedule=panel('Time Xsweep · 保持时序','Time Xsweep · Retention schedule');
      select(schedule,'spacing',tr('取点方式','Spacing'),[['log',tr('对数','Logarithmic')],['linear',tr('线性','Linear')]]);
      fields(schedule,[['firstS','首次读出 (s)','First read (s)'],['lastS','末次读出 (s)','Last read (s)'],['points','读出点数','Read count']]);
@@ -487,7 +493,7 @@
       },{key:'pulse-rate-preset',path:'rateHz'});
      if(rateHelp)timeHelp(sampleRate.label,rateLabel,rateHelp);
      if(draft.customRate||!selected)fields(event,[['rateHz','自定义采样率 (Sa/s)','Custom rate (Sa/s)']]);
-    }else fields(event,[['readV','读出偏置 (V)','Read bias (V)'],['readSettleS','读出稳定等待 (s)','Read settling time (s)'],['complianceA','SMU 电流保护 (A)','SMU compliance (A)']]);
+    }else fields(event,[['readSettleS','读出稳定等待 (s)','Read settling time (s)']]);
    }else{
     const strategy=panel('仪器与调度','Instrument and scheduling');
     if(pulse){
@@ -495,8 +501,11 @@
      units.note.create(timing,{variant:'meta',text:'4225-PMU'});
      timeHelp(timing,'4225-PMU',tr('脉冲与测量窗口由仪器定时。','The instrument times the pulse and measurement window.'));
     }else{
-     const note=units.note.create(strategy,{variant:'meta',text:tr('SMU 单点读出','SMU spot read')});
-     timeHelp(note,tr('保持计时','Retention timing'),tr(
+     const held=values.hold==='on';
+     const note=units.note.create(strategy,{variant:'meta',text:held?tr('SMU 持续偏置，按时读出','SMU held bias, timed reads'):tr('SMU 单点读出','SMU spot read')});
+     timeHelp(note,tr('保持计时','Retention timing'),held?tr(
+      '从开始测试计时。读出偏置一直保持，到每个计划时间读一次电流。R–t 使用收到仪器读数的实际时间。',
+      'Timing starts with the test. The read bias stays on and current is read at each scheduled time. R–t uses actual receipt time.'):tr(
       '从开始测试计时。各次读出之间关闭输出。R–t 使用收到仪器读数的实际时间，原始表同时保留计划时间与仪器时间。',
       'Timing starts with the test. Outputs are off between spot reads. R–t uses actual receipt time. The raw table preserves scheduled and instrument times.'));
     }

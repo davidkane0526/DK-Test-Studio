@@ -230,51 +230,84 @@
       '分段表已和 P-E 参数不一致。测量照常执行，但不计算 P-E 回线；改任一 P-E 参数会重新生成波形。',
       'The segment table no longer matches the P-E parameters. The measurement still runs, but no P-E loop is calculated. Changing any P-E parameter rebuilds the waveform.'));
     }
-    // R-20261211-015: endurance parameters rebuild the stress and read sequences.
+    // R-20261211-015/-019: endurance is one cycle (a + and a − pulse) repeated, with reads taken a set number
+    // of times. Program/erase is the same waveform with one program and one erase pulse, each read back.
     if(!byBias&&values.endurance){
-     const e=values.endurance,endPanel=panel('耐久参数','Endurance parameters');
-     endPanel?.classList?.add('dkts-pund-panel','dkts-endurance-panel');
-     const row=dcLayout(endPanel,'dkts-pmu-port-row dkts-pund-row');
-     row?.style?.setProperty?.('--dkts-port-fields','5');
+     const e=values.endurance,progErase=e.purpose==='prog-erase';
      const apply=(key,value)=>{
       const next={...e,[key]:String(value).trim()};
+      // Program/erase reads after every cycle.
+      if(progErase&&key==='cycles')Object.assign(next,{readSpacing:'linear',readCount:next.cycles});
       put('endurance',next);
       try{const program=model.enduranceProgram(next);putArb(program.arb);put('rateHz',program.rateHz);put('rangeV',program.rangeV);
        draft.arbBlock=0;draft.arbPage=0;}
       catch{/* the parameter check under the editor names the field */}
       clearPreview();redrawDc();
      };
-     const choose=(key,label,options,help)=>{
-      const f=dcSelect(row,label,String(e[key]??''),options,v=>{apply(key,v);render();},{key:'endurance-'+key,path:'endurance.'+key});
+     const row=target=>{const r=dcLayout(target,'dkts-pmu-port-row dkts-pund-row');r?.style?.setProperty?.('--dkts-port-fields','4');return r;};
+     const choose=(host,key,label,options,help)=>{
+      const f=dcSelect(host,label,String(e[key]??''),options,v=>{apply(key,v);render();},{key:'endurance-'+key,path:'endurance.'+key});
       if(help)timeHelp(f.label,label,help);
      };
-     const endField=(key,label,help)=>{
-      const f=scalarField(row,label,String(e[key]??''),v=>apply(key,v),false,{'data-dkts-parameter-path':'endurance.'+key});
+     const endField=(host,key,label,help)=>{
+      const f=scalarField(host,label,String(e[key]??''),v=>apply(key,v),false,{'data-dkts-parameter-path':'endurance.'+key});
       if(help)timeHelp(f.label,label,help);
      };
-     choose('readMode',tr('读取方式','Read mode'),[{value:'pulse',label:tr('断电 · 脉冲读取','Off between · pulsed read')},{value:'continuous',label:tr('不断电 · 一直读取','Always on · continuous read')}],
-      tr('断电：两次读取之间输出回到 0 V，只在读取点单独采一次（PUND 或小电压读脉冲）。不断电：不另加读取，在读取点把正在进行的一个应力循环整段采下来；测电阻时脉冲间隔停在读取电压，输出全程不回 0 V。',
-       'Off between: the output returns to 0 V between cycles and each read point is a separate read (a PUND or a small read pulse). Always on: no separate read; at each read point one running stress cycle is sampled. For resistance the output rests at the read voltage between pulses and never returns to 0 V.'));
-     choose('readType',tr('读取内容','Read'),[{value:'pund',label:tr('极化电荷（铁电）','Polarization (ferroelectric)')},{value:'resistance',label:tr('电阻（阻变 / 相变）','Resistance (RRAM / PCM)')}]);
-     endField('vPlus',tr('正向应力 (V)','+ stress (V)'));
-     endField('vMinus',tr('负向应力 (V)','− stress (V)'));
-     endField('cycles',tr('循环次数','Cycles'),tr('一次循环 = 一个正脉冲加一个负脉冲。','One cycle is one + pulse and one − pulse.'));
-     endField('riseUs',tr('上升/下降 (µs)','Rise/fall (µs)'));
-     endField('widthUs',tr('脉宽 (µs)','Width (µs)'));
-     endField('widthMinusUs',tr('负脉冲脉宽 (µs)','− pulse width (µs)'),tr('留空则与正脉冲相同。相变存储常用短而高的 RESET、长而低的 SET；PUND 读取始终用正脉冲脉宽。',
-      'Empty uses the + width. Phase-change memory usually needs a short high RESET and a long low SET. A PUND read always uses the + width.'));
-     endField('gapUs',tr('间隔 (µs)','Gap (µs)'));
-     endField('perDecade',tr('每十倍读取点','Reads per decade'),tr('1 表示在 1、10、100… 次读取；填 3 表示 1、2、5、10、22、46…。读取点越多，序列越长。',
-      '1 reads at 1, 10, 100… cycles; 3 reads at 1, 2, 5, 10, 22, 46… More reads make the sequence longer.'));
-     if(e.readType==='resistance'){
-      endField('vRead',tr('读取电压 (V)','Read voltage (V)'),tr('读取用小电压，不应改变器件状态。','A small voltage that does not change the state.'));
-      endField('readWidthUs',tr('读取时长 (µs)','Read time (µs)'),tr('取后 80 % 的平均值算电阻。','R is the average over the last 80 %.'));
-     }else endField('areaUm2',tr('电容面积 (µm²)','Capacitor area (µm²)'),tr('可留空。填写后给出 Pr（µC/cm²）随循环的变化。','Optional. When set, Pr (µC/cm²) is given against cycles.'));
-     if(!model.enduranceMatches(values))timeHelp(endPanel,tr('波形已改动','Waveform edited'),tr(
-      '分段表已和耐久参数不一致。测量照常执行，但不按读取点计算 Pr 或电阻；改任一耐久参数会重新生成波形。',
-      'The segment table no longer matches the endurance parameters. The measurement still runs, but no per-read Pr or resistance is calculated. Changing any endurance parameter rebuilds the waveform.'));
+     const cyclePanel=panel(progErase?'编程与擦除脉冲':'一个循环',progErase?'Program and erase pulses':'One cycle');
+     cyclePanel?.classList?.add('dkts-pund-panel','dkts-endurance-panel');
+     const pulses=row(cyclePanel);
+     endField(pulses,'vPlus',progErase?tr('编程电压 (V)','Program voltage (V)'):tr('正脉冲电压 (V)','+ pulse voltage (V)'));
+     endField(pulses,'widthUs',progErase?tr('编程脉宽 (µs)','Program width (µs)'):tr('正脉冲脉宽 (µs)','+ pulse width (µs)'));
+     endField(pulses,'vMinus',progErase?tr('擦除电压 (V)','Erase voltage (V)'):tr('负脉冲电压 (V)','− pulse voltage (V)'));
+     endField(pulses,'widthMinusUs',progErase?tr('擦除脉宽 (µs)','Erase width (µs)'):tr('负脉冲脉宽 (µs)','− pulse width (µs)'),
+      tr('留空则与正脉冲相同。','Empty uses the + width.'));
+     const edges=row(cyclePanel);
+     endField(edges,'riseUs',tr('上升/下降 (µs)','Rise/fall (µs)'));
+     endField(edges,'gapUs',tr('脉冲间隔 (µs)','Gap (µs)'),tr('每个脉冲之后在 0 V 等待的时间。','The wait at 0 V after each pulse.'));
+     const readPanel=panel(progErase?'读取与重复':'循环与读取',progErase?'Read and repeat':'Cycles and reads');
+     readPanel?.classList?.add('dkts-pund-panel','dkts-endurance-panel');
+     const loop=row(readPanel);
+     endField(loop,'cycles',progErase?tr('重复次数','Repeats'):tr('循环次数','Cycles'),progErase?tr('编程、擦除各一次为一轮，每轮都读取。','One program and one erase per repeat, each read back.'):
+      tr('一次循环 = 一个正脉冲加一个负脉冲。','One cycle is one + pulse and one − pulse.'));
+     if(!progErase){
+      if(e.readCount===undefined&&e.perDecade!==undefined)endField(loop,'perDecade',tr('每十倍读取点','Reads per decade'));
+      else{
+       choose(loop,'readSpacing',tr('读取分布','Read spacing'),[{value:'log',label:tr('对数（1、10、100…）','Logarithmic (1, 10, 100…)')},{value:'linear',label:tr('等间隔','Even')}]);
+       endField(loop,'readCount',tr('读取次数','Read count'));
+      }
+      choose(loop,'readMode',tr('读取之间','Between reads'),[{value:'pulse',label:tr('断电 · 单独读取','Off · separate read')},{value:'continuous',label:tr('不断电 · 一直读取','On · continuous read')}],
+       tr('断电：两次读取之间输出回到 0 V，读取点单独打一次读取。不断电：不另加读取，在读取点采下正在进行的那个循环；测电阻时脉冲间隔停在读取电压，输出全程不回 0 V。',
+        'Off: the output returns to 0 V and each read is a separate read. On: no separate read; the running cycle is sampled at each read point. For resistance the output rests at the read voltage between pulses.'));
+     }
+     const reading=row(readPanel);
+     if(!progErase)choose(reading,'readType',tr('读取内容','Read'),[{value:'pund',label:tr('极化电荷（铁电）','Polarization (ferroelectric)')},{value:'resistance',label:tr('电阻（阻变 / 相变）','Resistance (RRAM / PCM)')}]);
+     if(progErase||e.readType==='resistance'){
+      endField(reading,'vRead',tr('读取电压 (V)','Read voltage (V)'),tr('读取用小电压，不应改变器件状态。','A small voltage that does not change the state.'));
+      endField(reading,'readWidthUs',tr('读取时长 (µs)','Read time (µs)'),tr('取后 80 % 的平均值算电阻。','R is the average over the last 80 %.'));
+     }else endField(reading,'areaUm2',tr('电容面积 (µm²)','Capacitor area (µm²)'),tr('可留空。填写后给出 Pr（µC/cm²）随循环的变化。','Optional. When set, Pr (µC/cm²) is given against cycles.'));
+     // Say in plain words where the reads fall.
+     try{
+      const points=model.enduranceCheckpoints(e).filter(c=>c>0),show=points.length>8?[...points.slice(0,4),'…',...points.slice(-2)]:points;
+      if(!progErase)units.note.create(readPanel,{variant:'meta',className:'dkts-endurance-reads',
+       text:tr('在第 ','Reads after cycle ')+show.map(c=>c==='…'?c:Number(c).toLocaleString(ws.language)).join(tr('、',', '))+tr(' 次循环后读取，共 ',' · ')+points.length+tr(' 次',' reads')});
+     }catch{}
+     if(!model.enduranceMatches(values))timeHelp(readPanel,tr('波形已改动','Waveform edited'),tr(
+      '时序段表已和上面的参数不一致。测量照常执行，但不按读取点计算 Pr 或电阻；改任一参数会重新生成波形。',
+      'The segment table no longer matches the parameters above. The measurement still runs, but no per-read Pr or resistance is calculated. Changing any parameter rebuilds the waveform.'));
     }
-    if(!byBias){
+    // R-20261211-019: a waveform built from parameters (PUND, P-E, endurance, program/erase) shows only its
+    // parameters and the preview; the generated segment table opens on request.
+    const generated=!byBias&&(values.endurance&&model.enduranceMatches(values)||values.pund&&model.pundMatches(values)||values.peLoop&&model.peMatches(values));
+    const showTable=!generated||draft.showGeneratedSegments===true;
+    if(generated){
+     const label=showTable?tr('收起时序段表','Hide segment table'):tr('查看/编辑时序段表','View or edit the segment table');
+     const toggle=units.action.create(dcLayout(host,'dkts-generated-table-toggle'),{id:'dkts-generated-table',label,variant:'quiet',direct:true,
+      onInvoke:()=>{draft.showGeneratedSegments=!showTable;redrawDc();}});
+     toggle?.element?.setAttribute?.('aria-expanded',String(showTable));
+     timeHelp(toggle?.element,label,tr('时序段表由上面的参数自动生成。手动改段后不再按参数计算结果。',
+      'The segment table is built from the parameters above. After a manual edit, results are no longer computed from the parameters.'));
+    }
+    if(!byBias&&showTable){
      const sequencePanel=panel('序列组合','Sequence list');
      sequencePanel.classList?.add('dkts-arb-sequence-controls');
      const sequenceLabel=tr('编辑序列','Edit sequence');
@@ -310,6 +343,7 @@
       }});
     }
     sequenceLayout=dcLayout(host,byBias?'dkts-bias-step-layout':'dkts-bias-step-layout dkts-arb-workspace');
+    if(showTable){
     const seq=panel(byBias?'分段偏置表':'时序段表',byBias?'Bias segments':'Sequence segments',sequenceLayout);
     const count=arb.segments.length;
     const pageCount=Math.ceil(count/32),pageIndex=Math.max(0,Math.min(pageCount-1,draft.arbPage||0));
@@ -398,6 +432,7 @@
        draft.arbPage=Math.floor(count/32);redrawDc();
        late.focusParameter(path+'.segments.'+count+'.'+(byBias?'biasV':'stopV'));
       }});
+    }
    }else if(ws.editorSection==='target'){
     const event=panel('测量事件','Measure event');
     for(const [label,config,isPartner] of [[t(logicalNames[values.terminal]),values,false],...(partner?[[t(logicalNames[partner.terminal]),byBias?partnerConfig():partner,true]]:[])]){

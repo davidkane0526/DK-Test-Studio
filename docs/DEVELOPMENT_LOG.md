@@ -2847,3 +2847,18 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - Checked: compile output for forming (DC) and program/erase (PMU) with and without settings.
 - Tests: new `tests/dkts-instrument-protection.test.cjs`; host test lists the new toolbar action.
 - Unverified: no 4200A run. The KXCI reply text of the measure command, its duration, and whether OV persists across Clarius restarts are not checked on hardware. Blank OV sends nothing, so an earlier value stays on the instrument.
+
+## 2026-12-11 · plugin 0.8.174 · R-20261211-019 模板树、类型可选性、Generator 函数、耐久/保持/编程擦除简化、导航滚动、撤销
+
+- Cause: 用户逐项反馈 11 个问题（见 R-20261211-019）。
+- Addressed:
+  - `model.js`: `TEST_CATEGORIES` 改为 DC 测试 / Pulse I–V / 时间扫描 / C–V 四个大类（大类即基础测试）；删除 `forming`、`reram-sweep`；新增 `ivTypeSupport`，扫描或 Generator 第三端子的测试拒绝 Pulse I–V 与 PMU 波形；耐久性增加 `readSpacing`、`readCount`（旧工程保留 `perDecade`）；编程/擦除带 `purpose:'prog-erase'`；保持特性增加 `hold`（off 断电 / on 不断电）。
+  - `panel-render.js`、`ui-shell.css`: 模板树大类用布局容器加折叠按钮，消除双层 hover；+ 页面菜单按大类缩进；渲染前后保存并恢复导航滚动位置。
+  - `panel-dc.js`: 类型下拉中不支持的项置灰并给出原因；Generator 线性/函数两种形式。
+  - `measurement-runtime.js`、`measurement-plan.js`、`kxci-measurement.js`: 逐点模式下非线性 Generator 按点查表；优化模式跟随值取 7 位有效数字；不断电保持特性走逐点计时运行（`timeProgram.schedule`），每点给出 R。
+  - `panel-waveform.js`: 耐久性/编程擦除参数面板重排；参数生成的时序段表（PUND、P-E、耐久、编程擦除）默认收起。
+  - `panel-pulse.js`: 保持特性输入设置加入断电/不断电、读出电压、电流保护。
+  - `plugin.js`: 通过 `ctx.ui.edit` 注册撤销/重做历史（`requiresCore` 加 `ui.edit`）。
+- Checked: Electron 开发预览：模板树与 hover、导航滚动（821→821）、Ctrl+Z/Ctrl+Shift+Z、耐久/编程擦除/保持面板、双栅类型置灰。
+- Tests: 新增 `tests/dkts-generator-function.test.cjs`、`tests/dkts-retention-hold.test.cjs`（含模拟 KXCI 逐点计时运行）、`tests/dkts-endurance-simple.test.cjs`；更新模板、类型、宿主测试。
+- Unverified: 未在 4200A 实机运行。不断电保持特性两次读出之间的输出保持依赖 DV 在逐点模式下持续输出，未实机确认长时间（>100 s）漂移；非线性 Generator 逐点查表最多 16384 点。

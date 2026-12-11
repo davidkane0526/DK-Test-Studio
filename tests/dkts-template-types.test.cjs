@@ -21,7 +21,7 @@ function pulseInput(m,timing){
  return input;
 }
 const TYPES=['optimized','point-by-point','pulse','pulse-sequence'];
-for(const kind of ['transfer','output','dualgate','dualgate-sync'])test(kind+' is configured under every I–V type',()=>{
+for(const kind of ['transfer','output'])test(kind+' is configured under every I–V type',()=>{
  const {m,r,k,cap}=load();
  for(const type of TYPES){
   let s=m.add(m.validate(m.initial()),kind);
@@ -41,13 +41,29 @@ for(const kind of ['transfer','output','dualgate','dualgate-sync'])test(kind+' i
  }
 });
 
+// R-20261211-019: a dual-gate test sweeps the back gate, which a pulse test cannot drive (two PMU channels:
+// gate and drain). Both DC types run; the pulse types are listed but refused.
+for(const kind of ['dualgate','dualgate-sync'])test(kind+' runs under both DC types and refuses the pulse types',()=>{
+ const {m,r,k,cap}=load();
+ for(const type of ['optimized','point-by-point']){
+  let s=m.add(m.validate(m.initial()),kind);
+  if(type!=='optimized')s=m.setIvType(s,type);
+  const p=s.pages.find(x=>x.id===s.activeId);
+  assert.equal(p.dc.preset,type);
+  assert.ok(k.compileSweep(r.pageToBasicProgram(p,m),hardware(cap)).plan,kind+' '+type);
+ }
+ const s=m.add(m.validate(m.initial()),kind),p=s.pages.find(x=>x.id===s.activeId);
+ assert.deepEqual(JSON.parse(JSON.stringify(m.ivTypeSupport(p))),{blocked:['pulse','pulse-sequence'],terminal:'B'});
+ for(const type of ['pulse','pulse-sequence'])assert.throws(()=>m.setIvType(s,type),/third terminal/);
+});
+
 test('switching types keeps each configuration',()=>{
  const {m}=load();
- let s=m.add(m.validate(m.initial()),'dualgate');
+ let s=m.add(m.validate(m.initial()),'output');
  s=m.setIvType(s,'pulse');s=m.setIvType(s,'point-by-point');
  const p=s.pages.find(x=>x.id===s.activeId);
- assert.equal(p.dc.terminals.B.role,'P');
- assert.equal(p.ivAlternate.terminal,'G');
+ assert.equal(p.dc.terminals.G.role,'P');
+ assert.equal(p.ivAlternate.terminal,'D');
 });
 
 test('point by point Generator and B: body = k × Vg + b at each point, on its own range',()=>{

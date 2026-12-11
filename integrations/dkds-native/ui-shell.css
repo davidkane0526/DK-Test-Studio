@@ -1340,3 +1340,7 @@
 #dktsKeithley4200Page .dkts-template-fold::after{content:"▸"}
 #dktsKeithley4200Page .dkts-template-fold[aria-expanded=true]::after{content:"▾"}
 #dktsKeithley4200Page .dkts-template-entry{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:start;justify-content:flex-start}
+
+/* R-20261211-019: the read summary of an endurance test spans the whole panel. */
+.dkts-endurance-reads{grid-column:1 / -1;}
+.dkts-generated-table-toggle{display:flex;}
