@@ -33,6 +33,18 @@
       }
     }
   }
+  // R-20261211-019: a function Generator's level at one X/P point, from the table the plan carries.
+  const generatorTables=new WeakMap();
+  function generatorLevel(g,xv,pv){
+    let table=generatorTables.get(g);
+    if(!table){
+      table=new Map(g.table.map(([x,p,v])=>[Number(x).toPrecision(10)+'|'+(p===null?'':Number(p).toPrecision(10)),v]));
+      generatorTables.set(g,table);
+    }
+    const level=table.get(Number(xv).toPrecision(10)+'|'+(pv===null?'':Number(pv).toPrecision(10)));
+    if(level===undefined)throw Error('函数 Generator 在 X='+xv+(pv===null?'':' P='+pv)+' 没有电平');
+    return level;
+  }
   function pointOnAxis(axis,index){
     let offset=index;
     for(let segmentIndex=0;segmentIndex<axis.segments.length;segmentIndex++){
@@ -64,7 +76,8 @@
               if(pp)voltages[p.terminal]=pp.voltageV;
               // R-20261211-012: point-by-point Generator: the follower is k·X + b at each point.
               for(const [role,g] of Object.entries(plan.generators||{}))
-                voltages[role]=Number((g.ratio*xp.voltageV+g.offset).toPrecision(12));
+                voltages[role]=g.table?generatorLevel(g,xp.voltageV,pp?pp.voltageV:null):
+                  Number((g.ratio*xp.voltageV+g.offset).toPrecision(12));
               yield {cycle,pRepeat,pPoint:pi+1,xRepeat,xPoint:xi+1,
                 xSegment:xp.segmentIndex,pSegment:pp?.segmentIndex||null,
                 xVoltageV:xp.voltageV,pVoltageV:pp?.voltageV??null,

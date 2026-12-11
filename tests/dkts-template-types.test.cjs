@@ -64,5 +64,8 @@ test('point by point Generator and B: body = k × Vg + b at each point, on its o
  assert.equal(levels.length,81);
  for(const v of levels)assert.equal(v.body,Number((0.5*v.gate+1).toPrecision(12)));
  p.dc.terminals.B.segments[0].formula='getx()*getx()';
- assert.throws(()=>r.pageToBasicProgram(p,m),/比例 × Xsweep \+ 偏置|affine/);
+ // R-20261211-019: a non-linear Generator now works point by point, level by level.
+ const squared=r.pageToBasicProgram(p,m);
+ const squaredLevels=[...k.points(k.compileSweep(squared,hardware(cap)).plan)].map(point=>point.voltages);
+ for(const v of squaredLevels)assert.ok(Math.abs(v.body-v.gate*v.gate)<=Math.abs(v.gate*v.gate)*1e-6+1e-12);
 });

@@ -218,8 +218,11 @@
      const xRow=Object.values(dc.terminals).find(other=>other.role==='X');
      const values=segments.flatMap(segment=>{
       if(segment.method!=='generator')return ends(segment).map(level);
-      const {ratio,offset}=model.dcAffine(segment.formula,vars,dc.polarity);
-      return (xRow?.segments??[]).flatMap(ends).map(x=>ratio*level(x)+offset);
+      // A function form (sin(), pow()...) can peak between the X ends: sample it across the X span.
+      const xs=(xRow?.segments??[]).flatMap(ends).map(level);
+      const lo=Math.min(...xs),hi=Math.max(...xs);
+      const evaluate=model.generatorEvaluator(segment.formula,vars,dc.polarity,false);
+      return Array.from({length:201},(_,i)=>evaluate(lo+(hi-lo)*i/200,0));
      });
      return currentRanges(term,values);
     }catch{return [];}
@@ -238,7 +241,10 @@
    const b=Number(offset);
    return tidy(ratio)+'*getx()'+(b===0?'':(b<0?'-':'+')+tidy(Math.abs(b)));
   }
-  function generatorFields(fields,segment,{key,index,dc,variables,field,updateRanges}){
+  // R-20261211-019: two forms. 线性 writes k*getx()+b from two boxes; 函数 is a free expression of getx()
+  // (sin(), exp(), pow()... as in Target), for curves such as 0.5*sin(getx()). An expression that is not a
+  // straight line always shows as 函数.
+  function generatorFields(fields,segment,{key,index,dc,variables,field,updateRanges,redraw}){
    const vars=Object.fromEntries((variables||[]).map(variable=>[variable.name,Number(variable.value)]));
    const xKey=Object.entries(dc.terminals).find(([,row])=>row.role==='X')?.[0]||'X';
    let affine=null;
@@ -246,7 +252,21 @@
    // Only numbers and getx(): variables, scale() and getp() stay in the expression box.
    if(!/[A-Za-z_]/.test(text.replace(/getx\s*\(\s*\)/g,'')))
     try{affine=text?model.dcAffine(text,vars,dc.polarity):{ratio:1,offset:0};}catch{}
-   if(!affine){
+   const form=affine&&segment.generatorForm!=='function'?'linear':'function';
+   const path=key+'.segments.'+index+'.formula';
+   dcSelect(fields,tr('形式','Form'),form,[
+    {value:'linear',label:tr('线性 k·X + b','Linear k·X + b')},
+    {value:'function',label:tr('函数 f(getx())','Function f(getx())')}],value=>{
+     if(value==='linear'){
+      // Back to a line: keep the expression if it is one, otherwise start from X itself.
+      if(!affine)segment.formula='getx()';
+      delete segment.generatorForm;
+     }else segment.generatorForm='function';
+     updateRanges();redraw?.();
+    },{key:'generator-form',path,terminal:key,
+     help:tr('线性：'+key+' = k × V('+xKey+') + b。函数：任意含 getx() 的表达式，例如 0.5*sin(getx())、pow(getx(),2)、exp(getx())。',
+      'Linear: '+key+' = k × V('+xKey+') + b. Function: any expression of getx(), e.g. 0.5*sin(getx()), pow(getx(),2), exp(getx()).')});
+   if(form==='function'){
     field('formula',tr('表达式','Expression'));
     return;
    }
@@ -259,7 +279,6 @@
     segment.formula=generatorFormula(affine.ratio,affine.offset);
     updateRanges();
    };
-   const path=key+'.segments.'+index+'.formula';
    dcInput(fields,tr('比例 k','Ratio k')+' (× '+xKey+')',String(affine.ratio),value=>write('ratio',value),{key:'ratio',path,terminal:key,help});
    dcInput(fields,tr('偏置 b','Offset b')+' (V)',String(affine.offset),value=>write('offset',value),{key:'offset',path,terminal:key,help});
   }
@@ -356,7 +375,7 @@
        'Supports Page Var, scale(), getx(), and getp() when a Psweep exists.'):undefined});inputs[name]=made?.control;return made;};
      if(segment.method==='constant')field('value',tr('设定值','Value')+' ('+unit+')');
      else if(segment.method==='list')field('list','List ('+unit+')');
-     else if(segment.method==='generator')generatorFields(fields,segment,{key,index,dc,variables:p.variables,field,updateRanges});
+     else if(segment.method==='generator')generatorFields(fields,segment,{key,index,dc,variables:p.variables,field,updateRanges,redraw});
      else{
       field('start','Start ('+unit+')');
       field('stop','Stop ('+unit+')');

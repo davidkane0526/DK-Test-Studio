@@ -148,12 +148,28 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    // R-20261211-012: point by point sets the follower itself at each point, so any X axis works there.
    const userMode=dc.preset!=='optimized';
    let affine=(userMode||linear)&&hasGenerator&&!dualP;for(const [role,formula] of Object.entries(generatorFormulas)){try{if(sourceModes[role]!=='voltage')throw Error('current generator');generators[role]=model.dcAffine(formula,vars,dc.polarity);}catch{affine=false;}}
-   check(!userMode||!hasGenerator||affine,'逐点模式的 Generator 只支持 比例 × Xsweep + 偏置，且 Psweep 不能双向');
+   // R-20261211-019: point by point sets each follower itself, so a function of getx() (sin(), pow()...)
+   // works there too: the level for every X (and P) point is worked out here and looked up at that point.
+   if(userMode&&hasGenerator&&!affine){
+    check(!dualP,'逐点模式的 Generator 不能与双向 Psweep 同用');
+    check(Object.keys(generatorFormulas).every(role=>sourceModes[role]==='voltage')&&sourceModes[x.terminal]==='voltage','逐点模式的 Generator 需要电压源');
+    const levelsOf=a=>a.segments.flatMap(s=>{const count=s.startV===s.stopV?1:Math.round((s.stopV-s.startV)/s.stepV)+1;
+     check(Number.isSafeInteger(count)&&count>=1&&count<=4096,'Generator 轴参数无效');
+     return Array.from({length:count},(_,i)=>i===count-1?s.stopV:gridLevel(s.startV+i*s.stepV,s.stepV));});
+    const xs=levelsOf(x),ps=p?levelsOf(p):[null];
+    check(xs.length*ps.length<=16384,'Generator 函数最多 16384 个点');
+    for(const [role,formula] of Object.entries(generatorFormulas)){
+     const evaluate=model.generatorEvaluator(formula,vars,dc.polarity,!!p);
+     // 7 significant digits: a 1 µV step at 1 V, and every level fits the 12-character KXCI number.
+     generators[role]={table:ps.flatMap(pv=>xs.map(xv=>[xv,pv,Number(evaluate(xv,pv).toPrecision(7))]))};
+    }
+    affine=true;
+   }
    if(!affine){for(const role of Object.keys(generators))delete generators[role];
     const expand=a=>{const cur=sourceModes[a.terminal]==='current',values=[];for(const s of a.segments){const [lo,hi,step]=cur?[s.startA,s.stopA,s.stepA]:[s.startV,s.stopV,s.stepV];const count=lo===hi?1:Math.round((hi-lo)/step)+1;check(Number.isSafeInteger(count)&&count>=1&&count<=4096&&(count===1||Math.abs(lo+(count-1)*step-hi)<=Math.max(1e-15,Math.abs(step)*1e-8)),'Generator 列表轴参数无效');check(values.length+count<=4096,'Generator 列表超过 4096 点');for(let i=0;i<count;i++)values.push(i===count-1?hi:gridLevel(lo+i*step,step));}return values;};
     const xs=expand(x),ps=p?expand(p):[null];check(xs.length*ps.length<=4096,'Generator 单次列表最多 4096 点');
     const master=[],pLevels=[],evals=Object.fromEntries(Object.entries(generatorFormulas).map(([role,expr])=>[role,model.generatorEvaluator(expr,vars,dc.polarity,!!p)]));for(const role of Object.keys(evals))followers[role]=[];if(p)followers[p.terminal]=[];
-    for(const pv of ps)for(const xv of xs){master.push(xv);if(p){followers[p.terminal].push(pv);pLevels.push(pv);}for(const [role,evalFn] of Object.entries(evals))followers[role].push(evalFn(xv,pv));}
+    for(const pv of ps)for(const xv of xs){master.push(xv);if(p){followers[p.terminal].push(pv);pLevels.push(pv);}for(const [role,evalFn] of Object.entries(evals))followers[role].push(Number(evalFn(xv,pv).toPrecision(7)));}
     dcList={xCount:xs.length,pRole:p?.terminal||null,pMode:p?sourceModes[p.terminal]:null,pValues:pLevels};
     const range=x.segments[0].rangeA;axes.X={...x,segments:master.map(z=>current?{startA:z,stopA:z,stepA:0,rangeA:range,delayMs:delay}:segment(z,z,0,range,delay))};delete axes.P;
    }

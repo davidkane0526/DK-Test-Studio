@@ -485,6 +485,12 @@ const ctx={
  bField('ratio').spec.onInput({target:{value:'0.5'}});
  bField('offset').spec.onInput({target:{value:'-1'}});
  assert.equal(state.pages.find(row=>row.id===state.activeId).dc.terminals.B.segments[0].formula,'0.5*getx()-1');
+ // R-20261211-019: the Generator also takes a function of getx(), such as a sine.
+ bField('generator-form').spec.onChange({target:{value:'function'}});
+ assert.ok(!bField('ratio')||record.fields.indexOf(bField('formula'))>record.fields.indexOf(bField('ratio')));
+ bField('formula').spec.onInput({target:{value:'0.5*sin(getx())'}});
+ assert.equal(state.pages.find(row=>row.id===state.activeId).dc.terminals.B.segments[0].formula,'0.5*sin(getx())');
+ assert.equal(bField('generator-form').control.value,'function');
  const beforeTime=record.fields.length;
  record.actions.findLast(row=>row.id==='library-time').onInvoke();
  assert.ok(record.plotViews.some(view=>view.id.startsWith('dkts-plan-')&&view.spec.images));

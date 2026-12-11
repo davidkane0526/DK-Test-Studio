@@ -287,8 +287,16 @@
     const generators=Object.create(null);
     for(const [role,g] of Object.entries(program.generators||{})){
       if(!['system','user'].includes(input.executionMode)||!DC_ROLES.includes(role)||!/^SMU[1-9]$/.test(terminalChannels[role])||role===x.terminal||role===p?.terminal||sourceModes[role]!=='voltage'||sourceModes[x.terminal]!=='voltage')throw Error('Generator 需要独立电压 SMU 和原生电压 Xsweep');
-      const ratio=finite(g?.ratio,'Generator ratio',-10,10),offset=finite(g?.offset,'Generator offset',-210,210);
       if(fixedVoltages[role]!==0||fixedCurrents[role]!==0)throw Error('Generator 与固定输出冲突');
+      // R-20261211-019: a function Generator (point by point only) carries its level for every X/P point.
+      if(Array.isArray(g?.table)){
+        if(input.executionMode!=='user'||!g.table.length||g.table.length>16384)throw Error('函数 Generator 只用于逐点模式');
+        const table=g.table.map(row=>Object.freeze([finite(row?.[0],'Generator X',-210,210),row?.[1]===null?null:finite(row?.[1],'Generator P',-210,210),finite(row?.[2],'Generator 电平',-210,210)]));
+        const levels=table.map(row=>row[2]),lo=Math.min(...levels),hi=Math.max(...levels);
+        generators[role]=Object.freeze({table:Object.freeze(table),segments:Object.freeze([Object.freeze({startV:lo,stopV:hi,rangeA:'auto'})])});
+        continue;
+      }
+      const ratio=finite(g?.ratio,'Generator ratio',-10,10),offset=finite(g?.offset,'Generator offset',-210,210);
       const segments=x.segments.map(s=>{const a=s.startV*ratio+offset,b=s.stopV*ratio+offset;return {startV:finite(a,'Generator 起点',-210,210),stopV:finite(b,'Generator 终点',-210,210),rangeA:'auto'};});
       generators[role]=Object.freeze({ratio,offset,segments:Object.freeze(segments.map(Object.freeze))});
     }
