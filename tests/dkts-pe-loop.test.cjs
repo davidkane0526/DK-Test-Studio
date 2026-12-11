@@ -72,7 +72,8 @@ test('a P-E record has E and P columns, loop values in metadata, and opens on P 
 // R-20261211-020: pulsed write–read loop as in Nat. Commun. 2024 Fig. 2: write staircase 0 → +12 → −12 → 0 V in
 // 0.2 V steps, τ = 5 ms, each write read back at −2 V; G_read against V_write.
 test('a pulsed write–read loop compiles within the segment limit and plots G against V write',()=>{
- const timing=model.peTiming(model.PE_PULSE_READ);
+ assert.equal(model.PE_PULSE_READ.vMax,'2');
+ const timing=model.peTiming({...model.PE_PULSE_READ,vMax:'12'});
  assert.equal(timing.mode,'spot');assert.equal(timing.rangeV,'40');
  const writes=model.peWriteLevels(timing.peLoop);
  assert.equal(writes.length,240);assert.equal(writes[59],12);assert.equal(writes[179],-12);assert.equal(writes.at(-1),0);
@@ -83,7 +84,7 @@ test('a pulsed write–read loop compiles within the segment limit and plots G a
  assert.ok(segments.filter(s=>s.measure).every(s=>s.stopV==='-2'&&s.measureStartUs==='1000'&&s.measureStopUs==='5000'));
  const input={executionMode:'pulse',settings:timing,summary:model.timedSummary('pulse',timing),resource:'PMU1-1',wiringConfirmed:true};
  assert.ok(k.compileSweep(input,hardware).plan);
- assert.throws(()=>model.peProgram({...model.PE_PULSE_READ,stepV:'0.1'}),e=>e.field==='peLoop.stepV');
+ assert.throws(()=>model.peProgram({...timing.peLoop,stepV:'0.1'}),e=>e.field==='peLoop.stepV');
  // A device whose conductance follows the last write (high after +, low after −) gives a loop with on/off 10.
  let g=1e-7;const rows=writes.map((v,i)=>{if(v>=8)g=1e-6;if(v<=-8)g=1e-7;
   return {source:'4200A-KXCI-PMU',sequence:i+1,timeS:i*0.02,pulseVoltageV:-2,pulseCurrentA:-2*g,pulseResource:'PMU1-1',pulseMode:'spot',pulseProgram:'segment-arb',measurementCompleteness:'complete',rawKxciResponse:'-2,'+(-2*g)};});

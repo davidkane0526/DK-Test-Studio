@@ -553,7 +553,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
      input={executionMode:'smu-pulse',settings,drain,gate};
     }else if(page.kind==='pulse'||pmuTime){
      // R-20261209-006: a dual sweep reaches the instrument as its expanded forward and return segments.
-     const v=pmuTime?{...page.timing.pmu,rangeV:'auto'}:pulse.settings.testMode==='sweep'?model.pulseDualSettings(pulse.settings):pulse.settings;
+     const v=pmuTime?model.resolveTimingVoltages({...page.timing.pmu,rangeV:'auto'}):
+      pulse.settings.testMode==='sweep'?model.pulseDualSettings(pulse.settings):model.resolveTimingVoltages(pulse.settings);
      const routing=pulseRouting(page,v);
      if(routing.issues.length)throw Error(pulseRouteMessage(routing.issues));
      const [resource,companion]=routing.resources;

@@ -111,31 +111,37 @@
   const edge=Number.isFinite(hold)&&hold>0?Math.round(hold)/100:1;
   return String(Math.min(100,Math.max(1,Number(edge.toPrecision(6)))));
  }
- function arbLevelRows(block){
-  const segments=block?.segments||[],rows=[];
+ function arbLevelRows(block,partnerBlock){
+  const segments=block?.segments||[],partner=partnerBlock?.segments,rows=[];
+  const isEdge=i=>!sameLevel(segments[i].startV,segments[i].stopV)||
+   (partner&&!sameLevel(partner[i].startV,partner[i].stopV));
   for(let i=0;i<segments.length;){
    const s=segments[i],next=segments[i+1];
    let ramp=null,hold=null;
-   if(!sameLevel(s.startV,s.stopV)){
+   if(isEdge(i)){
     ramp=s;i++;
-    if(next&&sameLevel(next.startV,next.stopV)&&sameLevel(next.stopV,s.stopV)){hold=next;i++;}
+    if(next&&!isEdge(i)&&sameLevel(next.stopV,s.stopV)&&
+       (!partner||sameLevel(partner[i].stopV,partner[i-1].stopV))){hold=next;i++;}
    }else{hold=s;i++;}
    const custom=[ramp,hold].some(x=>x?.measure&&!fullWindow(x));
    const edgeOn=fullWindow(ramp),topOn=fullWindow(hold);
    const measure=custom?'custom':edgeOn&&topOn?'all':edgeOn?(hold?'edge':'all'):topOn?(ramp?'top':'all'):'off';
    rows.push({level:String((ramp||hold).stopV),edgeUs:ramp?String(ramp.durationUs):'',holdUs:hold?String(hold.durationUs):'',
-    measure,ramp,hold});
+    measure,ramp,hold,...(partner?{partnerLevel:String(partner[i-1].stopV)}:{})});
   }
   return rows;
  }
- function arbFromLevelRows(rows,startLevel){
+ function arbFromLevelRows(rows,startLevel,partnerStart){
   let previous=String(startLevel??'0');
+  let partnerPrevious=String(partnerStart??'0');
+  const paired=partnerStart!==undefined;
   const segments=[];
   const keep=(source,durationUs)=>source?.measure&&Number(source.measureStopUs||source.durationUs)<=Number(durationUs)?
    {measure:true,measureStartUs:String(source.measureStartUs||'0'),measureStopUs:String(source.measureStopUs||durationUs)}:null;
   for(const row of rows){
    const level=String(row.level??'').trim()===''?previous:String(row.level).trim();
-   const edge=!sameLevel(level,previous);
+   const partnerLevel=row.partnerLevel===undefined?partnerPrevious:String(row.partnerLevel);
+   const edge=!sameLevel(level,previous)||paired&&!sameLevel(partnerLevel,partnerPrevious);
    let holdUs=String(row.holdUs??'').trim();
    if(!edge&&!(Number(holdUs)>0))holdUs='10';
    const hasHold=Number(holdUs)>0;
@@ -147,12 +153,39 @@
    const measureTop=measure==='all'||measure==='top'||!edge&&measure==='edge';
    if(edge){
     const edgeUs=Number(row.edgeUs)>0?String(row.edgeUs).trim():autoEdgeUs(hasHold?holdUs:'');
-    segments.push({startV:previous,stopV:level,durationUs:edgeUs,...window(row.ramp,edgeUs,measureEdge)});
+    segments.push({startV:previous,stopV:level,durationUs:edgeUs,...window(row.ramp,edgeUs,measureEdge),
+     ...(paired?{partnerStartV:partnerPrevious,partnerStopV:partnerLevel}:{})});
    }
-   if(hasHold)segments.push({startV:level,stopV:level,durationUs:holdUs,...window(row.hold,holdUs,measureTop)});
+   if(hasHold)segments.push({startV:level,stopV:level,durationUs:holdUs,...window(row.hold,holdUs,measureTop),
+    ...(paired?{partnerStartV:partnerLevel,partnerStopV:partnerLevel}:{})});
    previous=level;
+   partnerPrevious=partnerLevel;
   }
   return segments;
+ }
+ // Resolve only the executable copy so switching back to independent levels restores the saved edits.
+ function resolveTimingVoltages(settings){
+  const byBias=settings.testMode==='bias-steps';
+  const partner=byBias?settings.biasPartner:settings.arbPartner;
+  if(!partner?.voltageFormula)return settings;
+  const field=(byBias?'biasPartner':'arbPartner')+'.voltageFormula';
+  return atField(field,()=>{
+   const evaluate=generatorEvaluator(partner.voltageFormula,{},'NMOS',false);
+   const voltage=value=>String(evaluate(numeric(value,'Source voltage')));
+   if(byBias)return {...settings,biasSteps:{...settings.biasSteps,segments:settings.biasSteps.segments.map(segment=>({
+    ...segment,partnerBiasV:voltage(segment.biasV)
+   }))}};
+   const blocks=settings.arb.blocks||[settings.arb],partnerBlocks=partner.arb.blocks||[partner.arb];
+   return {...settings,arbPartner:{...partner,arb:{blocks:blocks.map((block,i)=>({
+    ...partnerBlocks[i],loops:block.loops,segments:block.segments.map((segment,j)=>({
+     ...partnerBlocks[i]?.segments[j],startV:voltage(segment.startV),stopV:voltage(segment.stopV),
+     durationUs:segment.durationUs,
+     measure:partnerBlocks[i]?.segments[j]?.measure??segment.measure,
+     measureStartUs:partnerBlocks[i]?.segments[j]?.measureStartUs??segment.measureStartUs,
+     measureStopUs:partnerBlocks[i]?.segments[j]?.measureStopUs??segment.measureStopUs
+    }))
+   }))}}};
+  });
  }
  // R-20261211-010: PUND is a Segment ARB preset with the 17 segments of Clarius nvm pundTest
  // (wait, P, wait, U, wait, N, wait, D, wait): two +Vp pulses, then two −Vp pulses, every segment sampled.
@@ -328,7 +361,7 @@
  const PE_DEFAULTS=Object.freeze({method:'dhm',vMax:'5',freqHz:'1000',delayUs:'1000',wakeCycles:'0',areaUm2:'1257',thicknessNm:'50',
   stepV:'0.2',writeUs:'5000',vRead:'-2',readUs:'5000',gapUs:'5000',direction:'positive'});
  // Values a pulsed write–read loop starts from (the paper's ±12 V, 0.2 V, τ = 5 ms, V_read = −2 V).
- const PE_PULSE_READ=Object.freeze({method:'pulse-read',vMax:'12',stepV:'0.2',writeUs:'5000',vRead:'-2',readUs:'5000',gapUs:'5000',direction:'positive'});
+ const PE_PULSE_READ=Object.freeze({method:'pulse-read',vMax:'2',stepV:'0.2',writeUs:'5000',vRead:'-2',readUs:'5000',gapUs:'5000',direction:'positive'});
  function peParams(raw){
   const p={...PE_DEFAULTS,...raw},out={};
   if(!['dhm','triangle','pulse-read'].includes(p.method))throw Object.assign(Error('P-E 测量方式无效'),{field:'peLoop.method'});
@@ -1030,6 +1063,7 @@
   }
   if(kind==='pulse'&&['sequence','bias-steps'].includes(v.testMode)){
    const capabilities=window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-capabilities');
+   v=resolveTimingVoltages(v);
    return v.testMode==='sequence'||v.biasPartner?capabilities.normalizeArbPair(v,context):capabilities.normalizeSegmentArb(v,context);
   }
   if(!['S','D','G'].includes(v.terminal))throw Error('Select a Source, Drain or Gate terminal');
@@ -2614,6 +2648,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({PE_PULSE_READ,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({PE_PULSE_READ,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();
