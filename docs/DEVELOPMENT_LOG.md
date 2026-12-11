@@ -2718,3 +2718,15 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 **Measured** (local preview): time sweep 分段脉冲 PMU and Pulse I–V 任意波形 PMU, desktop and tablet widths, with the new Core and with `align-self:end` forced to simulate old Core. The results were identical in every case. Title bar 34.56px, same as 重复. Button 197.78–225.78 against title 202–221.56: both centred at 211.78.
 **Tests**: npm test 294/294.
 **Unverified**: the Windows/Android apps themselves.
+
+## 2026-12-11 · R-20261211-005 · plugin 0.8.163 · DKDS main b215add
+
+**Cause**: on mobile, DKDS gives the title-bar action group `overflow-y:hidden` (native-client-shell.css). In 0.8.162 the button box had -14px block margins, so the group was 0px tall and clipped the whole button. Desktop has no such rule, so the button showed there.
+**Addressed**
+- The title-bar +/− is 20px, no taller than the title line. There are no negative margins, so nothing sticks out of the group.
+- DKDS (parts-state.css) sizes every row button in a title bar at `--dkds-header-row-button-size` (default 20px) with an 8px glyph (`--dkds-row-glyph`). This covers the − as well, whose fixed 28px rule the plugin cannot override.
+- On DKDS 3.72.36 the plugin alone already makes the + 20px; the − stays 28px tall until a DKDS release with b215add.
+- Also caught locally: the look tokens `w-20`/`h-20` do not exist and stopped the plugin from activating. Plain sizes are used instead.
+**Measured** (tablet width, title-bar group forced to `overflow-y:hidden` as on mobile): + and − both 20×20 at 104–124, title 104.22–123.78, title bar 35px = 重复 35px, group 20px (no clipping), glyph 8px.
+**Tests**: npm test 294/294.
+**Unverified**: the Android app itself; DKDS not yet released with the smaller −.

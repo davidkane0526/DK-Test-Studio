@@ -17,8 +17,8 @@
 <<<<<<< HEAD
 - 当前源码为 `V0.3.90`，原生插件版本 0.8.161。流程按所含测试类型提供图形选项，单项测试按自身模式提供图形。时间扫描、保持特性与脉冲扫描均可编辑、保存和校验方案。仪器执行路径和实机验收见 [P0 原厂指令审计](docs/P0_ORIGINAL_COMMAND_AUDIT.md)。
 =======
-- 当前源码为 `V0.3.89`，原生插件版本 0.8.162。流程按所含测试类型提供图形选项，单项测试按自身模式提供图形。时间扫描、保持特性与脉冲扫描均可编辑、保存和校验方案。仪器执行路径和实机验收见 [P0 原厂指令审计](docs/P0_ORIGINAL_COMMAND_AUDIT.md)。
->>>>>>> ed0ca27 (R-20261211-004: title-bar +/- box as tall as the button with negative margins, centred on old and new DKDS alike (plugin 0.8.162))
+- 当前源码为 `V0.3.89`，原生插件版本 0.8.163。流程按所含测试类型提供图形选项，单项测试按自身模式提供图形。时间扫描、保持特性与脉冲扫描均可编辑、保存和校验方案。仪器执行路径和实机验收见 [P0 原厂指令审计](docs/P0_ORIGINAL_COMMAND_AUDIT.md)。
+>>>>>>> ed0ca27 (R-20261211-004: title-bar +/- box as tall as the button with negative margins, centred on old and new DKDS alike (plugin 0.8.163))
 - 本轮 UI 阶段 `npm test` **224/224 通过**；DKTS 派生 Unit 与七标签/七列表格契约已加入。当前 Web FS-Pro 与 Core 原生宿主仍使用不同的渲染器，尚未完成真正共享的 UI renderer/DOM/CSS 抽取，因此不能称为像素级一致或 UI 最终完成。真实 Core 插件目录校验 12/12 通过；DKDS SDK 单插件 validator/runtime 均通过，64 个 canonical layout cases 通过；控件几何由 DKTS 派生 Field Unit 变体负责。Chromium 本地截图进程在当前云端环境挂起，尚未取得四视口真实截图，因此 UI 尚未签收。当前 GitHub 仍只有 `main`，本轮未推送。
 - V0.3.20 a200 本轮优化 PlotView 标题栏，图形类型改为带选中标记的 DKDS 原生“显示”菜单；数据源和原始 CSV 仍在“数据”菜单。980px 及以下标题栏收敛 S/D/G/B 为单一端口 Popover；数值、页面名称/备注、变量单位的无变化编辑不再触发工作区刷新；Sweep 删除重复说明。已完成 DKDS SDK 插件验证与离线 CSS 几何检查；真实 Windows/Android 视觉验收仍待执行。
 

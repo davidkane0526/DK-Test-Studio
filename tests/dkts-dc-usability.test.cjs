@@ -416,7 +416,7 @@ test('R-20261211-003: Core number fields, Outputs without the system keyboard, c
  assert.match(dc,/const field=numberField\(host,\{label,value,attributes,size,onInput,numbersOnly:false\}\);/);
  assert.match(dc,/if\(touchNumeric\)input\.inputMode='none';/,'Outputs is filled from the signal picker on touch');
  assert.match(read('panel-waveform.js'),/host\.classList\?\.add\?\.\('dkts-pmu-port-host'\);/);
- assert.match(shell,/\.dkts-pmu-port-host\{display:flex;align-items:center;block-size:28px;margin-block:-14px;overflow:visible\}/);
+ assert.match(shell,/\.dkts-pmu-port-host\{display:flex;align-items:center\}/);
  assert.match(shell,/\.dkts-editor-tabs>\.dkts-page-reference\{--dkds-look:no-line-top\}/);
  assert.match(shell,/\[data-dkts-dc-field="referenceV"\]\{\s*min-inline-size:calc\(2ch/);
 });

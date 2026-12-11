@@ -271,7 +271,7 @@
 /* R-20261211-001: a faint hover-surface fill, one step off the column shade (not darker). */
 #dktsKeithley4200Page .dkts-dc-terminal-caption{--dkds-look:line radius-5 hover}
 #dktsKeithley4200Page .dkts-dc-terminal-caption>.dkts-dc-terminal-symbol{--dkds-look:radius-4 tone-fill on-fill size-13 weight-600 tone-text-shadow lead-100}
-#dktsKeithley4200Page .dkts-pmu-port-button{--dkds-look:w-28 min-w-28 h-28 min-h-28 pad-0 lead-100}
+#dktsKeithley4200Page .dkts-pmu-port-button{--dkds-look:pad-0 lead-100}
 /* R-20261211-002: the display field keeps Core's border and radius; a faint fill marks it as a name, not an input. */
 #dktsKeithley4200Page .dkts-dc-terminal-field>:dkds(field-control){--dkds-look:hover}
 #dktsKeithley4200Page .dkts-dc-terminal-field :dkds(field-label){--dkds-look:text-muted size-12}

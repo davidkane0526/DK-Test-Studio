@@ -1299,10 +1299,11 @@
 /* R-20261211-003: the title-bar +/− takes no height of its own (a zero-height box centred in the bar; Core
    centres a row button in a title bar), so the bar keeps the height of every other title bar and the button has
    the same room above and below. */
-/* R-20261211-004: the box is exactly as tall as the 28px button (so Core's bottom or centre alignment of row
-   buttons gives the same place, old and new hosts alike) and its negative margins take that height back out of
-   the bar. */
-#dktsKeithley4200Page .dkts-pmu-port-host{display:flex;align-items:center;block-size:28px;margin-block:-14px;overflow:visible}
+/* R-20261211-005: the title-bar +/− is 20px, no taller than the title line, so the bar keeps its height without
+   negative margins (the mobile title bars hide overflow and cut off a button that sticks out). Core sizes row
+   buttons in title bars; the field height variable sizes the + on hosts before that. */
+#dktsKeithley4200Page .dkts-pmu-port-host{display:flex;align-items:center}
+#dktsKeithley4200Page .dkts-pmu-port-button{--dkds-field-control-min-height:20px;--dkds-row-glyph:8px;inline-size:20px;min-inline-size:20px;block-size:20px;min-block-size:20px}
 /* R-20261211-003: Ref (V) is at least two digits wide. */
 #dktsKeithley4200Page .dkts-editor-tabs [data-dkts-dc-field="referenceV"]{
  min-inline-size:calc(2ch + 2 * var(--dkds-field-control-padding-inline,8px) + 2px)
