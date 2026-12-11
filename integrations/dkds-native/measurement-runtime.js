@@ -442,7 +442,9 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
     return [...(keep.V?[smu?'drainVoltageV':'pulseVoltageV']:[]),...(keep.I?[smu?'drainCurrentA':'pulseCurrentA']:[]),...(keep.N?['point']:[]),
      // R-20261210-020: the set level is always kept, so a record without V still has its X.
      ...(smu?['plannedDrainVoltageV']:['plannedXVoltageV','plannedPVoltageV','plannedPBaseV','plannedPPeakV']),
-     ...(page.kind==='time'||pulse.mode==='waveform'?['timeS']:[])];
+     ...(page.kind==='time'||pulse.mode==='waveform'?['timeS']:[]),
+     // R-20261211-010: the running charge of a PUND waveform.
+     ...(page.kind==='pulse'&&model.pundMatches?.(pulse)&&pulse.mode==='waveform'?['pundChargeC']:[])];
    }
    if(page.kind==='retention')return ['timeS','drainVoltageV','drainCurrentA','retentionResistanceOhm'];
    if(page.kind==='time')return ['timeS',...signals(input.requestedOutputs)];
@@ -457,6 +459,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    settings:JSON.parse(JSON.stringify(page)),settingsSummary:settingsSummary(page),
    // R-20261209-006: compliance points are flagged only when the test asks for it.
    markCompliance:page.dc?.strategy?.markCompliance===true,
+   // R-20261211-010: PUND charges only when the waveform is still the generated one.
+   ...(page.kind==='pulse'&&model.pundMatches?.(page.timing)?{pund:{...page.timing.pund}}:{}),
    // R-20261209-014: the columns a record shows and saves follow the test's Outputs.
    ...(()=>{const keys=savedColumns(page,prepared);return keys?{savedColumns:keys}:{};})(),
    // R-20261209-004: which columns are the test's Outputs (plot Y, compact export) and its Xsweep.
@@ -641,9 +645,15 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
      }
     }
     const smuRows=rows.filter(row=>row.source!=='4200A-KXCI-PMU');
+    // R-20261211-010: PUND charges of the first PMU channel, for the status line.
+    let pund=null;
+    if(scope?.pund&&typeof measurementData.pundSummary==='function'){
+     const main=rows.filter(row=>row.source==='4200A-KXCI-PMU'&&row.pulseResource===rows[0]?.pulseResource&&row.pulseMode==='waveform');
+     try{pund=main.length?measurementData.pundMetadata(measurementData.pundSummary(main,scope.pund)):null;}catch{pund=null;}
+    }
     const pointStatus=smuRows.length&&typeof measurementData.statusSummary==='function'?measurementData.statusSummary(smuRows):null;
     saving=false;monitorActive=false;
-    notify('measurement-finished',{rows:rows.length,published,publishError,publicationDeferred,pointStatus,markCompliance:scope?.markCompliance===true,journalError,commandTrace:controller.measurementTrace()});
+    notify('measurement-finished',{rows:rows.length,published,publishError,publicationDeferred,pointStatus,pund,markCompliance:scope?.markCompliance===true,journalError,commandTrace:controller.measurementTrace()});
     return Object.freeze({run:current,rows:rows.length,published,publishError,publicationDeferred,pointStatus,journalError});
    }catch(error){
     activePump=null;saving=false;monitorActive=false;

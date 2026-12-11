@@ -68,12 +68,61 @@
   pulse:Object.freeze({terminal:'D',channel:'1',rangeV:'10',loadOhms:'1000000',sweep:'amplitude',fixedV:'0',basePeakV:'',
    start:'0.1',stop:'1',step:'0.1',widthUs:'500',periodUs:'1000',riseUs:'10',fallUs:'10',
    delayUs:'0',holdUs:'0',baseDelayUs:'0',windowStartUs:'100',windowTimeUs:'300',
-   pulseCount:'1',outputs:'',mode:'spot',rateHz:'1000000',sampleStepUs:'',currentRangeA:'',rangePolicy:'fixed',prePercent:'0',postPercent:'0',secondary:null,arb:null,arbPartner:null,biasSteps:null,biasPartner:null,smu:null,xSegments:Object.freeze([]),sweepMode:'sweep',testMode:'sweep',direction:'forward'})
+   pulseCount:'1',outputs:'',mode:'spot',rateHz:'1000000',sampleStepUs:'',currentRangeA:'',rangePolicy:'fixed',prePercent:'0',postPercent:'0',secondary:null,arb:null,arbPartner:null,biasSteps:null,biasPartner:null,smu:null,xSegments:Object.freeze([]),sweepMode:'sweep',testMode:'sweep',direction:'forward',pund:null})
  });
  function defaultBiasSteps(){
   return {edgeUs:'',loops:'1',segments:['0','1','0'].map((biasV,index)=>({
    biasV,durationUs:'10',measure:index===1,measureStartUs:'0',measureStopUs:''
   }))};
+ }
+ // R-20261211-010: PUND is a Segment ARB preset with the 17 segments of Clarius nvm pundTest
+ // (wait, P, wait, U, wait, N, wait, D, wait): two +Vp pulses, then two −Vp pulses, every segment sampled.
+ const PUND_DEFAULTS=Object.freeze({vp:'3',riseUs:'10',widthUs:'10',delayUs:'10',areaUm2:''});
+ const PUND_PULSES=Object.freeze(['P','U','N','D']);
+ function pundParams(raw){
+  const p={...PUND_DEFAULTS,...raw},out={};
+  const num=(key,label,check)=>{const text=String(p[key]??'').trim(),n=Number(text);
+   if(!text||!Number.isFinite(n)||!check(n))throw Object.assign(Error(label),{field:'pund.'+key});return n;};
+  out.vp=num('vp','PUND 脉冲幅值 Vp 须大于 0 V',n=>n>0);
+  out.riseUs=num('riseUs','PUND 上升/下降时间须大于 0 µs',n=>n>0);
+  out.widthUs=num('widthUs','PUND 脉宽须大于 0 µs',n=>n>0);
+  out.delayUs=num('delayUs','PUND 脉冲间隔须大于 0 µs',n=>n>0);
+  const area=String(p.areaUm2??'').trim();
+  out.areaUm2=area===''?null:num('areaUm2','PUND 电容面积须大于 0 µm²',n=>n>0);
+  return Object.freeze(out);
+ }
+ // Start and end (µs from the waveform start) of the four pulses, rise to fall included.
+ function pundWindows(raw){
+  const p=pundParams(raw),pulse=2*p.riseUs+p.widthUs;
+  return PUND_PULSES.map((name,i)=>{const startUs=p.delayUs+i*(pulse+p.delayUs);
+   return Object.freeze({name,startUs,stopUs:startUs+pulse,levelV:i<2?p.vp:-p.vp});});
+ }
+ function pundArb(raw){
+  const p=pundParams(raw),text=n=>String(Number(n.toPrecision(12))||0);
+  const seg=(a,b,us)=>({startV:text(a),stopV:text(b),durationUs:text(us),measure:true,measureStartUs:'0',measureStopUs:text(us)});
+  const segments=[seg(0,0,p.delayUs)];
+  for(const w of pundWindows(raw))segments.push(seg(0,w.levelV,p.riseUs),seg(w.levelV,w.levelV,p.widthUs),seg(w.levelV,0,p.riseUs),seg(0,0,p.delayUs));
+  return {loops:'1',segments};
+ }
+ // Highest PMU rate (200 MSa/s divided by a whole number) that keeps the whole waveform under 50 000 samples.
+ function pundRateHz(raw){
+  const p=pundParams(raw),totalS=(5*p.delayUs+4*(2*p.riseUs+p.widthUs))*1e-6;
+  const n=Math.max(1,Math.ceil(200e6*totalS/50000-1e-9));
+  return String(Math.max(1000,Math.floor(200e6/n)));
+ }
+ // The charges are read at the planned pulse windows, so they hold only while the table is the generated one.
+ function pundMatches(timing){
+  if(!timing?.pund||timing.arbPartner)return false;
+  try{const want=pundArb(timing.pund).segments,have=(timing.arb?.blocks?.length===1?timing.arb.blocks[0]:timing.arb);
+   return String(have?.loops??'1')==='1'&&Array.isArray(have?.segments)&&have.segments.length===want.length&&
+    want.every((w,i)=>['startV','stopV','durationUs'].every(k=>Number(have.segments[i][k])===Number(w[k]))&&have.segments[i].measure===true&&
+     Number(have.segments[i].measureStartUs)===0&&Number(have.segments[i].measureStopUs)===Number(w.durationUs));}
+  catch{return false;}
+ }
+ function pundTiming(raw){
+  const pund={...PUND_DEFAULTS,...raw};
+  return {...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',mode:'waveform',rangeV:Math.abs(Number(pund.vp))>10?'40':'10',
+   rateHz:pundRateHz(pund),arb:pundArb(pund),pund};
  }
  function defaultPmuTimeSettings(){
   // R-20261209-019: time tests default to Waveform; only Pulse I–V defaults to Spot mean.
@@ -1478,6 +1527,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     if(p.dc.specIds.some(id=>specOwners.get(id)!==routineOwners.get(p.routineId)))
      throw Error('DC Spec must belong to the same Device');
    }
+   // R-20261211-010: a plan-only PUND page becomes the executable PUND waveform.
+   if(p.kind==='pund'){p.kind='pulse';p.testType='Pulse';p.timing=pundTiming();delete p.dc;}
    if(p.kind==='arb'){
     p.kind='pulse';
     p.timing={...p.timing,testMode:p.timing?.testMode??(p.timing?.arb?'sequence':'bias-steps'),
@@ -1543,8 +1594,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const target=routineId||s.activeRoutineId;
   if(!s.routines.some(r=>r.id===target))throw Error('Unknown Routine');
   const preset=DC_TEMPLATE_PRESETS[kind];
-  s.sequence++;s.pages.push(page(preset?'dc':kind,id,target));
+  s.sequence++;s.pages.push(page(preset?'dc':kind==='pund'?'pulse':kind,id,target));
   if(preset)s.pages.at(-1).name=KINDS.find(x=>x.id===kind).label;
+  if(kind==='pund')Object.assign(s.pages.at(-1),{name:'PUND',timing:pundTiming()});
   // R-20261201-015: a new page never repeats an existing name in its routine.
   {const created=s.pages.at(-1),taken=new Set(s.pages.filter(p=>p!==created&&p.routineId===target).map(p=>p.name));
    if(taken.has(created.name)){let n=2;while(taken.has(created.name+' '+n))n++;created.name=created.name+' '+n;}}
@@ -1747,6 +1799,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    }
    page.kind=kind.id;page.testType=kind.testType;
    if(patch.name===undefined)page.name=kind.label;
+   // R-20261211-010: PUND is run as a Segment ARB pulse test.
+   if(kind.id==='pund'){page.kind='pulse';page.timing=pundTiming();}
    delete patch.kind;
   }
   Object.assign(page,patch);
@@ -2149,6 +2203,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

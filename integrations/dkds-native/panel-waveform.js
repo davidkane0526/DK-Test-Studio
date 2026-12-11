@@ -168,6 +168,35 @@
      const repeat=dcPanel(setup,tr('重复','Repeat'),'dkts-time-panel dkts-time-repeat');
      field(dcLayout(repeat,'dkts-time-grid-fields'),tr('循环次数','Cycles'),arb.loops,v=>change('loops',v),'biasSteps.loops');
     }
+    // R-20261211-010: PUND parameters rebuild the 17 segments (wait, P, wait, U, wait, N, wait, D, wait).
+    // A value is applied when it is committed (Enter or leaving the field), then the table is redrawn.
+    if(!byBias&&values.pund){
+     const pundPanel=panel('PUND 参数','PUND parameters');
+     pundPanel?.classList?.add('dkts-pund-panel');
+     // Same five-column row as the port row above, so the fields line up under it.
+     const row=dcLayout(pundPanel,'dkts-pmu-port-row dkts-pund-row');
+     row?.style?.setProperty?.('--dkts-port-fields','5');
+     const apply=(key,value)=>{
+      const next={...values.pund,[key]:String(value).trim()};
+      put('pund',next);
+      try{putArb(model.pundArb(next));put('rateHz',model.pundRateHz(next));
+       if(key==='vp')put('rangeV',Math.abs(Number(next.vp))>10?'40':'10');}
+      catch{/* the parameter check under the editor names the field */}
+      clearPreview();redrawDc();
+     };
+     const pundField=(key,label,help)=>{
+      const f=scalarField(row,label,String(values.pund[key]??''),v=>apply(key,v),false,{'data-dkts-parameter-path':'pund.'+key});
+      if(help)timeHelp(f.label,label,help);
+     };
+     pundField('vp',tr('幅值 Vp (V)','Amplitude Vp (V)'),tr('P、U 为 +Vp，N、D 为 −Vp。','P and U go to +Vp, N and D to −Vp.'));
+     pundField('riseUs',tr('上升/下降 (µs)','Rise/fall (µs)'));
+     pundField('widthUs',tr('脉宽 (µs)','Width (µs)'));
+     pundField('delayUs',tr('间隔 (µs)','Delay (µs)'),tr('每个脉冲前后都在 0 V 等待这么久。','The wait at 0 V before and after every pulse.'));
+     if(!model.pundMatches(values))timeHelp(pundPanel,tr('波形已改动','Waveform edited'),tr(
+      '分段表已和 PUND 参数不一致（手动改过段、加了第二端子或改了重复次数）。测量照常执行，但不计算 P、U、N、D 电荷；改任一 PUND 参数会重新生成波形。',
+      'The segment table no longer matches the PUND parameters (edited segments, a second terminal or repeats). The measurement still runs, but P, U, N and D charges are not calculated. Changing any PUND parameter rebuilds the waveform.'));
+     pundField('areaUm2',tr('电容面积 (µm²)','Capacitor area (µm²)'),tr('可留空。填写后结果给出 Pr（µC/cm²）。','Optional. When set, the result also gives Pr (µC/cm²).'));
+    }
     if(!byBias){
      const sequencePanel=panel('序列组合','Sequence list');
      sequencePanel.classList?.add('dkts-arb-sequence-controls');

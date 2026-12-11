@@ -12,7 +12,7 @@
   ['plannedTimeS','Time set','s','raw'],
   ['segmentStartS','Segment Start','s','raw'],['plannedSegmentStartS','Segment Start set','s','raw'],['segmentWidthS','Segment Width','s','raw'],['readDurationS','Read Duration','s','raw'],
   ['retentionTriggerS','Read Trigger','s','raw'],['retentionInstrumentTimeS','Instrument Time','s','raw'],
-  ['retentionResistanceOhm','R','Ohm','derived'],['sampleStartS','Host Sample Start','s','raw'],['sampleWindowOverrun','Sample Window Overrun','','raw'],
+  ['retentionResistanceOhm','R','Ohm','derived'],['pundChargeC','Q','C','derived'],['sampleStartS','Host Sample Start','s','raw'],['sampleWindowOverrun','Sample Window Overrun','','raw'],
   ['plannedXCurrentA','Xsweep I set','A','raw'],['plannedPCurrentA','Psweep I set','A','raw'],['xCurrentA','Xsweep I','A','raw'],['pCurrentA','Psweep I','A','raw'],
   ['plannedSourceVoltageV','Vs set','V','raw'],['plannedDrainVoltageV','Vd set','V','raw'],['plannedGateVoltageV','Vg set','V','raw'],
   ['plannedSourceCurrentA','Is set','A','raw'],['plannedDrainCurrentA','Id set','A','raw'],['plannedGateCurrentA','Ig set','A','raw'],
@@ -128,6 +128,38 @@
  // FS-Pro style record name: test name #n (routine cycle), local wall time.
  function localStamp(value){const d=new Date(value);if(Number.isNaN(d.getTime()))return '';
   const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());}
+ // R-20261211-010: PUND charges from a sampled waveform. The current is integrated (trapezoid) from the
+ // first sample; P/U/N/D are the charge moved during each planned pulse (rise, top and fall), read off the
+ // running integral at the window edges. Pr uses P−U = 2Pr and N−D = −2Pr. Times are planned µs from the
+ // waveform start; the first sample is the waveform start because every segment is measured from 0.
+ function pundSummary(rows,pund){
+  const num=(key,label)=>{const text=String(pund?.[key]??'').trim(),n=Number(text);if(!text||!Number.isFinite(n)||n<=0)throw Error(label);return n;};
+  const vp=num('vp','PUND Vp'),rise=num('riseUs','PUND rise'),width=num('widthUs','PUND width'),delay=num('delayUs','PUND delay');
+  const areaText=String(pund?.areaUm2??'').trim(),areaUm2=areaText===''?null:Number(areaText);
+  const usable=rows.filter(row=>Number.isFinite(row.timeS)&&Number.isFinite(row.pulseCurrentA));
+  if(usable.length<2)return null;
+  const t0=usable[0].timeS,times=usable.map(row=>row.timeS-t0),charge=[0];
+  for(let i=1;i<usable.length;i++)charge.push(charge[i-1]+(usable[i].pulseCurrentA+usable[i-1].pulseCurrentA)/2*(times[i]-times[i-1]));
+  const at=t=>{
+   if(t<times[0]-1e-12||t>times.at(-1)+1e-12)return null;
+   let lo=0,hi=times.length-1;while(hi-lo>1){const mid=(lo+hi)>>1;if(times[mid]<=t)lo=mid;else hi=mid;}
+   const span=times[hi]-times[lo];return span>0?charge[lo]+(charge[hi]-charge[lo])*(t-times[lo])/span:charge[lo];
+  };
+  const pulse=2*rise+width,charges={};
+  ['P','U','N','D'].forEach((name,i)=>{const start=(delay+i*(pulse+delay))*1e-6,a=at(start),b=at(start+pulse*1e-6);charges[name]=a===null||b===null?null:b-a;});
+  const qswPos=charges.P!=null&&charges.U!=null?charges.P-charges.U:null,qswNeg=charges.N!=null&&charges.D!=null?charges.N-charges.D:null;
+  const areaCm2=Number.isFinite(areaUm2)&&areaUm2>0?areaUm2*1e-8:null;
+  const perArea=q=>q==null||areaCm2==null?null:q/areaCm2*1e6;
+  const byRow=new Map(usable.map((row,i)=>[row,charge[i]]));
+  return Object.freeze({vpV:vp,riseUs:rise,widthUs:width,delayUs:delay,areaUm2:areaCm2==null?null:areaUm2,
+   chargeC:Object.freeze(charges),qswPosC:qswPos,qswNegC:qswNeg,
+   dPPosUcPerCm2:perArea(qswPos),dPNegUcPerCm2:perArea(qswNeg),
+   prUcPerCm2:qswPos!=null&&qswNeg!=null&&areaCm2!=null?(qswPos-qswNeg)/4/areaCm2*1e6:null,
+   complete:Object.values(charges).every(q=>q!=null),
+   method:'trapezoid current integral over planned pulse windows (rise+top+fall)',
+   cumulative:row=>byRow.get(row)??null});
+ }
+ const pundMetadata=pund=>{const {cumulative,...rest}=pund;return JSON.parse(JSON.stringify(rest));};
  function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope,capture,recovered}={}){
   if(!ctx?.data?.model?.createTable||!ctx?.data?.artifacts?.publish)
    throw Error('DKDS Data Center model/Artifact publication is unavailable');
@@ -159,6 +191,8 @@
     (row.source==='4200A-KXCI-SMU-TIMED')!==(rows[0].source==='4200A-KXCI-SMU-TIMED')))
    throw Error('Mixed pulse acquisition sources require separate tables');
   if(pulseRun&&rows.some(row=>row.pulseResource!==rows[0].pulseResource||row.pulseMode!==rows[0].pulseMode||row.pulseProgram!==rows[0].pulseProgram))throw Error('Mixed pulse channels or acquisition modes require separate tables');
+  const pund=pulseRun&&scope?.pund&&rows[0].pulseMode==='waveform'?pundSummary(rows,scope.pund):null;
+  if(pund)rows=rows.map(row=>({...row,pundChargeC:pund.cumulative(row)}));
   // Numeric acquisition channels stay in original units. Missing measurements
   // are NaN in the numeric DataTable; their null/status/response information
   // remains preserved verbatim in the raw metadata/text columns.
@@ -206,7 +240,7 @@
    transient:false,
    source:source||{name:'KI4200A '+instrument},
    metadata:{instrument:'KI4200A',instrumentSerial:instrument,
-    rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),timeOrigin:retention?'host-receipt':rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
+    rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),...(pund?{pund:pundMetadata(pund)}:{}),timeOrigin:retention?'host-receipt':rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
      pulseRun&&rows[0].xSegment!=null?'instrument-per-segment':pulseRun||rows[0].source!=='4200A-KXCI-TI'?'instrument':'host-elapsed',...(pulseRun?{pulseResource:rows[0].pulseResource,pulseMode:rows[0].pulseMode,pulseProgram:rows[0].pulseProgram||'pulse-sweep'}:{}),...(scope?.pageId&&scope?.routineId?{dktsScope:Object.fromEntries(Object.entries(scope).filter(([key])=>key!=='settings'))}:{}),...(scope?.settings?{dktsSettings:scope.settings}:{}),
     acquisition:{runId:id,timestamp:String(startedAt||''),sequenceIndex:0,provenance:'source'},
     dktsRun:{finishedAt:String(finishedAt||''),runState,provenance:'kxci-native-acquisition',...(recovered===true?{recovered:true}:{})},
@@ -270,12 +304,12 @@ function publishSequence(ctx,opts){
  for(const [key,rows] of groups){
   const stage=stageResults.find(s=>s.routineCycle===rows[0].routineCycle&&s.stageIndex===rows[0].stageIndex);
   if(!stage||stage.pageId!==rows[0].pageId){errors.push('Stage '+key+' status missing');continue;}
-  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,pageKind:stage.pageKind,...(stage.savedColumns?{savedColumns:stage.savedColumns}:{}),markCompliance:stage.markCompliance===true,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{})};
+  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,pageKind:stage.pageKind,...(stage.savedColumns?{savedColumns:stage.savedColumns}:{}),...(stage.pund?{pund:stage.pund}:{}),markCompliance:stage.markCompliance===true,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{})};
   try{const p=publishRun(ctx,{...opts,scope,runId:opts.runId+'-c'+stage.routineCycle+'-s'+stage.stageIndex,runState:stage.state,rows});artifacts.push(...(p.artifacts||[p]));}
   catch(e){errors.push('Stage '+key+': '+String(e.message||e));}
  }
  return {rows:opts.rows.length,artifacts,errors,canonical:true,unprocessed:true};
 }
- const api=Object.freeze({publishRaw,publishRun,publishSequence,statusSummary,assignAxes,localStamp,owner:OWNER,fields:FIELDS.map(x=>x[0])});
+ const api=Object.freeze({pundSummary,pundMetadata,publishRaw,publishRun,publishSequence,statusSummary,assignAxes,localStamp,owner:OWNER,fields:FIELDS.map(x=>x[0])});
  window.DKDSPluginModules.define(OWNER,'measurementData',api,{replace:true});
 })();

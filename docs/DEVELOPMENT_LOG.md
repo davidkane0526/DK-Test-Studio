@@ -2763,3 +2763,15 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 **Addressed**: `publish-core-preview` (actions: write) dispatches core-pages.yml right after `create-dkts-release.sh` for a non-held dispatched build. This push also republishes the channel now.
 **Tests**: npm test; `tests/app-update-channel.test.cjs` checks the new step.
 **Unverified**: the installed app seeing V0.3.91 (the channel host is not reachable from this session).
+
+## 2026-12-11 · R-20261211-010 · plugin 0.8.166 · PUND on Segment ARB
+
+**Cause**: PUND was a plan-only page kind; nothing compiled it to KXCI. The 4200A has no PUND command (Keithley's own PUND is the nvm `pundTest` user module), so it is built here on the existing Segment ARB path.
+**Addressed**
+- `model.js`: PUND parameters (Vp, rise/fall, width, delay, optional area in µm²) generate a 17-segment single-terminal waveform (delay, then P/U at +Vp and N/D at −Vp, each rise–top–fall–delay), every segment measured. A PUND page is a pulse page in sequence/waveform mode with `timing.pund`; sample rate is chosen so the run stays under 50 000 records; |Vp|>10 V selects the 40 V range. New PUND pages, legacy `kind:'pund'` pages and changing a page's type to PUND all produce this. `pundMatches` tells whether the segment table still equals the generated waveform.
+- Editor: a 「PUND 参数」 row (five fields on one line, aligned with the port row) above the sequence list; changing a field regenerates the segment table and preview. When the table was edited by hand a note says charges will not be calculated.
+- `measurement-data.js`: for a PUND run whose table still matches, the current is integrated over time (trapezoid) and the charge is read at each pulse window: P, U, N, D, Qsw+ = P−U, Qsw− = N−D, and with an area ΔP± and Pr = (Qsw+ − Qsw−)/4 in µC/cm². A derived cumulative charge column 「Q」 is added and the summary goes into the table metadata (`pund`). The finish status line shows the charges and Pr; 「数据不完整」 when the run did not cover all windows.
+- PUND removed from the plan-only kinds.
+**Checked**: generated commands for the default page: `:PMU:INIT 1`, `SAMPLE:RATE 200000000`, 17 `SARB:SEQ` segments 10 µs each at 0/±3 V, measure type 2 over the whole segment, `WFM:SEQ:LIST 2,1,1`, fields V,I,T,S. Dev preview (Electron): panel renders, Vp 3→5 rewrites the segment levels and preview to ±5 V.
+**Tests**: npm test 305/305 (new `tests/dkts-pund-sarb.test.cjs`, 5 cases: waveform/windows, bounds and range, migration, synthetic charge C=10 pF Qs=0.2 nC → Pr 4 µC/cm² at 2500 µm², publication column/metadata); `test-dkds-native-plugin.cjs`, `test-dkds-native-host.cjs` pass.
+**Unverified**: no instrument run. The analysis assumes the PMU waveform timestamps run continuously from the start of the sequence; if the 4200A restarts T per segment the windows would be wrong. No preset pulse: P assumes the device starts in the negative state (as Keithley's `pundTest`). Leakage over the top of each pulse is not subtracted beyond the P−U / N−D difference.
