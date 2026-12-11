@@ -99,6 +99,61 @@
    biasV,durationUs:'10',measure:index===1,measureStartUs:'0',measureStopUs:''
   }))};
  }
+ // R-20261211-020: the segment table is edited as one row per level. A row is "go to this level (edge),
+ // stay there (flat top)"; the edge is added by itself when the level changes and dropped when it does
+ // not, and the measurement covers the flat top unless said otherwise. Stored as ramp + hold segments.
+ const sameLevel=(a,b)=>Number(a)===Number(b);
+ const fullWindow=s=>!!s&&s.measure===true&&Number(s.measureStartUs||0)===0&&
+  (s.measureStopUs===''||s.measureStopUs==null||Number(s.measureStopUs)===Number(s.durationUs));
+ // Edge time when none is given: 1 % of the flat top, kept within 1–100 µs.
+ function autoEdgeUs(holdUs){
+  const hold=Number(holdUs);
+  const edge=Number.isFinite(hold)&&hold>0?Math.round(hold)/100:1;
+  return String(Math.min(100,Math.max(1,Number(edge.toPrecision(6)))));
+ }
+ function arbLevelRows(block){
+  const segments=block?.segments||[],rows=[];
+  for(let i=0;i<segments.length;){
+   const s=segments[i],next=segments[i+1];
+   let ramp=null,hold=null;
+   if(!sameLevel(s.startV,s.stopV)){
+    ramp=s;i++;
+    if(next&&sameLevel(next.startV,next.stopV)&&sameLevel(next.stopV,s.stopV)){hold=next;i++;}
+   }else{hold=s;i++;}
+   const custom=[ramp,hold].some(x=>x?.measure&&!fullWindow(x));
+   const edgeOn=fullWindow(ramp),topOn=fullWindow(hold);
+   const measure=custom?'custom':edgeOn&&topOn?'all':edgeOn?(hold?'edge':'all'):topOn?(ramp?'top':'all'):'off';
+   rows.push({level:String((ramp||hold).stopV),edgeUs:ramp?String(ramp.durationUs):'',holdUs:hold?String(hold.durationUs):'',
+    measure,ramp,hold});
+  }
+  return rows;
+ }
+ function arbFromLevelRows(rows,startLevel){
+  let previous=String(startLevel??'0');
+  const segments=[];
+  const keep=(source,durationUs)=>source?.measure&&Number(source.measureStopUs||source.durationUs)<=Number(durationUs)?
+   {measure:true,measureStartUs:String(source.measureStartUs||'0'),measureStopUs:String(source.measureStopUs||durationUs)}:null;
+  for(const row of rows){
+   const level=String(row.level??'').trim()===''?previous:String(row.level).trim();
+   const edge=!sameLevel(level,previous);
+   let holdUs=String(row.holdUs??'').trim();
+   if(!edge&&!(Number(holdUs)>0))holdUs='10';
+   const hasHold=Number(holdUs)>0;
+   const measure=row.measure||'off';
+   const window=(source,us,on)=>measure==='custom'?keep(source,us)||{measure:false,measureStartUs:'0',measureStopUs:'0'}:
+    on?{measure:true,measureStartUs:'0',measureStopUs:String(us)}:{measure:false,measureStartUs:'0',measureStopUs:'0'};
+   // A row with only one part measures that part whichever of edge or flat top was chosen.
+   const measureEdge=measure==='all'||measure==='edge'||!hasHold&&measure==='top';
+   const measureTop=measure==='all'||measure==='top'||!edge&&measure==='edge';
+   if(edge){
+    const edgeUs=Number(row.edgeUs)>0?String(row.edgeUs).trim():autoEdgeUs(hasHold?holdUs:'');
+    segments.push({startV:previous,stopV:level,durationUs:edgeUs,...window(row.ramp,edgeUs,measureEdge)});
+   }
+   if(hasHold)segments.push({startV:level,stopV:level,durationUs:holdUs,...window(row.hold,holdUs,measureTop)});
+   previous=level;
+  }
+  return segments;
+ }
  // R-20261211-010: PUND is a Segment ARB preset with the 17 segments of Clarius nvm pundTest
  // (wait, P, wait, U, wait, N, wait, D, wait): two +Vp pulses, then two −Vp pulses, every segment sampled.
  const PUND_DEFAULTS=Object.freeze({vp:'3',riseUs:'10',widthUs:'10',delayUs:'10',areaUm2:''});
@@ -267,10 +322,16 @@
  //  dhm      — dynamic hysteresis with PUND correction: four triangles P, U (+) and N, D (−) after the pre-pulse;
  //             the switching current I_P − I_U and I_N − I_D gives the remanent loop without leakage.
  // Optional wake-up cycles run unsampled first.
- const PE_DEFAULTS=Object.freeze({method:'dhm',vMax:'5',freqHz:'1000',delayUs:'1000',wakeCycles:'0',areaUm2:'1257',thicknessNm:'50'});
+ //  pulse-read — R-20261211-020: pulsed write–read loop (as in Nat. Commun. 2024, 10.1038/s41467-024-55701-0, Fig. 2):
+//             write pulses step 0 → +Vmax → −Vmax → 0, each followed by a read pulse at V_read; the read
+//             conductance against V_write gives the loop. One spot-mean record per read.
+ const PE_DEFAULTS=Object.freeze({method:'dhm',vMax:'5',freqHz:'1000',delayUs:'1000',wakeCycles:'0',areaUm2:'1257',thicknessNm:'50',
+  stepV:'0.2',writeUs:'5000',vRead:'-2',readUs:'5000',gapUs:'5000',direction:'positive'});
+ // Values a pulsed write–read loop starts from (the paper's ±12 V, 0.2 V, τ = 5 ms, V_read = −2 V).
+ const PE_PULSE_READ=Object.freeze({method:'pulse-read',vMax:'12',stepV:'0.2',writeUs:'5000',vRead:'-2',readUs:'5000',gapUs:'5000',direction:'positive'});
  function peParams(raw){
   const p={...PE_DEFAULTS,...raw},out={};
-  if(!['dhm','triangle'].includes(p.method))throw Object.assign(Error('P-E 测量方式无效'),{field:'peLoop.method'});
+  if(!['dhm','triangle','pulse-read'].includes(p.method))throw Object.assign(Error('P-E 测量方式无效'),{field:'peLoop.method'});
   out.method=p.method;
   const num=(key,label,check)=>{const text=String(p[key]??'').trim(),n=Number(text);
    if(!text||!Number.isFinite(n)||!check(n))throw Object.assign(Error(label),{field:'peLoop.'+key});return n;};
@@ -280,11 +341,46 @@
   out.wakeCycles=num('wakeCycles','唤醒循环须为 0–1e6 的整数',n=>Number.isInteger(n)&&n>=0&&n<=1e6);
   out.areaUm2=num('areaUm2','电极面积须大于 0 µm²',n=>n>0);
   out.thicknessNm=num('thicknessNm','铁电层厚度须大于 0 nm',n=>n>0);
+  if(out.method==='pulse-read'){
+   out.stepV=num('stepV','写入步长须大于 0 V 且不超过最大电压',n=>n>0&&n<=out.vMax);
+   out.writeUs=num('writeUs','写入脉宽须在 0.1 µs–1 s 之间',n=>n>=0.1&&n<=1e6);
+   out.readUs=num('readUs','读取脉宽须在 0.1 µs–1 s 之间',n=>n>=0.1&&n<=1e6);
+   out.gapUs=num('gapUs','脉冲间隔须在 0.1 µs–1 s 之间',n=>n>=0.1&&n<=1e6);
+   out.vRead=num('vRead','读取电压须在 ±10 V 内且不为 0',n=>n!==0&&Math.abs(n)<=10);
+   out.direction=p.direction==='negative'?'negative':'positive';
+   const steps=Math.round(out.vMax/out.stepV);
+   if(Math.abs(steps*out.stepV-out.vMax)>1e-9*Math.max(1,out.vMax))
+    throw Object.assign(Error('最大电压须是写入步长的整数倍'),{field:'peLoop.stepV'});
+   // 8 segments per write and read, plus the first wait, within the 2048 segments of a channel.
+   if(1+8*4*steps>2048)throw Object.assign(Error('写入点太多（'+4*steps+' 个）：一条回线最多 255 个写入，请加大步长或减小最大电压'),{field:'peLoop.stepV'});
+   out.steps=steps;
+  }
   return Object.freeze(out);
+ }
+ // Write voltages of a pulsed write–read loop: 0 → ±Vmax → ∓Vmax → 0 in steps (the first step is not 0).
+ function peWriteLevels(raw){
+  const p=peParams({...raw,method:'pulse-read'}),sign=p.direction==='negative'?-1:1,n=p.steps,v=k=>Number((sign*k*p.stepV).toPrecision(12))||0;
+  const out=[];
+  for(let k=1;k<=n;k++)out.push(v(k));
+  for(let k=n-1;k>=-n;k--)out.push(v(k));
+  for(let k=-n+1;k<=0;k++)out.push(v(k));
+  return out;
  }
  // Sampled windows are µs from the first sample. The rise of each unipolar triangle is 1/(4f).
  function peProgram(raw){
   const p=peParams(raw),text=n=>String(Number(Number(n).toPrecision(12))||0);
+  if(p.method==='pulse-read'){
+   const rise=Number(autoEdgeUs(Math.min(p.writeUs,p.readUs)));
+   const seg=(a,b,us,measure=false,from=0)=>({startV:text(a),stopV:text(b),durationUs:text(us),measure,
+    measureStartUs:text(measure?from:0),measureStopUs:text(measure?us:0)});
+   const writes=peWriteLevels(p),segments=[seg(0,0,p.gapUs)];
+   // The read is averaged over its last 80 %, after the edge has settled.
+   for(const w of writes)segments.push(seg(0,w,rise),seg(w,w,p.writeUs),seg(w,0,rise),seg(0,0,p.gapUs),
+    seg(0,p.vRead,rise),seg(p.vRead,p.vRead,p.readUs,true,p.readUs*0.2),seg(p.vRead,0,rise),seg(0,0,p.gapUs));
+   const measuredUs=writes.length*p.readUs*0.8,n=Math.max(1,Math.ceil(200e6*measuredUs*1e-6/50000-1e-9));
+   return Object.freeze({params:p,arb:{blocks:[{loops:'1',segments}]},windows:writes.map((writeV,i)=>({name:'W'+(i+1),writeV})),riseUs:rise,
+    rateHz:String(Math.max(1000,Math.floor(200e6/n))),rangeV:p.vMax>10?'40':'10'});
+  }
   const q=Number((1e6/(4*p.freqHz)).toFixed(2)),half=2*q,d=p.delayUs;
   const seg=(a,b,us,measure)=>({startV:text(a),stopV:text(b),durationUs:text(us),measure,measureStartUs:'0',measureStopUs:text(measure?us:0)});
   const tri=(v,measure)=>[seg(0,v,q,measure),seg(v,0,q,measure)];
@@ -307,7 +403,7 @@
  function peTiming(raw){
   const peLoop={...PE_DEFAULTS,...raw},program=peProgram(peLoop);
   // Small 2D capacitors move pC to nC: the 10 µA range needs the RPM (the PMU alone starts at 10 mA on 10 V).
-  return {...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',mode:'waveform',rangeV:program.rangeV,currentRangeA:program.rangeV==='40'?'0.0001':'0.00001',
+  return {...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',mode:program.params.method==='pulse-read'?'spot':'waveform',rangeV:program.rangeV,currentRangeA:program.rangeV==='40'?'0.0001':'0.00001',
    rateHz:program.rateHz,arb:program.arb,peLoop};
  }
  function peMatches(timing){
@@ -345,7 +441,7 @@
  const XY_SIGNALS=Object.freeze({timeS:['Time','s'],drainVoltageV:['Vd real','V'],gateVoltageV:['Vg real','V'],sourceVoltageV:['Vs real','V'],bodyVoltageV:['Vb real','V'],
   drainCurrentA:['Id','A'],gateCurrentA:['Ig','A'],sourceCurrentA:['Is','A'],bodyCurrentA:['Ib','A'],
   pulseVoltageV:['Vpulse','V'],pulseCurrentA:['Ipulse','A'],retentionResistanceOhm:['R','Ω'],
-  plannedXVoltageV:['V','V'],plannedXCurrentA:['I','A'],peFieldKVcm:['E','kV/cm'],pePolarizationUCcm2:['P','µC/cm²']});
+  plannedXVoltageV:['V','V'],plannedXCurrentA:['I','A'],peFieldKVcm:['E','kV/cm'],pePolarizationUCcm2:['P','µC/cm²'],peWriteV:['V write','V'],peReadConductanceS:['G read','S']});
  // R-20261209-004: Outputs such as "Id, Ig" plotted against the programmed Xsweep level.
  const OUTPUT_COLUMNS=Object.freeze({d:'drain',g:'gate',s:'source',b:'body'});
  function outputColumn(signal){
@@ -1980,9 +2076,11 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    throw Error('Maximum Routines or Pages reached');
   const owner=deviceId||s.activeDeviceId;
   if(!s.devices.some(d=>d.id===owner))throw Error('Unknown Device');
-  const routineId='routine-'+(s.routines.length+1);
-  if(s.routines.some(r=>r.id===routineId))throw Error('Duplicate Routine ID');
-  s.routines.push({id:routineId,deviceId:owner,name:'测试流程 '+(s.routines.length+1)});
+  // A deleted routine can leave a gap: take the next free number for both the id and the name.
+  let n=s.routines.length+1;
+  while(s.routines.some(r=>r.id==='routine-'+n||r.name==='测试流程 '+n))n++;
+  const routineId='routine-'+n;
+  s.routines.push({id:routineId,deviceId:owner,name:'测试流程 '+n});
   return addRoutineDefaults(s,routineId);
  }
  function addDevice(s){
@@ -2039,6 +2137,19 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   if(page.kind!=='dc')throw Error('Select a DC test');
   page.dc.specIds=page.dc.specIds.filter(id=>id!==specId);
   if(page.associateSpecId===specId)page.associateSpecId=page.dc.specIds[0]||null;
+  return validate(s);
+ }
+ // R-20261211-020: delete a routine with its tests. The project keeps at least one routine and one test.
+ function removeRoutine(s,routineId){
+  s=validate(s);
+  if(!s.routines.some(r=>r.id===routineId))throw Error('Unknown Routine');
+  if(s.routines.length===1)throw Error('Cannot remove the last routine');
+  const remaining=s.pages.filter(p=>p.routineId!==routineId);
+  if(!remaining.length)throw Error('Cannot remove the last test');
+  s.routines=s.routines.filter(r=>r.id!==routineId);
+  s.pages=remaining;
+  if(!s.pages.some(p=>p.id===s.activeId))s.activeId=s.pages[0].id;
+  if(!s.routines.some(r=>r.id===s.activeRoutineId))s.activeRoutineId=s.pages.find(p=>p.id===s.activeId).routineId;
   return validate(s);
  }
  function remove(s,id){
@@ -2503,6 +2614,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({PE_PULSE_READ,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

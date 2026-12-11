@@ -1336,6 +1336,8 @@
 #dktsKeithley4200Page .dkts-test-library[data-dkts-template-tree=true]{display:flex;flex-direction:column;gap:0}
 #dktsKeithley4200Page .dkts-test-library[data-dkts-template-tree=true] :dkds(tree-leaves)[hidden]{display:none}
 #dktsKeithley4200Page .dkts-template-base{display:flex;align-items:center;gap:2px}
+/* R-20261211-020: derived entries sit under the base entry's label, one hover box each. */
+#dktsKeithley4200Page .dkts-template-leaf{display:flex;align-items:center;padding-inline-start:24px;min-width:0}
 #dktsKeithley4200Page :is(.dkts-template-fold,.dkts-template-fold-space){flex:0 0 22px;min-width:22px;padding-inline:0;justify-content:center}
 #dktsKeithley4200Page .dkts-template-fold::after{content:"▸"}
 #dktsKeithley4200Page .dkts-template-fold[aria-expanded=true]::after{content:"▾"}
@@ -1343,4 +1345,6 @@
 
 /* R-20261211-019: the read summary of an endurance test spans the whole panel. */
 .dkts-endurance-reads{grid-column:1 / -1;}
-.dkts-generated-table-toggle{display:flex;}
+/* R-20261211-020: level rows have four fields (level, edge, flat top, measure). */
+#dktsKeithley4200Page .dkts-level-table{--dkts-pmu-segment-columns:22px repeat(4,minmax(0,1fr)) 30px;--dkts-segment-count:4}
+#dktsKeithley4200Page .dkts-endurance-pair{display:grid;grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:10px;align-items:stretch;min-width:0}

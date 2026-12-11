@@ -340,9 +340,10 @@ const ctx={
  pulseType().spec.onChange({target:{value:'pulse-sequence'}});
  assert.equal(pulseTiming().testMode,'sequence');
  assert.equal(pulseTiming().mode,'waveform','R-20261209-019: arbitrary waveform defaults to Waveform');
- assert.equal(arbitraryField('arb.segments.0.measureStartUs').spec.disabled,true);
- assert.equal(arbitraryField('arb.segments.1.measureStartUs').spec.disabled,false);
- assert.equal(arbitraryField('arb.segments.1.measureStartUs').control.value,'2');
+ // R-20261211-020: one row per level: the ramp to 1 V and its hold are one row (edge 1 µs, flat top 10 µs).
+ assert.equal(arbitraryField('arb.segments.0.stopV').control.value,'1');
+ assert.equal(arbitraryField('arb.segments.0.durationUs').control.value,'1');
+ assert.equal(arbitraryField('arb.segments.1.durationUs').control.value,'10');
  pulseType().spec.onChange({target:{value:'pulse'}});
  assert.equal(pulseTiming().mode,'spot','Pulse I–V defaults to Spot mean');
  assert.equal(arbitraryField('smu.onMs').control.value,'5');
@@ -434,7 +435,7 @@ const ctx={
  assert.deepEqual(Array.from(preset.spec.options,option=>option.value),['optimized','point-by-point','pulse','pulse-sequence']);
  preset.spec.onChange({target:{value:'pulse-sequence'}});
  assert.equal(pulseTiming().testMode,'sequence');
- arbitraryField('arb.segments.1.durationUs').spec.onInput({target:{value:'11'}});
+ arbitraryField('arb.segments.1.durationUs').spec.onBlur({target:{value:'11'}});
  pulseType().spec.onChange({target:{value:'optimized'}});
  assert.equal(state.pages.find(row=>row.id===state.activeId).ivAlternate.arb.blocks[0].segments[1].durationUs,'11');
  assert.equal(state.portMapping.D,'SMU1');

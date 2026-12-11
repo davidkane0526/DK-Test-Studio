@@ -12,7 +12,7 @@
   ['plannedTimeS','Time set','s','raw'],
   ['segmentStartS','Segment Start','s','raw'],['plannedSegmentStartS','Segment Start set','s','raw'],['segmentWidthS','Segment Width','s','raw'],['readDurationS','Read Duration','s','raw'],
   ['retentionTriggerS','Read Trigger','s','raw'],['retentionInstrumentTimeS','Instrument Time','s','raw'],
-  ['retentionResistanceOhm','R','Ohm','derived'],['pundChargeC','Q','C','derived'],['enduranceCycle','Endurance Cycle','','derived'],['peFieldKVcm','E','kV/cm','derived'],['pePolarizationUCcm2','P','µC/cm²','derived'],['sampleStartS','Host Sample Start','s','raw'],['sampleWindowOverrun','Sample Window Overrun','','raw'],
+  ['retentionResistanceOhm','R','Ohm','derived'],['pundChargeC','Q','C','derived'],['enduranceCycle','Endurance Cycle','','derived'],['peFieldKVcm','E','kV/cm','derived'],['pePolarizationUCcm2','P','µC/cm²','derived'],['peWriteV','V write','V','derived'],['peReadConductanceS','G read','S','derived'],['sampleStartS','Host Sample Start','s','raw'],['sampleWindowOverrun','Sample Window Overrun','','raw'],
   ['plannedXCurrentA','Xsweep I set','A','raw'],['plannedPCurrentA','Psweep I set','A','raw'],['xCurrentA','Xsweep I','A','raw'],['pCurrentA','Psweep I','A','raw'],
   ['plannedSourceVoltageV','Vs set','V','raw'],['plannedDrainVoltageV','Vd set','V','raw'],['plannedGateVoltageV','Vg set','V','raw'],
   ['plannedSourceCurrentA','Is set','A','raw'],['plannedDrainCurrentA','Id set','A','raw'],['plannedGateCurrentA','Ig set','A','raw'],
@@ -209,7 +209,25 @@
  // max and min are symmetric. dhm: switching current I_P(τ) − I_U(τ) (U read at the same τ) integrated over
  // the + triangle, and I_N − I_D over the − triangle; each branch runs from ∓Pr to ±Pr.
  // Pr is half the jump between the two zero-voltage ends; Ec± where a branch crosses P = 0.
+ // R-20261211-020: pulsed write–read loop. Each read is one spot-mean record, in the order of the writes; the
+ // conductance G = I_read / V_read is plotted against the write voltage before it.
+ function pulseReadSummary(rows,pe){
+  const windows=Array.isArray(pe?.windows)?pe.windows:[];
+  const usable=rows.filter(row=>Number.isFinite(row.pulseCurrentA));
+  if(!windows.length||!usable.length)return null;
+  const vRead=Number(pe.vRead),write=new Map(),conductance=new Map();
+  usable.slice(0,windows.length).forEach((row,i)=>{
+   const v=Number.isFinite(row.pulseVoltageV)&&row.pulseVoltageV!==0?row.pulseVoltageV:vRead;
+   write.set(row,Number(windows[i].writeV));conductance.set(row,v?row.pulseCurrentA/v:null);
+  });
+  const g=[...conductance.values()].filter(Number.isFinite),pos=g.filter(x=>x>0);
+  return Object.freeze({method:'pulse-read',vRead,writes:windows.length,reads:write.size,complete:write.size>=windows.length,
+   gMaxS:g.length?Math.max(...g):null,gMinS:g.length?Math.min(...g):null,onOff:pos.length?Math.max(...pos)/Math.min(...pos):null,
+   writeOf:row=>write.get(row)??null,conductanceOf:row=>conductance.get(row)??null,
+   polarizationOf:()=>null,fieldOf:()=>null});
+ }
  function peLoopSummary(rows,pe){
+  if(pe?.method==='pulse-read')return pulseReadSummary(rows,pe);
   const windows=Array.isArray(pe?.windows)?pe.windows:[],area=Number(pe?.areaUm2)*1e-8,thick=Number(pe?.thicknessNm)*1e-7;
   if(!windows.length||!(area>0)||!(thick>0))return null;
   const usable=rows.filter(row=>Number.isFinite(row.timeS)&&Number.isFinite(row.pulseCurrentA)&&Number.isFinite(row.pulseVoltageV));
@@ -256,7 +274,7 @@
    ecPosKVcm:ec['+']??null,ecNegKVcm:ec['-']??null,
    polarizationOf:row=>polar.get(row)??null,fieldOf:row=>polar.has(row)?field(row.pulseVoltageV):null});
  }
- const peLoopMetadata=e=>{const {polarizationOf,fieldOf,...rest}=e;return JSON.parse(JSON.stringify(rest));};
+ const peLoopMetadata=e=>{const {polarizationOf,fieldOf,writeOf,conductanceOf,...rest}=e;return JSON.parse(JSON.stringify(rest));};
  const pundMetadata=pund=>{const {cumulative,...rest}=pund;return JSON.parse(JSON.stringify(rest));};
  function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope,capture,recovered}={}){
   if(!ctx?.data?.model?.createTable||!ctx?.data?.artifacts?.publish)
@@ -293,8 +311,10 @@
   if(pund)rows=rows.map(row=>({...row,pundChargeC:pund.cumulative(row)}));
   const endurance=pulseRun&&scope?.endurance&&rows[0].pulseMode==='waveform'?enduranceSummary(rows,scope.endurance):null;
   if(endurance)rows=rows.map(row=>({...row,enduranceCycle:endurance.cycleOf(row)}));
-  const peLoop=pulseRun&&scope?.peLoop&&rows[0].pulseMode==='waveform'?peLoopSummary(rows,scope.peLoop):null;
-  if(peLoop)rows=rows.map(row=>({...row,peFieldKVcm:peLoop.fieldOf(row),pePolarizationUCcm2:peLoop.polarizationOf(row)}));
+  const pulseRead=scope?.peLoop?.method==='pulse-read';
+  const peLoop=pulseRun&&scope?.peLoop&&rows[0].pulseMode===(pulseRead?'spot':'waveform')?peLoopSummary(rows,scope.peLoop):null;
+  if(peLoop&&pulseRead)rows=rows.map(row=>({...row,peWriteV:peLoop.writeOf(row),peReadConductanceS:peLoop.conductanceOf(row)}));
+  else if(peLoop)rows=rows.map(row=>({...row,peFieldKVcm:peLoop.fieldOf(row),pePolarizationUCcm2:peLoop.polarizationOf(row)}));
   // Numeric acquisition channels stay in original units. Missing measurements
   // are NaN in the numeric DataTable; their null/status/response information
   // remains preserved verbatim in the raw metadata/text columns.

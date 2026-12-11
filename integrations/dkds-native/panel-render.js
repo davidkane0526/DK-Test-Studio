@@ -190,7 +190,8 @@
       }
       syncCategory();
       for(const kind of category.kinds){
-       const leaf=tree.row(leaves,{leaf:true});
+       // R-20261211-020: like the base entry, a plain layout so only the entry draws its hover box.
+       const leaf=units.layout.create(leaves,{variant:'identity',className:'dkts-template-leaf'});
        alignTemplateEntry(units.action.create(leaf,{id:'library-'+kind.id,label:t(kind.label),
         title:planOnlyKinds.has(kind.id)?tr('仅方案编辑','Plan editor only'):undefined,variant:'quiet',direct:true,
         className:'dkts-template-entry',onInvoke:()=>openTestType(kind.id)}),kind.id);

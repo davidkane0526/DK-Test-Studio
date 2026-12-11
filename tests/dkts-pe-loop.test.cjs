@@ -69,3 +69,33 @@ test('a P-E record has E and P columns, loop values in metadata, and opens on P 
  assert.ok(table.metadata.peLoop.prUcPerCm2>4);assert.equal(table.metadata.peLoop.polarizationOf,undefined);
  assert.ok(model.parseXyKind('xy|peFieldKVcm|pePolarizationUCcm2'));
 });
+// R-20261211-020: pulsed write–read loop as in Nat. Commun. 2024 Fig. 2: write staircase 0 → +12 → −12 → 0 V in
+// 0.2 V steps, τ = 5 ms, each write read back at −2 V; G_read against V_write.
+test('a pulsed write–read loop compiles within the segment limit and plots G against V write',()=>{
+ const timing=model.peTiming(model.PE_PULSE_READ);
+ assert.equal(timing.mode,'spot');assert.equal(timing.rangeV,'40');
+ const writes=model.peWriteLevels(timing.peLoop);
+ assert.equal(writes.length,240);assert.equal(writes[59],12);assert.equal(writes[179],-12);assert.equal(writes.at(-1),0);
+ assert.equal(model.peWriteLevels({...timing.peLoop,direction:'negative'})[59],-12);
+ const segments=timing.arb.blocks[0].segments;
+ assert.equal(segments.length,1921);
+ assert.equal(segments.filter(s=>s.measure).length,240);
+ assert.ok(segments.filter(s=>s.measure).every(s=>s.stopV==='-2'&&s.measureStartUs==='1000'&&s.measureStopUs==='5000'));
+ const input={executionMode:'pulse',settings:timing,summary:model.timedSummary('pulse',timing),resource:'PMU1-1',wiringConfirmed:true};
+ assert.ok(k.compileSweep(input,hardware).plan);
+ assert.throws(()=>model.peProgram({...model.PE_PULSE_READ,stepV:'0.1'}),e=>e.field==='peLoop.stepV');
+ // A device whose conductance follows the last write (high after +, low after −) gives a loop with on/off 10.
+ let g=1e-7;const rows=writes.map((v,i)=>{if(v>=8)g=1e-6;if(v<=-8)g=1e-7;
+  return {source:'4200A-KXCI-PMU',sequence:i+1,timeS:i*0.02,pulseVoltageV:-2,pulseCurrentA:-2*g,pulseResource:'PMU1-1',pulseMode:'spot',pulseProgram:'segment-arb',measurementCompleteness:'complete',rawKxciResponse:'-2,'+(-2*g)};});
+ const e=data.peLoopSummary(rows,scopeOf(timing));
+ assert.equal(e.complete,true);assert.ok(Math.abs(e.onOff-10)<1e-9);
+ assert.equal(e.writeOf(rows[59]),12);assert.ok(Math.abs(e.conductanceOf(rows[59])-1e-6)<1e-15);
+ const published=[],ctx={data:{model:{createTable:spec=>({kind:'data.table',rowCount:spec.columns[0].values.length,...spec})},
+  artifacts:{publish:table=>{published.push(table);return {changed:true};}}},project:{capture:()=>{}}};
+ data.publishRun(ctx,{runId:'run-wr',serial:'1498377',startedAt:'2026-12-11T06:00:00Z',finishedAt:'2026-12-11T06:00:10Z',runState:'completed',rows,
+  scope:{pageKind:'pulse',peLoop:scopeOf(timing),savedColumns:['pulseVoltageV','pulseCurrentA','timeS','peWriteV','peReadConductanceS']}});
+ const G=published[0].columns.find(c=>c.key==='peReadConductanceS');
+ assert.equal(G.unit,'S');assert.ok(G.values.every(Number.isFinite));
+ assert.equal(published[0].metadata.peLoop.method,'pulse-read');assert.equal(published[0].metadata.peLoop.writeOf,undefined);
+ assert.ok(model.parseXyKind('xy|peWriteV|peReadConductanceS'));
+});

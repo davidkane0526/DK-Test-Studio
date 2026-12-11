@@ -288,15 +288,39 @@
     selected:ws.plotScope==='routine'&&routine.id===s.activeRoutineId,
     onInvoke:()=>showRoutine(routine.id)});
    routineItem?.setAttribute?.('data-dkts-routine-item','true');
+   // R-20261211-020: run and view first, adding a test opens a second menu by category, settings and copies
+   // next, delete last.
+   const addTest=kind=>{ws.projectSurface?.close();ws.editorOpen=true;ws.plotScope='page';ws.editorSection='sweep';
+    persist(model.add(model.selectRoutine(state(),routine.id),kind));};
+   const addMenuItems=()=>{
+    const items=[];
+    for(const category of model.testCategories(newTestKinds)){
+     const kinds=[category.parentKind,...category.kinds].filter(Boolean);
+     if(!kinds.length)continue;
+     if(items.length)items.push({type:'separator'});
+     kinds.forEach((kind,index)=>items.push({id:'add-'+kind.id,label:t(kind.label),icon:testIcons[kind.id],onInvoke:()=>addTest(kind.id)}));
+    }
+    return items;
+   };
+   const removeRoutineItem=async()=>{
+    const confirmed=await ctx.ui.dialogs.confirm({title:tr('删除流程','Delete routine'),
+     message:routine.name+' · '+tr('连同其中 ','with its ')+routinePages.length+tr(' 个测试',' tests'),confirmLabel:tr('删除','Delete'),destructive:true});
+    if(confirmed)persist(model.removeRoutine(state(),routine.id));
+   };
    addTreeMenu(routineRow,()=>[
     {id:'routine-execute',label:measurementRuntime.status().activeProjectRun&&measurementRuntime.status().runInfo?.routineId===routine.id&&measurementRuntime.status().run.running?tr('停止流程','Stop routine'):tr('执行流程','Run routine'),onInvoke:()=>executeRoutineFromTree(routine)},
+    {id:'show-plots',label:t('绘图区'),onInvoke:()=>showRoutine(routine.id)},
+    {id:'routine-add-test',label:tr('新增测试','Add test')+' \u25b8',closeOnInvoke:false,onInvoke:({button})=>{
+     const box=button?.getBoundingClientRect?.();if(!box)return;
+     ws.treeSubMenu?.close?.();
+     ws.treeSubMenu=ctx.ui.contextMenus.open({anchor:button,x:box.right+2,y:box.top,items:addMenuItems()});
+    }},
+    {type:'separator'},
     {id:'routine-settings',label:tr('流程设置','Routine settings'),onInvoke:()=>openRoutineSettings(routine,more?.element)},
     {id:'routine-copy',label:tr('复制','Copy'),onInvoke:()=>duplicateTreeItem('routine',routine)},
     {id:'routine-template',label:tr('保存为模板','Save as template'),onInvoke:()=>saveSetupTemplate('routine',routine.id)},
-    {id:'show-plots',label:t('绘图区'),onInvoke:()=>showRoutine(routine.id)},
-    ...newTestKinds.map(kind=>({id:'add-'+kind.id,label:tr('新增 ','Add ')+t(kind.label),icon:testIcons[kind.id],
-     onInvoke:()=>{ws.projectSurface?.close();ws.editorOpen=true;ws.plotScope='page';ws.editorSection='sweep';
-      persist(model.add(model.selectRoutine(state(),routine.id),kind.id));}}))
+    {type:'separator'},
+    {id:'routine-remove',label:tr('删除流程','Delete routine'),enabled:state().routines.length>1&&state().pages.length>routinePages.length,onInvoke:removeRoutineItem}
    ]);
    const menuLabel=tr('流程设置','Routine settings')+' · '+routine.name;
    const more=tree.action(routineRow,'more',{id:'dkts-routine-menu-'+routine.id,label:'⚙',title:menuLabel,

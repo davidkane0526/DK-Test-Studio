@@ -2862,3 +2862,16 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - Checked: Electron 开发预览：模板树与 hover、导航滚动（821→821）、Ctrl+Z/Ctrl+Shift+Z、耐久/编程擦除/保持面板、双栅类型置灰。
 - Tests: 新增 `tests/dkts-generator-function.test.cjs`、`tests/dkts-retention-hold.test.cjs`（含模拟 KXCI 逐点计时运行）、`tests/dkts-endurance-simple.test.cjs`；更新模板、类型、宿主测试。
 - Unverified: 未在 4200A 实机运行。不断电保持特性两次读出之间的输出保持依赖 DV 在逐点模式下持续输出，未实机确认长时间（>100 s）漂移；非线性 Generator 逐点查表最多 16384 点。
+
+## 2026-12-11 · Plugin 0.8.175 · R-20261211-020
+
+- Cause: 用户反馈流程右键菜单过长、模板子项双层 hover、时序段表难懂、编程/擦除面板太长，并要求按其 NC 论文 Fig. 2 的写读脉冲测 P-E 型回线。
+- Addressed:
+  - `panel-navigation.js`、`model.js`: 流程菜单重排，新增测试改为二级菜单；新增 `removeRoutine` 与「删除流程」（确认后删除）；新流程按第一个空号命名。
+  - `panel-render.js`、`ui-shell.css`: 模板子项不再用树行，改为布局容器，去掉第二层 hover。
+  - `model.js`: `arbLevelRows`、`arbFromLevelRows`、`autoEdgeUs` 把段表读成「一行一个电平」并写回原段（存储与仪器命令不变）。
+  - `panel-waveform.js`: 时序段表始终显示；单端子默认按电平编辑，「按段显示」切回原表；耐久/编程擦除两个面板并排；P-E 面板增加脉冲写读回线参数。
+  - `model.js`、`measurement-data.js`、`measurement-runtime.js`、`plugin.js`: `pulse-read` 方式（写入阶梯 + 读取，窗口均值），`peWriteV`、`peReadConductanceS` 两列，默认图 G–V write，结果提示开关比。
+- Checked: Electron 开发预览：流程二级菜单、模板子项 hover、PUND 与编程/擦除的电平表、编程/擦除并排、脉冲写读回线 240 个写入的预览。
+- Tests: 新增 `tests/dkts-level-rows.test.cjs`（电平行往返、自动边沿、删除流程）；`tests/dkts-pe-loop.test.cjs` 增加脉冲写读回线编译（1921 段）与 G–V 分析；宿主测试改按电平行检查。
+- Unverified: 未在 4200A 实机运行。40 V 档下 −2 V 读取的电流档需按器件电流实际调整；240 个窗口均值读取的总时长约 4.8 s，未实机确认。
