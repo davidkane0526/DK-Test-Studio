@@ -68,22 +68,17 @@
     ['add-routine',t('+ Routine'),()=>{ws.projectSurface?.close();ws.editorOpen=false;ws.plotScope='routine';persist(model.addRoutine(state()));}],
     ['add-spec',t('+ Spec'),()=>{ws.projectSurface?.close();ws.editorOpen=true;ws.plotScope='page';ws.editorSection='sweep';persist(model.addSpec(state()));}]
    ])units.action.create(projectActions,{id,label,variant:'quiet',direct:true,onInvoke});
-   // R-20261211-014: + Page lists the tests by group. A group heading opens or closes the group: the menu
-   // closes and opens again at once with the new list.
-   let pageMenuButton=null;
-   const reopenPageMenu=()=>{pageMenuButton?.click?.();pageMenuButton?.click?.();};
+   // R-20261211-019: + Page lists each base test (DC 测试, Pulse I–V, 时间扫描, C–V) with the tests derived
+   // from it indented below; a base folded in the template tree shows here without its derived tests.
    units.action.create(projectActions,{id:'add-test-page',label:t('+ Page'),menu:true,variant:'quiet',
-    items:({button}={})=>{
-     if(button)pageMenuButton=button;
-     return testCategories.flatMap((category,index)=>{
-      const key='menu:'+category.id,collapsed=templateGroups[key]===true;
-      const heading={id:'add-test-group-'+category.id,icon:collapsed?'▸':'▾',label:t(category.label),closeOnInvoke:false,
-       onInvoke:()=>{templateGroups[key]=!collapsed;navigationPreferences.set({templateGroups});reopenPageMenu();}};
-      const entries=collapsed?[]:category.kinds.map((kind,at)=>({id:'add-test-'+kind.id,
-       icon:(at===category.kinds.length-1?'└ ':'├ ')+testIcons[kind.id],label:t(kind.label),onInvoke:()=>openTestType(kind.id)}));
-      return [...(index?[{type:'separator'}]:[]),heading,...entries];
-     });
-    }});
+    items:()=>testCategories.flatMap((category,index)=>{
+     const folded=templateGroups['builtIn:'+category.id]===true;
+     const base=category.parentKind?[{id:'add-test-'+category.parentKind.id,icon:testIcons[category.parentKind.id],
+      label:t(category.parentKind.label),onInvoke:()=>openTestType(category.parentKind.id)}]:[];
+     const entries=folded&&base.length?[]:category.kinds.map(kind=>({id:'add-test-'+kind.id,
+      icon:(base.length?'\u2003':'')+testIcons[kind.id],label:t(kind.label),onInvoke:()=>openTestType(kind.id)}));
+     return [...(index?[{type:'separator'}]:[]),...base,...entries];
+    })});
    renderSharedPorts(s);
    const projectHeader=units.header.create(ws.navigation,{kind:'panel',variant:'content',
     title:t('Project Explorer'),meta:'',actionHost:true});
@@ -155,7 +150,8 @@
     }
     syncGroup();
     if(key==='builtIn'){
-     // R-20261211-014: built-in templates as a tree by group, like the project navigation; each group folds.
+     // R-20261211-019: built-in templates as base tests with their derived tests below; the base test itself is
+     // a template too, and the arrow beside it folds the derived ones.
      list.setAttribute('data-dkts-template-tree','true');
      const groups=tree.groups(list);
      for(const category of testCategories){
@@ -163,17 +159,25 @@
       let folded=templateGroups[groupKey]===true;
       const branch=tree.group(groups);
       branch?.setAttribute?.('data-dkts-template-category',category.id);
-      const heading=tree.row(branch);
-      const leaves=tree.leaves(branch);
-      leaves.id='dkts-template-category-'+category.id;
-      const toggle=units.action.create(heading,{id:'dkts-template-category-'+category.id,label:t(category.label),variant:'quiet',direct:true,
-       className:'dkts-template-toggle dkts-template-category',onInvoke:()=>{
+      // A plain layout, not a tree row: a tree row draws its own hover box behind the entry's, which showed as two offset layers.
+      const heading=units.layout.create(branch,{variant:'identity',className:'dkts-template-base'});
+      const leaves=category.kinds.length?tree.leaves(branch):null;
+      if(leaves)leaves.id='dkts-template-category-'+category.id;
+      const toggle=leaves?units.action.create(heading,{id:'dkts-template-category-'+category.id,label:'',variant:'quiet',direct:true,
+       className:'dkts-template-fold',onInvoke:()=>{
         folded=!folded;templateGroups[groupKey]=folded;
         navigationPreferences.set({templateGroups});
         syncCategory();
-       }}).element;
-      if(toggle)units.layout.apply(toggle,{variant:'identity',geometry:{alignSelf:'stretch',justifyContent:'flex-start'}});
+       }}).element:null;
+      toggle?.setAttribute('aria-label',tr('展开或收起 ','Expand or collapse ')+t(category.label));
+      if(!toggle)units.layout.create(heading,{variant:'identity',tagName:'span',className:'dkts-template-fold-space'});
+      const base=category.parentKind;
+      if(base)alignTemplateEntry(units.action.create(heading,{id:'library-'+base.id,label:t(base.label),
+       title:t(category.hint||'')||undefined,variant:'quiet',direct:true,className:'dkts-template-entry dkts-template-base-entry',
+       onInvoke:()=>openTestType(base.id)}),base.id);
+      else units.note.create(heading,{variant:'meta',text:t(category.label)});
       function syncCategory(){
+       if(!leaves)return;
        leaves.hidden=folded;
        toggle?.setAttribute('aria-expanded',String(!folded));
        toggle?.setAttribute('aria-controls',leaves.id);

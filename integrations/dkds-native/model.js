@@ -13,8 +13,6 @@
   {id:'pund',label:'PUND',testType:'Pulse'},
   {id:'endurance',label:'耐久性',testType:'Cycle'},
   {id:'pe-loop',label:'P-E 回线',testType:'Pulse'},
-  {id:'forming',label:'阻变成型',testType:'DC'},
-  {id:'reram-sweep',label:'阻变 I–V',testType:'DC'},
   {id:'prog-erase',label:'编程/擦除',testType:'Pulse'},
   {id:'retention',label:'保持特性',testType:'Time'},
   {id:'arb',label:'分段脉冲',testType:'Pulse'},
@@ -23,20 +21,24 @@
   {id:'cv',label:'C–V 扫描',testType:'CV'}
  ]);
  // R-20261211-014: built-in tests in groups, for the template tree and the + Page menu.
+ // R-20261211-019: built-ins as base tests with the tests derived from them: DC 测试 (resistors and transistors),
+ // Pulse I–V, 时间扫描 and C–V. The base test and each derived one open as a test and join the routine.
  const TEST_CATEGORIES=Object.freeze([
-  {id:'transistor',label:'晶体管 I–V',kinds:['dc','transfer','output','dualgate','dualgate-sync']},
-  {id:'pulse-time',label:'脉冲与时间',kinds:['pulse','time']},
-  {id:'ferro',label:'铁电',kinds:['pe-loop','pund']},
-  {id:'memory',label:'阻变与存储',kinds:['forming','reram-sweep','prog-erase','endurance','retention']},
-  {id:'capacitance',label:'电容',kinds:['cv']}
+  {id:'dc',parent:'dc',label:'DC 测试',hint:'电阻及晶体管',kinds:['transfer','output','dualgate','dualgate-sync']},
+  {id:'pulse',parent:'pulse',label:'Pulse I–V',hint:'脉冲、铁电与存储',kinds:['pund','pe-loop','endurance','prog-erase']},
+  {id:'time',parent:'time',label:'时间扫描',hint:'偏置随时间',kinds:['retention']},
+  {id:'cv',parent:'cv',label:'C–V 扫描',hint:'电容',kinds:[]}
  ]);
  // Kinds that are offered as new tests, by group; a kind in no group goes to 其他.
  function testCategories(kinds){
-  const ids=new Set(kinds.map(kind=>kind.id)),placed=new Set();
-  const rows=TEST_CATEGORIES.map(category=>({...category,kinds:category.kinds.filter(id=>ids.has(id)&&!placed.has(id)&&placed.add(id))}));
+  const byId=new Map(kinds.map(kind=>[kind.id,kind])),placed=new Set();
+  const rows=TEST_CATEGORIES.filter(category=>byId.has(category.parent)).map(category=>{
+   placed.add(category.parent);
+   return {...category,kinds:category.kinds.filter(id=>byId.has(id)&&!placed.has(id)&&placed.add(id))};
+  });
   const rest=kinds.map(kind=>kind.id).filter(id=>!placed.has(id));
-  if(rest.length)rows.push({id:'other',label:'其他',kinds:rest});
-  return rows.filter(row=>row.kinds.length).map(row=>({...row,kinds:row.kinds.map(id=>kinds.find(kind=>kind.id===id))}));
+  if(rest.length)rows.push({id:'other',parent:null,label:'其他',hint:'',kinds:rest});
+  return rows.filter(row=>row.parent||row.kinds.length).map(row=>({...row,parentKind:row.parent?byId.get(row.parent):null,kinds:row.kinds.map(id=>byId.get(id))}));
  }
  const clone=x=>JSON.parse(JSON.stringify(x));
  // Offline scan structure mirrors the nested Xsweep/Psweep programming model.
@@ -1778,21 +1780,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   // R-20261211-011: dual gate. G is the top gate, B (body) the bottom/back gate, D at 0.1 V, S on GNDU.
   // Both gates are limited to 1 µA so a leaky dielectric stops the step instead of breaking down.
   dualgate:dc=>dualGate(dc,b=>{Object.assign(b,{role:'P'});Object.assign(b.segments[0],{method:'step',start:'-10',stop:'10',step:'5'});}),
-  'dualgate-sync':dc=>dualGate(dc,b=>{Object.assign(b,{role:'CONDITION'});Object.assign(b.segments[0],{method:'generator',formula:'getx()'});}),
-  // R-20261211-017: two-terminal resistive devices, top electrode on D, bottom on S (GNDU); G is held at 0 V.
-  // Forming (Clarius reramForming): one slow ramp to the forming voltage with a low current limit, stopped at
-  // the limit so the filament is not overdriven.
-  forming:dc=>twoTerminal(dc,{start:'0',stop:'6',step:'0.02',limitI:'1e-4',onLimit:'stop',direction:'forward'}),
-  // SET/RESET I–V (Clarius reramSweep): 0 → +V → 0 → −V → 0 with one current limit for both polarities.
-  'reram-sweep':dc=>twoTerminal(dc,{start:'0',stop:'1.5',step:'0.01',limitI:'1e-3',onLimit:'skip',direction:'bipolar'})
+  'dualgate-sync':dc=>dualGate(dc,b=>{Object.assign(b,{role:'CONDITION'});Object.assign(b.segments[0],{method:'generator',formula:'getx()'});})
  });
- function twoTerminal(dc,o){
-  Object.assign(dc.terminals.D,{role:'X',mode:'voltage',limitI:o.limitI});
-  Object.assign(dc.terminals.D.segments[0],{method:'step',start:o.start,stop:o.stop,step:o.step});
-  Object.assign(dc.terminals.G,{role:'CONDITION'});Object.assign(dc.terminals.G.segments[0],{method:'constant',value:'0'});
-  dc.strategy.onLimit=o.onLimit;dc.strategy.limitPolicy=3;dc.strategy.direction=o.direction;dc.strategy.markCompliance=true;
-  dc.outputs='Id';
- }
  function dualGate(dc,backGate){
   for(const key of ['G','B'])Object.assign(dc.terminals[key],{mode:'voltage',limitI:'1e-6'});
   Object.assign(dc.terminals.G,{role:'X'});Object.assign(dc.terminals.G.segments[0],{method:'step',start:'-2',stop:'2',step:'0.05'});
@@ -1801,8 +1790,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   dc.outputs='Id, Ig, Ib';
  }
  const DUAL_GATE_KINDS=Object.freeze(['dualgate','dualgate-sync']);
- // Kinds that are DC tests with preset terminals (R-20261211-011, -017).
- const DC_KIND_PRESETS=Object.freeze([...DUAL_GATE_KINDS,'forming','reram-sweep']);
+ // Kinds that are DC tests with preset terminals (R-20261211-011).
+ const DC_KIND_PRESETS=Object.freeze([...DUAL_GATE_KINDS]);
  // The back gate needs an SMU: keep the project's body SMU, else the first SMU the other terminals leave free.
  function dualGateBody(s){
   const taken=new Set(['S','D','G'].map(key=>s.portMapping[key]));

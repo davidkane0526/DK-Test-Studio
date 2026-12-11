@@ -556,13 +556,21 @@
   "P-E 回线",
   "P-E loop"
  ],
- "阻变成型": [
-  "阻变成型",
-  "Forming"
+ "电阻及晶体管": [
+  "电阻及晶体管",
+  "Resistors and transistors"
  ],
- "阻变 I–V": [
-  "阻变 I–V",
-  "RRAM I\u2013V"
+ "脉冲、铁电与存储": [
+  "脉冲、铁电与存储",
+  "Pulse, ferroelectric and memory"
+ ],
+ "偏置随时间": [
+  "偏置随时间",
+  "Bias over time"
+ ],
+ "展开或收起 ": [
+  "展开或收起 ",
+  "Expand or collapse "
  ],
  "编程/擦除": [
   "编程/擦除",
@@ -579,10 +587,6 @@
  "铁电": [
   "铁电",
   "Ferroelectric"
- ],
- "阻变与存储": [
-  "阻变与存储",
-  "Resistive memory"
  ],
  "电容": [
   "电容",

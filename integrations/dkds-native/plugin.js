@@ -29,7 +29,7 @@
   ws.routineSettings=null; let aiWorkflow=null;
   const tr=(zh,en)=>ws.language==='en'?en:zh;
   const t=key=>uiShell.translate(key,ws.language);
-  const testIcons=Object.freeze({iv:'↗',dc:'⊖',transfer:'⇥',output:'≋',dualgate:'⇉','dualgate-sync':'⇶',pund:'⊞','pe-loop':'∞',forming:'⚡','reram-sweep':'⟟','prog-erase':'⇅',
+  const testIcons=Object.freeze({iv:'↗',dc:'⊖',transfer:'⇥',output:'≋',dualgate:'⇉','dualgate-sync':'⇶',pund:'⊞','pe-loop':'∞','prog-erase':'⇅',
    endurance:'⟳',retention:'⊣',arb:'⌁',time:'◷',pulse:'⊓',cv:'∥'});
   // R-20261211-010: a PUND waveform keeps its own icon.
   const testIcon=page=>page?.kind==='pulse'&&page.timing?.peLoop?testIcons['pe-loop']:page?.kind==='pulse'&&page.timing?.pund?testIcons.pund:page?.kind==='pulse'&&page.timing?.endurance?testIcons.endurance:page?.kind==='pulse'&&page.timing?.testMode==='sequence'?testIcons.arb:

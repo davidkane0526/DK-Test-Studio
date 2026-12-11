@@ -11,7 +11,8 @@ const m=modules.get('model'),r=modules.get('measurementRuntime'),k=modules.get('
 const slot=c=>({family:'SMU',channel:c,type:'SMU',physicalType:'SMU',physicalIdentityVerified:true,ratingsVerified:true,powerClass:'medium',preamplifier:false});
 const hardware={inventory:{physicalModelsVerified:true,hardwareLimitsVerified:true,slots:[1,2,3,4].map(slot).concat(
  [{family:'PMU',channel:1,type:'PMURPM',rpmCount:2,rpmChannels:[1,2],physicalIdentityVerified:true,ratingsVerified:true}])},capabilities:cap};
-const forming=()=>r.pageToBasicProgram(m.add(m.validate(m.initial()),'forming').pages.at(-1),m);
+// A two-terminal DC page with the drain swept 0–6 V.
+const forming=()=>{const p=m.add(m.validate(m.initial()),'output').pages.at(-1);p.dc.terminals.D.segments[0].stop='6';p.dc.terminals.D.segments[0].step='0.5';return r.pageToBasicProgram(p,m)};
 test('OV is sent first and a plan above it is stopped',()=>{
  const base=k.compileSweep(forming(),hardware);
  assert.equal(base.instrumentSettings,undefined);

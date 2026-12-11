@@ -454,14 +454,16 @@ const ctx={
  assert.equal(dcRun.disabled,false);
  assert.equal(state.pages.find(row=>row.id===state.activeId).dc.terminals.D.segments[0].points,'9');
  assert.equal(JSON.stringify(state.pages[0]),oldIv);
- // R-20261211-014: + Page lists tests by group; a heading folds its group.
+ // R-20261211-019: + Page lists each base test with its derived tests, no headings; a base folded in the
+ // template tree shows alone.
  const pageMenu=()=>record.actions.findLast(row=>row.id==='add-test-page').items({});
  const menuIds=()=>Array.from(pageMenu().filter(item=>item.id),item=>item.id);
- assert.deepEqual(menuIds().slice(0,4),['add-test-group-transistor','add-test-dc','add-test-transfer','add-test-output']);
+ assert.deepEqual(menuIds().slice(0,5),['add-test-dc','add-test-transfer','add-test-output','add-test-dualgate','add-test-dualgate-sync']);
  assert.ok(pageMenu().some(item=>item.type==='separator'));
- pageMenu().find(item=>item.id==='add-test-group-transistor').onInvoke();
- assert.ok(!menuIds().includes('add-test-transfer'));
- pageMenu().find(item=>item.id==='add-test-group-transistor').onInvoke();
+ assert.ok(!pageMenu().some(item=>/[├└]/.test(item.label||'')));
+ record.actions.findLast(row=>row.id==='dkts-template-category-dc').onInvoke();
+ assert.ok(!menuIds().includes('add-test-transfer')&&menuIds().includes('add-test-dc'));
+ record.actions.findLast(row=>row.id==='dkts-template-category-dc').onInvoke();
  assert.ok(menuIds().includes('add-test-transfer'));
  // R-20261211-012/013: a dual-gate sync template opens point by point on its own Generator: ratio and offset
  // boxes write k*getx()+b, and B picks its measurement range.
