@@ -12,6 +12,7 @@
   {id:'dualgate-sync',label:'双栅同步',testType:'DC'},
   {id:'pund',label:'PUND',testType:'Pulse'},
   {id:'endurance',label:'耐久性',testType:'Cycle'},
+  {id:'pe-loop',label:'P-E 回线',testType:'Pulse'},
   {id:'retention',label:'保持特性',testType:'Time'},
   {id:'arb',label:'分段脉冲',testType:'Pulse'},
   {id:'time',label:'时间扫描',testType:'IVT'},
@@ -22,7 +23,7 @@
  const TEST_CATEGORIES=Object.freeze([
   {id:'transistor',label:'晶体管 I–V',kinds:['dc','transfer','output','dualgate','dualgate-sync']},
   {id:'pulse-time',label:'脉冲与时间',kinds:['pulse','time']},
-  {id:'ferro-memory',label:'铁电与存储',kinds:['pund','endurance','retention']},
+  {id:'ferro-memory',label:'铁电与存储',kinds:['pe-loop','pund','endurance','retention']},
   {id:'capacitance',label:'电容',kinds:['cv']}
  ]);
  // Kinds that are offered as new tests, by group; a kind in no group goes to 其他.
@@ -236,8 +237,65 @@
     w.segments.every((ws,j)=>['startV','stopV','durationUs','measureStartUs','measureStopUs'].every(k=>Number(have[i].segments[j][k])===Number(ws[k]))&&have[i].segments[j].measure===ws.measure));}
   catch{return false;}
  }
+ // R-20261211-016: ferroelectric P-E loop on Segment ARB, as usually measured on 2D ferroelectric capacitors
+ // (In2Se3, CuInP2S6…): triangular voltage at a set frequency (one bipolar cycle 0 → +V → 0 → −V → 0 lasts 1/f),
+ // a negative pre-pulse so the first + branch starts from −Pr, and the current integrated into charge.
+ //  triangle — one sampled bipolar cycle; P = Q/A centred on zero (includes dielectric and leakage charge).
+ //  dhm      — dynamic hysteresis with PUND correction: four triangles P, U (+) and N, D (−) after the pre-pulse;
+ //             the switching current I_P − I_U and I_N − I_D gives the remanent loop without leakage.
+ // Optional wake-up cycles run unsampled first.
+ const PE_DEFAULTS=Object.freeze({method:'dhm',vMax:'5',freqHz:'1000',delayUs:'1000',wakeCycles:'0',areaUm2:'1257',thicknessNm:'50'});
+ function peParams(raw){
+  const p={...PE_DEFAULTS,...raw},out={};
+  if(!['dhm','triangle'].includes(p.method))throw Object.assign(Error('P-E 测量方式无效'),{field:'peLoop.method'});
+  out.method=p.method;
+  const num=(key,label,check)=>{const text=String(p[key]??'').trim(),n=Number(text);
+   if(!text||!Number.isFinite(n)||!check(n))throw Object.assign(Error(label),{field:'peLoop.'+key});return n;};
+  out.vMax=num('vMax','最大电压须在 0–40 V 之间',n=>n>0&&n<=40);
+  out.freqHz=num('freqHz','频率须在 1 Hz–100 kHz 之间',n=>n>=1&&n<=1e5);
+  out.delayUs=num('delayUs','三角波间隔须大于 0 µs',n=>n>0);
+  out.wakeCycles=num('wakeCycles','唤醒循环须为 0–1e6 的整数',n=>Number.isInteger(n)&&n>=0&&n<=1e6);
+  out.areaUm2=num('areaUm2','电极面积须大于 0 µm²',n=>n>0);
+  out.thicknessNm=num('thicknessNm','铁电层厚度须大于 0 nm',n=>n>0);
+  return Object.freeze(out);
+ }
+ // Sampled windows are µs from the first sample. The rise of each unipolar triangle is 1/(4f).
+ function peProgram(raw){
+  const p=peParams(raw),text=n=>String(Number(Number(n).toPrecision(12))||0);
+  const q=Number((1e6/(4*p.freqHz)).toFixed(2)),half=2*q,d=p.delayUs;
+  const seg=(a,b,us,measure)=>({startV:text(a),stopV:text(b),durationUs:text(us),measure,measureStartUs:'0',measureStopUs:text(measure?us:0)});
+  const tri=(v,measure)=>[seg(0,v,q,measure),seg(v,0,q,measure)];
+  const blocks=[];
+  if(p.wakeCycles>0)blocks.push({loops:String(p.wakeCycles),segments:[...tri(p.vMax,false),...tri(-p.vMax,false)]});
+  const main=[...tri(-p.vMax,false)];let windows,measuredUs;
+  if(p.method==='triangle'){
+   main.push(seg(0,0,d,false),...tri(p.vMax,true),...tri(-p.vMax,true),seg(0,0,d,false));
+   windows=[{name:'+',startUs:0,stopUs:half,levelV:p.vMax},{name:'-',startUs:half,stopUs:2*half,levelV:-p.vMax}];measuredUs=2*half;
+  }else{
+   const levels=[p.vMax,p.vMax,-p.vMax,-p.vMax];
+   for(const v of levels)main.push(seg(0,0,d,true),...tri(v,true));
+   main.push(seg(0,0,d,false));
+   windows=['P','U','N','D'].map((name,i)=>({name,startUs:d+i*(d+half),stopUs:d+i*(d+half)+half,levelV:levels[i]}));measuredUs=4*(d+half);
+  }
+  blocks.push({loops:'1',segments:main});
+  const n=Math.max(1,Math.ceil(200e6*measuredUs*1e-6/50000-1e-9));
+  return Object.freeze({params:p,arb:{blocks},windows,riseUs:q,rateHz:String(Math.max(1000,Math.floor(200e6/n))),rangeV:p.vMax>10?'40':'10'});
+ }
+ function peTiming(raw){
+  const peLoop={...PE_DEFAULTS,...raw},program=peProgram(peLoop);
+  // Small 2D capacitors move pC to nC: the 10 µA range needs the RPM (the PMU alone starts at 10 mA on 10 V).
+  return {...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',mode:'waveform',rangeV:program.rangeV,currentRangeA:program.rangeV==='40'?'0.0001':'0.00001',
+   rateHz:program.rateHz,arb:program.arb,peLoop};
+ }
+ function peMatches(timing){
+  if(!timing?.peLoop||timing.arbPartner)return false;
+  try{const want=peProgram(timing.peLoop).arb.blocks,have=timing.arb?.blocks;
+   return Array.isArray(have)&&have.length===want.length&&want.every((w,i)=>String(have[i].loops)===w.loops&&have[i].segments.length===w.segments.length&&
+    w.segments.every((ws,j)=>['startV','stopV','durationUs','measureStartUs','measureStopUs'].every(k=>Number(have[i].segments[j][k])===Number(ws[k]))&&have[i].segments[j].measure===ws.measure));}
+  catch{return false;}
+ }
  // Built-in tests that are Segment ARB waveforms with their own parameter row (R-20261211-010, -015).
- const WAVEFORM_PRESETS=Object.freeze({pund:{timing:()=>pundTiming()},endurance:{timing:()=>enduranceTiming()}});
+ const WAVEFORM_PRESETS=Object.freeze({pund:{timing:()=>pundTiming()},endurance:{timing:()=>enduranceTiming()},'pe-loop':{timing:()=>peTiming()}});
  function pundTiming(raw){
   const pund={...PUND_DEFAULTS,...raw};
   return {...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',mode:'waveform',rangeV:Math.abs(Number(pund.vp))>10?'40':'10',
@@ -262,7 +320,7 @@
  const XY_SIGNALS=Object.freeze({timeS:['Time','s'],drainVoltageV:['Vd real','V'],gateVoltageV:['Vg real','V'],sourceVoltageV:['Vs real','V'],bodyVoltageV:['Vb real','V'],
   drainCurrentA:['Id','A'],gateCurrentA:['Ig','A'],sourceCurrentA:['Is','A'],bodyCurrentA:['Ib','A'],
   pulseVoltageV:['Vpulse','V'],pulseCurrentA:['Ipulse','A'],retentionResistanceOhm:['R','Ω'],
-  plannedXVoltageV:['V','V'],plannedXCurrentA:['I','A']});
+  plannedXVoltageV:['V','V'],plannedXCurrentA:['I','A'],peFieldKVcm:['E','kV/cm'],pePolarizationUCcm2:['P','µC/cm²']});
  // R-20261209-004: Outputs such as "Id, Ig" plotted against the programmed Xsweep level.
  const OUTPUT_COLUMNS=Object.freeze({d:'drain',g:'gate',s:'source',b:'body'});
  function outputColumn(signal){
@@ -2398,6 +2456,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

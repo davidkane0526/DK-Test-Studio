@@ -2814,3 +2814,15 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 **Checked**: dev preview (Electron) shows the endurance panel under the port row.
 **Tests**: new `tests/dkts-endurance-sarb.test.cjs` (6 cases: all four mode pairs compile against SMU×4 + PMU/RPM, checkpoints and limits, simulated ferroelectric and resistive devices give 2Pr, Pr and R per read, sample-count fallback, migration, published column and metadata).
 **Unverified**: no instrument run. Whether the PMU time stamps of a Segment ARB record include the unsampled time between reads is not confirmed; the sample-count split covers the case where they do not. Continuous-mode charge includes leakage (no U/D subtraction).
+
+## 2026-12-11 · R-20261211-016 · plugin 0.8.171 · built-in P-E loop
+
+**Cause**: the user asked for a built-in 2D ferroelectric P-E loop using the pulse and sampling plugins, with settings from the literature.
+**Literature used for defaults**: a 4200A-SCS study of β-In2Se3 capacitors (arXiv 2611.33405) measured bipolar triangular I-V loops at 62.5 Hz–5 kHz (500 Hz typical) and PUND with U/D subtraction on 40 µm diameter electrodes; CuInP2S6 capacitor work (PMC10716391) used PUND to remove leakage and non-remanent charge. Wake-up cycles and a negative pre-pulse follow the usual dynamic hysteresis practice.
+**Addressed**
+- `model.js`: kind `pe-loop` in 铁电与存储; `PE_DEFAULTS`, `peParams`, `peProgram` (optional unsampled wake-up block; negative pre-pulse; then a single sampled bipolar cycle or the four DHM triangles P, U, N, D with 0 V delays), `peTiming` (10 µA range, 100 µA on the 40 V range), `peMatches`; `WAVEFORM_PRESETS` gains `pe-loop`. XY signals `peFieldKVcm` and `pePolarizationUCcm2`.
+- `measurement-data.js`: `peLoopSummary` (triangle: centred ∫I dt / A; DHM: ∫(I_P − I_U) and ∫(I_N − I_D), each branch from ∓Pr to ±Pr), Pr, Ps, Ec±, derived E and P columns, `metadata.peLoop`.
+- `measurement-runtime.js`: scope carries the windows and sets the record's plot to P against E; `plugin.js`: status line note, icon, P–E plot option; `panel-waveform.js`: 「P-E 参数」 panel; `ui-shell.css`: loop icon; `language-en.js`: label.
+**Checked**: dev preview (Electron) shows the P-E panel and the pre-pulse plus four-triangle preview.
+**Tests**: new `tests/dkts-pe-loop.test.cjs` (3 cases: both methods with and without wake-up compile against SMU×4 + PMU/RPM; a simulated leaky hysteron capacitor gives Pr within 2 % and Ec within 5 % with DHM, while the single cycle shifts with leakage; published columns, metadata and the P–E plot key).
+**Unverified**: no instrument run. Small flakes may need a lower current range than 10 µA and slower frequencies; PMU settling on low RPM ranges was not checked against triangle rise times.

@@ -449,7 +449,9 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
      // R-20261211-010: the running charge of a PUND waveform.
      ...(page.kind==='pulse'&&model.pundMatches?.(pulse)&&pulse.mode==='waveform'?['pundChargeC']:[]),
      // R-20261211-015: the cycle count of each endurance read.
-     ...(page.kind==='pulse'&&model.enduranceMatches?.(pulse)&&pulse.mode==='waveform'?['enduranceCycle']:[])];
+     ...(page.kind==='pulse'&&model.enduranceMatches?.(pulse)&&pulse.mode==='waveform'?['enduranceCycle']:[]),
+     // R-20261211-016: field and polarization of a P-E loop.
+     ...(page.kind==='pulse'&&model.peMatches?.(pulse)&&pulse.mode==='waveform'?['peFieldKVcm','pePolarizationUCcm2']:[])];
    }
    if(page.kind==='retention')return ['timeS','drainVoltageV','drainCurrentA','retentionResistanceOhm'];
    if(page.kind==='time')return ['timeS',...signals(input.requestedOutputs)];
@@ -469,6 +471,9 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    // R-20261211-015: the endurance reads (cycle counts and charge windows) for the analysis.
    ...(page.kind==='pulse'&&model.enduranceMatches?.(page.timing)?{endurance:{...page.timing.endurance,rateHz:String(page.timing.rateHz),
     reads:JSON.parse(JSON.stringify(model.enduranceProgram(page.timing.endurance).reads))}}:{}),
+   // R-20261211-016: the P-E windows; the record opens on P against E.
+   ...(page.kind==='pulse'&&model.peMatches?.(page.timing)?{peLoop:{...page.timing.peLoop,windows:JSON.parse(JSON.stringify(model.peProgram(page.timing.peLoop).windows))},
+    xColumn:'peFieldKVcm',outputColumns:['pePolarizationUCcm2']}:{}),
    // R-20261209-014: the columns a record shows and saves follow the test's Outputs.
    ...(()=>{const keys=savedColumns(page,prepared);return keys?{savedColumns:keys}:{};})(),
    // R-20261209-004: which columns are the test's Outputs (plot Y, compact export) and its Xsweep.
@@ -664,9 +669,14 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
      const main=rows.filter(row=>row.source==='4200A-KXCI-PMU'&&row.pulseResource===rows[0]?.pulseResource&&row.pulseMode==='waveform');
      try{const e=main.length?measurementData.enduranceSummary(main,scope.endurance):null;endurance=e?measurementData.enduranceMetadata(e):null;}catch{endurance=null;}
     }
+    let peLoop=null;
+    if(scope?.peLoop&&typeof measurementData.peLoopSummary==='function'){
+     const main=rows.filter(row=>row.source==='4200A-KXCI-PMU'&&row.pulseResource===rows[0]?.pulseResource&&row.pulseMode==='waveform');
+     try{const e=main.length?measurementData.peLoopSummary(main,scope.peLoop):null;peLoop=e?measurementData.peLoopMetadata(e):null;}catch{peLoop=null;}
+    }
     const pointStatus=smuRows.length&&typeof measurementData.statusSummary==='function'?measurementData.statusSummary(smuRows):null;
     saving=false;monitorActive=false;
-    notify('measurement-finished',{rows:rows.length,published,publishError,publicationDeferred,pointStatus,pund,endurance,markCompliance:scope?.markCompliance===true,journalError,commandTrace:controller.measurementTrace()});
+    notify('measurement-finished',{rows:rows.length,published,publishError,publicationDeferred,pointStatus,pund,endurance,peLoop,markCompliance:scope?.markCompliance===true,journalError,commandTrace:controller.measurementTrace()});
     return Object.freeze({run:current,rows:rows.length,published,publishError,publicationDeferred,pointStatus,journalError});
    }catch(error){
     activePump=null;saving=false;monitorActive=false;

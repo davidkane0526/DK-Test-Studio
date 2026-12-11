@@ -197,6 +197,39 @@
       'The segment table no longer matches the PUND parameters (edited segments, a second terminal or repeats). The measurement still runs, but P, U, N and D charges are not calculated. Changing any PUND parameter rebuilds the waveform.'));
      pundField('areaUm2',tr('电容面积 (µm²)','Capacitor area (µm²)'),tr('可留空。填写后结果给出 Pr（µC/cm²）。','Optional. When set, the result also gives Pr (µC/cm²).'));
     }
+    // R-20261211-016: P-E loop parameters rebuild the triangles.
+    if(!byBias&&values.peLoop){
+     const e=values.peLoop,pePanel=panel('P-E 参数','P-E parameters');
+     pePanel?.classList?.add('dkts-pund-panel','dkts-pe-panel');
+     const row=dcLayout(pePanel,'dkts-pmu-port-row dkts-pund-row');
+     row?.style?.setProperty?.('--dkts-port-fields','5');
+     const apply=(key,value)=>{
+      const next={...e,[key]:String(value).trim()};
+      put('peLoop',next);
+      try{const program=model.peProgram(next);putArb(program.arb);put('rateHz',program.rateHz);
+       if(program.rangeV!==String(values.rangeV)){put('rangeV',program.rangeV);put('currentRangeA',program.rangeV==='40'?'0.0001':'0.00001');}
+       draft.arbBlock=0;draft.arbPage=0;}
+      catch{/* the parameter check under the editor names the field */}
+      clearPreview();redrawDc();
+     };
+     const f1=dcSelect(row,tr('测量方式','Method'),String(e.method),[{value:'dhm',label:tr('PUND 修正（DHM）','PUND corrected (DHM)')},{value:'triangle',label:tr('单周期三角波','Single triangle cycle')}],
+      v=>{apply('method',v);render();},{key:'pe-method',path:'peLoop.method'});
+     timeHelp(f1.label,tr('测量方式','Method'),tr('PUND 修正：负预脉冲后打 P、U（+）和 N、D（−）四个三角波，用 P−U、N−D 的开关电流积分出剩余极化回线，去掉漏电和线性介电电荷，二维铁电漏电大时推荐。单周期三角波：负预脉冲后采一个完整 0→+V→0→−V→0，直接积分电流，回线包含介电和漏电。',
+      'PUND corrected: after a negative pre-pulse, four triangles P, U (+) and N, D (−); the switching current P−U and N−D gives the remanent loop without leakage or linear dielectric charge. Recommended for leaky 2D ferroelectrics. Single triangle cycle: one full 0→+V→0→−V→0 cycle after the pre-pulse, integrated as measured, including dielectric and leakage charge.'));
+     const peField=(key,label,help)=>{
+      const f=scalarField(row,label,String(e[key]??''),v=>apply(key,v),false,{'data-dkts-parameter-path':'peLoop.'+key});
+      if(help)timeHelp(f.label,label,help);
+     };
+     peField('vMax',tr('最大电压 (V)','Max voltage (V)'),tr('一般取 2–3 倍矫顽电压，回线顶部饱和即可。','Usually 2–3 times the coercive voltage, enough to saturate the loop.'));
+     peField('freqHz',tr('频率 (Hz)','Frequency (Hz)'),tr('一个完整 0→+V→0→−V→0 周期的频率。二维铁电文献常用 100 Hz–5 kHz，默认 1 kHz。','Frequency of one full 0→+V→0→−V→0 cycle. 2D ferroelectric papers mostly use 100 Hz–5 kHz; default 1 kHz.'));
+     peField('delayUs',tr('间隔 (µs)','Delay (µs)'),tr('预脉冲和各三角波之间在 0 V 等待的时间。','Wait at 0 V after the pre-pulse and between triangles.'));
+     peField('wakeCycles',tr('唤醒循环','Wake-up cycles'),tr('测量前先跑这么多个不采样的双极三角波循环，0 表示不唤醒。','Unsampled bipolar triangle cycles before the measurement; 0 skips wake-up.'));
+     peField('areaUm2',tr('电极面积 (µm²)','Electrode area (µm²)'),tr('上下电极重叠面积。默认 1257 µm² 即直径 40 µm 的圆形电极。','Overlap of top and bottom electrodes. The default 1257 µm² is a 40 µm diameter disc.'));
+     peField('thicknessNm',tr('铁电层厚度 (nm)','Ferroelectric thickness (nm)'),tr('用来把电压换成电场 E = V / d。','Converts voltage to field, E = V / d.'));
+     if(!model.peMatches(values))timeHelp(pePanel,tr('波形已改动','Waveform edited'),tr(
+      '分段表已和 P-E 参数不一致。测量照常执行，但不计算 P-E 回线；改任一 P-E 参数会重新生成波形。',
+      'The segment table no longer matches the P-E parameters. The measurement still runs, but no P-E loop is calculated. Changing any P-E parameter rebuilds the waveform.'));
+    }
     // R-20261211-015: endurance parameters rebuild the stress and read sequences.
     if(!byBias&&values.endurance){
      const e=values.endurance,endPanel=panel('耐久参数','Endurance parameters');

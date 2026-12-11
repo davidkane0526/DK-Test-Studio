@@ -711,6 +711,7 @@
   "双栅转移":"Dual-gate transfer",
   "双栅同步":"Dual-gate sync",
   "耐久性":"Endurance",
+  "P-E 回线":"P-E loop",
   "保持特性":"Retention",
   "分段脉冲":"Segmented pulse",
   "时间扫描":"Time",

@@ -12,7 +12,7 @@
   ['plannedTimeS','Time set','s','raw'],
   ['segmentStartS','Segment Start','s','raw'],['plannedSegmentStartS','Segment Start set','s','raw'],['segmentWidthS','Segment Width','s','raw'],['readDurationS','Read Duration','s','raw'],
   ['retentionTriggerS','Read Trigger','s','raw'],['retentionInstrumentTimeS','Instrument Time','s','raw'],
-  ['retentionResistanceOhm','R','Ohm','derived'],['pundChargeC','Q','C','derived'],['enduranceCycle','Endurance Cycle','','derived'],['sampleStartS','Host Sample Start','s','raw'],['sampleWindowOverrun','Sample Window Overrun','','raw'],
+  ['retentionResistanceOhm','R','Ohm','derived'],['pundChargeC','Q','C','derived'],['enduranceCycle','Endurance Cycle','','derived'],['peFieldKVcm','E','kV/cm','derived'],['pePolarizationUCcm2','P','µC/cm²','derived'],['sampleStartS','Host Sample Start','s','raw'],['sampleWindowOverrun','Sample Window Overrun','','raw'],
   ['plannedXCurrentA','Xsweep I set','A','raw'],['plannedPCurrentA','Psweep I set','A','raw'],['xCurrentA','Xsweep I','A','raw'],['pCurrentA','Psweep I','A','raw'],
   ['plannedSourceVoltageV','Vs set','V','raw'],['plannedDrainVoltageV','Vd set','V','raw'],['plannedGateVoltageV','Vg set','V','raw'],
   ['plannedSourceCurrentA','Is set','A','raw'],['plannedDrainCurrentA','Id set','A','raw'],['plannedGateCurrentA','Ig set','A','raw'],
@@ -204,6 +204,59 @@
    points:[...points.values()],cycleOf:row=>byRow.get(row)??null});
  }
  const enduranceMetadata=e=>{const {cycleOf,...rest}=e;return JSON.parse(JSON.stringify(rest));};
+ // R-20261211-016: P-E loop from the sampled triangles. Times are µs from the first sample (every sampled
+ // segment is contiguous). E = V / thickness. triangle: P = ∫I dt / A over the bipolar cycle, centred so
+ // max and min are symmetric. dhm: switching current I_P(τ) − I_U(τ) (U read at the same τ) integrated over
+ // the + triangle, and I_N − I_D over the − triangle; each branch runs from ∓Pr to ±Pr.
+ // Pr is half the jump between the two zero-voltage ends; Ec± where a branch crosses P = 0.
+ function peLoopSummary(rows,pe){
+  const windows=Array.isArray(pe?.windows)?pe.windows:[],area=Number(pe?.areaUm2)*1e-8,thick=Number(pe?.thicknessNm)*1e-7;
+  if(!windows.length||!(area>0)||!(thick>0))return null;
+  const usable=rows.filter(row=>Number.isFinite(row.timeS)&&Number.isFinite(row.pulseCurrentA)&&Number.isFinite(row.pulseVoltageV));
+  if(usable.length<4)return null;
+  const t0=usable[0].timeS,tau=usable.map(r=>(r.timeS-t0)*1e6);
+  const inside=w=>usable.map((r,i)=>i).filter(i=>tau[i]>=w.startUs-1e-6&&tau[i]<=w.stopUs+1e-6);
+  const interp=(idx,t,key)=>{if(!idx.length)return null;
+   let lo=0,hi=idx.length-1;const x=k=>tau[idx[k]]-0;if(t<=x(lo))return usable[idx[lo]][key];if(t>=x(hi))return usable[idx[hi]][key];
+   while(hi-lo>1){const mid=(lo+hi)>>1;if(x(mid)<=t)lo=mid;else hi=mid;}
+   const a=usable[idx[lo]][key],b=usable[idx[hi]][key],span=x(hi)-x(lo);return span>0?a+(b-a)*(t-x(lo))/span:a;};
+  const field=v=>v/thick/1e3,polar=new Map(),branches=[];
+  const integrate=(idx,current)=>{const out=[0];for(let k=1;k<idx.length;k++)out.push(out[k-1]+(current(k)+current(k-1))/2*(tau[idx[k]]-tau[idx[k-1]])*1e-6);return out;};
+  const byName=Object.fromEntries(windows.map(w=>[w.name,{w,idx:inside(w)}]));
+  let complete=windows.every(w=>byName[w.name].idx.length>=2);
+  if(pe.method==='triangle'){
+   const idx=[...byName['+'].idx,...byName['-'].idx.filter(i=>!byName['+'].idx.includes(i))];
+   if(idx.length<4)return null;
+   const q=integrate(idx,k=>usable[idx[k]].pulseCurrentA),mid=(Math.max(...q)+Math.min(...q))/2;
+   idx.forEach((i,k)=>polar.set(usable[i],(q[k]-mid)/area*1e6));
+   branches.push({name:'+',idx:byName['+'].idx},{name:'-',idx:byName['-'].idx});
+  }else{
+   for(const [sw,ns] of [['P','U'],['N','D']]){
+    const a=byName[sw],b=byName[ns];if(a.idx.length<2||b.idx.length<2){complete=false;continue;}
+    const shift=b.w.startUs-a.w.startUs;
+    const q=integrate(a.idx,k=>usable[a.idx[k]].pulseCurrentA-interp(b.idx,tau[a.idx[k]]+shift,'pulseCurrentA'));
+    const total=q.at(-1);a.idx.forEach((i,k)=>polar.set(usable[i],(q[k]-total/2)/area*1e6));
+    branches.push({name:sw==='P'?'+':'-',idx:a.idx});
+   }
+  }
+  // Zero-voltage ends of each branch (start and end of the triangle) and the coercive crossings on the way out.
+  const P=i=>polar.get(usable[i]),ends={};const ec={};
+  for(const br of branches){
+   ends[br.name]=P(br.idx.at(-1));
+   const peak=br.idx.reduce((m,i)=>Math.abs(usable[i].pulseVoltageV)>Math.abs(usable[m].pulseVoltageV)?i:m,br.idx[0]);
+   const out=br.idx.filter(i=>tau[i]<=tau[peak]);
+   for(let k=1;k<out.length;k++){const p0=P(out[k-1]),p1=P(out[k]);
+    if(p0!=null&&p1!=null&&(p0<=0&&p1>0||p0>=0&&p1<0)){const v0=usable[out[k-1]].pulseVoltageV,v1=usable[out[k]].pulseVoltageV;
+     ec[br.name]=field(p1===p0?v0:v0+(v1-v0)*(0-p0)/(p1-p0));break;}}
+  }
+  const prUc=ends['+']!=null&&ends['-']!=null?(ends['+']-ends['-'])/2:null;
+  const values=[...polar.values()];
+  return Object.freeze({method:pe.method,areaUm2:area*1e8,thicknessNm:thick*1e7,complete,
+   prUcPerCm2:prUc,psUcPerCm2:values.length?Math.max(...values.map(Math.abs)):null,
+   ecPosKVcm:ec['+']??null,ecNegKVcm:ec['-']??null,
+   polarizationOf:row=>polar.get(row)??null,fieldOf:row=>polar.has(row)?field(row.pulseVoltageV):null});
+ }
+ const peLoopMetadata=e=>{const {polarizationOf,fieldOf,...rest}=e;return JSON.parse(JSON.stringify(rest));};
  const pundMetadata=pund=>{const {cumulative,...rest}=pund;return JSON.parse(JSON.stringify(rest));};
  function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope,capture,recovered}={}){
   if(!ctx?.data?.model?.createTable||!ctx?.data?.artifacts?.publish)
@@ -240,6 +293,8 @@
   if(pund)rows=rows.map(row=>({...row,pundChargeC:pund.cumulative(row)}));
   const endurance=pulseRun&&scope?.endurance&&rows[0].pulseMode==='waveform'?enduranceSummary(rows,scope.endurance):null;
   if(endurance)rows=rows.map(row=>({...row,enduranceCycle:endurance.cycleOf(row)}));
+  const peLoop=pulseRun&&scope?.peLoop&&rows[0].pulseMode==='waveform'?peLoopSummary(rows,scope.peLoop):null;
+  if(peLoop)rows=rows.map(row=>({...row,peFieldKVcm:peLoop.fieldOf(row),pePolarizationUCcm2:peLoop.polarizationOf(row)}));
   // Numeric acquisition channels stay in original units. Missing measurements
   // are NaN in the numeric DataTable; their null/status/response information
   // remains preserved verbatim in the raw metadata/text columns.
@@ -287,7 +342,7 @@
    transient:false,
    source:source||{name:'KI4200A '+instrument},
    metadata:{instrument:'KI4200A',instrumentSerial:instrument,
-    rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),...(pund?{pund:pundMetadata(pund)}:{}),...(endurance?{endurance:enduranceMetadata(endurance)}:{}),timeOrigin:retention?'host-receipt':rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
+    rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),...(pund?{pund:pundMetadata(pund)}:{}),...(endurance?{endurance:enduranceMetadata(endurance)}:{}),...(peLoop?{peLoop:peLoopMetadata(peLoop)}:{}),timeOrigin:retention?'host-receipt':rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
      pulseRun&&rows[0].xSegment!=null?'instrument-per-segment':pulseRun||rows[0].source!=='4200A-KXCI-TI'?'instrument':'host-elapsed',...(pulseRun?{pulseResource:rows[0].pulseResource,pulseMode:rows[0].pulseMode,pulseProgram:rows[0].pulseProgram||'pulse-sweep'}:{}),...(scope?.pageId&&scope?.routineId?{dktsScope:Object.fromEntries(Object.entries(scope).filter(([key])=>key!=='settings'))}:{}),...(scope?.settings?{dktsSettings:scope.settings}:{}),
     acquisition:{runId:id,timestamp:String(startedAt||''),sequenceIndex:0,provenance:'source'},
     dktsRun:{finishedAt:String(finishedAt||''),runState,provenance:'kxci-native-acquisition',...(recovered===true?{recovered:true}:{})},
@@ -351,12 +406,12 @@ function publishSequence(ctx,opts){
  for(const [key,rows] of groups){
   const stage=stageResults.find(s=>s.routineCycle===rows[0].routineCycle&&s.stageIndex===rows[0].stageIndex);
   if(!stage||stage.pageId!==rows[0].pageId){errors.push('Stage '+key+' status missing');continue;}
-  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,pageKind:stage.pageKind,...(stage.savedColumns?{savedColumns:stage.savedColumns}:{}),...(stage.pund?{pund:stage.pund}:{}),...(stage.endurance?{endurance:stage.endurance}:{}),markCompliance:stage.markCompliance===true,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{})};
+  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,pageKind:stage.pageKind,...(stage.savedColumns?{savedColumns:stage.savedColumns}:{}),...(stage.pund?{pund:stage.pund}:{}),...(stage.endurance?{endurance:stage.endurance}:{}),...(stage.peLoop?{peLoop:stage.peLoop}:{}),markCompliance:stage.markCompliance===true,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{})};
   try{const p=publishRun(ctx,{...opts,scope,runId:opts.runId+'-c'+stage.routineCycle+'-s'+stage.stageIndex,runState:stage.state,rows});artifacts.push(...(p.artifacts||[p]));}
   catch(e){errors.push('Stage '+key+': '+String(e.message||e));}
  }
  return {rows:opts.rows.length,artifacts,errors,canonical:true,unprocessed:true};
 }
- const api=Object.freeze({pundSummary,pundMetadata,enduranceSummary,enduranceMetadata,publishRaw,publishRun,publishSequence,statusSummary,assignAxes,localStamp,owner:OWNER,fields:FIELDS.map(x=>x[0])});
+ const api=Object.freeze({pundSummary,pundMetadata,enduranceSummary,enduranceMetadata,peLoopSummary,peLoopMetadata,publishRaw,publishRun,publishSequence,statusSummary,assignAxes,localStamp,owner:OWNER,fields:FIELDS.map(x=>x[0])});
  window.DKDSPluginModules.define(OWNER,'measurementData',api,{replace:true});
 })();
