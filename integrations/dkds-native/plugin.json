@@ -70,6 +70,7 @@
     "ui.settings",
     "ui.dialogs",
     "ui.parts",
+    "ui.edit",
     "recovery",
     "packages"
   ],
