@@ -1330,3 +1330,8 @@
   inline-size:100%;field-sizing:content
  }
 }
+/* R-20261211-014: built-in templates as a folding tree by group (the lines come from the Core tree parts). */
+#dktsKeithley4200Page .dkts-test-library[data-dkts-template-tree=true]{display:flex;flex-direction:column;gap:0}
+#dktsKeithley4200Page .dkts-test-library[data-dkts-template-tree=true] :dkds(tree-leaves)[hidden]{display:none}
+#dktsKeithley4200Page .dkts-template-category{flex:1;min-width:0;text-align:start;justify-content:flex-start}
+#dktsKeithley4200Page .dkts-template-entry{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:start;justify-content:flex-start}

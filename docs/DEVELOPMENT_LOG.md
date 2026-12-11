@@ -2795,3 +2795,10 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - `model.js`: `fillTemplateTypes` sets `dcAlternate`, `ivAlternate` (Pulse I–V: swept terminal on its PMU channel, other terminal on the second channel) and `pulseAlternate` (Segment ARB triangle with the partner holding its level, 10 mA range) for transfer, output and both dual-gate kinds, on creation and on a type change through editPage.
 **Tests**: new `tests/dkts-template-types.test.cjs` (each template compiles under all four types against SMU×4 + PMU/RPM, type switching keeps settings, point-by-point Generator levels and body range); host test drives the k/b boxes; template preset test loads hardware capabilities.
 **Unverified**: no instrument run. Pulse and waveform defaults are generic; B in pulsed dual gate is an SMU fixed bias, and synchronous pulsed dual gate needs a second PMU.
+
+## 2026-12-11 · R-20261211-014 · plugin 0.8.169 · grouped template tree and + Page menu
+
+**Cause**: built-in templates were a flat two-column grid and + Page a flat list.
+**Addressed**: `model.js` `TEST_CATEGORIES` / `testCategories` (kinds without a group go to 其他). `panel-render.js` draws built-in templates with the Core tree parts (groups, group rows, leaves), one folding row per group, state kept in `templateGroups` (`builtIn:<id>`). + Page items are group headings (▾/▸, `closeOnInvoke:false`, the menu closes and opens again with the new list), entries with ├/└ and separators (`menu:<id>`). CSS only sets the tree list to one column.
+**Checked**: dev preview (Electron): the tree lines match the project navigation, groups fold; + Page shows the groups, a heading folds and the menu reopens.
+**Tests**: host test drives the menu fold; npm test, plugin and host tests pass.

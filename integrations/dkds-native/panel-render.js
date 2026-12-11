@@ -7,7 +7,7 @@
    targetPlotKey,createFramePlot,renderHistory,applyFrameLayout,updateEditorLayout,openTestType,
    updateTreeSelection,viewGlyph,renameDevice,addTreeMenu,alignTemplateEntry,savedTemplates,useSetupTemplate,
    renderRoutine,renderSharedPorts,renderEditor,syncInstrumentButtons,patchStore}=late;
-  const {model,units,navigationPreferences,templateGroups,testIcons,ICON_SPACER,newTestKinds,planOnlyKinds,
+  const {model,units,navigationPreferences,templateGroups,testIcons,ICON_SPACER,newTestKinds,testCategories,planOnlyKinds,
    targetPlotKeys,runButtons}=app;
   const tree=ctx.ui.parts.createTree({units});
   Object.assign(app,{render});
@@ -68,8 +68,22 @@
     ['add-routine',t('+ Routine'),()=>{ws.projectSurface?.close();ws.editorOpen=false;ws.plotScope='routine';persist(model.addRoutine(state()));}],
     ['add-spec',t('+ Spec'),()=>{ws.projectSurface?.close();ws.editorOpen=true;ws.plotScope='page';ws.editorSection='sweep';persist(model.addSpec(state()));}]
    ])units.action.create(projectActions,{id,label,variant:'quiet',direct:true,onInvoke});
+   // R-20261211-014: + Page lists the tests by group. A group heading opens or closes the group: the menu
+   // closes and opens again at once with the new list.
+   let pageMenuButton=null;
+   const reopenPageMenu=()=>{pageMenuButton?.click?.();pageMenuButton?.click?.();};
    units.action.create(projectActions,{id:'add-test-page',label:t('+ Page'),menu:true,variant:'quiet',
-    items:()=>newTestKinds.map(kind=>({id:'add-test-'+kind.id,label:t(kind.label),icon:testIcons[kind.id],onInvoke:()=>openTestType(kind.id)}))});
+    items:({button}={})=>{
+     if(button)pageMenuButton=button;
+     return testCategories.flatMap((category,index)=>{
+      const key='menu:'+category.id,collapsed=templateGroups[key]===true;
+      const heading={id:'add-test-group-'+category.id,icon:collapsed?'▸':'▾',label:t(category.label),closeOnInvoke:false,
+       onInvoke:()=>{templateGroups[key]=!collapsed;navigationPreferences.set({templateGroups});reopenPageMenu();}};
+      const entries=collapsed?[]:category.kinds.map((kind,at)=>({id:'add-test-'+kind.id,
+       icon:(at===category.kinds.length-1?'└ ':'├ ')+testIcons[kind.id],label:t(kind.label),onInvoke:()=>openTestType(kind.id)}));
+      return [...(index?[{type:'separator'}]:[]),heading,...entries];
+     });
+    }});
    renderSharedPorts(s);
    const projectHeader=units.header.create(ws.navigation,{kind:'panel',variant:'content',
     title:t('Project Explorer'),meta:'',actionHost:true});
@@ -141,8 +155,37 @@
     }
     syncGroup();
     if(key==='builtIn'){
-     for(const kind of newTestKinds)alignTemplateEntry(units.action.create(list,{id:'library-'+kind.id,label:t(kind.label),
-      title:planOnlyKinds.has(kind.id)?tr('仅方案编辑','Plan editor only'):undefined,variant:'quiet',direct:true,onInvoke:()=>openTestType(kind.id)}),kind.id);
+     // R-20261211-014: built-in templates as a tree by group, like the project navigation; each group folds.
+     list.setAttribute('data-dkts-template-tree','true');
+     const groups=tree.groups(list);
+     for(const category of testCategories){
+      const groupKey='builtIn:'+category.id;
+      let folded=templateGroups[groupKey]===true;
+      const branch=tree.group(groups);
+      branch?.setAttribute?.('data-dkts-template-category',category.id);
+      const heading=tree.row(branch);
+      const leaves=tree.leaves(branch);
+      leaves.id='dkts-template-category-'+category.id;
+      const toggle=units.action.create(heading,{id:'dkts-template-category-'+category.id,label:t(category.label),variant:'quiet',direct:true,
+       className:'dkts-template-toggle dkts-template-category',onInvoke:()=>{
+        folded=!folded;templateGroups[groupKey]=folded;
+        navigationPreferences.set({templateGroups});
+        syncCategory();
+       }}).element;
+      if(toggle)units.layout.apply(toggle,{variant:'identity',geometry:{alignSelf:'stretch',justifyContent:'flex-start'}});
+      function syncCategory(){
+       leaves.hidden=folded;
+       toggle?.setAttribute('aria-expanded',String(!folded));
+       toggle?.setAttribute('aria-controls',leaves.id);
+      }
+      syncCategory();
+      for(const kind of category.kinds){
+       const leaf=tree.row(leaves,{leaf:true});
+       alignTemplateEntry(units.action.create(leaf,{id:'library-'+kind.id,label:t(kind.label),
+        title:planOnlyKinds.has(kind.id)?tr('仅方案编辑','Plan editor only'):undefined,variant:'quiet',direct:true,
+        className:'dkts-template-entry',onInvoke:()=>openTestType(kind.id)}),kind.id);
+      }
+     }
     }else{
      const rows=templates.filter(item=>item.kind===key);
      if(!rows.length)units.note.create(list,{variant:'meta',text:tr('暂无模板','No templates')});

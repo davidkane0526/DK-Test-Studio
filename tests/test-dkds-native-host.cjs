@@ -454,6 +454,15 @@ const ctx={
  assert.equal(dcRun.disabled,false);
  assert.equal(state.pages.find(row=>row.id===state.activeId).dc.terminals.D.segments[0].points,'9');
  assert.equal(JSON.stringify(state.pages[0]),oldIv);
+ // R-20261211-014: + Page lists tests by group; a heading folds its group.
+ const pageMenu=()=>record.actions.findLast(row=>row.id==='add-test-page').items({});
+ const menuIds=()=>Array.from(pageMenu().filter(item=>item.id),item=>item.id);
+ assert.deepEqual(menuIds().slice(0,4),['add-test-group-transistor','add-test-dc','add-test-transfer','add-test-output']);
+ assert.ok(pageMenu().some(item=>item.type==='separator'));
+ pageMenu().find(item=>item.id==='add-test-group-transistor').onInvoke();
+ assert.ok(!menuIds().includes('add-test-transfer'));
+ pageMenu().find(item=>item.id==='add-test-group-transistor').onInvoke();
+ assert.ok(menuIds().includes('add-test-transfer'));
  // R-20261211-012/013: a dual-gate sync template opens point by point on its own Generator: ratio and offset
  // boxes write k*getx()+b, and B picks its measurement range.
  record.actions.findLast(row=>row.id==='library-dualgate-sync').onInvoke();
