@@ -35,5 +35,5 @@ test('endurance takes a separate − pulse width',()=>{
  assert.deepEqual(Array.from(stress.segments.filter(x=>x.startV===x.stopV&&x.startV!=='0'),x=>[x.startV,x.durationUs]),[['3','10'],['-3','100']]);
  assert.equal(program.reads[0].windows[1].stopUs-program.reads[0].windows[1].startUs,120);
  assert.throws(()=>m.enduranceProgram({widthMinusUs:'0'}),e=>e.field==='endurance.widthMinusUs');
- assert.ok(m.TEST_CATEGORIES.find(c=>c.id==='pulse').kinds.includes('endurance'));
+ assert.ok(m.TEST_CATEGORIES.find(c=>c.id==='arb').kinds.includes('endurance'));
 });

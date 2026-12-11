@@ -790,7 +790,7 @@ function compileSegmentArb(input,hardware){
  check(s.loadOhms!==null,'请填写负载');
  const output=h.getPulseOutputLimits('pmu',s.rangeV,s.loadOhms);
  check(s.peakV<=output.maxVoltageV+1e-12,'峰值超过负载对应的输出能力');
- const ir=Number(v.currentRangeA);check(v.currentRangeA!==''&&h.getPmuCurrentRanges(s.rangeV,rpm).some(x=>Math.abs(x-ir)<=x*1e-12),'任意序列必须选择实际支持的固定电流档');
+ const ir=Number(v.currentRangeA);check(v.currentRangeA!==''&&h.getPmuCurrentRanges(s.rangeV,rpm).some(x=>Math.abs(x-ir)<=x*1e-12),'任意序列必须选择实际支持的固定电流量程');
  const power=h.calculateChassisPower({inventory,activePulseChannels:[{family:'PMU',cardIndex:card,rangeV:s.rangeV}]});
  check(power.known&&power.withinLimit,'机箱功耗未核验或超限');
  const role={D:'drain',G:'gate',S:'source'}[v.terminal],waveform=v.mode==='waveform',cmd=(name,...args)=>':PMU:'+name+' '+args.map(x=>typeof x==='number'?systemNumber(x):x).join(',');
@@ -874,7 +874,7 @@ function compileSmuPulse(input,hardware){
   const limits=capabilities.getSmuLimits(slot,peak,limit);
   const electrical=capabilities.getModuleCapability(limits.moduleType)?.electrical;
   const current=limits.availableCurrentRangesA?.find(range=>range>=limit&&limit>=range*electrical.complianceMinFractionOfRange);
-  check(limits.known&&!limits.requiresInterlock&&current,'SMU 脉冲需选择可覆盖限流的固定电流档');
+  check(limits.known&&!limits.requiresInterlock&&current,'SMU 脉冲需选择可覆盖限流的固定电流量程');
   return {channel,rangeV:limits.voltageRangeNominalV,rangeA:current};
  };
  const drainPeak=Math.max(...levels.map((point,i)=>Math.max(Math.abs(point.voltage),voltages?Math.abs(Number(voltages[i])):0)));
@@ -937,12 +937,12 @@ function compileSmuTimed(input,hardware){
   const need=current?peak:c.limit;
   if(!current)check(c.limit>=limits.minComplianceA&&c.limit<=limits.maxComplianceA,c.resource+' 限流超出该 SMU 范围');
   const irange=limits.availableCurrentRangesA?.find(range=>range>=need-1e-15&&(current||need>=range*electrical.complianceMinFractionOfRange-1e-15));
-  check(irange,c.resource+' 没有能覆盖'+(current?'电流偏置':'限流')+'的固定电流档');
+  check(irange,c.resource+' 没有能覆盖'+(current?'电流偏置':'限流')+'的固定电流量程');
   // The plan's reading times assume this range (and preamplifier when known); a plan made for a
   // different range could overrun its readings and delay the next edge.
   const assumed=plan.ranges?.[{drain:'D',gate:'G',source:'S'}[c.role]];
   check(assumed&&Math.abs(assumed.rangeA/irange-1)<1e-6&&(assumed.preamp===null||assumed.preamp===limits.preamplifier),
-   c.resource+' 的计划电流档与仪器不符，请重新打开时间页让计划按实际量程计算');
+   c.resource+' 的计划电流量程与仪器不符，请重新打开时间页让计划按实际量程计算');
   const route=routes.find(r=>r.smu===c.resource),m=route&&/^PMU([1-9])-([12])$/.exec(route.pmu);
   return {...c,channel,irange,vrange:limits.voltageRangeNominalV,rpm:m?Number(m[1])*10+Number(m[2]):0};
  });

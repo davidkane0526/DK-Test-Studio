@@ -36,7 +36,7 @@
     ['Hold Time and Base Delay','保持时间和基线延迟不能为负。'],
     ['Fit the rise, flat top and fall','上升、平顶和下降须在周期内，测量窗口须在平顶内。'],
     ['Sample rate is below','采样率不能低于 1 kSa/s。'],
-    ['Current range must be positive','电流档须为正数。'],
+    ['Current range must be positive','电流量程须为正数。'],
     ['Waveform pre/post fraction','波形前后采集比例须在 0 至 1 之间。'],
     ['Waveform pre/post capture exceeds','波形前后采集超出可用的基线时间。'],
     ['Dual waveform requires','双通道波形须为等长同步扫描，或伴随通道为固定脉冲。'],
@@ -78,8 +78,8 @@
     'Segmented dual-axis pulse requires Spot Mean':'双轴分段请在「目标」选用窗内均值（Pulse I–V）。',
     'Segmented dual-axis pulse exceeds 4096 instrument runs':'双轴分段最多 4096 次仪器采集，请减少 Psweep 点数或 Xsweep 段数。',
     'Segmented dual-axis pulse exceeds the total readout limit':'双轴分段的总读数过多，请减少扫描点或每点脉冲数。',
-    'Pulse base or top exceeds the selected voltage range':'脉冲电压超出所选 PMU 电压档，请调整量程或扫描电压。',
-    'Fixed bias exceeds the selected PMU voltage range':'固定偏置超过所选 PMU 电压档。',
+    'Pulse base or top exceeds the selected voltage range':'脉冲电压超出所选 PMU 电压量程，请调整量程或扫描电压。',
+    'Fixed bias exceeds the selected PMU voltage range':'固定偏置超过所选 PMU 电压量程。',
     'SMU pulse timing requires 5–20000 whole milliseconds':'请输入 5–20,000 整毫秒。',
     'SMU pulse supports up to 256 points per run':'SMU 脉冲单次最多 256 点。',
     'SMU pulse programmed waits exceed 120 s per run':'SMU 脉冲单次设定等待总和最多 120 s。',
@@ -164,7 +164,7 @@
     terminal:tr('端子','Terminal')
    }[key]||key);
    if(/^[DGSB]$/.test(head)&&!key){
-    const name={limitI:tr('限流 I','Limit I'),limitV:tr('限压 V','Limit V'),minimumRangeA:tr('最低电流档','Min. current range'),
+    const name={limitI:tr('限流 I','Limit I'),limitV:tr('限压 V','Limit V'),minimumRangeA:tr('最低电流量程','Min. current range'),
      role:tr('扫描角色','Scan role'),method:tr('方法','Method'),mode:tr('模式','Mode'),ref:tr('参考','Ref')}[index];
     if(name)return head+' · '+name;
    }
@@ -190,13 +190,14 @@
     try{
      const result=model.timedSummary('pulse',pmu,{withRpm:port.pmuVerified&&port.withRpm});
      if(port.pmuVerified&&pmu.currentRangeA&&!hardware.getPmuCurrentRanges(result.rangeV,port.withRpm).includes(Number(pmu.currentRangeA)))
-      throw Object.assign(Error(tr('该电流档与实装 PMU/RPM 不匹配。','This range is incompatible with installed PMU/RPM.')),{field:'currentRangeA'});
+      throw Object.assign(Error(tr('该电流量程与实装 PMU/RPM 不匹配。','This range is incompatible with installed PMU/RPM.')),{field:'currentRangeA'});
      return result;
     }catch(error){
      if(error.field)error.field='pmu.'+error.field;
      throw error;
     }
    }
+   if(page.kind==='time')settings=model.resolveTimeBias(settings,page.terminals.filter(isSmu).map(term=>term.logical));
    const result=model.timedSummary(page.kind,settings);
    if(page.kind==='time'){
     if(!model.timeGroundNodes(page).includes(model.timeReference(page,settings)))
@@ -219,7 +220,7 @@
    }
    if(page.kind==='pulse'){
     if(settings.testMode==='smu-sweep')return result;
-    if(settings.testMode!=='sweep'){const port=pulsePort(page,settings);if(port.pmuVerified&&settings.currentRangeA&&!hardware.getPmuCurrentRanges(settings.rangeV,port.withRpm).includes(Number(settings.currentRangeA)))throw Object.assign(Error(tr('该电流档与实装 PMU/RPM 不匹配。','This range is incompatible with installed PMU/RPM.')),{field:'currentRangeA'});return result;}
+    if(settings.testMode!=='sweep'){const port=pulsePort(page,settings);if(port.pmuVerified&&settings.currentRangeA&&!hardware.getPmuCurrentRanges(settings.rangeV,port.withRpm).includes(Number(settings.currentRangeA)))throw Object.assign(Error(tr('该电流量程与实装 PMU/RPM 不匹配。','This range is incompatible with installed PMU/RPM.')),{field:'currentRangeA'});return result;}
     const {x,p}=pulseCaptureChecks(result);
     const axes=[['Xsweep',settings,x]];
     if(settings.secondary)axes.push([settings.secondary.role==='condition'?tr('固定偏置','Fixed bias'):'Psweep',model.pulseSecondarySettings(settings),p]);
@@ -233,7 +234,7 @@
     const port=pulsePort(page,settings);
     if(port.pmuVerified&&settings.currentRangeA&&
        !hardware.getPmuCurrentRanges(settings.rangeV,port.withRpm).includes(Number(settings.currentRangeA)))
-     throw Object.assign(Error(tr('该电流档与实装 PMU/RPM 不匹配。','This current range is incompatible with the installed PMU/RPM.')),
+     throw Object.assign(Error(tr('该电流量程与实装 PMU/RPM 不匹配。','This current range is incompatible with the installed PMU/RPM.')),
       {field:'currentRangeA'});
    }
    return result;
@@ -284,7 +285,7 @@
      const second=page.kind==='time'?settings.pmu.biasPartner:null;
      if(second&&second.loadOhms==='')return {path:'pmu.biasPartner.loadOhms',message:tr('请填写第二 PMU 通道的负载。','Enter the second PMU channel load.')};
      if(second&&settings.pmu.biasSteps.segments.some(row=>row.measure)&&second.currentRangeA==='')
-      return {path:'pmu.biasPartner.currentRangeA',message:tr('请选择第二 PMU 通道的固定电流档。','Select the fixed current range of the second PMU channel.')};
+      return {path:'pmu.biasPartner.currentRangeA',message:tr('请选择第二 PMU 通道的固定电流量程。','Select the fixed current range of the second PMU channel.')};
     }
     if(page.kind==='time'&&settings.mode!==model.TIME_PMU_MODE){
      const unmapped=settings.events.findIndex(event=>!page.terminals.some(term=>term.logical===event.terminal&&isSmu(term)));

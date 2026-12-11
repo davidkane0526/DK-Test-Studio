@@ -710,6 +710,7 @@
   "输出特性":"Output",
   "双栅转移":"Dual-gate transfer",
   "双栅同步":"Dual-gate sync",
+  "任意波形":"Arbitrary waveform",
   "编程/擦除":"Program/erase",
   "电阻及晶体管":"Resistors and transistors",
   "脉冲、铁电与存储":"Pulse, ferroelectric and memory",

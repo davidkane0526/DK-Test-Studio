@@ -207,7 +207,7 @@ const ctx={
  assert.deepEqual(Array.from(record.nativeCommands.actions,row=>row.id),record.toolbar.map(row=>row.spec.id));
  assert.equal(record.nativeCommands.activity,'dkts-keithley-4200');
  assert.ok(record.actions.some(row=>row.id==='dkts-toggle-templates'));
- assert.ok(!record.actions.some(row=>row.id==='library-iv'));
+ assert.ok(!record.listItems.some(row=>row.attributes?.['data-action-id']==='library-iv'));
  assert.equal(record.toolbar.find(row=>row.spec.id==='dkts-workspace-scan').button.disabled,false);
  assert.ok(!record.actions.some(row=>row.id==='dkts-return-data-plots'));
  assert.ok(record.actions.some(row=>row.id==='dkts-page-view-page-1'&&row.label==='⚙︎'));
@@ -323,11 +323,11 @@ const ctx={
  assert.equal(state.ui.scopedGraphs['page-1'].sources[1],'a1');
  record.actions.findLast(row=>row.id==='add-routine').onInvoke();
  assert.equal(record.plots[0].getCurves().length,0,'a separate routine does not inherit another test history');
- record.actions.findLast(row=>row.id==='library-retention').onInvoke();
+ record.listItems.findLast(row=>row.attributes?.['data-action-id']==='library-retention').onInvoke();
  assert.ok(record.fields.some(row=>row.spec.attributes?.['data-dkts-timing-field']==='firstS'));
  assert.deepEqual(Array.from(record.actions.find(row=>row.id==='dkts-frame-kind-1').items(),row=>row.id),
   ['kind-rt','kind-it','kind-vt','kind-raw','kind-custom']);
- record.actions.findLast(row=>row.id==='library-pulse').onInvoke();
+ record.listItems.findLast(row=>row.attributes?.['data-action-id']==='library-pulse').onInvoke();
  const pulseType=()=>record.fields.findLast(row=>row.spec.attributes?.['data-dkts-dc-field']==='preset');
  const pulseTiming=()=>state.pages.find(page=>page.id===state.activeId).timing;
  const arbitraryField=path=>record.fields.findLast(row=>row.spec.attributes?.['data-dkts-parameter-path']===path);
@@ -420,7 +420,7 @@ const ctx={
  // Adding a DC test exposes its own controls and retains the existing I–V test.
  const oldIv=JSON.stringify(state.pages[0]);
  const beforeDc=record.fields.length;
- record.actions.findLast(row=>row.id==='library-dc').onInvoke();
+ record.listItems.findLast(row=>row.attributes?.['data-action-id']==='library-dc').onInvoke();
  const dcFields=record.fields.slice(beforeDc);
  const dcRefs=dcFields.filter(row=>row.spec.attributes?.['data-dkts-dc-field']==='ref');
  assert.equal(dcRefs.length,3);
@@ -469,7 +469,7 @@ const ctx={
  assert.ok(menuIds().includes('add-test-transfer'));
  // R-20261211-019: adding a test and editing a value can be undone and redone; selection alone is not an edit.
  const pagesBefore=state.pages.length;
- record.actions.findLast(row=>row.id==='library-output').onInvoke();
+ record.listItems.findLast(row=>row.attributes?.['data-action-id']==='library-output').onInvoke();
  assert.equal(state.pages.length,pagesBefore+1);
  assert.equal(record.edit.historyState().past.at(-1).label,'添加测试');
  assert.ok(record.edit.undo());
@@ -479,7 +479,7 @@ const ctx={
  assert.equal(record.edit.canRedo(),false);
  // R-20261211-012/013: a dual-gate sync template opens point by point on its own Generator: ratio and offset
  // boxes write k*getx()+b, and B picks its measurement range.
- record.actions.findLast(row=>row.id==='library-dualgate-sync').onInvoke();
+ record.listItems.findLast(row=>row.attributes?.['data-action-id']==='library-dualgate-sync').onInvoke();
  pulseType().spec.onChange({target:{value:'point-by-point'}});
  const bField=key=>record.fields.findLast(row=>row.spec.attributes?.['data-dkts-dc-field']===key&&row.spec.attributes?.['aria-label'].startsWith('B '));
  assert.ok(bField('ratio')&&bField('offset')&&bField('range'));
@@ -493,7 +493,7 @@ const ctx={
  assert.equal(state.pages.find(row=>row.id===state.activeId).dc.terminals.B.segments[0].formula,'0.5*sin(getx())');
  assert.equal(bField('generator-form').control.value,'function');
  const beforeTime=record.fields.length;
- record.actions.findLast(row=>row.id==='library-time').onInvoke();
+ record.listItems.findLast(row=>row.attributes?.['data-action-id']==='library-time').onInvoke();
  assert.ok(record.plotViews.some(view=>view.id.startsWith('dkts-plan-')&&view.spec.images));
  const timeMode=record.fields.findLast(row=>row.spec.attributes?.['data-dkts-dc-field']==='time-mode');
  assert.equal(timeMode.spec.kind,'select');

@@ -6,7 +6,7 @@
 - **Previous UI source ZIP SHA-256:** `1d419c99922a00868ebd877486768a61b57d2274f2c69fb5f67c2379adf8c077`
 - **Pinned read-only DKDS source:** `1a0138ef4faacb7e52d841f5addaf9ed9abbdb59`
 - **Pinned DKDS ZIP SHA-256:** `1b745afa0b76d908679dff830e0b5e916e8fb7e44e0bf9e0963e9925f4cf0fcb`
-- **DKTS native plugin:** `0.8.176` (Plugin API 1.19; not the DKTS application version)
+- **DKTS native plugin:** `0.8.177` (Plugin API 1.19; not the DKTS application version)
 - **Provisional staged Android versionCode:** `100386` (real final number is workflow-assigned)
 
 ## This round (2026-11-14)

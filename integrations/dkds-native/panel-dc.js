@@ -411,7 +411,7 @@
    }
    const bottom=dcLayout(host,'dkts-dc-bottom');
    const limitColumns=[[tr('限流 I (A)','Limit I (A)'),'limitI'],[tr('限压 V (V)','Limit V (V)'),'limitV']];
-   if(dc.preset==='optimized')limitColumns.push([tr('最低电流档 (A)','Min. current range (A)'),'minimumRangeA',tr(
+   if(dc.preset==='optimized')limitColumns.push([tr('最低电流量程 (A)','Min. current range (A)'),'minimumRangeA',tr(
     '仪器自动换档，这里只限定最低降到哪一档。Auto 为仪器默认：有前置放大器 1 nA，无前置放大器 100 nA。测 pA 级电流：设为 1p–100p（需前置放大器），档越低越慢；或改用逐点模式，在扫描段量程选固定档。',
     'The instrument autoranges; this only sets the lowest range it may use. Auto is the instrument default: 1 nA with a preamplifier, 100 nA without. For pA currents set 1p–100p (needs a preamplifier); lower ranges are slower. Or use Point By Point with a fixed segment range.')]);
    renderDcLimitTable(bottom,terminals,limitColumns,(line,term,[label,key])=>{

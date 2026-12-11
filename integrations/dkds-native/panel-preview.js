@@ -6,7 +6,20 @@
   const {tr,t,scalarField,dcLayout,dcSelect,showPageGraphs,render}=late;
   const {units,ICON_SPACER}=app;
   Object.assign(app,{createPlanPlot,arbSegmentColor,closeTimeTimingTip,timeHelp,formatSi,pmuLoadChooser,
-   timeWaitHelp,reciprocal,renderSamplingField});
+   timeWaitHelp,reciprocal,renderSamplingField,timingTableHeader});
+  function timingTableHeader(host,{showDetails,onToggle,count=0,page=0,onPage}){
+   if(!host)return;
+   host.classList?.add('dkts-segment-header-actions');
+   const label=showDetails?tr('按偏置显示','Show by bias level'):tr('按段显示','Show by segment');
+   const button=units.action.create(host,{id:'dkts-arb-segment-view',label:'',title:label,variant:'secondary',
+    className:'dkts-segment-view-toggle',direct:true,onInvoke:onToggle}).element;
+   button?.setAttribute('aria-label',label);
+   button?.setAttribute('aria-pressed',String(showDetails));
+   if(count<=32)return;
+   dcSelect(host,false,String(page),Array.from({length:Math.ceil(count/32)},(_,i)=>({
+    value:String(i),label:(i*32+1)+'–'+Math.min(count,(i+1)*32)
+   })),value=>onPage(Number(value)),{key:'arb-page',ariaLabel:tr('行范围','Rows'),size:'content'});
+  }
   function createPlanPlot(host,page,title,xTitle,yTitle,getData,displayItems,renderControls){
    const card=units.panel.create(host,{variant:'plot-card',header:false,sizing:'content',className:'dkts-plan-plot-card'});
    ctx.ui.parts.markHeader(card.element,'compact');

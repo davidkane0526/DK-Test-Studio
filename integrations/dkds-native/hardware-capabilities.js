@@ -288,7 +288,7 @@
       const current = Number(requestedComplianceA);
       if (!Number.isFinite(current) || current <= 0) throw Error('电流限值必须是大于 0 的有限数值');
       if (current < result.minComplianceA) throw Error('电流限值低于该 SMU/KXCI 最小值 ' + result.minComplianceA + ' A；不能让仪器静默提高限流值');
-      if (current > result.maxComplianceA) throw Error('电流限值超过该 SMU 在当前电压档的理论上限 ' + result.maxComplianceA + ' A');
+      if (current > result.maxComplianceA) throw Error('电流限值超过该 SMU 在当前电压量程的理论上限 ' + result.maxComplianceA + ' A');
       const selected = result.availableCurrentRangesA.find(r => current <= r * mod.electrical.rangeOverrangeFactor + 1e-15 && current >= r * mod.electrical.complianceMinFractionOfRange - 1e-15);
       if (!selected) throw Error('当前电流限值无法映射到该 SMU 的有效电流量程');
       result.selectedCurrentRangeA = selected;
@@ -466,7 +466,7 @@ function normalizeSegmentArb(settings,context){
  check(arb&&typeof arb==='object'&&Array.isArray(arb.segments),'缺少序列段');
  check(v.testMode==='sequence'||v.secondary==null,'任意序列当前仅支持一个端子');
  check(['S','D','G'].includes(v.terminal)&&['1','2'].includes(v.channel)&&['spot','waveform'].includes(v.mode),'端子或测量方式无效');
- const rangeV=num(v.rangeV,'电压档'),limits=getSegmentArbLimits('pmu',rangeV),loops=num(arb.loops,'序列重复次数'),rateHz=num(v.rateHz,'采样率');
+ const rangeV=num(v.rangeV,'电压量程'),limits=getSegmentArbLimits('pmu',rangeV),loops=num(arb.loops,'序列重复次数'),rateHz=num(v.rateHz,'采样率');
  check(Number.isSafeInteger(loops)&&loops>=1&&loops<=limits.maxSequenceLoops,'重复次数超出 1–1e12');
  check(Number.isInteger(rateHz)&&rateHz>=1000&&rateHz<=200e6,'采样率超出 1 kSa/s–200 MSa/s');
  check(arb.segments.length>=limits.minSegments&&arb.segments.length<=limits.maxSegments,'序列段数超出 3–2048');
@@ -490,7 +490,7 @@ function normalizeSegmentArb(settings,context){
  // Unlike regular pulse mode, SARB endpoints are explicitly bounded by source range.
  // Physical load-line limits are validated separately by the compiler.
  const loadOhms=v.loadOhms===''?null:num(v.loadOhms,'负载');check(loadOhms===null||loadOhms>=1&&loadOhms<=1e6,'负载超出 1 Ω–1 MΩ');
- if(v.currentRangeA!=='')check(num(v.currentRangeA,'电流档')>0,'固定电流档须为正');
+ if(v.currentRangeA!=='')check(num(v.currentRangeA,'电流量程')>0,'固定电流量程须为正');
  const records=measureCount*loops;
  let budget=null;
  if(measureCount){
@@ -549,7 +549,7 @@ function segmentArbTimeline(settings,blockIndex=null){
   function getPmuCurrentRanges(rangeV, withRpm = false) {
     const mod = getModuleCapability(withRpm ? 'PMURPM' : 'PMU');
     const ranges = mod.measurement[withRpm ? 'withRpmCurrentRangesA' : 'currentRangesA'][String(Number(rangeV))];
-    if (!ranges) throw Error('未定义该 PMU 电压档的电流测量量程');
+    if (!ranges) throw Error('未定义该 PMU 电压量程的电流测量量程');
     return [...ranges];
   }
   function getPmuCaptureBudget(totalMeasureDurationS, measureWindowS, requestedRateHz, context = {}) {
@@ -606,7 +606,7 @@ function segmentArbTimeline(settings,blockIndex=null){
     const range = String(Number(rangeV)), mode = withMeasurement ? 'withMeasurement' : 'sourceOnly';
     if (key === 'VPU' && withMeasurement) throw Error('4220-PGU/VPU 不具备电流测量功能');
     const timing = mod.pulseTiming?.[range]?.[mode];
-    if (!timing) throw Error('没有该模块/电压档/测量模式的硬件脉冲时序规格');
+    if (!timing) throw Error('没有该模块/电压量程/测量模式的硬件脉冲时序规格');
     if (withRpm && (key !== 'PMU' || !withMeasurement)) throw Error('4225-RPM 只适用于 PMU 电流测量模式');
     const peakAbs = peakVoltageV === null || peakVoltageV === undefined ? null : Math.abs(Number(peakVoltageV));
     if (peakAbs !== null && !Number.isFinite(peakAbs)) throw Error('脉冲峰值电压无效');
@@ -630,7 +630,7 @@ function segmentArbTimeline(settings,blockIndex=null){
     };
     if (measurementRangeA !== undefined && measurementRangeA !== null) {
       const current = Number(measurementRangeA);
-      if (key !== 'PMU' || !getPmuCurrentRanges(Number(rangeV), Boolean(withRpm)).some(x => Math.abs(x - current) <= Math.max(1e-15, current * 1e-9))) throw Error('所选 PMU 电流量程与该电压档/前端模块不匹配');
+      if (key !== 'PMU' || !getPmuCurrentRanges(Number(rangeV), Boolean(withRpm)).some(x => Math.abs(x - current) <= Math.max(1e-15, current * 1e-9))) throw Error('所选 PMU 电流量程与该电压量程/前端模块不匹配');
       recommendation.measurementRangeA = current;
       recommendation.rpmEnabled = Boolean(withRpm);
       const rangeTable = timingTable?.[range] || {};

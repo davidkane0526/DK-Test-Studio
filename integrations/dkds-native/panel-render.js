@@ -159,14 +159,20 @@
      // R-20261211-019: built-in templates as base tests with their derived tests below; the base test itself is
      // a template too, and the arrow beside it folds the derived ones.
      list.setAttribute('data-dkts-template-tree','true');
-     const groups=tree.groups(list);
+     const groups=tree.groups(tree.root(list));
+     const templateItem=(row,kind)=>{
+      const item=units.list.create(row,{variant:'compact'}).item({leading:ICON_SPACER,title:t(kind.label),
+       attributes:{'data-action-id':'library-'+kind.id,'data-dkts-test-icon':kind.id,
+        ...(planOnlyKinds.has(kind.id)?{title:tr('仅方案编辑','Plan editor only')}:{})},
+       onInvoke:()=>openTestType(kind.id)});
+      item?.classList?.add('dkts-template-entry');
+     };
      for(const category of testCategories){
       const groupKey='builtIn:'+category.id;
       let folded=templateGroups[groupKey]===true;
       const branch=tree.group(groups);
       branch?.setAttribute?.('data-dkts-template-category',category.id);
-      // A plain layout, not a tree row: a tree row draws its own hover box behind the entry's, which showed as two offset layers.
-      const heading=units.layout.create(branch,{variant:'identity',className:'dkts-template-base'});
+      const heading=tree.row(branch,{className:'dkts-template-base'});
       const leaves=category.kinds.length?tree.leaves(branch):null;
       if(leaves)leaves.id='dkts-template-category-'+category.id;
       const toggle=leaves?units.action.create(heading,{id:'dkts-template-category-'+category.id,label:'',variant:'quiet',direct:true,
@@ -178,9 +184,7 @@
       toggle?.setAttribute('aria-label',tr('展开或收起 ','Expand or collapse ')+t(category.label));
       if(!toggle)units.layout.create(heading,{variant:'identity',tagName:'span',className:'dkts-template-fold-space'});
       const base=category.parentKind;
-      if(base)alignTemplateEntry(units.action.create(heading,{id:'library-'+base.id,label:t(base.label),
-       title:t(category.hint||'')||undefined,variant:'quiet',direct:true,className:'dkts-template-entry dkts-template-base-entry',
-       onInvoke:()=>openTestType(base.id)}),base.id);
+      if(base)templateItem(heading,base);
       else units.note.create(heading,{variant:'meta',text:t(category.label)});
       function syncCategory(){
        if(!leaves)return;
@@ -190,11 +194,7 @@
       }
       syncCategory();
       for(const kind of category.kinds){
-       // R-20261211-020: like the base entry, a plain layout so only the entry draws its hover box.
-       const leaf=units.layout.create(leaves,{variant:'identity',className:'dkts-template-leaf'});
-       alignTemplateEntry(units.action.create(leaf,{id:'library-'+kind.id,label:t(kind.label),
-        title:planOnlyKinds.has(kind.id)?tr('仅方案编辑','Plan editor only'):undefined,variant:'quiet',direct:true,
-        className:'dkts-template-entry',onInvoke:()=>openTestType(kind.id)}),kind.id);
+       templateItem(tree.row(leaves,{className:'dkts-template-leaf'}),kind);
       }
      }
     }else{

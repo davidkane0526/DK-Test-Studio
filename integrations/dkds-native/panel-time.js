@@ -3,9 +3,9 @@
  // Time scan parameters and preview.
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
-  const {tr,t,scalarField,isSmu,createPlanPlot,emptyPlanPlot,
+  const {tr,t,scalarField,fsproField,isSmu,createPlanPlot,emptyPlanPlot,
    timeHelp,reciprocal,renderSamplingField,renderArbTiming,dcLayout,dcPanel,updateEditorPlan,
-   dcInput,dcSelect,redrawDc,mountParameterIssue}=late;
+   dcInput,dcSelect,redrawDc,mountParameterIssue,timingTableHeader}=late;
   const {model,units,timeDrafts,logicalNames}=app;
   Object.assign(app,{timeDraft,smuIntegrationPresets,terminalColor,renderTimeMode,renderTime});
   function timeDraft(p){
@@ -91,14 +91,27 @@
     return;
    }
    const smus=p.terminals.filter(term=>isSmu(term)&&(!timed||term.logical!=='B'));
-   surface?.style?.setProperty?.('--dkts-time-segment-fields',String(2+smus.length));
+   const terminalKeys=smus.map(term=>term.logical);
+   const detailed=Boolean(draft.timeSegmentDetails);
+   const pageIndex=Math.max(0,Math.min(Math.ceil(settings.segments.length/32)-1,draft.timeSegmentPage||0));
+   const displayCells=[];
+   surface?.style?.setProperty?.('--dkts-time-segment-fields',String(2+smus.length+(detailed?1:0)));
    let plot=null,plotData=emptyPlanPlot(),displayTerminals=[],status=null,segmentCount=null,samplePoints=null;
    const timeValue=value=>Number.isFinite(value)?String(Number(value.toPrecision(12))):'—';
    function refreshPlan(){
     let plan=null,grid=null;
-    const context=timed?{terminals:smus.map(term=>term.logical),ranges:model.smuTimedContext({...p,timing:settings},resource=>app.measurementRuntime?.smuPreamp?.(resource)??null).ranges}:undefined;
-    try{grid=model.timeGrid(settings,context);}catch{}
-    try{plan=model.timedSummary('time',settings,context);}catch{}
+    let output=null,context;
+    try{
+     output=model.resolveTimeBias(settings,terminalKeys);
+     context=timed?{terminals:terminalKeys,ranges:model.smuTimedContext({...p,timing:output},resource=>app.measurementRuntime?.smuPreamp?.(resource)??null).ranges}:undefined;
+     grid=model.timeGrid(output,context);
+     plan=model.timedSummary('time',output,context);
+    }catch{}
+    for(const {cell,index,bank,key} of displayCells){
+     const row=grid?.smuTimed?.segments[index];
+     cell.value=key?output?.segments[index]?.[bank]?.[key]??'—':timed?String(row?.readings??'—'):
+      grid?timeValue(Number(settings.segments[index].durationS)/Number(settings.switchStepS)):'—';
+    }
     const mapped=settings.events.every(event=>smus.some(term=>term.logical===event.terminal));
     if(segmentCount)segmentCount.value=String(grid?.segmentCount??'—');
     if(samplePoints)samplePoints.value=String(grid?.samplePoints??'—');
@@ -110,8 +123,8 @@
      status.hidden=!(plan&&mapped);
     }
     let previewGrid=null;
-    try{previewGrid=timed?model.timePreviewGrid(settings,undefined,context):model.timePreviewGrid(settings,draft.previewAxis);}catch{}
-    plotData=smuTimePlotData(settings,displayTerminals,plan?previewGrid:null);
+    try{previewGrid=output?model.timePreviewGrid(output,draft.previewAxis,context):null;}catch{}
+    plotData=smuTimePlotData(output||settings,displayTerminals,plan?previewGrid:null);
     plot?.requestRender?.('timing-plan');
    }
    const plannedText=(parent,row,key,zh,en,path=key,changed)=>scalarField(parent,tr(zh,en),row[key],value=>{
@@ -153,15 +166,50 @@
     const unitFor=key=>settings.sourceModes[key]==='current'?'A':'V';
     for(const term of smus){
      const key=term.logical;
-     dcSelect(controls,key+' · '+t(logicalNames[key])+' '+tr('输出','Source'),settings.sourceModes[key],[
-      {value:'voltage',label:tr('电压 (V)','Voltage (V)')},{value:'current',label:tr('电流 (A)','Current (A)')}
-     ],value=>{settings.sourceModes[key]=value;redrawDc();},
+     dcSelect(controls,key+' · '+t(logicalNames[key])+' '+tr('输出模式','Source mode'),settings.sourceModes[key],[
+      {value:'voltage',label:tr('电压源 (V)','Voltage source (V)')},{value:'current',label:tr('电流源 (A)','Current source (A)')}
+     ],value=>{
+      if(value===settings.sourceModes[key])return;
+      settings.sourceModes[key]=value;
+      for(const [target,link] of Object.entries(settings.biasRelations||{}))
+       if(target===key||link.source===key)link.formula='';
+      redrawDc();
+     },
      {key:'time-source-'+key,path:'sourceModes.'+key});
+    }
+    if(terminalKeys.length>1){
+     const relations=dcLayout(oneCycle,'dkts-time-relations');
+     const links=settings.biasRelations||{};
+     for(const key of terminalKeys){
+      const link=links[key],sources=terminalKeys.filter(source=>source!==key&&!links[source]);
+      if(!link&&(!sources.length||Object.values(links).some(item=>item.source===key)))continue;
+      const row=dcLayout(relations,'dkts-waveform-voltage-link');
+      const label=key+' · '+tr('偏置关系','Bias relation')+' ('+unitFor(key)+')';
+      const put=value=>{
+       const next={...links};
+       if(value)next[key]=value;else delete next[key];
+       settings.biasRelations=next;redrawDc();
+      };
+      dcSelect(row,label,link?.source??'',[{value:'',label:tr('独立设定','Independent')},...sources.map(source=>({
+       value:source,label:key+' = f('+source+' · '+unitFor(source)+')'
+      }))],value=>put(value?{source:value,formula:unitFor(value)===unitFor(key)?'getx()':''}:null),
+      {key:'time-relation-'+key,path:'biasRelations.'+key+'.source'});
+      if(link){
+       const formula=fsproField(row,{kind:'input',label:tr('函数','Function'),value:link.formula,
+        attributes:{'data-dkts-parameter-path':'biasRelations.'+key+'.formula',placeholder:tr('填写函数','Enter function')},
+        onChange:event=>put({...link,formula:event.target.value.trim()})});
+       timeHelp(formula.label,label,tr('getx() 取 '+link.source+' 端设定值（'+unitFor(link.source)+'），结果作为 '+key+' 端设定值（'+unitFor(key)+'）。',
+        'getx() takes the '+link.source+' setpoint ('+unitFor(link.source)+'). The result is the '+key+' setpoint ('+unitFor(key)+').'));
+      }
+     }
     }
     const repeat=dcPanel(input,tr('重复','Repeat'),'dkts-time-panel dkts-time-repeat');
     plannedText(dcLayout(repeat,'dkts-time-grid-fields'),settings,'cycles','循环次数','Cycles');
     const panels=dcLayout(surface,'dkts-time-workspace');
-    const inputs=dcPanel(panels,tr('时间偏置表','Time Bias Table'),'dkts-time-panel dkts-time-inputs');
+    const inputs=dcPanel(panels,tr('时间偏置表','Time Bias Table'),'dkts-time-panel dkts-time-inputs',{onHeader:actions=>
+     timingTableHeader(actions,{showDetails:detailed,count:settings.segments.length,page:pageIndex,
+      onToggle:()=>{draft.timeSegmentDetails=!detailed;redrawDc();},
+      onPage:value=>{draft.timeSegmentPage=value;redrawDc();}})});
     if(timed&&smus.some(term=>settings.sourceModes[term.logical]==='current')){
      const sourceSettings=dcLayout(inputs,'dkts-time-source-modes');
      for(const term of smus.filter(term=>settings.sourceModes[term.logical]==='current'))plannedText(sourceSettings,settings.voltageLimitsV,term.logical,term.logical+' · '+tr('电压保护 (V)','Voltage compliance (V)'),term.logical+' · Voltage compliance (V)','voltageLimitsV.'+term.logical);
@@ -169,7 +217,9 @@
     const table=dcLayout(inputs,'dkts-time-table');
     if(!smus.length)ctx.status.set(tr('请在工程顶栏分配 SMU 端子。','Assign an SMU terminal in the project toolbar.'));
     const head=dcLayout(table,'dkts-time-segment dkts-time-column-head');
-    for(const label of [tr('段','Index'),tr('起始 (s)','Start (s)'),tr('持续时间 (s)','Duration (s)'),...smus.map(term=>
+    const detailLabel=timed?tr('读数点数','Read count'):tr('切换步数','Switching steps');
+    for(const label of [tr('段','Index'),tr('起始 (s)','Start (s)'),tr('持续时间 (s)','Duration (s)'),
+     ...(detailed?[detailLabel]:[]),...smus.map(term=>
      term.logical+' · '+t(logicalNames[term.logical])+' ('+unitFor(term.logical)+')')]){
      units.note.create(head,{variant:'meta',text:label});
     }
@@ -182,17 +232,26 @@
       start=end;
      }
     }
-    for(const [index,segment] of settings.segments.entries()){
+    const first=pageIndex*32;
+    for(let index=first;index<Math.min(first+32,settings.segments.length);index++){
+     const segment=settings.segments[index];
      const line=dcLayout(table,'dkts-time-segment');
      line?.setAttribute?.('data-dkts-time-segment',String(index+1));
      units.note.create(line,{variant:'meta',text:String(index+1)});
-     starts.push(dcInput(line,tr('起始 (s)','Start (s)'),'0',null,{readOnly:true,key:'time-start'}).control);
-     plannedText(line,segment,'durationS','持续时间 (s)','Duration (s)','segments.'+index+'.durationS',refreshStarts);
+     starts[index]=dcInput(line,tr('起始 (s)','Start (s)'),'0',null,{readOnly:true,key:'time-start'}).control;
+     if(detailed){
+      dcInput(line,tr('持续时间 (s)','Duration (s)'),segment.durationS,null,{readOnly:true});
+      displayCells.push({cell:dcInput(line,detailLabel,'—',null,{readOnly:true}).control,index});
+     }else plannedText(line,segment,'durationS','持续时间 (s)','Duration (s)','segments.'+index+'.durationS',refreshStarts);
      for(const terminal of smus){
       const key=terminal.logical,unit=unitFor(key),bank=unit==='A'?'currentBias':'bias';
       const label=key+' · '+t(logicalNames[key])+' ('+unit+')';
-      plannedText(line,segment[bank],key,label,label,'segments.'+index+'.'+bank+'.'+key);
+      if(detailed||settings.biasRelations?.[key]){
+       const path=settings.biasRelations?.[key]?'biasRelations.'+key+'.formula':undefined;
+       displayCells.push({cell:dcInput(line,label,'—',null,{readOnly:true,path}).control,index,bank,key});
+      }else plannedText(line,segment[bank],key,label,label,'segments.'+index+'.'+bank+'.'+key);
      }
+     if(detailed)continue;
      const removeSegment=units.action.create(line,{id:'remove-time-segment-'+index,label:'−',title:tr('删除时间段','Remove time segment'),
       variant:'secondary',direct:true,enabled:settings.segments.length>1,onInvoke:()=>{
        settings.segments.splice(index,1);
@@ -201,9 +260,10 @@
      ctx.ui.parts.markRowButton(removeSegment?.element,'remove');
     }
     refreshStarts();
-    units.action.create(inputs,{id:'add-time-segment',label:'＋ '+tr('新增时间段','Add time segment'),
+    if(!detailed)units.action.create(inputs,{id:'add-time-segment',label:'＋ '+tr('新增时间段','Add time segment'),
      variant:'secondary',direct:true,enabled:settings.segments.length<64,onInvoke:()=>{
       const last=settings.segments.at(-1);
+      draft.timeSegmentPage=Math.floor(settings.segments.length/32);
       settings.segments.push({...last,bias:{...last.bias},currentBias:{...last.currentBias}});
       redrawDc();
       late.focusParameter('segments.'+(settings.segments.length-1)+'.durationS');

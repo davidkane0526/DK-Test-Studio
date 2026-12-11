@@ -3,7 +3,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm'),path=require('path');
 const dir=path.join(__dirname,'../integrations/dkds-native/');
 const modules=new Map(),window={DKDSPluginModules:{define:(o,n,v)=>modules.set(n,v),require:(o,n)=>modules.get(n)}};
-for(const f of ['hardware-capabilities.js','measurement-plan.js','model.js'])vm.runInNewContext(fs.readFileSync(dir+f,'utf8'),{window,console,globalThis:{}});
+for(const f of ['hardware-capabilities.js','measurement-plan.js','model.js','measurement-runtime.js'])vm.runInNewContext(fs.readFileSync(dir+f,'utf8'),{window,console,globalThis:{}});
 const m=modules.get('model');
 const J=x=>JSON.parse(JSON.stringify(x));
 
@@ -82,4 +82,44 @@ test('a time bias relation adjusts the companion hold voltage before expanding p
  const summary=m.timedSummary('pulse',settings);
  assert.equal(summary.partner.peakV,2);
  assert.equal(summary.durationTicksExact,summary.partner.durationTicksExact);
+});
+
+test('SMU time bias uses the same mixed-unit result for planning and execution',()=>{
+ const state=m.add(m.initial(),'time');
+ const page=state.pages.find(row=>row.id===state.activeId);
+ page.timing.mode=m.SMU_TIMED_MODE;
+ page.timing.sourceModes.G='current';
+ page.timing.voltageLimitsV.G='5';
+ page.timing.biasRelations={G:{source:'D',formula:'0.001*getx()'}};
+ page.timing.segments[0].durationS='1';
+ page.timing.segments[0].bias.D='1';
+ page.timing.segments[0].currentBias.G='0.0007';
+ const keys=['D','G'],resolved=m.resolveTimeBias(page.timing,keys);
+ assert.equal(resolved.segments[0].currentBias.G,'0.001');
+ assert.equal(page.timing.segments[0].currentBias.G,'0.0007');
+ const program=modules.get('measurementRuntime').pageToBasicProgram(page,m);
+ assert.deepEqual(J(program.smuTimed.channels.find(channel=>channel.role==='gate').levels),[0.001]);
+ assert.throws(()=>m.resolveTimeBias({...page.timing,biasRelations:{
+  G:{source:'D',formula:'getx()'},D:{source:'G',formula:'getx()'}
+ }},keys),error=>error.field.endsWith('.source'));
+});
+
+test('companion memory voltages reuse the primary timing and sampling windows',()=>{
+ const settings={purpose:'prog-erase',readType:'resistance',vPlus:'2',vMinus:'-2',vRead:'0.1'};
+ const primary=m.enduranceProgram(settings),gate=m.enduranceProgram(settings,{vPlus:'-0.8',vMinus:'0.2',vRead:'0.5'});
+ const samples=program=>J(program.arb.blocks.map(block=>block.segments.map(({durationUs,measureStartUs,measureStopUs})=>
+  [durationUs,measureStartUs,measureStopUs])));
+ assert.deepEqual(samples(gate),samples(primary));
+ assert.ok(gate.arb.blocks[0].segments.some(row=>row.measure&&row.stopV==='0.5'));
+ assert.ok(gate.arb.blocks[0].segments.some(row=>row.stopV==='-0.8'));
+});
+
+test('the arbitrary waveform template owns the sequence-derived tests and opens a runnable plan',()=>{
+ const category=m.testCategories(m.KINDS).find(row=>row.id==='arb');
+ assert.deepEqual(J(category.kinds.map(kind=>kind.id)),['pund','pe-loop','endurance','prog-erase']);
+ const state=m.add(m.initial(),'arb');
+ const page=state.pages.find(row=>row.id===state.activeId);
+ assert.equal(page.kind,'pulse');
+ assert.equal(page.timing.testMode,'sequence');
+ assert.ok(m.timedSummary('pulse',page.timing).segments.length>=3);
 });

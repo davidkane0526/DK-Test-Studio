@@ -5,7 +5,7 @@
  function attach({ctx,app,late,ws}){
    const {tr,t,fsproField,scalarField,pulsePort,createPlanPlot,emptyPlanPlot,arbSegmentColor,timeHelp,formatSi,
    pmuLoadChooser,reciprocal,renderSamplingField,dcLayout,dcPanel,dcInput,dcSelect,redrawDc,terminalColor,
-   renderTimeMode,render,mountParameterIssue}=late;
+   renderTimeMode,render,mountParameterIssue,timingTableHeader}=late;
   const {model,units,hardware,logicalNames}=app;
   Object.assign(app,{renderArbTiming});
   function renderArbTiming(host,p,values,put,panel,timeSettings){
@@ -97,14 +97,21 @@
     const input=byBias?panel('时间扫描 · 单周期','Time sweep · One cycle',setup,portButton):panel('输入设置','Input settings',undefined,portButton);
     input?.classList?.add('dkts-pmu-port-panel');
     if(byBias)input?.classList?.add('dkts-pmu-time-settings');
-    const loadLabel=tr('估计负载','Estimated load'),currentLabel=tr('固定电流档','Fixed current range');
+    const loadLabel=tr('估计负载','Estimated load'),currentLabel=tr('电流量程','Current measurement range');
+    const fixedRanges=(config,info)=>{
+     const ranges=info.pmuVerified?hardware.getPmuCurrentRanges(Number(config.rangeV),info.withRpm).map(String):[];
+     return [['',tr('选择量程','Select range')],...ranges.map(value=>[value,formatSi(value,'A')]),
+      ...(config.currentRangeA&&!ranges.includes(config.currentRangeA)?
+       [[config.currentRangeA,formatSi(config.currentRangeA,'A')+' · '+tr('待核验','Unverified')]]:[])];
+    };
     const otherChannel=values.channel==='1'?'2':'1';
     const portLabel=(key,config)=>t(logicalNames[key])+' · '+pulsePort(p,{...values,...config,terminal:key}).resource;
     // Row 1: the terminal and its output; the + in the panel title adds the second terminal (row 2).
     const mainRow=dcLayout(input,'dkts-pmu-port-row');
     const mainSelect=(key,label,options)=>dcSelect(mainRow,label,String(values[key]),options.map(([value,label])=>({value,label})),
      value=>{put(key,value);render();},{key:'arb-'+key,path:(byBias?'pmu.':'')+key});
-    mainSelect('terminal',tr('端子','Terminal'),['S','D','G'].filter(k=>k!==partner?.terminal).map(key=>[key,portLabel(key,{channel:values.channel})]));
+    mainSelect('terminal',tr('端子','Terminal'),['S','D','G'].filter(k=>k!==partner?.terminal&&mappedTo(k)!=='GNDU')
+     .map(key=>[key,portLabel(key,{channel:values.channel})]));
     const port=pulsePort(p,values);
     // R-20261210-030: both rows always show 卡内通道 so their columns line up; a port that names its channel
     // (PMU1-2) shows it greyed.
@@ -112,14 +119,15 @@
      pulsePort(p,{...values,...config}).match?.[3]||String(config.channel),[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],
      onChange,{key,path,disabled:Boolean(pulsePort(p,{...values,...config}).match?.[3])});
     channelField(mainRow,values,value=>{put('channel',value);render();},'arb-channel',(byBias?'pmu.':'')+'channel');
-    if(!byBias)mainSelect('rangeV',tr('电压档','Voltage range'),[['10','10 V'],['40','40 V']]);
+    dcSelect(mainRow,tr('输出模式','Source mode'),'voltage',[{value:'voltage',label:tr('电压源','Voltage source')}],null,
+     {key:'pmu-source-mode',disabled:true,help:tr('4225‑PMU 以电压为设定量，可测电流。可在 SMU 时间偏置设置电流源。','The 4225 PMU sources voltage and can measure current. Use SMU Time Bias for current sourcing.')});
+    if(!byBias)mainSelect('rangeV',tr('电压量程','Voltage range'),[['10','10 V'],['40','40 V']]);
     pmuLoadChooser(mainRow,loadLabel,values.loadOhms,v=>put('loadOhms',v),render,
      (host,label)=>field(host,label,values.loadOhms,v=>{put('loadOhms',v);refresh();},'loadOhms'),'time-main');
     if(byBias)currentRangeControl=dcSelect(mainRow,currentLabel,values.currentRangeA,
      [{value:'',label:tr('请选择','Select')}],value=>{put('currentRangeA',value);refresh();},{key:'arb-currentRangeA'});
     else{
-     const ranges=port.pmuVerified?hardware.getPmuCurrentRanges(Number(values.rangeV),port.withRpm):[];
-     mainSelect('currentRangeA',currentLabel,[['',tr('选择档位','Select range')],...ranges.map(r=>[String(r),formatSi(r,'A')])]);
+     mainSelect('currentRangeA',currentLabel,fixedRanges(values,port));
     }
     if(byBias){
      renderSamplingField(mainRow,draft,[
@@ -141,7 +149,7 @@
       change('edgeUs',v==='auto'?'':(draft.manualEdgeUs||(Number(automatic)>0?automatic:'1')));
       render();
      },{key:'pmu-edge-mode'});
-     const edgeLabel=tr('过渡时间 (µs)','Transition (µs)');
+     const edgeLabel=tr('线性过渡 (µs)','Transition (µs)');
      const edge=edgeMode==='manual'?field(mainRow,edgeLabel,arb.edgeUs,v=>change('edgeUs',v),'biasSteps.edgeUs'):
       dcInput(mainRow,edgeLabel,'—',null,{key:'pmu-edge-effective',readOnly:true});
      if(edgeMode==='auto')edgeDisplay=edge.control;
@@ -158,21 +166,21 @@
       'Both terminals must use the two channels of one PMU card (such as PMU1-1 and PMU1-2).'));
      const pport=pulsePort(p,{...values,...pc});
      channelField(secondRow,pc,value=>{putPartner('channel',value);render();},'pmu-partner-channel',pathFor('channel'));
-     if(!byBias)dcSelect(secondRow,tr('电压档','Voltage range'),String(pc.rangeV),[{value:'10',label:'10 V'},{value:'40',label:'40 V'}],
+     dcSelect(secondRow,tr('输出模式','Source mode'),'voltage',[{value:'voltage',label:tr('电压源','Voltage source')}],null,{disabled:true});
+     if(!byBias)dcSelect(secondRow,tr('电压量程','Voltage range'),String(pc.rangeV),[{value:'10',label:'10 V'},{value:'40',label:'40 V'}],
       value=>{putPartner('rangeV',value);render();},{key:'pmu-partner-rangeV',path:pathFor('rangeV')});
      pmuLoadChooser(secondRow,loadLabel,pc.loadOhms,v=>putPartner('loadOhms',v),render,
       (host,label)=>field(host,label,pc.loadOhms,v=>{putPartner('loadOhms',v);refresh();},(byBias?'biasPartner.':'arbPartner.')+'loadOhms'),'time-second');
      if(byBias)partnerRangeControl=dcSelect(secondRow,currentLabel,pc.currentRangeA,[{value:'',label:tr('请选择','Select')}],
       value=>{putPartner('currentRangeA',value);refresh();},{key:'pmu-partner-currentRangeA',path:pathFor('currentRangeA')});
      else{
-      const ranges=pport.pmuVerified?hardware.getPmuCurrentRanges(Number(pc.rangeV),pport.withRpm):[];
-      dcSelect(secondRow,currentLabel,String(pc.currentRangeA),[{value:'',label:tr('选择档位','Select range')},...ranges.map(r=>({value:String(r),label:formatSi(r,'A')}))],
+      dcSelect(secondRow,currentLabel,String(pc.currentRangeA),fixedRanges(pc,pport).map(([value,label])=>({value,label})),
        value=>{putPartner('currentRangeA',value);render();},{key:'pmu-partner-currentRangeA',path:pathFor('currentRangeA')});
      }
      // Both rows share one column count so the second lines up under the first.
      const columns=String(Math.max(mainRow?.children?.length||0,secondRow?.children?.length||0)||5);
      for(const row of [mainRow,secondRow])row?.style?.setProperty?.('--dkts-port-fields',columns);
-     const link=dcLayout(input,'dkts-waveform-voltage-link');
+     const link=byBias?secondRow:dcLayout(input,'dkts-waveform-voltage-link');
      const linkLabel=tr('电压关系','Voltage relation');
      const putFormula=formula=>put(partnerKey,{...values[partnerKey],voltageFormula:formula},pathFor('voltageFormula'));
      dcSelect(link,linkLabel,derived?'function':'manual',[
@@ -265,8 +273,6 @@
       const d=dcSelect(row,tr('先写方向','First direction'),String(e.direction||'positive'),[{value:'positive',label:tr('先正后负','Positive first')},{value:'negative',label:tr('先负后正','Negative first')}],
        v=>{apply('direction',v);render();},{key:'pe-direction',path:'peLoop.direction'});
       timeHelp(d.label,tr('先写方向','First direction'),tr('先正后负：0 → +V → −V → 0。先负后正：0 → −V → +V → 0。','Positive first: 0 → +V → −V → 0. Negative first: 0 → −V → +V → 0.'));
-      try{const n=model.peWriteLevels(e).length;units.note.create(pePanel,{variant:'meta',className:'dkts-endurance-reads',
-       text:n+tr(' 个写入，每个写入后读取一次，结果画成读取电导 G 对写入电压 V。',' writes, each read back; the result plots the read conductance G against the write voltage V.')});}catch{}
      }else{
      peField('vMax',tr('最大电压 (V)','Max voltage (V)'),tr('一般取 2–3 倍矫顽电压，回线顶部饱和即可。','Usually 2–3 times the coercive voltage, enough to saturate the loop.'));
      peField('freqHz',tr('频率 (Hz)','Frequency (Hz)'),tr('一个完整 0→+V→0→−V→0 周期的频率。二维铁电文献常用 100 Hz–5 kHz，默认 1 kHz。','Frequency of one full 0→+V→0→−V→0 cycle. 2D ferroelectric papers mostly use 100 Hz–5 kHz; default 1 kHz.'));
@@ -288,7 +294,10 @@
       // Program/erase reads after every cycle.
       if(progErase&&key==='cycles')Object.assign(next,{readSpacing:'linear',readCount:next.cycles});
       put('endurance',next);
-      try{const program=model.enduranceProgram(next);putArb(program.arb);put('rateHz',program.rateHz);put('rangeV',program.rangeV);
+      try{
+       const program=model.enduranceProgram(next),companion=values.arbPartner?.enduranceBias;
+       putArb(program.arb,companion?model.enduranceProgram(next,companion).arb:undefined);
+       put('rateHz',program.rateHz);put('rangeV',program.rangeV);
        draft.arbBlock=0;draft.arbPage=0;}
       catch{/* the parameter check under the editor names the field */}
       clearPreview();redrawDc();
@@ -316,6 +325,28 @@
      const edges=row(cyclePanel);
      endField(edges,'riseUs',tr('上升/下降 (µs)','Rise/fall (µs)'));
      endField(edges,'gapUs',tr('脉冲间隔 (µs)','Gap (µs)'),tr('每个脉冲之后在 0 V 等待的时间。','The wait at 0 V after each pulse.'));
+     if(partner){
+      const owner=' · '+partner.terminal+' '+t(logicalNames[partner.terminal]);
+      const presetMatches=model.enduranceMatches({...values,arbPartner:null});
+      const gate=panel((progErase?'编程与擦除脉冲':'单循环')+owner,(progErase?'Program and erase pulses':'Single cycle')+owner,pair,
+       actions=>timeHelp(actions,tr('伴随端子','Companion terminal'),derived?
+        tr('电压由函数计算，见段表。','Voltage follows the function. See the segment table.'):presetMatches?
+        tr('修改后按主端子的脉宽、边沿及读取时序生成伴随波形。','Editing regenerates the companion waveform using the primary pulse and read timing.'):
+        tr('当前为自定义段表。请直接编辑伴随端电压。','This is a custom waveform. Edit companion voltages in the segment table.')));
+      gate?.classList?.add('dkts-endurance-panel');
+      const fields=row(gate),fixed=derived||!presetMatches;
+      const voltage=(key,label)=>scalarField(fields,label,fixed?'—':(partner.enduranceBias?.[key]??'0'),value=>{
+       const prior=values.arbPartner,next={...prior.enduranceBias,[key]:String(value).trim()};
+       try{
+        const {arb}=model.enduranceProgram(values.endurance,next);
+        put('arbPartner',{...prior,enduranceBias:next,arb},'arbPartner.enduranceBias.'+key);
+        redrawDc();
+       }catch(error){ctx.status.set(error.message);}
+      },false,{'data-dkts-parameter-path':'arbPartner.enduranceBias.'+key},fixed);
+      voltage('vPlus',progErase?tr('编程电压 (V)','Program voltage (V)'):tr('正脉冲电压 (V)','+ pulse voltage (V)'));
+      voltage('vMinus',progErase?tr('擦除电压 (V)','Erase voltage (V)'):tr('负脉冲电压 (V)','− pulse voltage (V)'));
+      if(progErase||e.readType==='resistance')voltage('vRead',tr('读取电压 (V)','Read voltage (V)'));
+     }
      const readPanel=panel(progErase?'读取与重复':'循环与读取',progErase?'Read and repeat':'Cycles and reads',pair,actions=>{
       if(!progErase)try{
        const points=model.enduranceCheckpoints(e).filter(c=>c>0),show=points.length>8?[...points.slice(0,4),'…',...points.slice(-2)]:points;
@@ -348,18 +379,12 @@
       endField(reading,'readWidthUs',tr('读取时长 (µs)','Read time (µs)'),tr('取后 80 % 的平均值算电阻。','R is the average over the last 80 %.'));
      }else endField(reading,'areaUm2',tr('电容面积 (µm²)','Capacitor area (µm²)'),tr('可留空。填写后给出 Pr（µC/cm²）随循环的变化。','Optional. When set, Pr (µC/cm²) is given against cycles.'));
     }
-    const levelView=!byBias&&draft.arbSegmentView!=='raw';
-    const tableHeader=count=>actions=>{
-     if(!actions)return;
-     actions.classList?.add('dkts-segment-header-actions');
-     if(!byBias)units.action.create(actions,{id:'dkts-arb-segment-view',
-      label:levelView?tr('按段显示','Show by segment'):tr('按电平显示','Show by level'),variant:'secondary',direct:true,
-      onInvoke:()=>{draft.arbSegmentView=levelView?'raw':'level';draft.arbPage=0;redrawDc();}});
-     const pageCount=Math.ceil(count/32),pageIndex=Math.max(0,Math.min(pageCount-1,draft.arbPage||0));
-     if(pageCount>1)dcSelect(actions,false,String(pageIndex),Array.from({length:pageCount},(_,i)=>({
-      value:String(i),label:(i*32+1)+'–'+Math.min(count,(i+1)*32)
-     })),v=>{draft.arbPage=Number(v);redrawDc();},{key:'arb-page',ariaLabel:tr('行范围','Rows')});
-    };
+    const showDetails=draft.arbSegmentView==='raw';
+    const levelView=!byBias&&!showDetails;
+    const pageFor=count=>Math.max(0,Math.min(Math.ceil(count/32)-1,draft.arbPage||0));
+    const tableHeader=count=>actions=>timingTableHeader(actions,{showDetails,count,page:pageFor(count),
+     onToggle:()=>{draft.arbSegmentView=showDetails?'level':'raw';draft.arbPage=0;redrawDc();},
+     onPage:value=>{draft.arbPage=value;redrawDc();}});
     if(!byBias){
      const sequencePanel=panel('序列组合','Sequence list');
      sequencePanel.classList?.add('dkts-arb-sequence-controls');
@@ -400,6 +425,7 @@
       }});
     }
     sequenceLayout=dcLayout(host,byBias?'dkts-bias-step-layout':'dkts-bias-step-layout dkts-arb-workspace');
+    if(byBias)sequenceLayout?.setAttribute('data-dkts-bias-timing','true');
     if(levelView){
      const startLevel=String(selected===0?(arb.segments[0]?.startV??'0'):(blocks[selected-1].segments.at(-1)?.stopV??'0'));
      const paired=partnerBlocks(),rows=model.arbLevelRows(arb,paired[selected]);
@@ -428,14 +454,14 @@
       putArb({blocks:all},partner?{blocks:other}:undefined);redrawDc();
      };
      const withRow=(i,patch)=>rows.map((r,j)=>j===i?{...r,...patch}:r);
-     const pageCount=Math.max(1,Math.ceil(rows.length/32)),pageIndex=Math.max(0,Math.min(pageCount-1,draft.arbPage||0));
+     const pageIndex=pageFor(rows.length);
      const table=dcLayout(seq,'dkts-bias-step-table dkts-level-table'+(partner?' dkts-bias-pair-table':''));
      const header=dcLayout(table,'dkts-bias-step-header dkts-bias-step-row dkts-time-column-head');
      const levelLabel=values.terminal+' · '+t(logicalNames[values.terminal])+' (V)';
      const partnerLabel=partner?partner.terminal+' · '+t(logicalNames[partner.terminal])+' (V)':'';
      const heads=[[tr('行','Row'),null],
-      [tr('边沿 (µs)','Edge (µs)'),tr('从上一行电平变到本行电平所用的时间。新出现的边沿默认取平顶的 1 %（1–100 µs），可以改。电平不变时没有边沿。',
-       'Time to go from the level above to this one. A new edge defaults to 1 % of the flat top (1–100 µs) and can be changed. No edge when the level does not change.')],
+      [tr('线性过渡 (µs)','Linear transition (µs)'),tr('4225‑PMU 以起止电压和时长定义一段线性斜坡。新边沿默认取平顶的 1 %（1–100 µs）。',
+       'The 4225 PMU defines each linear ramp by its start voltage, stop voltage and duration. A new ramp defaults to 1 % of the flat top (1–100 µs).')],
       [tr('平顶 (µs)','Flat top (µs)'),tr('到达电平后保持的时间。填 0 表示只有边沿，例如三角波。','How long the level is held. 0 leaves only the edge, as in a triangle wave.')],
       [levelLabel,tr('本行结束电压。电压改变时自动插入边沿。','End voltage. A voltage change inserts an edge automatically.')],
       ...(partner?[[partnerLabel,derived?tr('由主端子电压计算。','Calculated from the main terminal voltage.'):null]]:[]),
@@ -462,7 +488,7 @@
        if(placeholder)f.control?.setAttribute?.('placeholder',placeholder);
        return f;
       };
-      input(tr('边沿 (µs)','Edge (µs)'),r.ramp?r.edgeUs:'',v=>{if(v!==r.edgeUs)commit(withRow(i,{edgeUs:v}));},segPath(first)+'durationUs',!r.ramp,
+      input(tr('线性过渡 (µs)','Linear transition (µs)'),r.ramp?r.edgeUs:'',v=>{if(v!==r.edgeUs)commit(withRow(i,{edgeUs:v}));},segPath(first)+'durationUs',!r.ramp,
        r.ramp?tr('自动','Auto'):'—');
       input(tr('平顶 (µs)','Flat top (µs)'),r.hold?r.holdUs:'',v=>{if(v!==r.holdUs)commit(withRow(i,{holdUs:v}));},segPath(first+(r.ramp?1:0))+'durationUs',false,'0');
       const voltageChange=key=>v=>{if(v!==''&&Number.isFinite(Number(v))&&Number(v)!==Number(r[key]))commit(withRow(i,{[key]:v}));};
@@ -493,10 +519,31 @@
         commit([...rows,{level:last?.level??startLevel,edgeUs:'',holdUs:'10',measure:'off',ramp:null,hold:null}]);
        }});
     }
-    if(!levelView){
+    if(byBias&&showDetails){
+     let segments=[],second=[];
+     try{
+      segments=hardware.segmentArbPreview(resolved,0,timingContext()).segments;
+      if(partner)second=hardware.segmentArbPreview(hardware.biasStepChannel(resolved,1),0,timingContext()).segments;
+     }catch{}
+     const start=pageFor(segments.length)*32;
+     const seq=panel('分段偏置表','Bias segments',sequenceLayout,tableHeader(segments.length));
+     const table=dcLayout(seq,'dkts-executed-segments');
+     const terminalLabel=key=>key+' · '+t(logicalNames[key])+' (V)';
+     const detailRow=(cells,heading=false)=>{
+      const row=dcLayout(table,'dkts-executed-segment'+(heading?' dkts-time-column-head':''));
+      for(const value of cells)units.note.create(row,{variant:'meta',text:String(value)});
+     };
+     detailRow([tr('段','No.'),tr('起始 (µs)','Start (µs)'),tr('时长 (µs)','Duration (µs)'),
+      terminalLabel(values.terminal),...(partner?[terminalLabel(partner.terminal)]:[]),tr('测量窗口 (µs)','Window (µs)')],true);
+     const voltage=seg=>seg.startV===seg.stopV?seg.stopV:seg.startV+' → '+seg.stopV;
+     segments.slice(start,start+32).forEach((seg,i)=>detailRow([seg.index,seg.startTicks/100,(seg.endTicks-seg.startTicks)/100,
+      voltage(seg),...(second[start+i]?[voltage(second[start+i])]:[]),
+      seg.window?(seg.window.startTicks-seg.startTicks)/100+'–'+(seg.window.endTicks-seg.startTicks)/100:'—']));
+    }
+    if(!levelView&&(!byBias||!showDetails)){
     const count=arb.segments.length;
     const seq=panel(byBias?'分段偏置表':'时序段表',byBias?'Bias segments':'Sequence segments',sequenceLayout,tableHeader(count));
-    const pageCount=Math.ceil(count/32),pageIndex=Math.max(0,Math.min(pageCount-1,draft.arbPage||0));
+    const pageIndex=pageFor(count);
     // A waveform row ends at its level: the segment runs from the previous level to this one, so an equal
     // level holds and a different one ramps. The next row (and sequence) starts where this one stops.
     const setLevel=(arbValue,i,v)=>({blocks:blocksOf(arbValue).map((block,b)=>b!==selected?block:
@@ -601,7 +648,7 @@
     if(!byBias)field(event,tr('采样率 (Sa/s)','Sample rate (Sa/s)'),values.rateHz,v=>{put('rateHz',v);refresh();},'rateHz');
    }else{
     const strategy=panel('测量策略','Strategy');
-    if(byBias)rangeDisplay=dcInput(strategy,tr('自动电压档','Auto voltage range'),'—',null,{key:'pmu-auto-range',readOnly:true}).control;
+    if(byBias)rangeDisplay=dcInput(strategy,tr('电压量程（自动）','Auto voltage range'),'—',null,{key:'pmu-auto-range',readOnly:true}).control;
     if(!byBias){
      const timing=dcLayout(strategy,'dkts-bias-column-caption');
      units.note.create(timing,{variant:'meta',text:'4225-PMU'});
@@ -726,7 +773,7 @@
       (s.blocks?'':' × '+s.loops)+' · '+s.durationS+' s · '+tr('预计记录 ','Estimated records ')+(s.totalEstimatedRecords??s.estimatedRecords)+
       (byBias&&s.records?' · '+perWindowText(values,s):'')});
      if(s.loadOhms===null||values.currentRangeA===''||s.partner&&(s.partner.loadOhms===null||partner.currentRangeA===''))
-      units.note.create(summary,{variant:'warning',text:tr('请填写负载并选择固定电流档。','Enter the load and select a fixed current range.')});
+      units.note.create(summary,{variant:'warning',text:tr('请填写负载并选择固定电流量程。','Enter the load and select a fixed current range.')});
      const policy=hardware.DATABASE.safetyPolicies.kxci;
      if(byBias&&(!policy.allowPulseModeOutput||!policy.allowSegmentArbOutput))
       units.note.create(summary,{variant:'meta',text:tr('当前策略未开放实机输出','Instrument output is disabled by policy')});

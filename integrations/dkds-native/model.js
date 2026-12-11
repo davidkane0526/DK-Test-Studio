@@ -15,7 +15,7 @@
   {id:'pe-loop',label:'P-E 回线',testType:'Pulse'},
   {id:'prog-erase',label:'编程/擦除',testType:'Pulse'},
   {id:'retention',label:'保持特性',testType:'Time'},
-  {id:'arb',label:'分段脉冲',testType:'Pulse'},
+  {id:'arb',label:'任意波形',testType:'Pulse'},
   {id:'time',label:'时间扫描',testType:'IVT'},
   {id:'pulse',label:'Pulse I–V',testType:'Pulse'},
   {id:'cv',label:'C–V 扫描',testType:'CV'}
@@ -25,7 +25,8 @@
  // Pulse I–V, 时间扫描 and C–V. The base test and each derived one open as a test and join the routine.
  const TEST_CATEGORIES=Object.freeze([
   {id:'dc',parent:'dc',label:'DC 测试',hint:'电阻及晶体管',kinds:['transfer','output','dualgate','dualgate-sync']},
-  {id:'pulse',parent:'pulse',label:'Pulse I–V',hint:'脉冲、铁电与存储',kinds:['pund','pe-loop','endurance','prog-erase']},
+  {id:'pulse',parent:'pulse',label:'Pulse I–V',hint:'脉冲 I–V 扫描',kinds:[]},
+  {id:'arb',parent:'arb',label:'任意波形',hint:'分段波形、铁电与存储',kinds:['pund','pe-loop','endurance','prog-erase']},
   {id:'time',parent:'time',label:'时间扫描',hint:'偏置随时间',kinds:['retention']},
   {id:'cv',parent:'cv',label:'C–V 扫描',hint:'电容',kinds:[]}
  ]);
@@ -83,7 +84,7 @@
   gateRole:'off',gateV:'0',gateLimitA:'0.001',segments:Object.freeze([]),direction:'forward'
  });
  const TIMED_DEFAULTS=Object.freeze({
-  time:Object.freeze({mode:'linear-step',smuMode:'',pmu:null,reference:'',sourceModes:Object.freeze(timeTerminalDefaults('voltage')),voltageLimitsV:Object.freeze(timeTerminalDefaults('')),
+  time:Object.freeze({mode:'linear-step',smuMode:'',pmu:null,reference:'',biasRelations:Object.freeze({}),sourceModes:Object.freeze(timeTerminalDefaults('voltage')),voltageLimitsV:Object.freeze(timeTerminalDefaults('')),
    switchStepS:'0.1',sampleStepS:'0.1',listDelayS:'0.1',cycles:'1',integrationPreset:'instrument',integrationS:'',
    segments:Object.freeze([{durationS:'1',bias:timeTerminalDefaults('0'),currentBias:timeTerminalDefaults('0')}]),
    events:Object.freeze([{terminal:'D',quantity:'Current',startS:'0.1',intervalS:'0.1',averageS:'0.02',points:'9'}]),modeSettings:null}),
@@ -287,17 +288,23 @@
  }
  // The waveform and the sampled reads: each read is one run of contiguous samples with its windows
  // (µs from the read's first sample).
- function enduranceProgram(raw){
+ function enduranceProgram(raw,companion){
   const p=enduranceParams(raw),text=n=>String(Number(Number(n).toPrecision(12))||0);
-  const seg=(a,b,us,measure=false,from=0,to=us)=>({startV:text(a),stopV:text(b),durationUs:text(us),measure,
+  const levels={zero:0,plus:p.vPlus,minus:p.vMinus,read:p.vRead};
+  if(companion)for(const [phase,key] of [['plus','vPlus'],['minus','vMinus'],['read','vRead']]){
+   const field='arbPartner.enduranceBias.'+key;
+   levels[phase]=atField(field,()=>numeric(companion[key]??'0',key));
+   if(Math.abs(levels[phase])>40)invalidField(field,'Pulse base or top exceeds the selected voltage range');
+  }
+  const seg=(a,b,us,measure=false,from=0,to=us)=>({startV:text(levels[a]),stopV:text(levels[b]),durationUs:text(us),measure,
    measureStartUs:text(measure?from:0),measureStopUs:text(measure?to:0)});
-  const pulse=(h,v,measure,width=v<0?p.widthMinusUs:p.widthUs)=>[seg(h,v,p.riseUs,measure),seg(v,v,width,measure),seg(v,h,p.riseUs,measure)];
-  const resistance=p.readType==='resistance',hold=p.readMode==='continuous'&&resistance?p.vRead:0;
+  const pulse=(h,v,measure,width=v==='minus'?p.widthMinusUs:p.widthUs)=>[seg(h,v,p.riseUs,measure),seg(v,v,width,measure),seg(v,h,p.riseUs,measure)];
+  const resistance=p.readType==='resistance',hold=p.readMode==='continuous'&&resistance?'read':'zero';
   const gap=p.readMode==='continuous'&&resistance?p.readWidthUs:p.gapUs;
   // One stress cycle at hold level h; `sample` measures all of it (whole) or only the holds (holds).
   // The last hold of a whole sampled cycle stops at 80 %, so two sampled cycles in a row stay apart in time.
-  const cycle=(sample)=>[...pulse(hold,p.vPlus,sample==='whole'),seg(hold,hold,gap,sample!==false,sample==='holds'?gap*0.2:0,gap),
-   ...pulse(hold,p.vMinus,sample==='whole'),seg(hold,hold,gap,sample!==false,sample==='holds'?gap*0.2:0,sample==='whole'?gap*0.8:gap)];
+  const cycle=(sample)=>[...pulse(hold,'plus',sample==='whole'),seg(hold,hold,gap,sample!==false,sample==='holds'?gap*0.2:0,gap),
+   ...pulse(hold,'minus',sample==='whole'),seg(hold,hold,gap,sample!==false,sample==='holds'?gap*0.2:0,sample==='whole'?gap*0.8:gap)];
   const pulseSpan=2*p.riseUs+p.widthUs,minusSpan=2*p.riseUs+p.widthMinusUs;
   const checkpoints=enduranceCheckpoints(p),blocks=[],reads=[];
   const stress=loops=>{if(loops>0)blocks.push({loops:String(loops),segments:cycle(false)});};
@@ -305,21 +312,23 @@
   checkpoints.forEach((cycles,index)=>{
    if(p.readMode==='pulse'&&p.readType==='pund'){
     stress(cycles-previous);
-    const levels=[p.vPlus,p.vPlus,p.vMinus,p.vMinus],segments=[seg(0,0,p.gapUs,true)];
-    for(const v of levels)segments.push(...pulse(0,v,true,p.widthUs),seg(0,0,p.gapUs,true));
+    const segments=[seg('zero','zero',p.gapUs,true)];
+    for(const phase of ['plus','plus','minus','minus'])segments.push(...pulse('zero',phase,true,p.widthUs),seg('zero','zero',p.gapUs,true));
     blocks.push({loops:'1',segments});
     reads.push({cycles,kind:'pund',durationUs:5*p.gapUs+4*pulseSpan,
      windows:['P','U','N','D'].map((name,i)=>({name,startUs:p.gapUs+i*(pulseSpan+p.gapUs),stopUs:p.gapUs+i*(pulseSpan+p.gapUs)+pulseSpan}))});
    }else if(p.readMode==='pulse'){
     // Resistance: one stress cycle with a read pulse after each stress pulse; the stress pulses are not sampled.
     stress(cycles-previous-1);
-    const read=()=>[seg(0,p.vRead,p.riseUs),seg(p.vRead,p.vRead,p.readWidthUs,true,p.readWidthUs*0.2,p.readWidthUs),seg(p.vRead,0,p.riseUs),seg(0,0,p.gapUs)];
-    blocks.push({loops:'1',segments:[...pulse(0,p.vPlus,false),seg(0,0,p.gapUs),...read(),...pulse(0,p.vMinus,false),seg(0,0,p.gapUs),...read()]});
+    const gapSegment=()=>seg('zero','zero',p.gapUs);
+    const read=()=>[seg('zero','read',p.riseUs),seg('read','read',p.readWidthUs,true,p.readWidthUs*0.2,p.readWidthUs),
+     seg('read','zero',p.riseUs),gapSegment()];
+    blocks.push({loops:'1',segments:[...pulse('zero','plus',false),gapSegment(),...read(),...pulse('zero','minus',false),gapSegment(),...read()]});
     for(const kind of ['after+','after-'])reads.push({cycles,kind,durationUs:p.readWidthUs*0.8,windows:[{name:kind,startUs:0,stopUs:p.readWidthUs*0.8}]});
    }else{
     stress(cycles-previous-1);
     const segments=cycle(resistance?'holds':'whole');
-    if(index===0&&hold!==0)segments.unshift(seg(0,hold,p.riseUs),seg(hold,hold,p.riseUs));
+    if(index===0&&hold!=='zero')segments.unshift(seg('zero',hold,p.riseUs),seg(hold,hold,p.riseUs));
     blocks.push({loops:'1',segments});
     if(resistance)for(const kind of ['after+','after-'])reads.push({cycles,kind,durationUs:gap*0.8,windows:[{name:kind,startUs:0,stopUs:gap*0.8}]});
     else reads.push({cycles,kind:'cycle',durationUs:pulseSpan+minusSpan+1.8*gap,
@@ -327,13 +336,13 @@
    }
    previous=cycles;
   });
-  if(hold!==0){const last=blocks.at(-1).segments;last.push(seg(hold,0,p.riseUs),seg(0,0,p.riseUs));}
+  if(hold!=='zero'){const last=blocks.at(-1).segments;last.push(seg(hold,'zero',p.riseUs),seg('zero','zero',p.riseUs));}
   const segmentCount=blocks.reduce((n,b)=>n+b.segments.length,0);
   if(blocks.length>512||segmentCount>2048)throw Object.assign(Error('读取点太多（'+blocks.length+' 个序列、'+segmentCount+' 段，上限 512 个序列、2048 段）；请减少读取次数'),
    {field:p.legacyPerDecade?'endurance.perDecade':'endurance.readCount'});
   const measuredUs=reads.reduce((n,r)=>n+r.durationUs,0);
   const n=Math.max(1,Math.ceil(200e6*measuredUs*1e-6/50000-1e-9));
-  const peak=Math.max(p.vPlus,-p.vMinus,Math.abs(p.vRead));
+  const peak=Math.max(...Object.values(levels).map(Math.abs));
   return Object.freeze({params:p,checkpoints,arb:{blocks},reads,rateHz:String(Math.max(1000,Math.floor(200e6/n))),rangeV:peak>10?'40':'10'});
  }
  function enduranceTiming(raw){
@@ -513,6 +522,30 @@
  const MAX_PLOT_SOURCE=20000;
  const timeBiasKey=mode=>mode==='current'?'currentBias':'bias';
  const timeBias=(settings,segment,terminal)=>segment[timeBiasKey(settings.sourceModes?.[terminal])]?.[terminal];
+ function resolveTimeBias(settings,terminals=TIME_TERMINALS){
+  const links=settings.biasRelations||{},compiled=[];
+  for(const [target,link] of Object.entries(links)){
+   const path='biasRelations.'+target;
+   if(!terminals.includes(target))continue;
+   if(!TIME_TERMINALS.includes(target)||!terminals.includes(link?.source)||link.source===target||links[link.source])
+    invalidField(path+'.source','Select an independent SMU terminal as the relation source');
+   const evaluate=atField(path+'.formula',()=>generatorEvaluator(link.formula,{},'NMOS',false));
+   compiled.push({target,source:link.source,path,evaluate});
+  }
+  if(!compiled.length)return settings;
+  return {...settings,biasRelations:{},segments:settings.segments.map(segment=>{
+   const next={...segment,bias:{...segment.bias},currentBias:{...segment.currentBias}};
+   for(const {target,source,path,evaluate} of compiled){
+    const bank=timeBiasKey(settings.sourceModes[target]);
+    next[bank][target]=atField(path+'.formula',()=>{
+     const value=evaluate(numeric(timeBias(settings,segment,source),source+' bias'));
+     if(Math.abs(value)>(bank==='currentBias'?1.05:210))invalidField(path+'.formula','Bias exceeds the SMU planning envelope');
+     return String(Number(value.toPrecision(12)));
+    });
+   }
+   return next;
+  })};
+ }
  // P1-04: independent measurement events on one instrument clock. The 4200A
  // samples every requested signal at the greatest common interval from the
  // earliest start; each event keeps its own start / interval / readings and
@@ -578,7 +611,7 @@
  // Context for smuTimedPlan from a page: mapped SMUs and their fixed ranges. preampFor(resource)
  // returns true/false when the instrument is known; otherwise the slower case is assumed.
  function smuTimedContext(page,preampFor=()=>null){
-  const v=page.timing,terminals=smuTimedTerminals(v,page),ranges={};
+  const terminals=smuTimedTerminals(page.timing,page),v=resolveTimeBias(page.timing,terminals),ranges={};
   for(const key of terminals){
    const term=page.terminals.find(row=>row.logical===key);
    const need=v.sourceModes?.[key]==='current'?Math.max(0,...v.segments.map(segment=>Math.abs(Number(segment.currentBias?.[key])||0))):Number(term?.compliance);
@@ -601,6 +634,7 @@
   return [...used];
  }
  function smuTimedPlan(v,{terminals,ranges={},lenient=false}={}){
+  v=resolveTimeBias(v,terminals);
   if(!Array.isArray(v.segments)||!v.segments.length||v.segments.length>64)invalidField('segments','Use 1–64 time segments');
   if(!Array.isArray(v.events)||!v.events.length||v.events.length>6)invalidField('events','Use 1–6 measured signals');
   const keys=terminals??smuTimedTerminals(v),signals=v.events.length;
@@ -726,6 +760,7 @@
   return {...grid,starts,origin:pointsAxis?1:0,durationS:readings.at(-1).at,pointsAxis,readings};
  }
  function timeSummary(v,context){
+  v=resolveTimeBias(v,context?.terminals);
   const grid=timeGrid(v,context),{durationS,sampleStep}=grid;
   if(!['','GND','S','D','G'].includes(v.reference))invalidField('reference','Select a ground reference');
   for(const key of TIME_TERMINALS){
@@ -1952,9 +1987,16 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const target=routineId||s.activeRoutineId;
   if(!s.routines.some(r=>r.id===target))throw Error('Unknown Routine');
   const preset=DC_TEMPLATE_PRESETS[kind];
-  s.sequence++;s.pages.push(page(preset?'dc':WAVEFORM_PRESETS[kind]?'pulse':kind,id,target));
+  s.sequence++;s.pages.push(page(preset?'dc':WAVEFORM_PRESETS[kind]||kind==='arb'?'pulse':kind,id,target));
   if(preset)s.pages.at(-1).name=KINDS.find(x=>x.id===kind).label;
   if(WAVEFORM_PRESETS[kind])Object.assign(s.pages.at(-1),{name:KINDS.find(x=>x.id===kind).label,timing:WAVEFORM_PRESETS[kind].timing()});
+  if(kind==='arb'){
+   const segments=arbFromLevelRows([
+    {level:'1',edgeUs:'10',holdUs:'100',measure:'top'},{level:'0',edgeUs:'10',holdUs:'10',measure:'off'}
+   ],'0');
+   Object.assign(s.pages.at(-1),{name:'任意波形',timing:{...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',
+    currentRangeA:'0.01',arb:{blocks:[{loops:'1',segments}]}}});
+  }
   // R-20261201-015: a new page never repeats an existing name in its routine.
   {const created=s.pages.at(-1),taken=new Set(s.pages.filter(p=>p!==created&&p.routineId===target).map(p=>p.name));
    if(taken.has(created.name)){let n=2;while(taken.has(created.name+' '+n))n++;created.name=created.name+' '+n;}}
@@ -2648,6 +2690,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({PE_PULSE_READ,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({PE_PULSE_READ,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

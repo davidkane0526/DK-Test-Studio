@@ -348,7 +348,7 @@ test('SI range labels, a dedicated PMU channel row, paired pulse settings and an
  assert.match(pulse,/const pair=dcLayout\(host,'dkts-pulse-pair'\);/);
  assert.match(pulse,/dcPanel\(host,tr\('PMU 通道设置','PMU channel settings'\),'dkts-pulse-channel-panel'\)/);
  assert.match(pulse,/panel\('脉冲设置 · 基本','Pulse Settings · Basic',pair\)/);
- assert.match(pulse,/panel\('脉冲设置 · 高级','Pulse Settings · Advanced',pair\)/);
+ assert.match(pulse,/panel\('脉冲设置 · 高级','Pulse Settings · Advanced',pair,/);
  assert.match(pulse,/dcSelect\(modeFields,false,'condition',\[\{value:'condition',label:'Condition'\}\],null,\{key:'pulse-role-'\+logical/);
  const history=read('panel-history.js');
  assert.match(history,/\{key:'Record',values:picked\.flatMap\(\(row,i\)=>Array\(row\.table\.rowCount\)\.fill\(i\+1\)\)\}/);

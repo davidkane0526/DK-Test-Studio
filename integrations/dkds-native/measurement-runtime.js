@@ -186,12 +186,12 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   return {kind:'iv',pageKind:'dc',executionMode:dc.preset==='optimized'?'system':'user',stopOnCompliance:dc.strategy.onLimit==='stop',markCompliance:dc.strategy.markCompliance===true,systemHoldS:hold,systemIntegration:integration,requestedOutputs:info.outputs,plotSignals,dcList,sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,generators,listFollowers:followers,loops:n(page.sweep.loops,'循环'),xSweep:axes.X,pSweep:axes.P?{...axes.P,enabled:true}:disabled}};
  }
  if(page.kind==='time'&&page.timing.mode===model.SMU_TIMED_MODE){
-  const t=page.timing;
+  const keys=active.filter(k=>k!=='B'),t=model.resolveTimeBias(page.timing,keys);
   check(model.timeGroundNodes(page).includes(model.timeReference(page,t)),'参考节点必须是 GND 或已接到 GNDU 的端子');
   check(ports.B?.resource==='None','B 端尚未接入');
   check(t.events.every(e=>active.includes(e.terminal)),'测量事件必须对应实装 SMU');
   // Plan on the fixed current range of each SMU (R-20261207-009); slower reads on low ranges.
-  const keys=active.filter(k=>k!=='B'),summary=model.timedSummary('time',t,{terminals:keys,ranges:model.smuTimedContext(page,preampFor).ranges});
+  const summary=model.timedSummary('time',t,{terminals:keys,ranges:model.smuTimedContext(page,preampFor).ranges});
   for(const k of Object.keys(roles))if(!keys.includes(k))
    check(t.segments.every(s=>n(s.bias[k]??0,k+' 偏置')===0&&n(s.currentBias?.[k]??0,k+' 电流偏置')===0),'接地或未映射端不得施加偏置');
   const channels=keys.map(k=>{
@@ -207,7 +207,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
  // R-20261209-001: time and retention tests have no On-limit choice; they continue at compliance,
  // keep every reading and flag C points. Stopping is only ever a user choice (R-20261208-020).
  if(page.kind==='time'){
-  const t=page.timing,summary=model.timedSummary('time',t);
+  const t=model.resolveTimeBias(page.timing,active),summary=model.timedSummary('time',t);
   check(['native-fixed','native-list'].includes(t.mode),'请选择仪器固定偏置或偏置列表；旧线性时间计划不自动改变时钟语义');
   check(model.timeGroundNodes(page).includes(model.timeReference(page,t)),'参考节点必须是 GND 或已接到 GNDU 的端子');
   check(ports.B?.resource==='None','B 端尚未接入');
