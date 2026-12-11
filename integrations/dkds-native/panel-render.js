@@ -55,6 +55,12 @@
    }
    ws.treeMenu?.dispose?.();ws.treeMenu=null;
    runButtons.clear();
+   // R-20261211-019: a redraw empties and refills the tree, which put every scroll box around it back at the top
+   // when the user only switched between plots and settings; keep where each one was.
+   const scrolled=[];
+   for(const start of [ws.navigation,ws.librarySection])
+    for(let node=start;node&&node!==ws.nav?.parentElement;node=node.parentElement)
+     if(node.scrollTop)scrolled.push([node,node.scrollTop]);
    ws.navigation.replaceChildren();
    ws.librarySection.replaceChildren();
    // Real DKDS Core Units own the Device/Routine/Page/Spec project tree.
@@ -197,6 +203,7 @@
       label:setup.name,variant:'quiet',direct:true,onInvoke:()=>useSetupTemplate(setup)}),(setup.kind==='test'?testIconKey(setup.pages?.[0]):'routine'));
     }
    }
+   for(const [node,top] of scrolled)node.scrollTop=top;
    renderEditor(p,s);
   }
  }
