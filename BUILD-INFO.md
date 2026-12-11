@@ -1,6 +1,6 @@
 # DKTS Cloud Workspace snapshot
 
-- **Application version:** `V0.3.90`
+- **Application version:** `V0.3.91`
 - **Development identity:** `a386` (expected; official number allocated by Actions)
 - **Previous UI source ZIP:** `DK-Test-Studio-V0.3.44-a212-source.zip`
 - **Previous UI source ZIP SHA-256:** `1d419c99922a00868ebd877486768a61b57d2274f2c69fb5f67c2379adf8c077`
