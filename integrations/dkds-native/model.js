@@ -136,6 +136,108 @@
      Number(have.segments[i].measureStartUs)===0&&Number(have.segments[i].measureStopUs)===Number(w.durationUs));}
   catch{return false;}
  }
+ // R-20261211-015: endurance on Segment ARB. Bipolar stress cycles (+V then −V) run in looped sequences
+ // between read checkpoints spaced per decade (0 or 1, …, N cycles). Two read modes:
+ //  pulse (断电 · 脉冲读取): the output returns to 0 V between cycles; only the read is sampled, a PUND or
+ //   a small read pulse after each of the two stress pulses (resistance).
+ //  continuous (不断电 · 一直读取): no separate read. At each checkpoint one stress cycle is sampled as it
+ //   runs: the whole cycle (switching charge Q+ and Q−), or for resistance the hold at Vread between pulses,
+ //   where the output stays at Vread for the whole test.
+ const ENDURANCE_DEFAULTS=Object.freeze({readMode:'pulse',readType:'pund',vPlus:'3',vMinus:'-3',riseUs:'10',widthUs:'10',gapUs:'10',
+  cycles:'1000000',perDecade:'1',vRead:'0.1',readWidthUs:'100',areaUm2:''});
+ const ENDURANCE_MAX_CYCLES=1e10;
+ function enduranceParams(raw){
+  const p={...ENDURANCE_DEFAULTS,...raw},out={};
+  if(!['pulse','continuous'].includes(p.readMode))throw Object.assign(Error('耐久读取方式无效'),{field:'endurance.readMode'});
+  if(!['pund','resistance'].includes(p.readType))throw Object.assign(Error('耐久读取内容无效'),{field:'endurance.readType'});
+  out.readMode=p.readMode;out.readType=p.readType;
+  const num=(key,label,check)=>{const text=String(p[key]??'').trim(),n=Number(text);
+   if(!text||!Number.isFinite(n)||!check(n))throw Object.assign(Error(label),{field:'endurance.'+key});return n;};
+  out.vPlus=num('vPlus','正向应力电压须大于 0 V',n=>n>0&&n<=40);
+  out.vMinus=num('vMinus','负向应力电压须小于 0 V',n=>n<0&&n>=-40);
+  out.riseUs=num('riseUs','上升/下降时间须大于 0 µs',n=>n>0);
+  out.widthUs=num('widthUs','脉宽须大于 0 µs',n=>n>0);
+  out.gapUs=num('gapUs','脉冲间隔须大于 0 µs',n=>n>0);
+  out.cycles=num('cycles','循环次数须为 1–1e10 的整数',n=>Number.isInteger(n)&&n>=1&&n<=ENDURANCE_MAX_CYCLES);
+  out.perDecade=num('perDecade','每十倍读取点须为 1–10',n=>Number.isInteger(n)&&n>=1&&n<=10);
+  out.vRead=num('vRead','读取电压须在 ±10 V 内且不为 0',n=>n!==0&&Math.abs(n)<=10);
+  out.readWidthUs=num('readWidthUs','读取时长须大于 0 µs',n=>n>0);
+  const area=String(p.areaUm2??'').trim();
+  out.areaUm2=area===''?null:num('areaUm2','电容面积须大于 0 µm²',n=>n>0);
+  return Object.freeze(out);
+ }
+ // Cycle counts at which a read is taken: 1, 10^(1/k), … up to N (a pristine read at 0 for a PUND read pulse).
+ function enduranceCheckpoints(raw){
+  const p=enduranceParams(raw),points=new Set([1]);
+  for(let i=1;;i++){const c=Math.round(10**(i/p.perDecade));if(c>=p.cycles)break;points.add(c);}
+  points.add(p.cycles);
+  const list=[...points].sort((a,b)=>a-b);
+  return p.readMode==='pulse'&&p.readType==='pund'?[0,...list]:list;
+ }
+ // The waveform and the sampled reads: each read is one run of contiguous samples with its windows
+ // (µs from the read's first sample).
+ function enduranceProgram(raw){
+  const p=enduranceParams(raw),text=n=>String(Number(Number(n).toPrecision(12))||0);
+  const seg=(a,b,us,measure=false,from=0,to=us)=>({startV:text(a),stopV:text(b),durationUs:text(us),measure,
+   measureStartUs:text(measure?from:0),measureStopUs:text(measure?to:0)});
+  const pulse=(h,v,measure)=>[seg(h,v,p.riseUs,measure),seg(v,v,p.widthUs,measure),seg(v,h,p.riseUs,measure)];
+  const resistance=p.readType==='resistance',hold=p.readMode==='continuous'&&resistance?p.vRead:0;
+  const gap=p.readMode==='continuous'&&resistance?p.readWidthUs:p.gapUs;
+  // One stress cycle at hold level h; `sample` measures all of it (whole) or only the holds (holds).
+  // The last hold of a whole sampled cycle stops at 80 %, so two sampled cycles in a row stay apart in time.
+  const cycle=(sample)=>[...pulse(hold,p.vPlus,sample==='whole'),seg(hold,hold,gap,sample!==false,sample==='holds'?gap*0.2:0,gap),
+   ...pulse(hold,p.vMinus,sample==='whole'),seg(hold,hold,gap,sample!==false,sample==='holds'?gap*0.2:0,sample==='whole'?gap*0.8:gap)];
+  const pulseSpan=2*p.riseUs+p.widthUs;
+  const checkpoints=enduranceCheckpoints(p),blocks=[],reads=[];
+  const stress=loops=>{if(loops>0)blocks.push({loops:String(loops),segments:cycle(false)});};
+  let previous=0;
+  checkpoints.forEach((cycles,index)=>{
+   if(p.readMode==='pulse'&&p.readType==='pund'){
+    stress(cycles-previous);
+    const levels=[p.vPlus,p.vPlus,p.vMinus,p.vMinus],segments=[seg(0,0,p.gapUs,true)];
+    for(const v of levels)segments.push(...pulse(0,v,true),seg(0,0,p.gapUs,true));
+    blocks.push({loops:'1',segments});
+    reads.push({cycles,kind:'pund',durationUs:5*p.gapUs+4*pulseSpan,
+     windows:['P','U','N','D'].map((name,i)=>({name,startUs:p.gapUs+i*(pulseSpan+p.gapUs),stopUs:p.gapUs+i*(pulseSpan+p.gapUs)+pulseSpan}))});
+   }else if(p.readMode==='pulse'){
+    // Resistance: one stress cycle with a read pulse after each stress pulse; the stress pulses are not sampled.
+    stress(cycles-previous-1);
+    const read=()=>[seg(0,p.vRead,p.riseUs),seg(p.vRead,p.vRead,p.readWidthUs,true,p.readWidthUs*0.2,p.readWidthUs),seg(p.vRead,0,p.riseUs),seg(0,0,p.gapUs)];
+    blocks.push({loops:'1',segments:[...pulse(0,p.vPlus,false),seg(0,0,p.gapUs),...read(),...pulse(0,p.vMinus,false),seg(0,0,p.gapUs),...read()]});
+    for(const kind of ['after+','after-'])reads.push({cycles,kind,durationUs:p.readWidthUs*0.8,windows:[{name:kind,startUs:0,stopUs:p.readWidthUs*0.8}]});
+   }else{
+    stress(cycles-previous-1);
+    const segments=cycle(resistance?'holds':'whole');
+    if(index===0&&hold!==0)segments.unshift(seg(0,hold,p.riseUs),seg(hold,hold,p.riseUs));
+    blocks.push({loops:'1',segments});
+    if(resistance)for(const kind of ['after+','after-'])reads.push({cycles,kind,durationUs:gap*0.8,windows:[{name:kind,startUs:0,stopUs:gap*0.8}]});
+    else reads.push({cycles,kind:'cycle',durationUs:2*pulseSpan+1.8*gap,
+     windows:[{name:'+',startUs:0,stopUs:pulseSpan},{name:'-',startUs:pulseSpan+gap,stopUs:2*pulseSpan+gap}]});
+   }
+   previous=cycles;
+  });
+  if(hold!==0){const last=blocks.at(-1).segments;last.push(seg(hold,0,p.riseUs),seg(0,0,p.riseUs));}
+  const segmentCount=blocks.reduce((n,b)=>n+b.segments.length,0);
+  if(blocks.length>512||segmentCount>2048)throw Object.assign(Error('读取点太多（'+blocks.length+' 个序列、'+segmentCount+' 段，上限 512 个序列、2048 段）；请减少每十倍读取点或循环次数'),{field:'endurance.perDecade'});
+  const measuredUs=reads.reduce((n,r)=>n+r.durationUs,0);
+  const n=Math.max(1,Math.ceil(200e6*measuredUs*1e-6/50000-1e-9));
+  const peak=Math.max(p.vPlus,-p.vMinus,Math.abs(p.vRead));
+  return Object.freeze({params:p,checkpoints,arb:{blocks},reads,rateHz:String(Math.max(1000,Math.floor(200e6/n))),rangeV:peak>10?'40':'10'});
+ }
+ function enduranceTiming(raw){
+  const endurance={...ENDURANCE_DEFAULTS,...raw},program=enduranceProgram(endurance);
+  return {...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',mode:'waveform',rangeV:program.rangeV,currentRangeA:'0.01',
+   rateHz:program.rateHz,arb:program.arb,endurance};
+ }
+ function enduranceMatches(timing){
+  if(!timing?.endurance||timing.arbPartner)return false;
+  try{const want=enduranceProgram(timing.endurance).arb.blocks,have=timing.arb?.blocks;
+   return Array.isArray(have)&&have.length===want.length&&want.every((w,i)=>String(have[i].loops)===w.loops&&have[i].segments.length===w.segments.length&&
+    w.segments.every((ws,j)=>['startV','stopV','durationUs','measureStartUs','measureStopUs'].every(k=>Number(have[i].segments[j][k])===Number(ws[k]))&&have[i].segments[j].measure===ws.measure));}
+  catch{return false;}
+ }
+ // Built-in tests that are Segment ARB waveforms with their own parameter row (R-20261211-010, -015).
+ const WAVEFORM_PRESETS=Object.freeze({pund:{timing:()=>pundTiming()},endurance:{timing:()=>enduranceTiming()}});
  function pundTiming(raw){
   const pund={...PUND_DEFAULTS,...raw};
   return {...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',mode:'waveform',rangeV:Math.abs(Number(pund.vp))>10?'40':'10',
@@ -1547,7 +1649,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
      throw Error('DC Spec must belong to the same Device');
    }
    // R-20261211-010: a plan-only PUND page becomes the executable PUND waveform.
-   if(p.kind==='pund'){p.kind='pulse';p.testType='Pulse';p.timing=pundTiming();delete p.dc;}
+   if(WAVEFORM_PRESETS[p.kind]){const preset=WAVEFORM_PRESETS[p.kind];p.kind='pulse';p.testType='Pulse';p.timing=preset.timing();delete p.dc;delete p.sweep;}
    if(p.kind==='arb'){
     p.kind='pulse';
     p.timing={...p.timing,testMode:p.timing?.testMode??(p.timing?.arb?'sequence':'bias-steps'),
@@ -1632,9 +1734,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const target=routineId||s.activeRoutineId;
   if(!s.routines.some(r=>r.id===target))throw Error('Unknown Routine');
   const preset=DC_TEMPLATE_PRESETS[kind];
-  s.sequence++;s.pages.push(page(preset?'dc':kind==='pund'?'pulse':kind,id,target));
+  s.sequence++;s.pages.push(page(preset?'dc':WAVEFORM_PRESETS[kind]?'pulse':kind,id,target));
   if(preset)s.pages.at(-1).name=KINDS.find(x=>x.id===kind).label;
-  if(kind==='pund')Object.assign(s.pages.at(-1),{name:'PUND',timing:pundTiming()});
+  if(WAVEFORM_PRESETS[kind])Object.assign(s.pages.at(-1),{name:KINDS.find(x=>x.id===kind).label,timing:WAVEFORM_PRESETS[kind].timing()});
   // R-20261201-015: a new page never repeats an existing name in its routine.
   {const created=s.pages.at(-1),taken=new Set(s.pages.filter(p=>p!==created&&p.routineId===target).map(p=>p.name));
    if(taken.has(created.name)){let n=2;while(taken.has(created.name+' '+n))n++;created.name=created.name+' '+n;}}
@@ -1882,7 +1984,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    page.kind=kind.id;page.testType=kind.testType;
    if(patch.name===undefined)page.name=kind.label;
    // R-20261211-010: PUND is run as a Segment ARB pulse test.
-   if(kind.id==='pund'){page.kind='pulse';page.timing=pundTiming();}
+   if(WAVEFORM_PRESETS[kind.id]){page.kind='pulse';page.testType='Pulse';page.timing=WAVEFORM_PRESETS[kind.id].timing();}
    // R-20261211-011: a dual-gate type is a DC test with the dual-gate terminals.
    const dualGateKind=DUAL_GATE_KINDS.includes(kind.id)?kind.id:null;
    if(dualGateKind){page.kind='dc';page.testType='DC';}
@@ -2296,6 +2398,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

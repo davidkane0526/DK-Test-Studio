@@ -197,6 +197,48 @@
       'The segment table no longer matches the PUND parameters (edited segments, a second terminal or repeats). The measurement still runs, but P, U, N and D charges are not calculated. Changing any PUND parameter rebuilds the waveform.'));
      pundField('areaUm2',tr('电容面积 (µm²)','Capacitor area (µm²)'),tr('可留空。填写后结果给出 Pr（µC/cm²）。','Optional. When set, the result also gives Pr (µC/cm²).'));
     }
+    // R-20261211-015: endurance parameters rebuild the stress and read sequences.
+    if(!byBias&&values.endurance){
+     const e=values.endurance,endPanel=panel('耐久参数','Endurance parameters');
+     endPanel?.classList?.add('dkts-pund-panel','dkts-endurance-panel');
+     const row=dcLayout(endPanel,'dkts-pmu-port-row dkts-pund-row');
+     row?.style?.setProperty?.('--dkts-port-fields','5');
+     const apply=(key,value)=>{
+      const next={...e,[key]:String(value).trim()};
+      put('endurance',next);
+      try{const program=model.enduranceProgram(next);putArb(program.arb);put('rateHz',program.rateHz);put('rangeV',program.rangeV);
+       draft.arbBlock=0;draft.arbPage=0;}
+      catch{/* the parameter check under the editor names the field */}
+      clearPreview();redrawDc();
+     };
+     const choose=(key,label,options,help)=>{
+      const f=dcSelect(row,label,String(e[key]??''),options,v=>{apply(key,v);render();},{key:'endurance-'+key,path:'endurance.'+key});
+      if(help)timeHelp(f.label,label,help);
+     };
+     const endField=(key,label,help)=>{
+      const f=scalarField(row,label,String(e[key]??''),v=>apply(key,v),false,{'data-dkts-parameter-path':'endurance.'+key});
+      if(help)timeHelp(f.label,label,help);
+     };
+     choose('readMode',tr('读取方式','Read mode'),[{value:'pulse',label:tr('断电 · 脉冲读取','Off between · pulsed read')},{value:'continuous',label:tr('不断电 · 一直读取','Always on · continuous read')}],
+      tr('断电：两次读取之间输出回到 0 V，只在读取点单独采一次（PUND 或小电压读脉冲）。不断电：不另加读取，在读取点把正在进行的一个应力循环整段采下来；测电阻时脉冲间隔停在读取电压，输出全程不回 0 V。',
+       'Off between: the output returns to 0 V between cycles and each read point is a separate read (a PUND or a small read pulse). Always on: no separate read; at each read point one running stress cycle is sampled. For resistance the output rests at the read voltage between pulses and never returns to 0 V.'));
+     choose('readType',tr('读取内容','Read'),[{value:'pund',label:tr('极化电荷（铁电）','Polarization (ferroelectric)')},{value:'resistance',label:tr('电阻（阻变 / 相变）','Resistance (RRAM / PCM)')}]);
+     endField('vPlus',tr('正向应力 (V)','+ stress (V)'));
+     endField('vMinus',tr('负向应力 (V)','− stress (V)'));
+     endField('cycles',tr('循环次数','Cycles'),tr('一次循环 = 一个正脉冲加一个负脉冲。','One cycle is one + pulse and one − pulse.'));
+     endField('riseUs',tr('上升/下降 (µs)','Rise/fall (µs)'));
+     endField('widthUs',tr('脉宽 (µs)','Width (µs)'));
+     endField('gapUs',tr('间隔 (µs)','Gap (µs)'));
+     endField('perDecade',tr('每十倍读取点','Reads per decade'),tr('1 表示在 1、10、100… 次读取；填 3 表示 1、2、5、10、22、46…。读取点越多，序列越长。',
+      '1 reads at 1, 10, 100… cycles; 3 reads at 1, 2, 5, 10, 22, 46… More reads make the sequence longer.'));
+     if(e.readType==='resistance'){
+      endField('vRead',tr('读取电压 (V)','Read voltage (V)'),tr('读取用小电压，不应改变器件状态。','A small voltage that does not change the state.'));
+      endField('readWidthUs',tr('读取时长 (µs)','Read time (µs)'),tr('取后 80 % 的平均值算电阻。','R is the average over the last 80 %.'));
+     }else endField('areaUm2',tr('电容面积 (µm²)','Capacitor area (µm²)'),tr('可留空。填写后给出 Pr（µC/cm²）随循环的变化。','Optional. When set, Pr (µC/cm²) is given against cycles.'));
+     if(!model.enduranceMatches(values))timeHelp(endPanel,tr('波形已改动','Waveform edited'),tr(
+      '分段表已和耐久参数不一致。测量照常执行，但不按读取点计算 Pr 或电阻；改任一耐久参数会重新生成波形。',
+      'The segment table no longer matches the endurance parameters. The measurement still runs, but no per-read Pr or resistance is calculated. Changing any endurance parameter rebuilds the waveform.'));
+    }
     if(!byBias){
      const sequencePanel=panel('序列组合','Sequence list');
      sequencePanel.classList?.add('dkts-arb-sequence-controls');

@@ -12,7 +12,7 @@
   ['plannedTimeS','Time set','s','raw'],
   ['segmentStartS','Segment Start','s','raw'],['plannedSegmentStartS','Segment Start set','s','raw'],['segmentWidthS','Segment Width','s','raw'],['readDurationS','Read Duration','s','raw'],
   ['retentionTriggerS','Read Trigger','s','raw'],['retentionInstrumentTimeS','Instrument Time','s','raw'],
-  ['retentionResistanceOhm','R','Ohm','derived'],['pundChargeC','Q','C','derived'],['sampleStartS','Host Sample Start','s','raw'],['sampleWindowOverrun','Sample Window Overrun','','raw'],
+  ['retentionResistanceOhm','R','Ohm','derived'],['pundChargeC','Q','C','derived'],['enduranceCycle','Endurance Cycle','','derived'],['sampleStartS','Host Sample Start','s','raw'],['sampleWindowOverrun','Sample Window Overrun','','raw'],
   ['plannedXCurrentA','Xsweep I set','A','raw'],['plannedPCurrentA','Psweep I set','A','raw'],['xCurrentA','Xsweep I','A','raw'],['pCurrentA','Psweep I','A','raw'],
   ['plannedSourceVoltageV','Vs set','V','raw'],['plannedDrainVoltageV','Vd set','V','raw'],['plannedGateVoltageV','Vg set','V','raw'],
   ['plannedSourceCurrentA','Is set','A','raw'],['plannedDrainCurrentA','Id set','A','raw'],['plannedGateCurrentA','Ig set','A','raw'],
@@ -159,6 +159,51 @@
    method:'trapezoid current integral over planned pulse windows (rise+top+fall)',
    cumulative:row=>byRow.get(row)??null});
  }
+ // R-20261211-015: endurance read points. The sampled reads come back as one record; each read is a run of
+ // samples at the PMU rate, split off where the time stamps jump (an unsampled stress block lies between)
+ // or, when the jumps do not give one run per read, by each read's planned sample count. Per read:
+ //  pund  — P, U, N, D charges in their windows; 2Pr = ((P−U)−(N−D))/2.
+ //  cycle — charge moved by the + and − stress pulse (rise, top, fall); includes leakage, no U/D subtraction.
+ //  after+/after- — R = mean V / mean I over the read hold after the + or − stress pulse.
+ function enduranceSummary(rows,endurance){
+  const reads=Array.isArray(endurance?.reads)?endurance.reads:[],rate=Number(endurance?.rateHz);
+  if(!reads.length||!(rate>0))return null;
+  const usable=rows.filter(row=>Number.isFinite(row.timeS)&&Number.isFinite(row.pulseCurrentA)&&Number.isFinite(row.pulseVoltageV));
+  if(!usable.length)return null;
+  let groups=[[usable[0]]],method='time-gap';
+  for(let i=1;i<usable.length;i++){const dt=usable[i].timeS-usable[i-1].timeS;if(dt<0||dt>2.5/rate)groups.push([]);groups.at(-1).push(usable[i]);}
+  if(groups.length!==reads.length){
+   method='sample-count';
+   const want=reads.map(r=>Math.max(1,Math.round(Number(r.durationUs)*1e-6*rate))),total=want.reduce((a,b)=>a+b,0),scale=usable.length/total;
+   groups=[];let from=0,sum=0;
+   for(const n of want){sum+=n;const to=Math.min(usable.length,Math.round(sum*scale));groups.push(usable.slice(from,to));from=to;}
+  }
+  const areaText=String(endurance?.areaUm2??'').trim(),areaCm2=areaText!==''&&Number(areaText)>0?Number(areaText)*1e-8:null;
+  const byRow=new Map(),points=new Map();let complete=method==='time-gap';
+  reads.forEach((read,i)=>{
+   const g=groups[i]||[];for(const row of g)byRow.set(row,read.cycles);
+   const point=points.get(read.cycles)||{cycles:read.cycles};points.set(read.cycles,point);
+   if(g.length<2){complete=false;return;}
+   if(read.kind==='after+'||read.kind==='after-'){
+    const v=g.reduce((n,r)=>n+r.pulseVoltageV,0)/g.length,c=g.reduce((n,r)=>n+r.pulseCurrentA,0)/g.length;
+    point[read.kind==='after+'?'rAfterPlusOhm':'rAfterMinusOhm']=c!==0?v/c:null;return;
+   }
+   const t0=g[0].timeS,times=g.map(r=>r.timeS-t0),charge=[0];
+   for(let k=1;k<g.length;k++)charge.push(charge[k-1]+(g[k].pulseCurrentA+g[k-1].pulseCurrentA)/2*(times[k]-times[k-1]));
+   const at=t=>{if(t<times[0]-1e-12||t>times.at(-1)+1e-12)return null;
+    let lo=0,hi=times.length-1;while(hi-lo>1){const mid=(lo+hi)>>1;if(times[mid]<=t)lo=mid;else hi=mid;}
+    const span=times[hi]-times[lo];return span>0?charge[lo]+(charge[hi]-charge[lo])*(t-times[lo])/span:charge[lo];};
+   const q={};for(const w of read.windows){const a=at(w.startUs*1e-6),b=at(w.stopUs*1e-6);q[w.name]=a===null||b===null?null:b-a;}
+   if(Object.values(q).some(x=>x==null))complete=false;
+   const pos=read.kind==='pund'?(q.P!=null&&q.U!=null?q.P-q.U:null):q['+'],neg=read.kind==='pund'?(q.N!=null&&q.D!=null?q.N-q.D:null):q['-'];
+   point.chargeC=q;point.qswPosC=pos;point.qswNegC=neg;
+   point.twoPrC=pos!=null&&neg!=null?(pos-neg)/2:null;
+   point.prUcPerCm2=point.twoPrC!=null&&areaCm2!=null?point.twoPrC/2/areaCm2*1e6:null;
+  });
+  return Object.freeze({readMode:endurance.readMode,readType:endurance.readType,areaUm2:areaCm2==null?null:areaCm2*1e8,method,complete,
+   points:[...points.values()],cycleOf:row=>byRow.get(row)??null});
+ }
+ const enduranceMetadata=e=>{const {cycleOf,...rest}=e;return JSON.parse(JSON.stringify(rest));};
  const pundMetadata=pund=>{const {cumulative,...rest}=pund;return JSON.parse(JSON.stringify(rest));};
  function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope,capture,recovered}={}){
   if(!ctx?.data?.model?.createTable||!ctx?.data?.artifacts?.publish)
@@ -193,6 +238,8 @@
   if(pulseRun&&rows.some(row=>row.pulseResource!==rows[0].pulseResource||row.pulseMode!==rows[0].pulseMode||row.pulseProgram!==rows[0].pulseProgram))throw Error('Mixed pulse channels or acquisition modes require separate tables');
   const pund=pulseRun&&scope?.pund&&rows[0].pulseMode==='waveform'?pundSummary(rows,scope.pund):null;
   if(pund)rows=rows.map(row=>({...row,pundChargeC:pund.cumulative(row)}));
+  const endurance=pulseRun&&scope?.endurance&&rows[0].pulseMode==='waveform'?enduranceSummary(rows,scope.endurance):null;
+  if(endurance)rows=rows.map(row=>({...row,enduranceCycle:endurance.cycleOf(row)}));
   // Numeric acquisition channels stay in original units. Missing measurements
   // are NaN in the numeric DataTable; their null/status/response information
   // remains preserved verbatim in the raw metadata/text columns.
@@ -240,7 +287,7 @@
    transient:false,
    source:source||{name:'KI4200A '+instrument},
    metadata:{instrument:'KI4200A',instrumentSerial:instrument,
-    rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),...(pund?{pund:pundMetadata(pund)}:{}),timeOrigin:retention?'host-receipt':rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
+    rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),...(pund?{pund:pundMetadata(pund)}:{}),...(endurance?{endurance:enduranceMetadata(endurance)}:{}),timeOrigin:retention?'host-receipt':rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
      pulseRun&&rows[0].xSegment!=null?'instrument-per-segment':pulseRun||rows[0].source!=='4200A-KXCI-TI'?'instrument':'host-elapsed',...(pulseRun?{pulseResource:rows[0].pulseResource,pulseMode:rows[0].pulseMode,pulseProgram:rows[0].pulseProgram||'pulse-sweep'}:{}),...(scope?.pageId&&scope?.routineId?{dktsScope:Object.fromEntries(Object.entries(scope).filter(([key])=>key!=='settings'))}:{}),...(scope?.settings?{dktsSettings:scope.settings}:{}),
     acquisition:{runId:id,timestamp:String(startedAt||''),sequenceIndex:0,provenance:'source'},
     dktsRun:{finishedAt:String(finishedAt||''),runState,provenance:'kxci-native-acquisition',...(recovered===true?{recovered:true}:{})},
@@ -304,12 +351,12 @@ function publishSequence(ctx,opts){
  for(const [key,rows] of groups){
   const stage=stageResults.find(s=>s.routineCycle===rows[0].routineCycle&&s.stageIndex===rows[0].stageIndex);
   if(!stage||stage.pageId!==rows[0].pageId){errors.push('Stage '+key+' status missing');continue;}
-  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,pageKind:stage.pageKind,...(stage.savedColumns?{savedColumns:stage.savedColumns}:{}),...(stage.pund?{pund:stage.pund}:{}),markCompliance:stage.markCompliance===true,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{})};
+  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,pageKind:stage.pageKind,...(stage.savedColumns?{savedColumns:stage.savedColumns}:{}),...(stage.pund?{pund:stage.pund}:{}),...(stage.endurance?{endurance:stage.endurance}:{}),markCompliance:stage.markCompliance===true,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{})};
   try{const p=publishRun(ctx,{...opts,scope,runId:opts.runId+'-c'+stage.routineCycle+'-s'+stage.stageIndex,runState:stage.state,rows});artifacts.push(...(p.artifacts||[p]));}
   catch(e){errors.push('Stage '+key+': '+String(e.message||e));}
  }
  return {rows:opts.rows.length,artifacts,errors,canonical:true,unprocessed:true};
 }
- const api=Object.freeze({pundSummary,pundMetadata,publishRaw,publishRun,publishSequence,statusSummary,assignAxes,localStamp,owner:OWNER,fields:FIELDS.map(x=>x[0])});
+ const api=Object.freeze({pundSummary,pundMetadata,enduranceSummary,enduranceMetadata,publishRaw,publishRun,publishSequence,statusSummary,assignAxes,localStamp,owner:OWNER,fields:FIELDS.map(x=>x[0])});
  window.DKDSPluginModules.define(OWNER,'measurementData',api,{replace:true});
 })();

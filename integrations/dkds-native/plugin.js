@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.169","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.170","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -31,10 +31,10 @@
   const testIcons=Object.freeze({iv:'↗',dc:'⊖',transfer:'⇥',output:'≋',dualgate:'⇉','dualgate-sync':'⇶',pund:'⊞',
    endurance:'⟳',retention:'⊣',arb:'⌁',time:'◷',pulse:'⊓',cv:'∥'});
   // R-20261211-010: a PUND waveform keeps its own icon.
-  const testIcon=page=>page?.kind==='pulse'&&page.timing?.pund?testIcons.pund:page?.kind==='pulse'&&page.timing?.testMode==='sequence'?testIcons.arb:
+  const testIcon=page=>page?.kind==='pulse'&&page.timing?.pund?testIcons.pund:page?.kind==='pulse'&&page.timing?.endurance?testIcons.endurance:page?.kind==='pulse'&&page.timing?.testMode==='sequence'?testIcons.arb:
    page?.kind==='dc'&&page.dc?.preset==='point-by-point'?'⊙':testIcons[page?.kind];
   // Key into the stroke icon set in ui-shell.css (data-dkts-test-icon / data-dkts-icon).
-  const testIconKey=page=>page?.kind==='pulse'&&page.timing?.pund?'pund':page?.kind==='pulse'&&page.timing?.testMode==='sequence'?'arb':
+  const testIconKey=page=>page?.kind==='pulse'&&page.timing?.pund?'pund':page?.kind==='pulse'&&page.timing?.endurance?'endurance':page?.kind==='pulse'&&page.timing?.testMode==='sequence'?'arb':
    page?.kind==='dc'&&page.dc?.preset==='point-by-point'?'dc-pbp':String(page?.kind||'');
   // R-20261211-010: the PUND charges, shown once a PUND waveform has been saved.
   const pundNote=pund=>{
@@ -44,9 +44,20 @@
    if(pund.prUcPerCm2!=null)parts.push('Pr '+Number(pund.prUcPerCm2.toPrecision(4))+' µC/cm²');
    return tr('；PUND：','; PUND: ')+parts.join(tr('，',', '))+(pund.complete?'':tr('（数据不完整）',' (incomplete data)'));
   };
+  // R-20261211-015: endurance read points, first and last.
+  const enduranceNote=e=>{
+   const pts=Array.isArray(e?.points)?e.points:[];if(!pts.length)return '';
+   const first=pts[0],last=pts.at(-1),num=v=>v==null?'—':Number(v.toPrecision(4));
+   const span=(key,unit)=>num(first[key])+' → '+num(last[key])+' '+unit;
+   const parts=[tr(pts.length+' 个读取点（'+first.cycles+' → '+last.cycles+' 次）',pts.length+' reads ('+first.cycles+' → '+last.cycles+' cycles)')];
+   if(e.readType==='resistance')parts.push(tr('正脉冲后 R ','R after + ')+span('rAfterPlusOhm','Ω'),tr('负脉冲后 R ','R after − ')+span('rAfterMinusOhm','Ω'));
+   else if(last.prUcPerCm2!=null)parts.push('Pr '+span('prUcPerCm2','µC/cm²'));
+   else parts.push('2Pr '+span('twoPrC','C'));
+   return tr('；耐久：','; Endurance: ')+parts.join(tr('，',', '))+(e.complete?'':tr('（数据不完整或按点数分段）',' (incomplete or split by sample count)'));
+  };
   const ICON_SPACER='⁠';
   const newTestKinds=model.KINDS.filter(kind=>!['iv','arb'].includes(kind.id));
-  const planOnlyKinds=new Set(['endurance','cv']);
+  const planOnlyKinds=new Set(['cv']);
   const testCategories=model.testCategories(newTestKinds);
   const uiParts=ctx.ui.parts,popoverToggle=uiParts.createPopoverToggle();
   const {shouldSkip:popoverShouldSkip,opened:popoverOpened,closed:popoverClosed}=popoverToggle;
@@ -178,7 +189,7 @@
       const hit=ps?.compliancePoints&&update.markCompliance?'；其中 '+ps.compliancePoints+' 点触及限流（'+Object.entries(ps.complianceByRole).map(([r,n])=>(roles[r]||r)+' '+n).join('，')+'，首次在第 '+ps.firstComplianceSequence+' 点）':'';
       // R-20261211-008: a journal failure never blocks the measurement or its publication; say so once.
       const journalNote=update.journalError?tr('（断电保护日志未写全：','(crash-recovery journal incomplete: ')+update.journalError+tr('；本次数据已正常写入）','; this data was saved normally)'):'';
-      ctx.status.set('测量 '+run.state+'；'+update.rows+' 行 KXCI 原始数据已写入 DKDS Data Center'+hit+pundNote(update.pund)+journalNote);
+      ctx.status.set('测量 '+run.state+'；'+update.rows+' 行 KXCI 原始数据已写入 DKDS Data Center'+hit+pundNote(update.pund)+enduranceNote(update.endurance)+journalNote);
      }
      else ctx.status.set('测量 '+run.state+'；没有可发布的仪器原始读数');
      refreshData();

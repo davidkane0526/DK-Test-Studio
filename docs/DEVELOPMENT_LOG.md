@@ -2802,3 +2802,15 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 **Addressed**: `model.js` `TEST_CATEGORIES` / `testCategories` (kinds without a group go to 其他). `panel-render.js` draws built-in templates with the Core tree parts (groups, group rows, leaves), one folding row per group, state kept in `templateGroups` (`builtIn:<id>`). + Page items are group headings (▾/▸, `closeOnInvoke:false`, the menu closes and opens again with the new list), entries with ├/└ and separators (`menu:<id>`). CSS only sets the tree list to one column.
 **Checked**: dev preview (Electron): the tree lines match the project navigation, groups fold; + Page shows the groups, a heading folds and the menu reopens.
 **Tests**: host test drives the menu fold; npm test, plugin and host tests pass.
+
+## 2026-12-11 · R-20261211-015 · plugin 0.8.170 · endurance in two read modes
+
+**Cause**: the endurance template was plan-only; the user asked for two read modes, off between cycles (pulsed read) and always on (continuous read).
+**Addressed**
+- `model.js`: `ENDURANCE_DEFAULTS`, `enduranceParams`, `enduranceCheckpoints` (per-decade cycle counts), `enduranceProgram` (Segment ARB blocks: looped unsampled stress cycles between sampled reads; pulse mode reads a PUND or a read pulse after each stress pulse; continuous mode samples a running cycle, or for resistance the holds at Vread), `enduranceTiming`, `enduranceMatches`. A shared `WAVEFORM_PRESETS` turns new, migrated and retyped PUND and endurance pages into pulse sequence pages. Blocks and segments are checked against 512 / 2048.
+- `panel-waveform.js`: 「耐久参数」 panel (read mode, read type, levels, timing, cycles, reads per decade, read voltage and time or area) rebuilds the sequence on commit.
+- `measurement-data.js`: `enduranceSummary` splits the sampled reads at time gaps (falls back to planned sample counts), integrates charge per window (PUND: P−U, N−D; cycle: Q+ and Q−) or averages V/I for resistance; adds the `enduranceCycle` derived column and `metadata.endurance`.
+- `measurement-runtime.js`, `plugin.js`: scope carries the reads; the status line shows first and last read values; endurance is no longer plan-only and keeps its icon.
+**Checked**: dev preview (Electron) shows the endurance panel under the port row.
+**Tests**: new `tests/dkts-endurance-sarb.test.cjs` (6 cases: all four mode pairs compile against SMU×4 + PMU/RPM, checkpoints and limits, simulated ferroelectric and resistive devices give 2Pr, Pr and R per read, sample-count fallback, migration, published column and metadata).
+**Unverified**: no instrument run. Whether the PMU time stamps of a Segment ARB record include the unsampled time between reads is not confirmed; the sample-count split covers the case where they do not. Continuous-mode charge includes leakage (no U/D subtraction).
