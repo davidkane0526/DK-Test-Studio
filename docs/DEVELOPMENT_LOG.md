@@ -2947,3 +2947,7 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 科学计数法统一大写 E（采样率 1E+7，采样间隔等倒数显示同样处理）。
 - 绿色实心按钮来自 DKDS 主题的 secondary 色，插件规则禁止插件样式自带颜色；本轮已用行按钮和文字切换替换新增序列、新增一行、切换按钮，对话框「取消」和「自动」等仍由 DKDS 主题决定，待用户确认是否在 DKDS 统一。
 - 验证：`npm test` 368/368（新增 `tests/dkts-row-actions.test.cjs`），插件与宿主专项 PASS。Electron 预览 1440 宽度截图复查时间扫描、保持特性两种类型、任意波形、P–E、耐久、Pulse I–V 页面。仅为预览与测试核对，不代表 4200A 实机验收。
+## 2026-12-12 · R-20261212-009 · DKDS 浅色 secondary 按钮
+
+- DKDS 分支 `claude/secondary-light-tint`（提交 0635a73，基于 DKDS main 1a0138e）：新增 Core 色调 `--dkds-light-action-tone`，行「+」按钮与 secondary 按钮共用；secondary 默认改为 10% 浅色底、同色文字与 1px 描边；Aurora Pop 明暗两套不再把 secondary 画成实心；暗色模式 secondary 文字不再强制白色。DKDS `npm run check` 仅剩环境缺 d3 的既有失败（改动前同样失败）。
+- 用 `DKTS_DKDS_SOURCE` 指向该分支，Aurora 明/暗模式下预览任意波形页：「自动」与行「+」外观一致。DKTS 仍固定 DKDS 1a0138e，未改 pin、未发布。仅为预览核对，不代表 4200A 实机验收。
