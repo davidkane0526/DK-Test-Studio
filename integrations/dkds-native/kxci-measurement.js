@@ -1287,8 +1287,9 @@ function compileNativeSequence(input,hardware){
  const repeat=Number(input.repeat),entries=input.stages;
  if(!Number.isSafeInteger(repeat)||repeat<1||repeat>10000||!Array.isArray(entries)||!entries.length)throw Error('流程循环或测试页无效');
  const seen=new Set(),stages=entries.map((entry,i)=>{
-  if(!entry?.scope?.pageId||!entry.scope.routineId||seen.has(entry.scope.pageId)||!['system','pulse','smu-timed','user'].includes(entry.input?.executionMode))throw Error('流程仅包含独立测试页');
-  seen.add(entry.scope.pageId);
+  if(!entry?.scope?.pageId||!entry.scope.routineId||seen.has(entry.scope.stageKey||entry.scope.pageId)||!['system','pulse','smu-timed','user'].includes(entry.input?.executionMode))throw Error('流程仅包含独立测试页');
+  // R-20261212-010: a stress–measure test runs as stages of one page, each with its own stage key.
+  seen.add(entry.scope.stageKey||entry.scope.pageId);
   const compiled=compileSweep(entry.input,hardware);
   return Object.freeze({index:i+1,scope:Object.freeze({...entry.scope}),compiled});
  });

@@ -12,6 +12,10 @@
   "扫描",
   "Sweep"
  ],
+ "Stress": [
+  "应力",
+  "Stress"
+ ],
  "Target": [
   "目标",
   "Target"

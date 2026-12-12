@@ -48,6 +48,16 @@
     ['Select a distinct second pulse terminal','请为第二路脉冲选择另一个端子。'],
     ['Missing custom sequence','请先编辑自定义序列。'],
     ['Use 1–64 bias segments','偏置段须为 1–64 段。'],
+    // R-20261212-010: stress–measure.
+    ['First stress time must be at least','首次累计应力时间至少 0.01 s。'],
+    ['Last stress time must not be shorter','末次累计应力时间不能短于首次。'],
+    ['Total stress is limited to','累计应力最长 64 h。'],
+    ['One stress step is limited to','单段应力最长 64 h。'],
+    ['Stress compliance must be','应力限流须大于 0 且不超过 0.1 A。'],
+    ['Too many measurements for this stress time','测量次数太多，相邻两次测量至少间隔 10 ms，请减少点数。'],
+    ['Use at least one reading per stress','每段应力至少监测 1 个点。'],
+    ['The monitored terminal must be an SMU','监测端子须接 SMU。'],
+    ['Stress bias needs an SMU on','该端子未接 SMU，应力偏置只能为 0。'],
     ['Use 1–64 time segments','时间段须为 1–64 段。'],
     ['Use 1–16 measurement events','测量事件须为 1–16 个。'],
     ['Use 1–6 measured signals','采集信号须为 1–6 个。'],
@@ -265,6 +275,11 @@
   function pageParameterIssue(page){
    const field=[...(fieldIssues.get(page.id)?.values()||[])].find(row=>row.path!=='pRepeats'||page.sweep.pEnabled);
    if(field)return field;
+   // R-20261212-010: the stress settings and the wiring they need.
+   if(page.stress){
+    try{model.stressCheck(page,app.stressDrafts?.get(page.id)||page.stress);}
+    catch(error){return {path:'stress.'+(error.field||''),message:planMessage(error)};}
+   }
    if(planOnlyKinds.has(page.kind))return {path:'',message:tr(
     '此测试可编辑和保存方案，尚未接入仪器指令。','This plan can be edited and saved. Instrument execution is unavailable.')};
    if(page.kind==='dc'||page.timing){

@@ -6,7 +6,7 @@
   const {tr,t,testTypeLabel,fsproField,numberField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
    terminalInputRow,dualSweepBox,timeHelp,sweepSegmentActions,segmentStepFor,nextSweepSegment,insertSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
    render}=late;
-  const {model,units,timingDrafts,dcDrafts,hardware,measurementRuntime,touchNumeric}=app;
+  const {model,units,timingDrafts,dcDrafts,stressDrafts,hardware,measurementRuntime,touchNumeric}=app;
   Object.assign(app,{dcInput,dcSelect,dcDraft,redrawDc,renderParameterControls,renderDcLimitTable,renderDc});
   function dcInput(host,label,value,change,{key,terminal,path,disabled=false,kind='input',readOnly=false,help,placeholder,size}={}){
    const attributes={...(key?{'data-dkts-dc-field':key}:{}),...(placeholder?{placeholder}:{}),...(terminal?{'aria-label':terminal+(label?' '+label:'')}:{}),
@@ -535,11 +535,54 @@
     ],value=>{settings.markCompliance=value==='mark';},{key:'markCompliance',path:'markCompliance',help:tr('标记为 C：数据表加「触及限流标记」和各端口状态列，限流点另读一次实际电压，结束时报告限流点数。','Flag as C: the table gains the compliance flag and per-port status columns, compliance points get an extra voltage read, and the run reports how many points hit compliance.')});
    }
   }
+  // R-20261212-010: the stress of a stress–measure test. The measurement is the DC sweep on the Sweep tab; here
+  // are the bias held between measurements and the cumulative stress times at which it measures.
+  function stressDraft(p){
+   if(!stressDrafts.has(p.id))stressDrafts.set(p.id,JSON.parse(JSON.stringify(p.stress)));
+   return stressDrafts.get(p.id);
+  }
+  function commitStress(p,draft){
+   const s=state(),page=s.pages.find(row=>row.id===p.id);
+   if(!page?.stress)return;
+   try{
+    model.stressCheck(page,draft);
+    if(JSON.stringify(page.stress)!==JSON.stringify(draft))late.saveProject(model.editStress(s,p.id,draft));
+   }catch{}
+   late.refreshParameterIssue(page);
+  }
+  function renderDcStress(host,p){
+   const draft=stressDraft(p),change=(apply,redraw=false)=>value=>{
+    apply(value);commitStress(p,draft);
+    if(redraw){const offset=ws.parameters.scrollTop;render();ws.parameters.scrollTop=offset;}
+   };
+   const smus=model.dcTerminals(p).filter(term=>/^SMU[1-8]$/.test(term.resource)&&term.logical!=='B').map(term=>term.logical);
+   const bias=dcPanel(host,tr('应力偏置','Stress bias'),'dkts-dc-strategy dkts-stress-bias');
+   const biasRow=dcLayout(bias,'dkts-dc-strategy-fields');
+   for(const key of ['G','D','S'])
+    dcInput(biasRow,key+' (V)',draft.bias[key],change(value=>{draft.bias[key]=value;}),
+     {key:'value',path:'stress.bias.'+key,terminal:key,readOnly:!smus.includes(key)&&Number(draft.bias[key])===0});
+   dcInput(biasRow,tr('限流 (A)','Compliance (A)'),draft.limitA,change(value=>{draft.limitA=value;}),{key:'limitI',path:'stress.limitA'});
+   dcSelect(biasRow,tr('监测','Monitor'),draft.monitor,smus.map(key=>({value:key,label:'I'+key.toLowerCase()})),
+    change(value=>{draft.monitor=value;}),{key:'monitor',path:'stress.monitor'});
+   dcInput(biasRow,tr('每段监测点数','Readings per stress'),draft.monitorPoints,change(value=>{draft.monitorPoints=value;}),
+    {key:'points',path:'stress.monitorPoints'});
+   const times=dcPanel(host,tr('测量时刻','Measure at'),'dkts-dc-strategy dkts-stress-times');
+   const timeRow=dcLayout(times,'dkts-dc-strategy-fields');
+   dcSelect(timeRow,tr('初始测量','Initial measurement'),draft.initial,[{value:'on',label:tr('应力前测一次','Before stress')},{value:'off',label:tr('不测','Off')}],
+    change(value=>{draft.initial=value;}),{key:'initial',path:'stress.initial'});
+   dcInput(timeRow,tr('首次累计应力 (s)','First stress (s)'),draft.firstS,change(value=>{draft.firstS=value;}),{key:'start',path:'stress.firstS'});
+   dcInput(timeRow,tr('末次累计应力 (s)','Last stress (s)'),draft.lastS,change(value=>{draft.lastS=value;}),{key:'stop',path:'stress.lastS'});
+   dcInput(timeRow,tr('测量次数','Measurements'),draft.points,change(value=>{draft.points=value;}),{key:'points',path:'stress.points',
+    help:tr('每次应力结束先关闭输出再测量，应力与测量之间有毫秒到秒级的间隙。','Outputs close after each stress before the measurement, leaving a gap of milliseconds to seconds.')});
+   dcSelect(timeRow,tr('间隔','Spacing'),draft.spacing,[{value:'log',label:tr('对数','Log')},{value:'linear',label:tr('线性','Linear')}],
+    change(value=>{draft.spacing=value;}),{key:'spacing',path:'stress.spacing'});
+  }
   function renderDc(host,p,s){
    const dc=ws.editorPlan.draft.settings;
    const surface=dcLayout(host,'dkts-dc-editor');
    surface?.setAttribute?.('data-dkts-dc-editor',ws.editorSection);
    if(ws.editorSection==='sweep')renderDcSweep(surface,p,s,dc,redrawDc);
+   else if(ws.editorSection==='stress'&&p.stress)renderDcStress(surface,p);
    else if(ws.editorSection==='target')renderDcTarget(surface,p,dc);
    else renderDcStrategy(surface,dc,redrawDc);
   }

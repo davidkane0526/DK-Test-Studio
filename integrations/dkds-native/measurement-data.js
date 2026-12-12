@@ -388,12 +388,12 @@
   }
   const table=ctx.data.model.createTable({
    id:'dkts:kxci:'+id,
-   name:scope?.pageName?[scope.pageName+(scope.routineCycle?' #'+scope.routineCycle:''),scope.eventLabel,scope.settingsSummary,
+   name:scope?.pageName?[scope.pageName+(scope.routineCycle&&!scope.stress?' #'+scope.routineCycle:''),scope.eventLabel,scope.settingsSummary,
     pulseRun?rows[0].pulseResource:null,localStamp(startedAt)||startedAt].filter(Boolean).join(' · '):'4200A '+id,
    semanticType:'science.transport.iv',
    transient:false,
    source:source||{name:'KI4200A '+instrument},
-   metadata:{instrument:'KI4200A',instrumentSerial:instrument,
+   metadata:{instrument:'KI4200A',instrumentSerial:instrument,...(scope?.stress?{dktsStress:{...scope.stress}}:{}),
     rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),...(pund?{pund:pundMetadata(pund)}:{}),...(endurance?{endurance:enduranceMetadata(endurance)}:{}),...(peLoop?{peLoop:peLoopMetadata(peLoop)}:{}),timeOrigin:retention?(rows[0].timeOrigin||'host-receipt'):rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
      pulseRun&&rows[0].xSegment!=null?'instrument-per-segment':pulseRun||rows[0].source!=='4200A-KXCI-TI'?'instrument':'host-elapsed',...(pulseRun?{pulseResource:rows[0].pulseResource,pulseMode:rows[0].pulseMode,pulseProgram:rows[0].pulseProgram||'pulse-sweep'}:{}),...(scope?.pageId&&scope?.routineId?{dktsScope:Object.fromEntries(Object.entries(scope).filter(([key])=>key!=='settings'))}:{}),...(scope?.settings?{dktsSettings:scope.settings}:{}),
     acquisition:{runId:id,timestamp:String(startedAt||''),sequenceIndex:0,provenance:'source'},
@@ -458,7 +458,9 @@ function publishSequence(ctx,opts){
  for(const [key,rows] of groups){
   const stage=stageResults.find(s=>s.routineCycle===rows[0].routineCycle&&s.stageIndex===rows[0].stageIndex);
   if(!stage||stage.pageId!==rows[0].pageId){errors.push('Stage '+key+' status missing');continue;}
-  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,pageKind:stage.pageKind,...(stage.savedColumns?{savedColumns:stage.savedColumns}:{}),...(stage.pund?{pund:stage.pund}:{}),...(stage.endurance?{endurance:stage.endurance}:{}),...(stage.peLoop?{peLoop:stage.peLoop}:{}),markCompliance:stage.markCompliance===true,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{})};
+  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,pageKind:stage.pageKind,...(stage.savedColumns?{savedColumns:stage.savedColumns}:{}),...(stage.pund?{pund:stage.pund}:{}),...(stage.endurance?{endurance:stage.endurance}:{}),...(stage.peLoop?{peLoop:stage.peLoop}:{}),markCompliance:stage.markCompliance===true,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{}),
+   // R-20261212-010: a stress–measure stage keeps its phase, index and cumulative stress, and its plot columns.
+   ...(stage.stress?{stress:stage.stress,...Object.fromEntries(['outputColumns','xColumn','sweepTerminals','timeEvents','timeEventGrid','settingsSummary'].filter(key=>stage[key]!==undefined).map(key=>[key,stage[key]]))}:{})};
   try{const p=publishRun(ctx,{...opts,scope,runId:opts.runId+'-c'+stage.routineCycle+'-s'+stage.stageIndex,runState:stage.state,rows});artifacts.push(...(p.artifacts||[p]));}
   catch(e){errors.push('Stage '+key+': '+String(e.message||e));}
  }

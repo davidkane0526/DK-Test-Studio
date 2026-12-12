@@ -69,7 +69,7 @@ test('plugin restores only on a fresh project and never overwrites an unreadable
 test('restoring a project drops the editor drafts first (R-20261203-003)',()=>{
  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../integrations/dkds-native/plugin.js'),'utf8').replace(/\r\n/g,'\n');
  const drop=source.slice(source.indexOf('function dropDrafts()'));
- assert.match(drop.slice(0,260),/dcDrafts,timeDrafts,timingDrafts,fieldIssues,segmentDrafts\]\)drafts\.clear\(\);\s+ws\.sweepIssue=null;\s+ws\.editorPlan=null;/);
+ assert.match(drop.slice(0,260),/dcDrafts,timeDrafts,timingDrafts,stressDrafts,fieldIssues,segmentDrafts\]\)drafts\.clear\(\);\s+ws\.sweepIssue=null;\s+ws\.editorPlan=null;/);
  const restore=source.slice(source.indexOf('async function restoreWorkspace()'),source.indexOf('function patchStore('));
  assert.match(restore,/dropDrafts\(\);\s+store\.patch\(restored\)/);
 });

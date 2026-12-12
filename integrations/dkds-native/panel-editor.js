@@ -119,7 +119,9 @@
     p.timing?{id:p.id,draft:plannedTimingDraft(p)}:null;
    ws.parameterStatus=null;
    ws.parameterOutputs=null;
-   if(ws.editorSection!=='info'&&!PAGE_TABS.some(([id])=>id===ws.editorSection))ws.editorSection='sweep';
+   // R-20261212-010: a stress–measure test has a 应力 tab after the measurement sweep.
+   const tabs=p.stress?[PAGE_TABS[0],['stress','Stress'],...PAGE_TABS.slice(1)]:PAGE_TABS;
+   if(ws.editorSection!=='info'&&!tabs.some(([id])=>id===ws.editorSection))ws.editorSection='sweep';
    ws.editorTabs.replaceChildren();
    if(p.kind==='dc'&&ws.editorSection==='info')ws.editorSection='sweep';
    ws.editor?.setAttribute?.('data-dkts-editor-kind',p.kind);
@@ -127,7 +129,7 @@
    ws.editor?.setAttribute?.('data-dkts-iv-editor','false');
    ws.editor?.setAttribute?.('aria-label',p.name);
    function selectTab(id){
-    if(!PAGE_TABS.some(row=>row[0]===id)||id===ws.editorSection)return;
+    if(!tabs.some(row=>row[0]===id)||id===ws.editorSection)return;
     const scroll=ws.parameters.scrollTop;
     ws.editorSection=id;
     render();
@@ -136,7 +138,7 @@
     ws.editorTabs.querySelector?.('[aria-selected="true"]')?.focus?.({preventScroll:true});
    }
    units.tabs.create(ws.editorTabs,{variant:'compact',className:'dkts-tab-bar',value:ws.editorSection,
-    tabsClassName:'dkts-fspro-tablist',items:PAGE_TABS.map(([id,label])=>({
+    tabsClassName:'dkts-fspro-tablist',items:tabs.map(([id,label])=>({
      id,label:t(label),selected:id===ws.editorSection,onClick:()=>selectTab(id)
     })),onChange:selectTab});
    renderParameterControls(ws.editorTabs,p);

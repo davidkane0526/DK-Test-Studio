@@ -18,7 +18,11 @@
   {id:'arb',label:'任意波形',testType:'Pulse'},
   {id:'time',label:'时间扫描',testType:'IVT'},
   {id:'pulse',label:'Pulse I–V',testType:'Pulse'},
-  {id:'cv',label:'C–V 扫描',testType:'CV'}
+  {id:'cv',label:'C–V 扫描',testType:'CV'},
+  // R-20261212-010: stress–measure. Stress and DC measurement alternate; BTI and HCI are its templates.
+  {id:'stress',label:'应力–测量',testType:'Stress'},
+  {id:'bti',label:'BTI',testType:'Stress'},
+  {id:'hci',label:'HCI',testType:'Stress'}
  ]);
  // R-20261211-014: built-in tests in groups, for the template tree and the + Page menu.
  // R-20261211-019: built-ins as base tests with the tests derived from them: DC 测试 (resistors and transistors),
@@ -27,7 +31,8 @@
   {id:'dc',parent:'dc',label:'DC 测试',hint:'电阻及晶体管',kinds:['transfer','output','dualgate','dualgate-sync','pulse']},
   {id:'arb',parent:'arb',label:'任意波形',hint:'分段波形、铁电与存储',kinds:['pund','pe-loop','endurance','prog-erase']},
   {id:'time',parent:'time',label:'时间扫描',hint:'偏置随时间',kinds:['retention']},
-  {id:'cv',parent:'cv',label:'C–V 扫描',hint:'电容',kinds:[]}
+  {id:'cv',parent:'cv',label:'C–V 扫描',hint:'电容',kinds:[]},
+  {id:'stress',parent:'stress',label:'应力–测量',hint:'应力与测量交替',kinds:['bti','hci']}
  ]);
  // Kinds that are offered as new tests, by group; a kind in no group goes to 其他.
  function testCategories(kinds){
@@ -2130,6 +2135,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     if(p.dc.specIds.some(id=>specOwners.get(id)!==routineOwners.get(p.routineId)))
      throw Error('DC Spec must belong to the same Device');
    }
+   // R-20261212-010: only a DC page made as a stress–measure test carries its stress settings.
+   if(p.kind==='dc'&&STRESS_TEMPLATES.includes(p.template)){p.stress=normalizeStress(p.stress,p.template);p.testType='Stress';}
+   else delete p.stress;
    // R-20261211-010: a plan-only PUND page becomes the executable PUND waveform.
    if(WAVEFORM_PRESETS[p.kind]){const preset=WAVEFORM_PRESETS[p.kind];p.template??=p.kind;p.kind='pulse';p.testType='Pulse';p.timing=preset.timing();delete p.dc;delete p.sweep;}
    if(p.kind==='arb'){
@@ -2185,7 +2193,89 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  // which is closed for output and unavailable behind RPMs. The library
  // entries therefore create native (Optimized) DC tests preset as transfer or
  // output characteristics; low default levels stay within 1 V.
+ const transferPreset=dc=>{
+  Object.assign(dc.terminals.G,{role:'X'});Object.assign(dc.terminals.G.segments[0],{method:'step',start:'0',stop:'1',step:'0.1'});
+  Object.assign(dc.terminals.D,{role:'CONDITION'});Object.assign(dc.terminals.D.segments[0],{method:'constant',value:'0.1'});
+ };
+ // R-20261212-010: stress–measure. The page is a DC test (the measurement) with page.stress: the stress bias
+ // held on S, D and G between measurements, and the cumulative stress times at which it measures.
+ // The stress runs on the SMU time-bias module (whole ms, ≤3600 s a segment, ≤64 segments, B not driven).
+ const STRESS_TEMPLATES=Object.freeze(['stress','bti','hci']);
+ const STRESS_TERMINALS=Object.freeze(['S','D','G']);
+ const STRESS_DEFAULTS=Object.freeze({bias:Object.freeze({S:'0',D:'0',G:'1'}),limitA:'1E-3',firstS:'1',lastS:'1000',points:'7',
+  spacing:'log',initial:'on',monitor:'G',monitorPoints:'20'});
+ const STRESS_PRESETS=Object.freeze({stress:{},bti:{bias:{S:'0',D:'0',G:'-2'},monitor:'G'},hci:{bias:{S:'0',D:'2',G:'1.5'},monitor:'D'}});
+ const STRESS_MAX_SEGMENT_MS=3600000,STRESS_MAX_STAGES=64;
+ function stressDefaults(template){
+  const preset=STRESS_PRESETS[template]||{};
+  return {...clone(STRESS_DEFAULTS),...clone(preset),bias:{...STRESS_DEFAULTS.bias,...(preset.bias||{})}};
+ }
+ function normalizeStress(raw,template){
+  const base=stressDefaults(template),value=raw&&typeof raw==='object'?raw:{};
+  const text=(v,fallback)=>v===undefined||v===null?fallback:String(v);
+  const out={};
+  for(const key of Object.keys(base))if(key!=='bias')out[key]=text(value[key],base[key]);
+  out.bias=Object.fromEntries(STRESS_TERMINALS.map(key=>[key,text(value.bias?.[key],base.bias[key])]));
+  if(!['log','linear'].includes(out.spacing))out.spacing='log';
+  if(!['on','off'].includes(out.initial))out.initial='on';
+  if(!STRESS_TERMINALS.includes(out.monitor))out.monitor=base.monitor;
+  return out;
+ }
+ // The measurement times (cumulative stress, s) and the stress before each one (whole ms).
+ function stressSchedule(stress){
+  const first=atField('firstS',()=>numeric(stress.firstS,'First stress time')),last=atField('lastS',()=>numeric(stress.lastS,'Last stress time'));
+  const points=atField('points',()=>positiveInt(stress.points,STRESS_MAX_STAGES,'Measurements'));
+  if(!(first>=0.01))invalidField('firstS','First stress time must be at least 0.01 s');
+  if(!(last>=first))invalidField('lastS','Last stress time must not be shorter than the first');
+  if(points<1)invalidField('points','Use 1–'+STRESS_MAX_STAGES+' measurements');
+  if(last*1000/STRESS_MAX_SEGMENT_MS>STRESS_MAX_STAGES)invalidField('lastS','Total stress is limited to '+STRESS_MAX_STAGES+' h');
+  for(const key of STRESS_TERMINALS)atField('bias.'+key,()=>numeric(stress.bias?.[key],key+' stress bias'));
+  const limit=atField('limitA',()=>numeric(stress.limitA,'Stress compliance'));
+  if(!(limit>0&&limit<=0.1))invalidField('limitA','Stress compliance must be above 0 and at most 0.1 A');
+  const monitorPoints=atField('monitorPoints',()=>positiveInt(stress.monitorPoints,4096,'Readings per stress'));
+  if(monitorPoints<1)invalidField('monitorPoints','Use at least one reading per stress');
+  const at=i=>points===1?last:stress.spacing==='linear'?first+(last-first)*i/(points-1):first*Math.pow(last/first,i/(points-1));
+  const cumulativeMs=[];
+  for(let i=0;i<points;i++){
+   const ms=Math.max(Math.round(at(i)*1000),(cumulativeMs.at(-1)??0)+10);
+   cumulativeMs.push(ms);
+  }
+  if(cumulativeMs.at(-1)>Math.round(last*1000)+10*points)invalidField('points','Too many measurements for this stress time; use fewer points');
+  const steps=cumulativeMs.map((ms,i)=>{
+   const durationMs=ms-(i?cumulativeMs[i-1]:0),parts=Math.ceil(durationMs/STRESS_MAX_SEGMENT_MS);
+   return {index:i+1,durationMs,cumulativeS:ms/1000,segments:parts,sampleStepMs:Math.max(1,Math.floor(durationMs/monitorPoints))};
+  });
+  if(steps.some(step=>step.segments>STRESS_MAX_STAGES))invalidField('lastS','One stress step is limited to '+STRESS_MAX_STAGES+' h');
+  return {initial:stress.initial==='on',steps,totalS:cumulativeMs.at(-1)/1000,limitA:limit,monitorPoints};
+ }
+ // One stress step as an SMU time-bias plan: the stress bias held for the step, read on the monitor terminal.
+ // A step longer than 3600 s is cut into equal whole-millisecond segments at the same bias.
+ function stressStageTiming(stress,step){
+  const parts=step.segments,base=Math.floor(step.durationMs/parts),extra=step.durationMs-base*parts;
+  const bias={...timeTerminalDefaults('0'),...Object.fromEntries(STRESS_TERMINALS.map(key=>[key,String(stress.bias[key])]))};
+  const segments=Array.from({length:parts},(_,i)=>({durationS:String((base+(i<extra?1:0))/1000),bias:{...bias},currentBias:timeTerminalDefaults('0')}));
+  return {...clone(TIMED_DEFAULTS.time),mode:SMU_TIMED_MODE,reference:'',sourceModes:timeTerminalDefaults('voltage'),
+   segments,sampleStepS:String(step.sampleStepMs/1000),cycles:'1',integrationPreset:'instrument',
+   events:[{terminal:stress.monitor,quantity:'Current',startS:'0',intervalS:String(step.sampleStepMs/1000),averageS:'0',points:'1'}]};
+ }
+ // The schedule, plus what the wiring allows: the stress drives only S, D and G mapped to SMUs and reads one of them.
+ function stressCheck(page,stress=page.stress){
+  const schedule=stressSchedule(stress);
+  const resource=key=>page.terminals.find(term=>term.logical===key)?.resource||'None';
+  if(!/^SMU[1-8]$/.test(resource(stress.monitor)))invalidField('monitor','The monitored terminal must be an SMU');
+  for(const key of STRESS_TERMINALS)if(!/^SMU[1-8]$/.test(resource(key))&&Number(stress.bias[key])!==0)
+   invalidField('bias.'+key,'Stress bias needs an SMU on '+key);
+  return schedule;
+ }
+ function editStress(s,pageId,stress){
+  s=validate(s);
+  const page=s.pages.find(p=>p.id===pageId);
+  if(!page?.stress)throw Error('Select a stress–measure test');
+  page.stress=normalizeStress(stress,templateOf(page));
+  return validate(s);
+ }
  const DC_TEMPLATE_PRESETS=Object.freeze({
+  stress:transferPreset,bti:transferPreset,hci:transferPreset,
   transfer:dc=>{
    Object.assign(dc.terminals.G,{role:'X'});Object.assign(dc.terminals.G.segments[0],{method:'step',start:'0',stop:'1',step:'0.1'});
    Object.assign(dc.terminals.D,{role:'CONDITION'});Object.assign(dc.terminals.D.segments[0],{method:'constant',value:'0.1'});
@@ -2207,8 +2297,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   dc.outputs='Id, Ig, Ib';
  }
  const DUAL_GATE_KINDS=Object.freeze(['dualgate','dualgate-sync']);
- // Kinds that are DC tests with preset terminals (R-20261211-011).
- const DC_KIND_PRESETS=Object.freeze([...DUAL_GATE_KINDS]);
+ // Kinds that are DC tests with preset terminals (R-20261211-011). A stress–measure test measures with the
+ // transfer sweep (R-20261212-010).
+ const DC_KIND_PRESETS=Object.freeze([...DUAL_GATE_KINDS,...STRESS_TEMPLATES]);
  // The back gate needs an SMU: keep the project's body SMU, else the first SMU the other terminals leave free.
  function dualGateBody(s){
   const taken=new Set(['S','D','G'].map(key=>s.portMapping[key]));
@@ -2242,7 +2333,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    preset(s.pages.find(x=>x.id===id).dc);
    fillTemplateTypes(s.pages.find(x=>x.id===id),kind);
    // A transfer test reads against gate voltage: open on the transfer view.
-   if(kind==='transfer'||DUAL_GATE_KINDS.includes(kind))s.ui.scopedGraphs={...s.ui.scopedGraphs,[id]:{count:2,kinds:['transfer','iv','it','raw'],sources:['','','','']}};
+   if(kind==='transfer'||DUAL_GATE_KINDS.includes(kind)||STRESS_TEMPLATES.includes(kind))s.ui.scopedGraphs={...s.ui.scopedGraphs,[id]:{count:2,kinds:['transfer','iv','it','raw'],sources:['','','','']}};
    s=validate(s);
   }
   return s;
@@ -2563,6 +2654,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  // cannot run as a pulse test, so those types are offered but not selectable. Returns {blocked:[types], terminal}.
  function ivTypeSupport(page){
   if(!page||!['dc','pulse'].includes(page.kind))return {blocked:[],terminal:null};
+  // R-20261212-010: a stress–measure test measures with the SMU between stresses, so it stays a DC test.
+  if(page.stress)return {blocked:['pulse','pulse-sequence'],terminal:null,reason:'应力–测量在两次应力之间用 SMU 直流测量'};
   const dc=page.kind==='dc'?page.dc:page.dcAlternate;
   let terminal=null;
   if(dc)for(const term of dcTerminals(page,dc)){
@@ -2977,6 +3070,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({WAVEFORM_TEMPLATES,templateOf,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

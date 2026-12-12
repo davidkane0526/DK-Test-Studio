@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.185","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.186","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -30,7 +30,7 @@
   const tr=(zh,en)=>ws.language==='en'?en:zh;
   const t=key=>uiShell.translate(key,ws.language);
   const testIcons=Object.freeze({iv:'↗',dc:'⊖',transfer:'⇥',output:'≋',dualgate:'⇉','dualgate-sync':'⇶',pund:'⊞','pe-loop':'∞','prog-erase':'⇅',
-   endurance:'⟳',retention:'⊣',arb:'⌁',time:'◷',pulse:'⊓',cv:'∥'});
+   endurance:'⟳',retention:'⊣',arb:'⌁',time:'◷',pulse:'⊓',cv:'∥',stress:'⚡',bti:'⚡',hci:'⚡'});
   // Key into the stroke icon set in ui-shell.css (data-dkts-test-icon / data-dkts-icon).
   const testIconKey=page=>{
    const template=model.templateOf(page);
@@ -94,6 +94,8 @@
   const historyChoices=new Map(),historyFilters=new Map();
   const timingDrafts=new Map();
   const dcDrafts=new Map();
+  // R-20261212-010: the stress settings being typed on a stress–measure test.
+  const stressDrafts=new Map();
   const timeDrafts=new Map();
   const fieldIssues=new Map(),runButtons=new Map();
   ws.editorPlan=null; ws.editorPageId=null; ws.parameterStatus=null; ws.parameterOutputs=null;
@@ -258,7 +260,7 @@
     .flatMap(page=>page.kind==='time'&&page.timing.mode===model.TIME_PMU_MODE?['it','vt','iv']:page.kind==='pulse'&&page.timing?.peLoop?[page.timing.peLoop.method==='pulse-read'?PULSE_READ_PLOT:PE_PLOT,'it','vt']:pagePlots[page.kind]||[]);
    return [...new Set([...kinds,'raw'])].filter(k=>!isTargetPlot(k)||ws.plotScope==='page'&&(k!=='target-h'||Boolean(s.pages.find(p=>p.id===s.activeId)?.dc?.target?.h?.trim())));
   }
-  const TEST_TYPE_LABELS=Object.freeze({DC:'直流',Pulse:'脉冲',Cycle:'循环',Time:'时间',IVT:'I–V–t',CV:'C–V'});
+  const TEST_TYPE_LABELS=Object.freeze({DC:'直流',Pulse:'脉冲',Cycle:'循环',Time:'时间',IVT:'I–V–t',CV:'C–V',Stress:'应力'});
   const testTypeLabel=value=>t(TEST_TYPE_LABELS[value]||String(value||''));
   const touchNumeric=Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
   // R-20261211-003: a number box. On a host with Core numeric fields it only takes number characters and a tap
@@ -280,7 +282,7 @@
    refresh:()=>render(),
    started:(page,runId,routine)=>{ws.runPageId=page.id;app.openRunResults(page,runId,routine);},
    // An AI edit replaces what the open editor shows: drop that page's unsaved drafts first.
-   save:(value,message,pageId)=>{for(const drafts of [dcDrafts,timeDrafts,timingDrafts])drafts.delete(pageId);persist(value);ctx.status.set(message);},
+   save:(value,message,pageId)=>{for(const drafts of [dcDrafts,timeDrafts,timingDrafts])drafts.delete(pageId);stressDrafts.delete(pageId);persist(value);ctx.status.set(message);},
    presence:{step:(...args)=>app.presenceStep?.(...args),arrived:(...args)=>app.presenceArrived?.(...args)}});
   const active=()=>{const s=state();return s.pages.find(x=>x.id===s.activeId);};
   // R-20261211-019: undo/redo of project edits (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y through the DKDS edit
@@ -362,7 +364,7 @@
   Object.assign(app,{model,measurementRuntimeModule,units,ACTIVITY,PAGE,wiringPreferences,instrumentProtection,navigationPreferences,
    templateGroups,userTemplates,tr,t,testIcons,testIconKey,ICON_SPACER,newTestKinds,testCategories,planOnlyKinds,
    popoverShouldSkip,popoverOpened,popoverClosed,segmentDrafts,targetPlotKeys,historyChoices,historyFilters,
-   timingDrafts,dcDrafts,timeDrafts,fieldIssues,runButtons,hardware,connectionSettings,shutdownWarning,
+   timingDrafts,dcDrafts,timeDrafts,stressDrafts,fieldIssues,runButtons,hardware,connectionSettings,shutdownWarning,
    smuProgressLabel,measurementRuntime,PAGE_TABS,pagePlots,xyName,xyTitle,sweepName,plotLabel,isTargetPlot,frameOptions,testTypeLabel,
    touchNumeric,fsproField,numberField,state,active,saveProject,persist,artifactMetadata,acquisition,scopeId,sources,
    syncInstrumentButtons,patchStore,manifest});
@@ -596,7 +598,7 @@
   const off=ctx.events?.on?.('data:artifacts-changed',refreshData);
   // The editor must show the restored project, not what was open before it.
   function dropDrafts(){
-   for(const drafts of [dcDrafts,timeDrafts,timingDrafts,fieldIssues,segmentDrafts])drafts.clear();
+   for(const drafts of [dcDrafts,timeDrafts,timingDrafts,stressDrafts,fieldIssues,segmentDrafts])drafts.clear();
    ws.sweepIssue=null;
    ws.editorPlan=null;
   }

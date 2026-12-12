@@ -369,6 +369,34 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   }
   return messages.join(' ');
  }
+// R-20261212-010: a stress–measure test runs as one native sequence of its own stages: the measurement (the DC
+// test as set), then for each step the stress (SMU time bias on S, D and G) and the measurement again. Every
+// stage closes its outputs, so a short relaxation gap separates stress and measurement.
+const stressTime=seconds=>seconds>=1?(Number(seconds.toPrecision(4))+' s'):(Math.round(seconds*1000)+' ms');
+function stressStages(page,model,{prepare,scope,token}){
+ const schedule=model.stressSchedule(page.stress),stress=page.stress;
+ const measurePage={...page};delete measurePage.stress;
+ const label=page.name,stages=[];
+ const fail=(name,p)=>{throw Error(name+'：'+(p.reason||'执行前检查失败'));};
+ const measure=(index,cumulativeS)=>{
+  const p=prepare(measurePage);if(!p.canExecute)fail(index?'测量 '+index:'初始测量',p);
+  stages.push({input:p.input,scope:{...scope(measurePage,p),stageKey:'m'+index,
+   pageName:label+' · '+(index?'测量 '+index+'（累计应力 '+stressTime(cumulativeS)+'）':'初始测量'),
+   stress:{phase:'measure',index,cumulativeS}}});
+ };
+ if(schedule.initial)measure(0,0);
+ const terminals=page.terminals.map(term=>({...term,compliance:String(stress.limitA)}));
+ for(const step of schedule.steps){
+  const stressPage={...page,kind:'time',testType:'IVT',terminals,timing:model.stressStageTiming(stress,step)};
+  for(const key of ['stress','dc','dcAlternate','ivAlternate','pulseAlternate'])delete stressPage[key];
+  const p=prepare(stressPage);if(!p.canExecute)fail('应力 '+step.index,p);
+  stages.push({input:{...p.input,token:token()},scope:{...scope(stressPage,p),stageKey:'s'+step.index,
+   pageName:label+' · 应力 '+step.index+'（'+stressTime(step.durationMs/1000)+'，累计 '+stressTime(step.cumulativeS)+'）',
+   stress:{phase:'stress',index:step.index,cumulativeS:step.cumulativeS,durationS:step.durationMs/1000,bias:{...stress.bias}}}});
+  measure(step.index,step.cumulativeS);
+ }
+ return stages;
+}
  function createRuntime(ctx,options={}){
   const protocol=ctx.modules.require('dkts-kxci');
   const identity=ctx.modules.require('dkts-identity-core');
@@ -641,7 +669,17 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    }catch(error){return Object.freeze({ready:false,canExecute:false,
     reason:String(error?.message||error)});}
   }
+  function prepareStress(page){
+   const base=prepare({...page,stress:undefined});
+   if(!base.ready)return base;
+   try{
+    const stages=stressStages(page,model,{prepare,scope:measurementScope,token:()=>(Date.now()+(++runSequence))%2147483646+1}),input={executionMode:'routine',repeat:1,stages},c=controller.status();
+    const compiled=measurement.compileSweep(input,{inventory:c.inventory,capabilities:hardwareCapabilities});
+    return {ready:true,canExecute:compiled.canExecute,pointCount:compiled.totalPoints,input,compiled,channels:compiled.channels,active:compiled.active};
+   }catch(e){return {ready:false,canExecute:false,reason:String(e.message||e)};}
+  }
   function prepareRoutine(pages,repeat){
+   if(Array.isArray(pages)&&pages.some(page=>page?.stress))return {ready:false,canExecute:false,reason:'应力–测量请单项运行'};
    if(!Array.isArray(pages)||!pages.length||runner.status(0).running)return {ready:false,canExecute:false,reason:'流程为空或仪器正在执行'};
    try{const stages=pages.map(page=>{const p=prepare(page);if(!p.canExecute)throw Error(page.name+'：'+(p.reason||'执行前检查失败'));const timed=Boolean(p.compiled.smuPulse?.timed);if(p.compiled.smuPulse&&!timed)throw Error(page.name+'：SMU 脉冲请单项运行');
     // R-20261209-035: Point By Point (KXCI user mode) also runs in routines and repeated cycles.
@@ -847,6 +885,13 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   function start(page,confirmed){
    if(disposed)throw Error('测量运行时已释放');
    if(confirmed!==true)throw Error('必须经过用户确认接线、电流保护和实际仪器输出');
+   if(page?.stress){
+    const prepared=prepareStress(page);
+    if(!prepared.ready||!prepared.canExecute)throw Error(prepared.reason||'测量方案未通过硬件安全校验');
+    const runId='dkts-stress-'+Date.now()+'-'+(++runSequence);
+    const initial=startOwned(prepared.input,controller.status(),runId,{routineSequence:true,routineId:page.routineId,pageId:page.id},{kind:'test',name:page.name});
+    return Object.freeze({...initial,runId,prepared:{pointCount:prepared.pointCount,channels:prepared.channels,active:prepared.active}});
+   }
    const prepared=prepare(page);
    if(!prepared.ready||!prepared.canExecute)throw Error(prepared.reason||'测量方案未通过硬件安全校验');
    const connection=controller.status();
@@ -913,10 +958,10 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   }
   return Object.freeze({smuPreamp:resource=>smuPreamp(controller.status(),resource),flushPendingResults,prepareToClose,acknowledgeShutdown,connect,inspectModules,connectAndInspect,checkConnection,disconnect,
    currentTcp:()=>hasShared()?shared('current'):null,
-   prepare,prepareRoutine,measurePmuCompensation,start,startRoutine,stop,status,telemetry,waitForCompletion,dispose,setTopologyProfile,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
+   prepare:page=>page?.stress?prepareStress(page):prepare(page),prepareRoutine,measurePmuCompensation,start,startRoutine,stop,status,telemetry,waitForCompletion,dispose,setTopologyProfile,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
    currentRanges:(resource,voltagePeaks)=>hardwareCapabilities.verifiedCurrentRanges(
     controller.status(),resource,voltagePeaks)});
  }
- const api=Object.freeze({createRuntime,pageToSweepProgram,pageToBasicProgram,pulseRouteMessage,smuPulsePorts});
+ const api=Object.freeze({stressStages,createRuntime,pageToSweepProgram,pageToBasicProgram,pulseRouteMessage,smuPulsePorts});
  window.DKDSPluginModules.define(OWNER,'measurementRuntime',api,{replace:true});
 })();
