@@ -464,7 +464,6 @@
     const levelView=!byBias&&!showDetails;
     const pageFor=count=>Math.max(0,Math.min(Math.ceil(count/32)-1,draft.arbPage||0));
     const tableHeader=actions=>timingTableHeader(actions,{showDetails,
-     labels:pulseEdges?[tr('自动边沿','Auto edges'),tr('按段编辑','Per segment')]:undefined,
      onToggle:()=>{
       if(showDetails){
        if(pulseEdges&&!attempt(byBias?'biasSteps.edgePercent':'edgePercent',()=>applyEdges(requested)))return;
