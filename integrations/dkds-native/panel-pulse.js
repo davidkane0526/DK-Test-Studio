@@ -282,7 +282,6 @@
    if(ws.editorSection!=='sweep'){
     const target=ws.editorSection==='target';
     const fields=dcLayout(dcPanel(host,target?tr('采集信号','Measured signals'):tr('仪器执行','Instrument execution'),'dkts-timing-panel'),'dkts-timing-fields');
-    mountParameterIssue(fields);
     const drain=page.terminals.find(term=>term.logical==='D')?.resource||'None';
     const rows=target?[
      [tr('采集端子','Terminal'),t(logicalNames.D)+' · '+drain.replace(/^SMU(\d)$/,'SMU $1')],
@@ -297,7 +296,6 @@
     return;
    }
    const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
-   mountParameterIssue(input);
    const terminals=[];
    for(const logical of ['D','G','S']){
     const mapped=page.terminals.find(term=>term.logical===logical)?.resource||'None';
@@ -393,8 +391,7 @@
    if(ws.editorSection==='sweep'){
     if(pulse){
      const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
-     mountParameterIssue(input);
-     const channels=dcPanel(host,tr('PMU 通道设置','PMU channel settings'),'dkts-pulse-channel-panel');
+       const channels=dcPanel(host,tr('PMU 通道设置','PMU channel settings'),'dkts-pulse-channel-panel');
      const shared=panel(values.secondary?'双通道脉冲设置':'脉冲设置',values.secondary?'Dual-channel pulse settings':'Pulse settings');
      fields(shared,[['periodUs','脉冲周期 (µs)','Pulse period (µs)'],['pulseCount','每点脉冲数','Pulses per point'],
       ['widthUs','平顶 (µs)','Flat top (µs)'],['riseUs','上升 (µs)','Rise (µs)'],['fallUs','下降 (µs)','Fall (µs)']]);
@@ -480,23 +477,13 @@
    }else{
     const strategy=panel('仪器与调度','Instrument and scheduling');
     if(pulse){
-     const timing=dcLayout(strategy,'dkts-bias-column-caption');
-     units.note.create(timing,{variant:'meta',text:'4225-PMU'});
-     timeHelp(timing,'4225-PMU',tr('脉冲与测量窗口由仪器定时。','The instrument times the pulse and measurement window.'));
+     dcInput(strategy,tr('定时','Timing'),tr('4225-PMU 硬件定时','4225-PMU hardware timing'),null,{key:'pmu-timing',readOnly:true});
     }else{
      const held=values.hold==='on';
-     const note=units.note.create(strategy,{variant:'meta',text:held?tr('SMU 持续偏置，按时读出','SMU held bias, timed reads'):tr('SMU 单点读出','SMU spot read')});
-     timeHelp(note,tr('保持计时','Retention timing'),held?tr(
-      '从开始测试计时。读出偏置一直保持，到每个计划时间读一次电流。R–t 使用收到仪器读数的实际时间。',
-      'Timing starts with the test. The read bias stays on and current is read at each scheduled time. R–t uses actual receipt time.'):tr(
-      '从开始测试计时。各次读出之间关闭输出。R–t 使用收到仪器读数的实际时间，原始表同时保留计划时间与仪器时间。',
-      'Timing starts with the test. Outputs are off between spot reads. R–t uses actual receipt time. The raw table preserves scheduled and instrument times.'));
+     dcInput(strategy,tr('计时','Timing'),held?tr('SMU 持续偏置，按时读出','SMU held bias, timed reads'):tr('SMU 单点读出','SMU spot read'),null,{key:'retention-timing',readOnly:true});
     }
    }
-   const checks=panel('方案校验','Plan checks');
-   if(!pulse)checks?.classList?.add('dkts-retention-checks');
-   if(pulse&&ws.editorSection!=='sweep')mountParameterIssue(checks);
-   const summary=pulse?dcLayout(checks,'dkts-plan-summary'):checks;
+   const summary=app.planSummary()||dcLayout(host,'dkts-plan-summary');
    function refreshTimingSummary(){
     summary.replaceChildren();
     if(retentionPlot)retentionData=emptyPlanPlot();

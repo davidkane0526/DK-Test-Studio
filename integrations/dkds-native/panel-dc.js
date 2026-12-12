@@ -55,7 +55,13 @@
    render();
    ws.parameters.scrollTop=offset;
   }
+  // R-20261212-005: a test that has one way to run shows its own name in the same 类型 select, fixed.
+  function fixedType(host,p){
+   const label=t(model.templateLabel(p)||testTypeLabel(p.testType));
+   dcSelect(host,tr('类型','Type'),'fixed',[{value:'fixed',label}],null,{key:'test-type',disabled:true,size:'content'});
+  }
   function renderIvType(host,p){
+   if(model.WAVEFORM_TEMPLATES.includes(model.templateOf(p))){fixedType(host,p);return;}
    const dc=p.kind==='dc',settings=ws.editorPlan.draft.settings;
    const value=dc?settings.preset:settings.testMode==='sequence'?'pulse-sequence':'pulse';
    const options=[
@@ -176,7 +182,7 @@
    const timing=ws.editorPlan?.draft.settings;
    // R-20261210-029: a time sweep's 类型 picks its method (SMU bias / PMU segments / plan); no separate 方式 control.
    if(p.kind==='time')late.renderTimeMode(type,timing,tr('类型','Type'));
-   else dcInput(type,tr('类型','Type'),testTypeLabel(p.testType),null,{readOnly:true,key:'test-type',size:'content'});
+   else fixedType(type,p);
    const refs=dcLayout(row,'dkts-dc-reference-fields');
    const ground=p.terminals.find(term=>term.resource==='GNDU');
    if(p.kind==='time'&&timing.mode!==model.TIME_PMU_MODE){
@@ -504,13 +510,11 @@
     dcSelect(row,tr('测量速度','Measurement speed'),settings.integrationPreset||'normal',speeds,
      value=>{settings.integrationPreset=value;if(value!=='legacy')settings.integration='';redraw();},{key:'integration',path:'integration'});
     dcInput(row,tr('延迟时间 (s)','Delay time (s)'),settings.delay,
-     value=>{settings.delay=value;},{key:'delay',path:'delay',help:'Default: blank'});
-   }else{
-    units.note.create(panel,{variant:'meta',text:tr('全局 SMU 积分档在顶栏「端口」右侧设置。','Set the global SMU integration in the top toolbar, next to Ports.')});
+     value=>{settings.delay=value;},{key:'delay',path:'delay'});
    }
    if(dc.preset==='optimized'||dc.preset==='point-by-point'){
     dcInput(row,tr('首点保持 (s)','Hold time (s)'),settings.hold,value=>{settings.hold=value;},
-     {key:'hold',path:'hold',help:'Default: blank'});
+     {key:'hold',path:'hold'});
    }
    {
     dcSelect(row,tr('超限处理','On limit'),settings.onLimit,[

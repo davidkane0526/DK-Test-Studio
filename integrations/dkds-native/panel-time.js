@@ -191,7 +191,7 @@
        attributes:{'data-dkts-parameter-path':'biasRelations.'+key+'.formula',placeholder:tr('填写函数','Enter function')},
        onChange:event=>put({...link,formula:event.target.value.trim()})});
       timeHelp(formula.label,label,tr('getx() 取 '+link.source+' 端设定值（'+unitFor(link.source)+'），结果作为 '+key+' 端设定值（'+unitFor(key)+'）。',
-       'getx() takes the '+link.source+' setpoint ('+unitFor(link.source)+'). The result is the '+key+' setpoint ('+unitFor(key)+').'));
+       'getx() takes the '+link.source+' setpoint ('+unitFor(link.source)+'). The result is the '+key+' setpoint ('+unitFor(key)+').'),true);
      }
     }
     const repeat=dcPanel(input,tr('重复','Repeat'),'dkts-time-panel dkts-time-repeat');
@@ -307,9 +307,7 @@
     timeHelp(integration.label,tr('SMU 积分档','SMU integration'),tr(
      '积分时间随 50/60 Hz 电源线频率变化。','Integration time depends on the 50/60 Hz line frequency.'));
    }
-   const summary=dcPanel(surface,tr('方案校验','Plan checks'),'dkts-time-panel');
-   mountParameterIssue(summary);
-   status=units.note.create(summary,{variant:'meta',className:'dkts-time-status',text:''});
+   status=units.note.create(app.planSummary()||surface,{variant:'meta',className:'dkts-time-status',text:''});
    status?.setAttribute?.('aria-live','polite');
    refreshPlan();
   }

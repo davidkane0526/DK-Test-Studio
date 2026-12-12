@@ -33,15 +33,10 @@
    endurance:'⟳',retention:'⊣',arb:'⌁',time:'◷',pulse:'⊓',cv:'∥'});
   // Key into the stroke icon set in ui-shell.css (data-dkts-test-icon / data-dkts-icon).
   const testIconKey=page=>{
-   if(page?.template&&testIcons[page.template])return page.template;
-   if(page?.kind==='pulse'){
-    const timing=page.timing;
-    if(timing?.peLoop)return 'pe-loop';
-    if(timing?.pund)return 'pund';
-    if(timing?.endurance)return timing.endurance.purpose==='prog-erase'?'prog-erase':'endurance';
-    if(timing?.testMode==='sequence')return 'arb';
-   }
-   return page?.kind==='dc'&&page.dc?.preset==='point-by-point'?'dc-pbp':String(page?.kind||'');
+   const template=model.templateOf(page);
+   // A DC-family test keeps its own icon; a plain DC page shows how it runs.
+   if(template==='dc'&&page.dc?.preset==='point-by-point')return 'dc-pbp';
+   return testIcons[template]?template:String(page?.kind||'');
   };
   // R-20261211-010: the PUND charges, shown once a PUND waveform has been saved.
   const pundNote=pund=>{

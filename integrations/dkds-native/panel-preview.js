@@ -124,7 +124,10 @@
    for(const end of ['mouseleave','blur'])icon.addEventListener?.(end,()=>{if(ws.timeTimingTip?.anchor===icon)closeTimeTimingTip();});
    icon.addEventListener?.('keydown',event=>{if(event.key==='Escape')closeTimeTimingTip();});
   }
-  function timeHelp(host,label,text){
+  // R-20261212-005: help marks are kept for what a label cannot say (the getx() formula syntax). Every other
+  // call is a no-op: limits and conflicts go to the plan check, never into the panel.
+  function timeHelp(host,label,text,essential=false){
+   if(!essential)return null;
    const icon=timeIcon(host,'?',tr('说明 · ','Help · ')+label,'dkts-time-help');
    bindTimeTip(icon,label,text);
    return icon;

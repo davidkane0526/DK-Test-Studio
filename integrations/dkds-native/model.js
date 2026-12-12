@@ -558,6 +558,24 @@
  const WAVEFORM_PRESETS=Object.freeze({pund:{timing:()=>newPulsedPreset('pund')},endurance:{timing:()=>newPulsedPreset('endurance',{readType:'resistance'})},'pe-loop':{timing:()=>peTiming()},
   // R-20261211-017: one program (+) and one erase (−) pulse, each followed by a resistance read.
   'prog-erase':{timing:()=>newPulsedPreset('endurance',{purpose:'prog-erase',readType:'resistance',cycles:'1',readSpacing:'linear',readCount:'1',vPlus:'2',vMinus:'-2',widthUs:'1000'})}});
+ // R-20261212-005: every page names the test it was made as (its template). The execution base stays in
+ // page.kind (dc, pulse, time, retention, cv); the template is what the user calls the test. Pages saved
+ // before this field are recognised from their settings.
+ const WAVEFORM_TEMPLATES=Object.freeze(['pund','pe-loop','endurance','prog-erase','arb']);
+ function templateOf(page){
+  if(!page)return '';
+  if(page.template&&KINDS.some(kind=>kind.id===page.template))return page.template;
+  if(page.kind==='pulse'){
+   const timing=page.timing;
+   if(timing?.peLoop)return 'pe-loop';
+   if(timing?.pund)return 'pund';
+   if(timing?.endurance)return timing.endurance.purpose==='prog-erase'?'prog-erase':'endurance';
+   if(timing?.testMode==='sequence'&&!page.dcAlternate&&!page.ivAlternate)return 'arb';
+   return 'pulse';
+  }
+  return KINDS.some(kind=>kind.id===page.kind)?page.kind:'';
+ }
+ const templateLabel=page=>KINDS.find(kind=>kind.id===templateOf(page))?.label||'';
  function pundTiming(raw){
   const pund={...PUND_DEFAULTS,...raw};
   return {...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',mode:'waveform',rangeV:Math.abs(Number(pund.vp))>10?'40':'10',
@@ -1998,7 +2016,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     }else delete p.dcAlternate;
    }
    // A dual-gate kind only names a template; a saved page with it is a plain DC test.
-   if(DC_KIND_PRESETS.includes(p.kind)){p.kind='dc';p.testType='DC';}
+   if(DC_KIND_PRESETS.includes(p.kind)){p.template??=p.kind;p.kind='dc';p.testType='DC';}
    if(p.kind==='dc'){
     if(p.dc===undefined)p.dc=defaultDc(p);
     else if(p.dc&&typeof p.dc==='object'){migrateDcPreset(p.dc);normalizeDcRefs(p.dc);}
@@ -2007,8 +2025,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
      throw Error('DC Spec must belong to the same Device');
    }
    // R-20261211-010: a plan-only PUND page becomes the executable PUND waveform.
-   if(WAVEFORM_PRESETS[p.kind]){const preset=WAVEFORM_PRESETS[p.kind];p.kind='pulse';p.testType='Pulse';p.timing=preset.timing();delete p.dc;delete p.sweep;}
+   if(WAVEFORM_PRESETS[p.kind]){const preset=WAVEFORM_PRESETS[p.kind];p.template??=p.kind;p.kind='pulse';p.testType='Pulse';p.timing=preset.timing();delete p.dc;delete p.sweep;}
    if(p.kind==='arb'){
+    p.template??='arb';
     p.kind='pulse';
     p.timing={...p.timing,testMode:p.timing?.testMode??(p.timing?.arb?'sequence':'bias-steps'),
      biasSteps:p.timing?.biasSteps??defaultBiasSteps()};
@@ -2016,8 +2035,11 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    if(p.kind==='pulse'&&p.timing?.testMode==='bias-steps'){
     p.kind='time';
     p.testType='IVT';
+    p.template='time';
     p.timing={mode:TIME_PMU_MODE,pmu:p.timing};
    }
+   // R-20261212-005: older pages get the test they were made as.
+   if(!p.template||!KINDS.some(kind=>kind.id===p.template))p.template=templateOf(p);
    if(TIMED_DEFAULTS[p.kind]){
     p.timing=timingSettings(p.kind,p.kind==='time'?migrateTimeMode(p.timing):p.timing);
     // Older projects may contain a finite but oversized linear sampling grid.
@@ -2105,9 +2127,17 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    const {arb,percent}=fitArbPulses(timing,pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT,undefined,[{1:'100'}]);
    Object.assign(s.pages.at(-1),{name:'任意波形',timing:{...timing,arbEdgeMode:'auto',arbEdgePercent:percent,arb}});
   }
+  // R-20261212-005: a new PMU test opens on a fixed current range that every 4225-PMU voltage range offers,
+  // so its defaults pass the plan check.
+  {const created=s.pages.at(-1);
+   if(created.kind==='pulse'){
+    created.timing??=clone(TIMED_DEFAULTS.pulse);
+    if(!created.timing.currentRangeA)created.timing.currentRangeA='0.01';
+   }}
   // R-20261201-015: a new page never repeats an existing name in its routine.
   {const created=s.pages.at(-1),taken=new Set(s.pages.filter(p=>p!==created&&p.routineId===target).map(p=>p.name));
    if(taken.has(created.name)){let n=2;while(taken.has(created.name+' '+n))n++;created.name=created.name+' '+n;}}
+  s.pages.at(-1).template=kind;
   s.activeId=id;s.activeRoutineId=target;s=validate(s);
   if(preset){
    if(DUAL_GATE_KINDS.includes(kind))s=dualGateBody(s);
@@ -2397,7 +2427,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     delete page.dcAlternate;
     delete page.pulseAlternate;
    }
-   page.kind=kind.id;page.testType=kind.testType;
+   page.kind=kind.id;page.testType=kind.testType;page.template=kind.id;
    if(patch.name===undefined)page.name=kind.label;
    // R-20261211-010: PUND is run as a Segment ARB pulse test.
    if(WAVEFORM_PRESETS[kind.id]){page.kind='pulse';page.testType='Pulse';page.timing=WAVEFORM_PRESETS[kind.id].timing();}
@@ -2465,6 +2495,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    }
    page.kind=kind;
    page.testType=next.testType;
+   if(!page.template||['dc','pulse','iv'].includes(page.template))page.template=kind;
   }
   if(kind==='dc'&&page.dc.preset!==value){
    // R-20261209-028: switching between DC and DC Point By Point swaps whole settings, never carries
@@ -2838,6 +2869,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({WAVEFORM_TEMPLATES,templateOf,templateLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

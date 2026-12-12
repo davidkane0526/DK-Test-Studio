@@ -319,7 +319,8 @@ test('R-20261209-042/043: count and copy dialogs are comfortable; notices never 
  assert.match(read('panel-run.js'),/title:tr\('测试次数','Number of runs'\),message,size:'comfortable'/);
  assert.equal((read('panel-navigation.js').match(/size:'comfortable'/g)||[]).length,2);
  const editor=read('panel-editor.js');
- assert.ok(editor.indexOf('mountParameterIssue(ws.parameters)')>editor.indexOf("renderStrategyPanel(ws.parameters,p);"),'the plan check is below the parameters');
+ // R-20261212-005: one plan check card, moved below whatever the tab rendered.
+ assert.ok(editor.indexOf('ws.parameters.appendChild(checkPanel)')>editor.indexOf("renderStrategyPanel(ws.parameters,p);"),'the plan check is below the parameters');
  assert.doesNotMatch(read('panel-dc.js'),/units\.note\.create\([^)]*variant:'warning'/);
  assert.doesNotMatch(read('panel-fields.js'),/variant:'warning',text:ws\.sweepIssue/);
 });

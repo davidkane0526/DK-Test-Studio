@@ -1435,3 +1435,15 @@
 #dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="template-test"]{
  --dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 3h8l6 6v12H5zM13 3v6h6M8 16h2l2-4 2 4h2'/%3E%3C/svg%3E")
 }
+/* R-20261212-005: one plan check card, the last card of every tab. Hidden while it has nothing to say. */
+#dktsKeithley4200Page .dkts-plan-check{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:8px 12px;min-width:0}
+#dktsKeithley4200Page .dkts-plan-check>.dkts-parameter-issue-box{margin:0}
+#dktsKeithley4200Page .dkts-plan-check>.dkts-plan-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0}
+#dktsKeithley4200Page .dkts-plan-check>.dkts-plan-summary:empty{display:none}
+#dktsKeithley4200Page .dkts-plan-check-panel:not(:has(.dkts-plan-summary>*)):not(:has(.dkts-parameter-issue-box:not([hidden]))){display:none}
+#dktsKeithley4200Page .dkts-plan-check-panel{margin-block-start:9px}
+/* R-20261212-005: retention settings read across the page; the plan sits under them at full width. */
+#dktsKeithley4200Page .dkts-retention-workspace{grid-template-columns:minmax(0,1fr)}
+#dktsKeithley4200Page .dkts-retention-workspace .dkts-timing-panel>:dkds(panel-body)>.dkts-timing-fields{
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))
+}

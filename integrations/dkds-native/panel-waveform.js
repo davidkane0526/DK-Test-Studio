@@ -285,7 +285,7 @@
       const formula=fsproField(link,{kind:'input',label,value:pc.voltageFormula,
        attributes:{'data-dkts-parameter-path':pathFor('voltageFormula')},onChange:apply});
       timeHelp(formula.label,label,tr('getx() 取主端子电压，例如 0.5*getx()。按各段端点计算，段内线性过渡。',
-       'getx() is the main terminal voltage, e.g. 0.5*getx(). Each endpoint is calculated, with linear ramps between endpoints.'));
+       'getx() is the main terminal voltage, e.g. 0.5*getx(). Each endpoint is calculated, with linear ramps between endpoints.'),true);
      }
     }
     if(byBias){
@@ -831,12 +831,11 @@
     const event=panel('测量事件','Measure event');
     for(const [label,config,isPartner] of [[t(logicalNames[values.terminal]),values,false],...(partner?[[t(logicalNames[partner.terminal]),byBias?partnerConfig():partner,true]]:[])]){
      const acquisition=dcSelect(event,label+' · '+tr('采样方式','Acquisition'),config.mode,[
-      {value:'spot',label:tr('窗口均值','Spot mean')},{value:'waveform',label:tr('窗口波形','Waveform')}
+      {value:'spot',label:tr('窗口均值（每窗 1 点）','Spot mean (1 point per window)')},{value:'waveform',label:tr('窗口波形（逐点）','Waveform (every sample)')}
      ],v=>{if(isPartner)put(partnerKey,{...values[partnerKey],mode:v});else put('mode',v);refresh();},{key:'arb-mode-'+label});
      if(byBias)timeHelp(acquisition.label,tr('采样方式','Acquisition'),tr(
       '窗口均值每窗返回一条，波形返回逐点数据。','Spot mean returns one result per window. Waveform returns each sample.'));
      // R-20261208-023: say what the choice gives, without hovering.
-     if(byBias)modeNotes.push([units.note.create(event,{variant:'meta',text:perWindowText(config)}),isPartner]);
     }
     if(!byBias){
      const controls=dcLayout(event,'dkts-arb-rate-control');
@@ -858,9 +857,7 @@
     const strategy=panel('测量策略','Strategy');
     if(byBias)rangeDisplay=dcInput(strategy,tr('电压量程（自动）','Auto voltage range'),'—',null,{key:'pmu-auto-range',readOnly:true}).control;
     if(!byBias){
-     const timing=dcLayout(strategy,'dkts-bias-column-caption');
-     units.note.create(timing,{variant:'meta',text:'4225-PMU'});
-     timeHelp(timing,'4225-PMU',tr('序列与重复次数由仪器执行。','The instrument executes the sequences and repeats.'));
+     dcInput(strategy,tr('定时','Timing'),tr('4225-PMU 硬件定时','4225-PMU hardware timing'),null,{key:'pmu-timing',readOnly:true});
     }
    }
    function perWindowText(config,known){
@@ -945,9 +942,7 @@
     }catch{}
     plot.requestRender?.('timing-plan');
    }
-   const planPanel=panel('方案校验','Plan checks');
-   mountParameterIssue(planPanel);
-   const summary=dcLayout(planPanel,'dkts-plan-summary');
+   const summary=app.planSummary()||dcLayout(host,'dkts-plan-summary');
    function refresh(){
     draw();summary.replaceChildren();
     for(const [note,isPartner] of modeNotes){const text=perWindowText(isPartner?partnerConfig():values);if(note&&note.textContent!==text)note.textContent=text;}
