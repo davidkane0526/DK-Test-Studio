@@ -528,6 +528,26 @@ async function executeSmuRetention(program,io){
 function executeSystemProgram(program,io){
  return program.retentionSmu?executeSmuRetention(program,io):program.retentionSchedule?executeRetentionTask(program,io):executeSystemTask(program,io);
 }
+// R-20261212-012 item 9: automatic load. Before the run, a short spot pulse of AUTO_LOAD_PROBE_V (base 0 V)
+// on the same channel reads V and I at the DUT; R = V / I (clamped to 1 Ω–1 MΩ) replaces the 1 MΩ placeholder
+// of :PMU:LOAD, and the planned peak is checked against the load line of the measured R before any output.
+const AUTO_LOAD_PROBE_V=0.05;
+function autoLoadFromRows(rows,probeV){
+ const usable=rows.filter(r=>Number.isFinite(r.pulseVoltageV)&&Number.isFinite(r.pulseCurrentA));
+ if(!usable.length)throw Error('自动负载探测没有读数');
+ const mean=key=>usable.reduce((sum,r)=>sum+r[key],0)/usable.length,voltageV=mean('pulseVoltageV'),currentA=mean('pulseCurrentA');
+ const raw=Math.abs(currentA)>1e-12?Math.abs(voltageV/currentA):1e6;
+ const loadOhms=Number(Math.min(1e6,Math.max(1,raw)).toPrecision(3));
+ return Object.freeze({loadOhms,probeV,voltageV,currentA,samples:usable.length});
+}
+function loadProbe(input,hardware,{ch,range,peak,command}){
+ const settings={terminal:input.settings.terminal,channel:input.settings.channel,rangeV:String(range),loadOhms:'1000000',
+  sweep:'amplitude',mode:'spot',fixedV:'0',basePeakV:'',start:String(AUTO_LOAD_PROBE_V),stop:String(AUTO_LOAD_PROBE_V),step:'0',
+  pulseCount:'8',rateHz:'10000000',periodUs:'1000',widthUs:'100',riseUs:'1',fallUs:'1',delayUs:'0',holdUs:'0',baseDelayUs:'0',
+  windowStartUs:'20',windowTimeUs:'60',currentRangeA:'',rangePolicy:'fixed',llec:'off',prePercent:'0',postPercent:'0'};
+ const probe=compilePulse({resource:input.resource,wiringConfirmed:input.wiringConfirmed,settings,summary:{points:1}},hardware).pulse;
+ return Object.freeze({channel:ch,resource:input.resource,rangeV:range,peak,command,probeV:AUTO_LOAD_PROBE_V,probe});
+}
 function compilePulse(input,hardware){
  const {inventory,capabilities:h}=hardware,v=input.settings,s=input.summary;
  const check=(b,m)=>{if(!b)throw Error(m)},n=k=>{const x=Number(v[k]);check(v[k]!=null&&String(v[k]).trim()!==''&&Number.isFinite(x),'无效参数 '+k);return x};
@@ -538,7 +558,8 @@ function compilePulse(input,hardware){
  const slot=cards.find(z=>z.family==='PMU'&&z.channel===card);check(slot?.physicalIdentityVerified&&slot.ratingsVerified,'PMU 模块未核验');
  const rpm=slot.rpmChannels?.includes(sub)===true;check(!rpm||input.wiringConfirmed===true,'请确认 RPM 接线');
  const role={D:'drain',G:'gate',S:'source'}[v.terminal];check(role,'测量端子无效');
- const range=n('rangeV'),load=n('loadOhms'),fixed=n('fixedV'),a=n('start'),b=n('stop'),step=n('step'),bursts=n('pulseCount'),rate=n('rateHz'),points=s.points;
+ const autoLoad=v.loadOhms==='auto';
+ const range=n('rangeV'),load=autoLoad?1e6:n('loadOhms'),fixed=n('fixedV'),a=n('start'),b=n('stop'),step=n('step'),bursts=n('pulseCount'),rate=n('rateHz'),points=s.points;
  check(['spot','waveform'].includes(v.mode)&&['amplitude','base'].includes(v.sweep)&&[10,40].includes(range),'脉冲模式无效');
  check(n('holdUs')===0&&n('baseDelayUs')===0,'保持或基线延迟尚未接入');
  check(Number.isInteger(points)&&points>=1&&points<=4096&&Number.isInteger(bursts)&&bursts>=1&&bursts<=10000&&Number.isInteger(rate)&&rate>=1000&&rate<=200e6,'点数、脉冲数或采样率越界');
@@ -584,7 +605,7 @@ function compilePulse(input,hardware){
  const sweepLevels=Array.from({length:points},(_,k)=>{const level=k===points-1?b:gridLevel(a+k*step,step);
   return v.sweep==='amplitude'?gridLevel(fixed+level,step||1):level;});
  const plannedSweep=waveform?null:Object.freeze({x:Object.freeze({levels:sweepLevels,stride:bursts})});
- const pulse=Object.freeze({plannedSweep,setup,reads:[countQuery,statusQuery],cleanup:[offCommand,':PMU:ABORT'],rdNames:[],count:65536,pulseChannel:ch,fields,countQuery,statusQuery,offCommand,resource:input.resource,role,waveform,expected,points,bursts,rate,peak,base,baseEnd,topA,topB,withRpm:rpm,llec:llecOn,rangeV:range,card,estimatedRecords:waveform?budget.sampleCountAtSelectedRate:expected});
+ const pulse=Object.freeze({plannedSweep,setup,reads:[countQuery,statusQuery],cleanup:[offCommand,':PMU:ABORT'],rdNames:[],count:65536,pulseChannel:ch,fields,countQuery,statusQuery,offCommand,resource:input.resource,role,waveform,expected,points,bursts,rate,peak,base,baseEnd,topA,topB,withRpm:rpm,llec:llecOn,rangeV:range,card,estimatedRecords:waveform?budget.sampleCountAtSelectedRate:expected,autoLoads:autoLoad?Object.freeze([loadProbe(input,hardware,{ch,range,peak,command:cmd('LOAD',ch,load)})]):undefined});
  const physicalVerified=inventory?.physicalModelsVerified===true&&inventory?.hardwareLimitsVerified===true;
  return {plan:{kind:'pulse'},pulse,physicalVerified,capabilityVerified:true,requiresInterlock:peak>21,canExecute:physicalVerified&&peak<=21,channels:{[role]:ch},active:[role],totalPoints:pulse.estimatedRecords,commandMode:'KXCI-PMU'};
 }
@@ -628,6 +649,7 @@ function withSmuBias(compiled,input){
 }
 const USER_MODE='US';
 async function executePulseSegments(programs,io){
+ io.autoLoadCache??=new Map();
  let sequence=0,shutdown='not-started';
  const channelCounts=new Map();
  for(const [index,program] of programs.entries()){
@@ -647,6 +669,7 @@ async function executePulseSegments(programs,io){
  return {state:'completed',shutdown,error:''};
 }
 async function executePmuRetention(program,io){
+ io.autoLoadCache??=new Map();
  const {elapsed,waitUntil}=retentionClock(io);
  let shutdown='not-started',sequence=0;
  for(const burst of program.retentionBursts){
@@ -676,6 +699,32 @@ async function executePmuRetention(program,io){
 async function executePulseTask(p,io){
  if(p.retentionBursts)return executePmuRetention(p,io);
  if(p.programs)return executePulseSegments(p.programs,io);
+ const autos=[...new Map([...(p.autoLoads||[]),...(p.channels||[]).flatMap(c=>c.autoLoads||[])].map(a=>[a.command,a])).values()];
+ if(autos.length){
+  // R-20261212-012 item 9: measure each automatic load, then run with the measured value.
+  const cache=io.autoLoadCache??=new Map();
+  let setup=p.setup,probeShutdown='not-started';const measured=[];
+  for(const auto of autos){
+   let found=cache.get(auto.resource);
+   if(!found){
+    const rows=[];
+    const result=await executePulseTask(auto.probe,{...io,beforeEnable:undefined,onTrigger:undefined,onBatch:batch=>rows.push(...batch)});
+    probeShutdown=result.shutdown;
+    if(result.state!=='completed')return {...result,error:'自动负载探测：'+(result.error||(result.state==='stopped'?'已停止':'未完成'))};
+    try{found=autoLoadFromRows(rows,auto.probeV);}catch(e){return {state:'failed',shutdown:probeShutdown,error:String(e.message||e)};}
+    cache.set(auto.resource,found);
+   }
+   const max=auto.rangeV*found.loadOhms/(50+found.loadOhms);
+   if(auto.peak>max+1e-12)return {state:'failed',shutdown:probeShutdown,error:'自动负载测得 '+systemNumber(found.loadOhms)+
+    ' Ω：峰值 '+systemNumber(auto.peak)+' V 超过该负载下的输出能力 '+systemNumber(Number(max.toPrecision(4)))+' V'};
+   setup=setup.map(c=>c===auto.command?c.replace(/,[^,]+$/,','+systemNumber(found.loadOhms)):c);
+   measured.push({resource:auto.resource,...found});
+  }
+  io.onAutoLoad?.(measured);
+  const onBatch=io.onBatch,tag=Object.fromEntries(measured.map(m=>[m.resource,m.loadOhms]));
+  return executePulseTask({...p,setup,autoLoads:undefined,channels:p.channels?.map(c=>({...c,autoLoads:undefined}))},
+   {...io,onBatch:rows=>onBatch(rows.map(row=>tag[row.pulseResource]!==undefined?{...row,pulseAutoLoadOhms:tag[row.pulseResource]}:row))});
+ }
  const {command,wait,cancelled,onBatch}=io;
  const waitForPoll=io.waitForPoll||wait;
  const integerReply=(s,max)=>{const raw=String(s).trim().replace(/,\s*$/,'');if(!/^\d+$/.test(raw)||Number(raw)>max)throw Error('PMU 状态或点数无效');return Number(raw)};
@@ -938,7 +987,7 @@ function compileSegmentArb(input,hardware){
  for(let i=0;i<list.length;i+=64)setup.push(':PMU:SARB:WFM:SEQ:LIST'+(i?':ADD':'')+' '+ch+','+list.slice(i,i+64).join(','));
  setup.push(cmd('OUTPUT:STATE',ch,1));
  const countQuery=cmd('DATA:COUNT?',ch),statusQuery=':PMU:TEST:STATUS?',fields=waveform?'V,I,T,S':'VH,IH,TH,SH',offCommand=cmd('OUTPUT:STATE',ch,0);
- const pulse=Object.freeze({setup,reads:[countQuery,statusQuery],cleanup:[offCommand,':PMU:ABORT'],rdNames:[],count:65536,pulseChannel:ch,fields,countQuery,statusQuery,offCommand,resource:input.resource,role,waveform,expected:s.points?(waveform?null:s.records):0,skipRead:s.points===0,peak:s.peakV,estimatedRecords:s.estimatedRecords,arb:true,sequenceLoops:s.loops,sequenceCount:blocks.length,sequenceSchedule:blocks.map((b,i)=>({sequence:i+1,loops:b.loops,segments:b.segments.length})),durationTicksExact:s.durationTicksExact,rangeV:s.rangeV,card,segments:s.segments});
+ const pulse=Object.freeze({setup,reads:[countQuery,statusQuery],cleanup:[offCommand,':PMU:ABORT'],rdNames:[],count:65536,pulseChannel:ch,fields,countQuery,statusQuery,offCommand,resource:input.resource,role,waveform,expected:s.points?(waveform?null:s.records):0,skipRead:s.points===0,peak:s.peakV,estimatedRecords:s.estimatedRecords,arb:true,sequenceLoops:s.loops,sequenceCount:blocks.length,sequenceSchedule:blocks.map((b,i)=>({sequence:i+1,loops:b.loops,segments:b.segments.length})),durationTicksExact:s.durationTicksExact,rangeV:s.rangeV,card,segments:s.segments,autoLoads:s.autoLoad?Object.freeze([loadProbe(input,hardware,{ch,range:s.rangeV,peak:s.peakV,command:cmd('LOAD',ch,s.loadOhms)})]):undefined});
  const physicalVerified=inventory?.physicalModelsVerified===true&&inventory?.hardwareLimitsVerified===true;
  return Object.freeze({plan:{kind:'pulse'},pulse,physicalVerified,capabilityVerified:true,requiresInterlock:s.peakV>21,canExecute:physicalVerified&&s.peakV<=21,channels:{[role]:ch},active:[role],totalPoints:s.estimatedRecords,commandMode:'KXCI-PMU-SARB'});
 }
@@ -1586,7 +1635,7 @@ function parseStatusByte(raw){
         nextCursor:from+rows.length,rows,liveRows:j.state==='running'?[...j.rows.slice(-4096).filter(r=>!j.currentStage||r.stageIndex===j.currentStage.stageIndex),...(j.previewRows||[])].slice(-4096):[],currentStage:j.currentStage||null,
         timeSignals:j.currentStage?.timeSignals||(j.compiled.system?.timing||j.compiled.system?.timeList?j.compiled.system.requestedOutputs:null),
         stageResults:j.stageResults?.slice()||[],error:j.error,moduleTimer:j.state==='running'&&j.moduleTimer||null,
-        shutdown:j.shutdown,startedAt:j.startedAt,finishedAt:j.finishedAt};
+        shutdown:j.shutdown,startedAt:j.startedAt,finishedAt:j.finishedAt,...(j.autoLoad?{autoLoad:j.autoLoad}:{})};
     }
     async function command(cmd,reply=false){
       const r=await controller.measurementExchange(cmd,reply);
@@ -1635,6 +1684,7 @@ function parseStatusByte(raw){
         const result=await task(program,{command,wait,waitForPoll:delay=>waitForPoll(j,delay),cancelled:()=>j.cancelled,
           onShutdown:status=>recordShutdown(j,status),
           onBatch:rows=>{j.rows.push(...rows);progress();},
+          onAutoLoad:list=>{j.autoLoad=list;progress();},
           onModuleStarted:timer=>{j.moduleTimer=timer;progress();},
           onPreview:rows=>{j.previewRows=rows.slice();progress();}});
         Object.assign(j,result);
@@ -1957,7 +2007,7 @@ function parseStatusByte(raw){
     }
     return Object.freeze({start,stop,acknowledgeShutdown,status:publicState,waitForCompletion,dispose});
   }
-  const api=Object.freeze({kxciLastError,compileSweep,compileNativeSequence,executeNativeSequence,points,parseTi,parseTv,voltageTrigger,parseStatusByte,createRunner,compileSystemPlan,parseSystemValues,systemRows,executeSystemTask,systemNumber,acquiredColumnPrefix,compilePulse,compilePulsePair,compileSegmentArb,compileSegmentArbPair,parsePulseBlock,executePulseTask});
+  const api=Object.freeze({kxciLastError,autoLoadFromRows,compileSweep,compileNativeSequence,executeNativeSequence,points,parseTi,parseTv,voltageTrigger,parseStatusByte,createRunner,compileSystemPlan,parseSystemValues,systemRows,executeSystemTask,systemNumber,acquiredColumnPrefix,compilePulse,compilePulsePair,compileSegmentArb,compileSegmentArbPair,parsePulseBlock,executePulseTask});
   if(typeof window!=='undefined'&&window.DKDSPluginModules)
     window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-kxci-measurement',api,{replace:true});
   if(typeof module!=='undefined'&&module.exports)module.exports=api;

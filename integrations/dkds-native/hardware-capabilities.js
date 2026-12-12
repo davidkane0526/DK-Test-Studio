@@ -551,7 +551,10 @@ function normalizeSegmentArb(settings,context,rateBounds=false){
  check(loops===1||segments[0].startV===segments.at(-1).stopV,'重复序列首尾电压必须连续');
  // Unlike regular pulse mode, SARB endpoints are explicitly bounded by source range.
  // Physical load-line limits are validated separately by the compiler.
- const loadOhms=v.loadOhms===''?null:num(v.loadOhms,'负载');check(loadOhms===null||loadOhms>=1&&loadOhms<=1e6,'负载超出 1 Ω–1 MΩ');
+ // R-20261212-012 item 9: 'auto' is checked against 1 MΩ here (the widest limit); the run measures the load
+ // with a small probe pulse first and re-checks the peak against the measured value before any output.
+ const autoLoad=v.loadOhms==='auto';
+ const loadOhms=v.loadOhms===''?null:autoLoad?1e6:num(v.loadOhms,'负载');check(loadOhms===null||loadOhms>=1&&loadOhms<=1e6,'负载超出 1 Ω–1 MΩ');
  if(v.currentRangeA!=='')check(num(v.currentRangeA,'电流量程')>0,'固定电流量程须为正');
  const records=measureCount*loops;
  let budget=null;
@@ -559,7 +562,7 @@ function normalizeSegmentArb(settings,context,rateBounds=false){
   check(Number.isSafeInteger(records)&&records<=65536,'实测窗口数超出 KXCI 缓冲容量');
   budget=arbCaptureBudget(measureTicks*loops/1e8,minMeasureTicks/1e8,rateHz,{pulseCount:loops,sweepPoints:measureCount},rateBounds);
  }
- return Object.freeze({arb:true,segments:Object.freeze(segments),loops,rangeV,rateHz,peakV,minV,maxV,loadOhms,points:measureCount,pulseCount:loops,records,estimatedRecords:measureCount?(v.mode==='spot'?records:budget.sampleCountAtSelectedRate):0,windowS:measureCount?minMeasureTicks/1e8:0,totalMeasureDurationS:measureTicks*loops/1e8,durationS:totalTicks*loops/1e8,durationTicksExact:String(BigInt(totalTicks)*BigInt(loops)),budget});
+ return Object.freeze({arb:true,segments:Object.freeze(segments),loops,rangeV,rateHz,peakV,minV,maxV,loadOhms,autoLoad,points:measureCount,pulseCount:loops,records,estimatedRecords:measureCount?(v.mode==='spot'?records:budget.sampleCountAtSelectedRate):0,windowS:measureCount?minMeasureTicks/1e8:0,totalMeasureDurationS:measureTicks*loops/1e8,durationS:totalTicks*loops/1e8,durationTicksExact:String(BigInt(totalTicks)*BigInt(loops)),budget});
 }
 function normalizeArbPair(settings,context,rateBounds=false){
  if(settings?.testMode==='bias-steps'){

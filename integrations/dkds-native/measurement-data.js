@@ -15,7 +15,7 @@
   ['retentionRead','Read Window','','index'],['retentionOffsetS','Time in Read Window','s','raw'],
   ['retentionExpectedSamples','Planned Window Samples','','raw'],
   ['retentionMeanA','Window Mean I','A','derived'],['retentionMeanV','Window Mean V','V','derived'],['retentionMeanCount','Samples in Mean','','derived'],
-  ['retentionMeanResistanceOhm','Window Mean R','Ohm','derived'],['retentionResistanceOhm','R','Ohm','derived'],['pundChargeC','Q','C','derived'],['enduranceCycle','Endurance Cycle','','derived'],['peFieldKVcm','E','kV/cm','derived'],['pePolarizationUCcm2','P','µC/cm²','derived'],['peWriteV','V write','V','derived'],['peReadConductanceS','G read','S','derived'],['sampleStartS','Host Sample Start','s','raw'],['sampleWindowOverrun','Sample Window Overrun','','raw'],
+  ['retentionMeanResistanceOhm','Window Mean R','Ohm','derived'],['retentionResistanceOhm','R','Ohm','derived'],['pulseAutoLoadOhms','Auto Load','Ohm','raw'],['pundChargeC','Q','C','derived'],['enduranceCycle','Endurance Cycle','','derived'],['peFieldKVcm','E','kV/cm','derived'],['pePolarizationUCcm2','P','µC/cm²','derived'],['peWriteV','V write','V','derived'],['peReadConductanceS','G read','S','derived'],['sampleStartS','Host Sample Start','s','raw'],['sampleWindowOverrun','Sample Window Overrun','','raw'],
   ['plannedXCurrentA','Xsweep I set','A','raw'],['plannedPCurrentA','Psweep I set','A','raw'],['xCurrentA','Xsweep I','A','raw'],['pCurrentA','Psweep I','A','raw'],
   ['plannedSourceVoltageV','Vs set','V','raw'],['plannedDrainVoltageV','Vd set','V','raw'],['plannedGateVoltageV','Vg set','V','raw'],
   ['plannedSourceCurrentA','Is set','A','raw'],['plannedDrainCurrentA','Id set','A','raw'],['plannedGateCurrentA','Ig set','A','raw'],

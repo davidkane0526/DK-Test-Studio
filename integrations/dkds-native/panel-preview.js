@@ -57,7 +57,8 @@
    const view=units.plotView.adopt('dkts-plan-'+page.id,card.element,{
     variant:'complete',title,plot:plotHost,header:header.element,actionsHost:header.actions,
     placements:['home','left','right','bottom','float','global'],stateVersion:'dkts-plan-v1',
-    fileStem:'DKTS_plan_'+page.id,images:true,copy:true,csv:false
+    fileStem:'DKTS_plan_'+page.id,images:true,copy:true,csv:false,
+    ...(ws.portableLayout?{portableSpec:{layout:ws.portableLayout}}:{})
    });
    // R-20261209-021: a time axis picks ns / µs / ms / s from what is shown; ticks are plain numbers.
    const timeUnit=String(xTitle).match(/\((µs|s)\)$/)?.[1],perSecond=timeUnit==='µs'?1e6:1,time={factor:1};
@@ -89,9 +90,10 @@
    return plot;
   }
   const emptyPlanPlot=()=>({curves:[],markers:[],rows:[]});
-  const arbSegmentColors=['#2563c9','#c04a16','#14816d','#9245bd','#a52e62','#557829','#80601b','#007e9e','#b63c36','#5965be'];
+  // R-20261212-012 item 8: lighter, softer segment colours; neighbours stay apart in hue.
+  const arbSegmentColors=['#5b8def','#ee8a5f','#3fb39a','#a57fdc','#e27ba6','#86b85a','#d2a54c','#4cb5d3','#e07272','#8792e3'];
   function arbSegmentColor(ordinal){
-   return arbSegmentColors[ordinal]||`hsl(${(ordinal*137.508)%360}, 68%, ${ordinal%2?43:53}%)`;
+   return arbSegmentColors[ordinal]||`hsl(${(ordinal*137.508)%360}, 58%, ${ordinal%2?60:66}%)`;
   }
   function timeIcon(host,glyph,label,kind){
    if(!host)return null;
@@ -176,14 +178,18 @@
   // Presets cover the usual cases; "Custom" reveals the numeric field.
   function pmuLoadChooser(host,label,value,commit,rerender,makeField,key){
    const current=String(value??'').trim();
-   const isPreset=PMU_LOAD_PRESETS.some(v=>current!==''&&Number(v)===Number(current));
+   // R-20261212-012 item 9: 自动 measures the load with a 0.05 V probe pulse before the run (not for retention,
+   // whose first read is timed from the start).
+   const allowAuto=key!=='retention',auto=allowAuto&&current==='auto';
+   const isPreset=auto||PMU_LOAD_PRESETS.some(v=>current!==''&&Number(v)===Number(current));
    const custom=pmuCustomLoad.has(key)||(current!==''&&!isPreset);
    const options=[
     ...(current===''&&!custom?[{value:'',label:tr('请选择','Select')}]:[]),
+    ...(allowAuto?[{value:'auto',label:tr('自动','Auto')}]:[]),
     {value:'1000000',label:'1 MΩ'},
     ...PMU_LOAD_PRESETS.slice(1).map(v=>({value:v,label:formatSi(v,'Ω')})),
     {value:'custom',label:tr('自定义…','Custom…')}];
-   dcSelect(host,label,custom?'custom':(isPreset?String(Number(current)):''),options,v=>{
+   dcSelect(host,label,custom?'custom':auto?'auto':(isPreset?String(Number(current)):''),options,v=>{
     if(v==='custom'){pmuCustomLoad.add(key);rerender();return;}
     pmuCustomLoad.delete(key);commit(v);rerender();
    },{key:'pmu-load-'+key});
@@ -213,9 +219,12 @@
    const result=scale/samplingNumber(value);
    return Number.isFinite(result)&&result>0?String(result):'';
   }
+  // R-20261212-012 item 5: a rate below 1000 reads as a plain number (10); 1000 and up in E form (1E+6).
   function formatSampleRate(value){
    const rate=samplingNumber(value);
-   return Number.isFinite(rate)?Number(rate.toPrecision(12)).toExponential().toUpperCase():value;
+   if(!Number.isFinite(rate))return value;
+   const exact=Number(rate.toPrecision(12));
+   return exact<1000?String(exact):exact.toExponential().toUpperCase();
   }
   function renderSamplingField(host,draft,fields,read,write,{scientificRate=false}={}){
    const showRate=draft.sampleAsRate===true;

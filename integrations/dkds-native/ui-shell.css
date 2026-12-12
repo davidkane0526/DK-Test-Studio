@@ -1366,9 +1366,11 @@
 #dktsKeithley4200Page .dkts-segment-footer select{
  inline-size:100%;min-inline-size:0;max-inline-size:none;--dkds-look:pad-end-18
 }
-/* R-20261212-008 item 7: the table view switch is two text options in one framed group; the pressed one is tinted. */
+/* R-20261212-008 item 7: the table view switch is two text options in one framed group; the pressed one is tinted.
+   R-20261212-012 item 2: every switch sits on a panel header, so its ground is the header colour half-mixed with
+   white: it reads as white at half opacity over the header and looks the same in every panel. */
 #dktsKeithley4200Page .dkts-view-switch{
- display:inline-flex;align-items:stretch;gap:0;padding:1px;--dkds-look:line radius-field plain
+ display:inline-flex;align-items:stretch;gap:0;padding:1px;--dkds-look:line radius-field header-half
 }
 #dktsKeithley4200Page .dkts-view-switch>.dkts-view-switch-option{
  padding-block:0;--dkds-look:no-border radius-5 clear flat text-muted size-12 h-26 min-h-24 pad-x-10

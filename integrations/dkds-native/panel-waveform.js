@@ -485,6 +485,9 @@
      const sequenceOptions=()=>distinctBlocks.map(({block,index})=>({
       value:String(index),label:!cycleSeries?(index+1)+' · '+block.loops+' '+tr('次','repeats'):
        index>=firstCustom?tr('自定义阶段 ','Custom phase ')+(index-firstCustom+1):
+       // R-20261212-012 item 6: a program/erase cycle is named for what it does, not for its readout.
+       values.endurance?.purpose==='prog-erase'?(block.segments.some(segment=>segment.measure)?
+        tr('编程 · 擦除 · 读出','Program · erase · read'):tr('编程 · 擦除','Program · erase')):
        block.segments.some(segment=>segment.measure)?tr('读出阶段','Readout phase'):tr('循环应力','Stress cycle')
      }));
      const sequence=dcSelect(sequencePanel,sequenceLabel,String(selected),sequenceOptions(),v=>{
@@ -820,7 +823,32 @@
       input.control?.setAttribute('placeholder',byBias&&s.measure&&key==='measureStopUs'?tr('段末','Segment end'):'—');
       input.control?.setAttribute('aria-label',labelFor(label));
      }
-     if(!byBias)continue;
+     if(!byBias){
+      // R-20261212-012 item 1: segment rows end with the DC − / + too; + inserts a 10 µs hold at this
+      // segment's end level (every terminal), − removes the segment and the levels re-link.
+      if(!cycleSeries)app.controls4200.rowActions(row,{id:'dkts-arb-segment-'+i,
+       removeTitle:tr('删除段 ','Remove segment ')+(i+1),addTitle:tr('在段 ','Insert a segment after segment ')+(i+1)+tr(' 后插入一段',''),
+       canRemove:count>1,canAdd:blocks.reduce((n,b)=>n+b.segments.length,0)<2048,
+       onRemove:()=>{
+        draft.arbPreviewSegment='';
+        const drop=arbValue=>arbValue&&linkLevels({blocks:blocksOf(arbValue).map((block,b)=>b!==selected?block:
+         {...block,segments:block.segments.filter((_,j)=>j!==i)})});
+        putArb(drop(values.arb),drop(values.arbPartner?.arb));redrawDc();
+       },
+       onAdd:()=>{
+        draft.arbPreviewSegment='';
+        const insert=arbValue=>arbValue&&linkLevels({blocks:blocksOf(arbValue).map((block,b)=>{
+         if(b!==selected)return block;
+         const source=block.segments[i]||{};
+         const hold={...source,startV:source.stopV??'0',stopV:source.stopV??'0',durationUs:'10',
+          measure:false,measureStartUs:'0',measureStopUs:''};
+         return {...block,segments:[...block.segments.slice(0,i+1),hold,...block.segments.slice(i+1)]};
+        })});
+        putArb(insert(values.arb),insert(values.arbPartner?.arb));
+        draft.arbPage=Math.floor((i+1)/32);redrawDc();
+       }});
+      continue;
+     }
      // R-20261212-008: the row ends with the DC − / +; + inserts a 10 µs segment at this bias after it.
      const putBias=change=>{
       const active=values.biasSteps,base=showDetails||active.edgeMode==='auto'?active:resizedBias(active,'auto');
@@ -926,7 +954,7 @@
       const color=byBias?terminalColor(terminal):arbSegmentColor(segment.ordinal);
       const ends=[{x:startTicks/100,y:startV},{x:endTicks/100,y:stopV}];
       if(byBias)points.push(...ends);
-      else data.curves.push({id:'arb-segment-'+id,label:id,color,opacity:1,strokeWidth:2.5,points:ends,legend:segments.length<=10});
+      else data.curves.push({id:'arb-segment-'+id,label:id,color,opacity:1,strokeWidth:2,points:ends,legend:segments.length<=10});
       const at=ticks=>startV+(stopV-startV)*(ticks-startTicks)/(endTicks-startTicks);
       if(window&&!draft.hideWindows)windows.push({
        id:'window-'+id,label:tr('测量窗口','Acquisition window')+(byBias?'':' · '+id),color,opacity:.30,strokeWidth:6,legend:byBias,

@@ -1371,7 +1371,7 @@
   if(v.sweep==='base'&&!Number.isFinite(basePeakV))invalidField('basePeakV','Enter the fixed absolute peak voltage for a multi-point base sweep');
   const peakV=v.sweep==='amplitude'?Math.max(Math.abs(fixedV+start),Math.abs(fixedV+stop),Math.abs(fixedV)):Math.max(Math.abs(basePeakV),Math.abs(start),Math.abs(stop));
   if(peakV>rangeV)throw Error('Pulse base or top exceeds the selected voltage range');
-  if(v.loadOhms!==''&&(n('loadOhms')<1||n('loadOhms')>1000000))throw Error('Load must be between 1 Ω and 1 MΩ');
+  if(v.loadOhms!==''&&v.loadOhms!=='auto'&&(n('loadOhms')<1||n('loadOhms')>1000000))throw Error('Load must be between 1 Ω and 1 MΩ');
   const rise=n('riseUs'),fall=n('fallUs'),period=n('periodUs'),width=n('widthUs'),delay=n('delayUs');
   const startUs=v.windowStartUs===''?0:n('windowStartUs');
   const windowUs=v.windowTimeUs===''?width-startUs:n('windowTimeUs');
@@ -1389,7 +1389,9 @@
   if(pre<0||pre>1||post<0||post>1)throw Error('Waveform pre/post fraction must be between 0 and 1');
   if(v.mode==='waveform'&&(pre*duration>delay+1e-9||post*duration>period-delay-duration+1e-9))throw Error('Waveform pre/post capture exceeds available base time');
   const captureWindowS=v.mode==='waveform'?duration*(1+pre+post)*1e-6:windowUs*1e-6;
-  const result={points,pulseCount,rateHz,rangeV,peakV,basePeakV,captureWindowS,windowS:windowUs*1e-6,loadOhms:v.loadOhms===''?null:n('loadOhms')};
+  const result={points,pulseCount,rateHz,rangeV,peakV,basePeakV,captureWindowS,windowS:windowUs*1e-6,
+   // R-20261212-012 item 9: an automatic load plans against 1 MΩ; the run measures the real value first.
+   loadOhms:v.loadOhms===''?null:v.loadOhms==='auto'?1000000:n('loadOhms'),autoLoad:v.loadOhms==='auto'};
   if(v.secondary!==null){
    if(v.secondary.role==='condition')atField('secondary.conditionV',()=>{
     const voltage=numeric(v.secondary.conditionV,'Fixed bias');

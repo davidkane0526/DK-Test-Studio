@@ -119,9 +119,11 @@
     p.timing?{id:p.id,draft:plannedTimingDraft(p)}:null;
    ws.parameterStatus=null;
    ws.parameterOutputs=null;
-   // R-20261212-010: a stress–measure test has a 应力 tab after the measurement sweep.
-   const tabs=p.stress?[PAGE_TABS[0],['stress','Stress'],...PAGE_TABS.slice(1)]:PAGE_TABS;
-   if(ws.editorSection!=='info'&&!tabs.some(([id])=>id===ws.editorSection))ws.editorSection='sweep';
+   // R-20261210-010 / R-20261212-012 item 4: a stress–measure test leads with its 应力 tab (the stress bias and
+   // the measurement times), which is what sets it apart from a plain DC sweep; it opens there.
+   const tabs=p.stress?[['stress','Stress'],...PAGE_TABS]:PAGE_TABS;
+   if(p.stress&&ws.editorSection==='sweep'&&ws.editorStressOpened!==p.id){ws.editorSection='stress';ws.editorStressOpened=p.id;}
+   if(ws.editorSection!=='info'&&!tabs.some(([id])=>id===ws.editorSection))ws.editorSection=p.stress?'stress':'sweep';
    ws.editorTabs.replaceChildren();
    if(p.kind==='dc'&&ws.editorSection==='info')ws.editorSection='sweep';
    ws.editor?.setAttribute?.('data-dkts-editor-kind',p.kind);
