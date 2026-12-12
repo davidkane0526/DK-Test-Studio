@@ -161,46 +161,37 @@
      },{scientificRate:true});
     }
     samplePoints=dcInput(controls,tr('单周期总采样点','Total Time Points'),'—',null,{readOnly:true,key:'time-points'}).control;
-    // R-20261211-007: each terminal's source mode (D · 漏极 输出, G · 栅极 输出) sits in the 时间扫描 · 单周期
-    // row after the sampling fields, not in the Time Bias Table.
     const unitFor=key=>settings.sourceModes[key]==='current'?'A':'V';
-    for(const term of smus){
-     const key=term.logical;
-     dcSelect(controls,key+' · '+t(logicalNames[key])+' '+tr('输出模式','Source mode'),settings.sourceModes[key],[
+    const relations=dcLayout(oneCycle,'dkts-time-relations');
+    const links=settings.biasRelations||{};
+    for(const {logical:key} of smus){
+     const row=dcLayout(relations,'dkts-time-terminal');
+     dcSelect(row,key+' · '+t(logicalNames[key])+' '+tr('输出模式','Source mode'),settings.sourceModes[key],[
       {value:'voltage',label:tr('电压源 (V)','Voltage source (V)')},{value:'current',label:tr('电流源 (A)','Current source (A)')}
      ],value=>{
       if(value===settings.sourceModes[key])return;
       settings.sourceModes[key]=value;
-      for(const [target,link] of Object.entries(settings.biasRelations||{}))
-       if(target===key||link.source===key)link.formula='';
+      for(const [target,link] of Object.entries(links))if(target===key||link.source===key)link.formula='';
       redrawDc();
-     },
-     {key:'time-source-'+key,path:'sourceModes.'+key});
-    }
-    if(terminalKeys.length>1){
-     const relations=dcLayout(oneCycle,'dkts-time-relations');
-     const links=settings.biasRelations||{};
-     for(const key of terminalKeys){
-      const link=links[key],sources=terminalKeys.filter(source=>source!==key&&!links[source]);
-      if(!link&&(!sources.length||Object.values(links).some(item=>item.source===key)))continue;
-      const row=dcLayout(relations,'dkts-waveform-voltage-link');
-      const label=key+' · '+tr('偏置关系','Bias relation')+' ('+unitFor(key)+')';
-      const put=value=>{
-       const next={...links};
-       if(value)next[key]=value;else delete next[key];
-       settings.biasRelations=next;redrawDc();
-      };
-      dcSelect(row,label,link?.source??'',[{value:'',label:tr('独立设定','Independent')},...sources.map(source=>({
-       value:source,label:key+' = f('+source+' · '+unitFor(source)+')'
-      }))],value=>put(value?{source:value,formula:unitFor(value)===unitFor(key)?'getx()':''}:null),
-      {key:'time-relation-'+key,path:'biasRelations.'+key+'.source'});
-      if(link){
-       const formula=fsproField(row,{kind:'input',label:tr('函数','Function'),value:link.formula,
-        attributes:{'data-dkts-parameter-path':'biasRelations.'+key+'.formula',placeholder:tr('填写函数','Enter function')},
-        onChange:event=>put({...link,formula:event.target.value.trim()})});
-       timeHelp(formula.label,label,tr('getx() 取 '+link.source+' 端设定值（'+unitFor(link.source)+'），结果作为 '+key+' 端设定值（'+unitFor(key)+'）。',
-        'getx() takes the '+link.source+' setpoint ('+unitFor(link.source)+'). The result is the '+key+' setpoint ('+unitFor(key)+').'));
-      }
+     },{key:'time-source-'+key,path:'sourceModes.'+key});
+     const link=links[key],usedAsSource=Object.values(links).some(item=>item.source===key);
+     const sources=usedAsSource?[]:terminalKeys.filter(source=>source!==key&&!links[source]);
+     const label=key+' · '+tr('偏置关系','Bias relation')+' ('+unitFor(key)+')';
+     const put=value=>{
+      const next={...links};
+      if(value)next[key]=value;else delete next[key];
+      settings.biasRelations=next;redrawDc();
+     };
+     dcSelect(row,label,link?.source??'',[{value:'',label:tr('独立设定','Independent')},...sources.map(source=>({
+      value:source,label:key+' = f('+source+' · '+unitFor(source)+')'
+     }))],value=>put(value?{source:value,formula:unitFor(value)===unitFor(key)?'getx()':''}:null),
+     {key:'time-relation-'+key,path:'biasRelations.'+key+'.source',disabled:!link&&!sources.length});
+     if(link){
+      const formula=fsproField(row,{kind:'input',label:tr('函数','Function'),value:link.formula,
+       attributes:{'data-dkts-parameter-path':'biasRelations.'+key+'.formula',placeholder:tr('填写函数','Enter function')},
+       onChange:event=>put({...link,formula:event.target.value.trim()})});
+      timeHelp(formula.label,label,tr('getx() 取 '+link.source+' 端设定值（'+unitFor(link.source)+'），结果作为 '+key+' 端设定值（'+unitFor(key)+'）。',
+       'getx() takes the '+link.source+' setpoint ('+unitFor(link.source)+'). The result is the '+key+' setpoint ('+unitFor(key)+').'));
      }
     }
     const repeat=dcPanel(input,tr('重复','Repeat'),'dkts-time-panel dkts-time-repeat');

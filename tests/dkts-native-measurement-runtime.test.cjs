@@ -981,7 +981,7 @@ test('Rev F scoped System Mode can run independently of the old User Mode gate',
  }finally{await runtime.dispose();}
 });
 
-test('segmented pulse uses the verified PMU port, exact hold profile and original readback',async()=>{
+test('segmented pulse uses the verified PMU port, exact total duration and original readback',async()=>{
  const {modules}=loadModules(),model=modules.get('model'),runtimeModule=modules.get('measurementRuntime');
  const seeded=model.validate(model.initial()),timePage=seeded.pages.find(p=>p.kind==='time');
  let project=model.select(seeded,timePage.id);
@@ -999,9 +999,9 @@ test('segmented pulse uses the verified PMU port, exact hold profile and origina
  Object.assign(pmu,{biasSteps:steps,mode:'spot',loadOhms:'1000000',currentRangeA:'0.01',sampleStepUs:'0.5'});
  const capabilities=modules.get('dkts-capabilities');
  const preview=capabilities.segmentArbPreview(pmu);
- assert.equal(preview.durationTicks,3404);
+ assert.equal(preview.durationTicks,3400);
  assert.deepEqual(Array.from(preview.segments,s=>[s.startV,s.stopV]),[[0,0],[0,.8],[.8,.8],[.8,0],[0,0]]);
- assert.deepEqual({...preview.segments[2].window},{startTicks:802,endTicks:3002});
+ assert.deepEqual({...preview.segments[2].window},{startTicks:802,endTicks:2998});
  const hardware=modules.get('dkts-kxci-measurement');
  const blockedDatabase=JSON.parse(JSON.stringify(capabilities.DATABASE));
  blockedDatabase.safetyPolicies.kxci.allowSegmentArbOutput=false;
@@ -1025,12 +1025,12 @@ test('segmented pulse uses the verified PMU port, exact hold profile and origina
   const prepared=runtime.prepare(page);
   assert.equal(prepared.canExecute,true,prepared.reason);
   const {pulse}=prepared.compiled;
-  assert.equal(pulse.durationTicksExact,'6808');
+  assert.equal(pulse.durationTicksExact,'6800');
   assert.equal(pulse.expected,2);
-  assert.ok(pulse.setup.includes(':PMU:SARB:SEQ:TIME 1,1,0.000005,0.00000002,0.000025,0.00000002,0.000004'));
+  assert.ok(pulse.setup.includes(':PMU:SARB:SEQ:TIME 1,1,0.000005,0.00000002,0.00002496,0.00000002,0.000004'));
   assert.ok(pulse.setup.includes(':PMU:SAMPLE:RATE 2000000'));
   assert.ok(pulse.setup.includes(':PMU:SARB:SEQ:MEAS:START 1,1,0,0,0.000003,0,0'));
-  assert.ok(pulse.setup.includes(':PMU:SARB:SEQ:MEAS:STOP 1,1,0,0,0.000025,0,0'));
+  assert.ok(pulse.setup.includes(':PMU:SARB:SEQ:MEAS:STOP 1,1,0,0,0.00002496,0,0'));
   const invalidWindow={...pmu,biasSteps:{...steps,segments:steps.segments.map((s,i)=>i===1?{...s,measureStopUs:'26'}:s)}};
   assert.throws(()=>hardware.compileSweep({...prepared.input,settings:invalidWindow},{inventory:prepared.inventory,capabilities}),/窗口/);
   runtime.start(page,true);
@@ -1576,11 +1576,14 @@ test('PMU time keeps legacy profiles and selects auto edges for the installed ha
  const {modules}=loadModules(),model=modules.get('model'),capabilities=modules.get('dkts-capabilities');
  const seed=model.validate(model.initial()),legacy=seed.pages.find(page=>page.kind==='time');
  const pmu=model.defaultPmuTimeSettings();
- Object.assign(legacy,{kind:'pulse',testType:'Pulse',name:'用户命名',timing:{...pmu,biasSteps:{...pmu.biasSteps,edgeUs:'1'}}});
+ Object.assign(legacy,{kind:'pulse',testType:'Pulse',name:'用户命名',timing:{...pmu,biasSteps:{
+  segments:pmu.biasSteps.segments,loops:'1',edgeUs:'1'
+ }}});
  const migrated=model.validate(seed).pages.find(page=>page.id===legacy.id);
  assert.equal(migrated.kind,'time');
  assert.equal(migrated.name,'用户命名');
  assert.equal(migrated.timing.pmu.biasSteps.edgeUs,'1');
+ assert.equal(capabilities.segmentArbPreview(migrated.timing.pmu).durationTicks,3200);
  const t=options=>capabilities.normalizeSegmentArb({...pmu,...options});
  assert.deepEqual(Array.from(t({}).transitionUs),[0.02]);
  assert.deepEqual(Array.from(t({rangeV:'40',currentRangeA:'0.01'}).transitionUs),[0.1]);
@@ -1593,10 +1596,10 @@ test('PMU time keeps legacy profiles and selects auto edges for the installed ha
   {executionMode:'pulse',settings:rpmSettings,resource:'PMU1-1',wiringConfirmed:true},{capabilities,inventory}
  ).pulse;
  assert.equal(rpmProgram.durationTicksExact,String(rpmPreview.durationTicks));
- assert.ok(rpmProgram.setup.includes(':PMU:SARB:SEQ:TIME 1,1,0.00001,0.000001,0.00001,0.000001,0.00001'));
+ assert.ok(rpmProgram.setup.includes(':PMU:SARB:SEQ:TIME 1,1,0.00001,0.000001,0.000008,0.000001,0.00001'));
  assert.ok(rpmProgram.setup.includes(':PMU:RPM:CONFIGURE PMU1-1,0'));
  const levels=pmu.biasSteps.segments.map((segment,i)=>({...segment,biasV:['0','1','12'][i],measure:false}));
- assert.deepEqual(Array.from(t({rangeV:'40',biasSteps:{...pmu.biasSteps,segments:levels}}).transitionUs),[0.05,0.1]);
+ assert.deepEqual(Array.from(t({rangeV:'40',biasSteps:{...pmu.biasSteps,segments:levels}}).transitionUs),[0.1]);
  assert.equal(t({sampleStepUs:'2.5'}).rateHz,400000);
  const highBias={...pmu.biasSteps,segments:pmu.biasSteps.segments.map((row,i)=>i===1?{...row,biasV:'8'}:row)};
  assert.equal(t({biasSteps:highBias}).rangeV,10);

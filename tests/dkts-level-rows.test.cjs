@@ -163,3 +163,37 @@ test('dual Pulse I–V timings are shared while channel voltage and measurement 
  assert.equal(settings.currentRangeA,'0.001');
  assert.equal(settings.start,'2');
 });
+
+test('automatic ARB edges use the shortest pulse and keep every entered total exactly',()=>{
+ const seg=(startV,stopV,durationUs)=>({startV,stopV,durationUs,measure:false});
+ const settings={...m.add(m.initial(),'arb').pages.at(-1).timing,arb:{
+  loops:'1000',segments:[seg('0','1','1'),seg('1','1','8'),seg('1','0','1'),seg('0','0','3'),
+   seg('0','-1','1'),seg('-1','-1','23'),seg('-1','0','1')]
+ }};
+ const original=J(settings.arb),fit=m.fitArbPulses(settings,'0.1');
+ assert.equal(fit.percent,'0.2');
+ assert.equal(fit.edgeUs,0.02);
+ assert.deepEqual(J(fit.arb.blocks[0].segments.map(row=>Number(row.durationUs))),[0.02,9.96,0.02,3,0.02,24.96,0.02]);
+ assert.deepEqual(J(settings.arb),original);
+ const plan=m.timedSummary('pulse',{...settings,arb:fit.arb});
+ assert.equal(plan.durationTicksExact,'3800000');
+ assert.equal(plan.blocks[0].loops,1000);
+ assert.throws(()=>m.fitArbPulses(settings,'60'),/总脉宽须容纳/);
+});
+
+test('automatic PUND and pulsed P–E keep total pulse widths and their original measurement semantics',()=>{
+ const pund=m.add(m.initial(),'pund').pages.at(-1).timing;
+ assert.equal(pund.pund.edgePercent,'0.2');
+ assert.equal(pund.pund.widthUs,'10');
+ const windows=m.pundWindows(pund.pund);
+ assert.equal(windows[0].stopUs-windows[0].startUs,10);
+ assert.ok(m.pundMatches(pund));
+ assert.equal(m.timedSummary('pulse',pund).segments[2].durationTicks,996);
+ const raw=m.pmuPresetEdges('peLoop',{...m.PE_PULSE_READ,writeUs:'125',readUs:'10'},pund,undefined,'0.1');
+ const pe=m.peProgram(raw),rows=pe.arb.blocks[0].segments;
+ const span=(from,to)=>rows.slice(from,to).reduce((time,row)=>time+Number(row.durationUs),0);
+ assert.ok(Math.abs(span(1,4)-125)<1e-8);
+ assert.ok(Math.abs(span(5,8)-10)<1e-8);
+ assert.equal(rows[1].durationUs,rows[5].durationUs);
+ assert.doesNotThrow(()=>m.timedSummary('pulse',{...pund,mode:'spot',rateHz:pe.rateHz,arb:pe.arb}));
+});

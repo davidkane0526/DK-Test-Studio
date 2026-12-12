@@ -246,6 +246,7 @@
     '此测试可编辑和保存方案，尚未接入仪器指令。','This plan can be edited and saved. Instrument execution is unavailable.')};
    if(page.kind==='dc'||page.timing){
     const draft=page.kind==='dc'?dcDrafts.get(page.id):page.kind==='time'?timeDrafts.get(page.id):timingDrafts.get(page.id);
+    if(draft?.pmuTimingIssue&&(page.kind==='pulse'||draft.settings.mode===model.TIME_PMU_MODE))return draft.pmuTimingIssue;
     const stored=draft?.settings||page.dc||page.timing;
     const pulse=page.kind==='pulse'?measurementRuntime.pulseSweepPlan(page,stored):null;
     const settings=pulse?.settings||stored;

@@ -92,10 +92,12 @@
   pulse:Object.freeze({terminal:'D',channel:'1',rangeV:'10',loadOhms:'1000000',sweep:'amplitude',fixedV:'0',basePeakV:'',
    start:'0.1',stop:'1',step:'0.1',widthUs:'500',periodUs:'1000',riseUs:'10',fallUs:'10',
    delayUs:'0',holdUs:'0',baseDelayUs:'0',windowStartUs:'100',windowTimeUs:'300',
-   pulseCount:'1',outputs:'',mode:'spot',rateHz:'1000000',sampleStepUs:'',currentRangeA:'',rangePolicy:'fixed',prePercent:'0',postPercent:'0',secondary:null,arb:null,arbPartner:null,biasSteps:null,biasPartner:null,smu:null,xSegments:Object.freeze([]),sweepMode:'sweep',testMode:'sweep',direction:'forward',pund:null})
+   pulseCount:'1',outputs:'',mode:'spot',rateHz:'1000000',sampleStepUs:'',currentRangeA:'',rangePolicy:'fixed',prePercent:'0',postPercent:'0',
+   secondary:null,arb:null,arbPartner:null,arbEdgeMode:'',arbEdgePercent:'',arbEdgeRequest:'',biasSteps:null,biasPartner:null,smu:null,xSegments:Object.freeze([]),
+   sweepMode:'sweep',testMode:'sweep',direction:'forward',pund:null,endurance:null,peLoop:null})
  });
  function defaultBiasSteps(){
-  return {edgeUs:'',loops:'1',segments:['0','1','0'].map((biasV,index)=>({
+  return {edgeMode:'auto',edgePercent:'',edgeUs:'',loops:'1',segments:['0','1','0'].map((biasV,index)=>({
    biasV,durationUs:'10',measure:index===1,measureStartUs:'0',measureStopUs:''
   }))};
  }
@@ -134,7 +136,7 @@
   }
   return rows;
  }
- function arbFromLevelRows(rows,startLevel,partnerStart,edgePercent){
+ function arbFromLevelRows(rows,startLevel,partnerStart){
   let previous=String(startLevel??'0');
   let partnerPrevious=String(partnerStart??'0');
   const paired=partnerStart!==undefined;
@@ -157,7 +159,7 @@
    if(edge){
     const basis=hasHold?holdUs:row.ramp?.edgeBasisUs;
     const storedEdge=Number(row.edgeUs)>0;
-    const ratio=(basis&&edgePercent)||(!storedEdge&&hasHold?pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT:'');
+    const ratio=!storedEdge&&hasHold?pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT:'';
     const edgeUs=ratio?String(pulseEdgeUs(basis,ratio)):storedEdge?String(row.edgeUs).trim():autoEdgeUs('');
     segments.push({startV:previous,stopV:level,durationUs:edgeUs,...window(row.ramp,edgeUs,measureEdge),
      ...pulseEdge(basis,ratio||row.ramp?.edgePercent),
@@ -170,32 +172,81 @@
   }
   return segments;
  }
- // Match the flat top on the pulse side of an edge. A free-standing slope keeps its own duration.
- function arbEdgeBases(block,companion){
-  const rows=block.segments,other=companion?.segments;
-  const changes=i=>rows[i]&&(!sameLevel(rows[i].startV,rows[i].stopV)||
-   (other?.[i]&&!sameLevel(other[i].startV,other[i].stopV)));
-  const flat=i=>rows[i]&&!changes(i)?rows[i].durationUs:null;
-  return rows.map((row,i)=>{
-   if(!changes(i))return null;
-   const span=k=>Math.abs(Number(row[k])-Number(rows[0].startV))+
-    Math.abs(Number(other?.[i]?.[k]??0)-Number(other?.[0]?.startV??0));
-   return (span('startV')>span('stopV')?flat(i-1):flat(i+1))??row.edgeBasisUs??null;
+ function arbPulseParts(arb,companion){
+  const blocks=arb.blocks||[arb],paired=companion&&(companion.blocks||[companion]);
+  return blocks.map((block,b)=>{
+   const segments=block.segments,other=paired?.[b]?.segments;
+   const ramps=segments.map((seg,i)=>!sameLevel(seg.startV,seg.stopV)||
+    Boolean(other?.[i]&&!sameLevel(other[i].startV,other[i].stopV)));
+   const own=segments.map((seg,i)=>{
+    if(!ramps[i])return null;
+    const distance=key=>Math.abs(Number(seg[key])-Number(segments[0].startV))+
+     Math.abs(Number(other?.[i]?.[key]??0)-Number(other?.[0]?.startV??0));
+    const adjacent=distance('startV')>distance('stopV')?i-1:i+1;
+    return segments[adjacent]&&!ramps[adjacent]?adjacent:null;
+   });
+   const edges=segments.map(()=>[]);
+   own.forEach((owner,i)=>{if(owner!==null)edges[owner].push(i);});
+   const widthUs=segments.map((seg,i)=>Number((Number(seg.durationUs)+
+    edges[i].reduce((sum,j)=>sum+Number(segments[j].durationUs),0)).toFixed(8)));
+   return {ramps,own,edges,widthUs};
   });
  }
- function retimeArbEdges(main,companion,percent){
-  const blocks=main.blocks||[main],partner=companion&&(companion.blocks||[companion]);
-  const bases=blocks.map((block,i)=>arbEdgeBases(block,partner?.[i]));
-  const retime=(block,i)=>({...block,segments:block.segments.map((seg,j)=>{
-   const basis=bases[i][j];
-   if(basis==null)return seg;
-   const durationUs=String(pulseEdgeUs(basis,percent));
-   const scale=key=>String(Math.round(Number(seg[key]||0)*Number(durationUs)/Number(seg.durationUs)*100)/100);
-   return {...seg,durationUs,...pulseEdge(basis,percent),...(seg.measure?
-    {measureStartUs:scale('measureStartUs'),measureStopUs:scale('measureStopUs')}:{})};
-  })});
-  return {arb:{blocks:blocks.map(retime)},companion:partner?{blocks:partner.map(retime)}:undefined};
+ function resizeArbSegment(segment,durationUs,checkedEdge){
+  const duration=String(Number(Number(durationUs).toFixed(8)));
+  const {edgeBasisUs,edgePercent,...row}=segment;
+  const scale=key=>String(Math.round(Number(row[key]||0)*Number(duration)/Number(row.durationUs)*100)/100);
+  return {...row,durationUs:duration,...(checkedEdge?{checkedEdge}:{}),
+   ...(row.measure?{measureStartUs:scale('measureStartUs'),measureStopUs:scale('measureStopUs')}: {})};
  }
+ function fitArbPulses(settings,requested,context,overrides=[]){
+  const {arb,arbPartner}=settings,blocks=arb.blocks||[arb];
+  const paired=arbPartner&&(arbPartner.arb.blocks||[arbPartner.arb]);
+  const parts=arbPulseParts(arb,arbPartner?.arb),cap=pulseCapabilities();
+  const pulses=[];
+  let minimumUs=0;
+  for(const [b,part] of parts.entries()){
+   const segments=blocks[b].segments;
+   part.widthUs=part.widthUs.map((width,i)=>overrides[b]?.[i]??width);
+   for(const [i,edgeIndices] of part.edges.entries())if(edgeIndices.length){
+    pulses.push({widthUs:part.widthUs[i],edges:edgeIndices.length});
+    for(const j of edgeIndices){
+     const main=segments[j],other=paired?.[b]?.segments[j];
+     minimumUs=Math.max(minimumUs,cap.pmuTransitionMinimumUs(settings,main.startV,main.stopV,main.measure,context?.withRpm),
+      other?cap.pmuTransitionMinimumUs(arbPartner,other.startV,other.stopV,other.measure,context?.partnerWithRpm??context?.withRpm):0);
+    }
+   }
+  }
+  const fit=cap.fitPmuEdges(pulses,minimumUs,requested);
+  const resize=(block,b)=>({...block,segments:block.segments.map((seg,i)=>{
+   const part=parts[b],count=part.edges[i].length;
+   if(part.own[i]!==null)return resizeArbSegment(seg,fit.edgeUs,'auto');
+   if(count||overrides[b]?.[i]!==undefined)return resizeArbSegment(seg,Number(part.widthUs[i])-count*fit.edgeUs);
+   return seg;
+  })});
+  return {...fit,arb:{blocks:blocks.map(resize)},companion:paired?{blocks:paired.map(resize)}:undefined};
+ }
+ function pmuPresetEdges(key,raw,settings,context,requested){
+  const cap=pulseCapabilities();
+  // Use the unretimed waveform only to find actual voltage transitions on both channels.
+  const source={...raw};delete source.edgeTimeUs;delete source.totalPulseWidths;
+  const program=key==='pund'?{arb:pundArb(source)}:key==='endurance'?enduranceProgram(source):peProgram(source);
+  const partner=settings.arbPartner;
+  const other=key==='endurance'&&partner?.enduranceBias?enduranceProgram(source,partner.enduranceBias).arb:null;
+  const widths=key==='pund'?[raw.widthUs]:key==='peLoop'?[raw.writeUs,raw.readUs]:
+   [raw.widthUs,raw.widthMinusUs||raw.widthUs,...(raw.readType==='resistance'?[raw.readWidthUs]:[])];
+  let minimumUs=0;
+  for(const [b,block] of (program.arb.blocks||[program.arb]).entries())for(const [i,seg] of block.segments.entries()){
+   const peer=other?.blocks[b]?.segments[i];
+   minimumUs=Math.max(minimumUs,cap.pmuTransitionMinimumUs(settings,seg.startV,seg.stopV,seg.measure,context?.withRpm),
+    peer?cap.pmuTransitionMinimumUs(partner,peer.startV,peer.stopV,peer.measure,context?.partnerWithRpm??context?.withRpm):0);
+  }
+  const fit=cap.fitPmuEdges(widths.map(widthUs=>({widthUs,edges:2})),minimumUs,requested);
+  return {...raw,edgePercent:fit.percent,edgeRequest:requested??'auto',edgeTimeUs:String(fit.edgeUs),totalPulseWidths:true};
+ }
+ const pulseFlatUs=(width,edge,raw)=>raw?.totalPulseWidths?Number((width-2*edge).toFixed(8)):width;
+ const pulseWindowUs=(time,raw)=>raw?.totalPulseWidths?Math.round(time*100)/100:time;
+ const measuredPulseEdge=(width,raw)=>raw?.totalPulseWidths?{checkedEdge:'auto'}:pulseEdge(width,raw?.edgePercent);
  // Resolve only the executable copy so switching back to independent levels restores the saved edits.
  function resolveTimingVoltages(settings){
   const byBias=settings.testMode==='bias-steps';
@@ -230,7 +281,9 @@
    if(!text||!Number.isFinite(n)||!check(n))throw Object.assign(Error(label),{field:'pund.'+key});return n;};
   out.vp=num('vp','PUND 脉冲幅值 Vp 须大于 0 V',n=>n>0);
   out.widthUs=num('widthUs','PUND 脉宽须大于 0 µs',n=>n>0);
-  out.riseUs=p.edgePercent?pulseEdgeUs(out.widthUs,p.edgePercent):num('riseUs','PUND 上升/下降时间须大于 0 µs',n=>n>0);
+  out.riseUs=p.totalPulseWidths?num('edgeTimeUs','PUND 边沿须大于 0 µs',n=>n>0):
+   p.edgePercent?pulseEdgeUs(out.widthUs,p.edgePercent):num('riseUs','PUND 上升/下降时间须大于 0 µs',n=>n>0);
+  out.widthUs=pulseFlatUs(out.widthUs,out.riseUs,p);
   out.delayUs=num('delayUs','PUND 脉冲间隔须大于 0 µs',n=>n>0);
   const area=String(p.areaUm2??'').trim();
   out.areaUm2=area===''?null:num('areaUm2','PUND 电容面积须大于 0 µm²',n=>n>0);
@@ -245,7 +298,7 @@
  function pundArb(raw){
   const p=pundParams(raw),text=n=>String(Number(n.toPrecision(12))||0);
   const seg=(a,b,us)=>({startV:text(a),stopV:text(b),durationUs:text(us),measure:true,measureStartUs:'0',measureStopUs:text(us)});
-  const edge=(a,b)=>({...seg(a,b,p.riseUs),...pulseEdge(p.widthUs,raw?.edgePercent)});
+  const edge=(a,b)=>({...seg(a,b,p.riseUs),...measuredPulseEdge(p.widthUs,raw)});
   const segments=[seg(0,0,p.delayUs)];
   for(const w of pundWindows(raw))segments.push(edge(0,w.levelV),seg(w.levelV,w.levelV,p.widthUs),edge(w.levelV,0),seg(0,0,p.delayUs));
   return {loops:'1',segments};
@@ -331,16 +384,17 @@
   }
   const seg=(a,b,us,measure=false,from=0,to=us)=>({startV:text(levels[a]),stopV:text(levels[b]),durationUs:text(us),measure,
    measureStartUs:text(measure?from:0),measureStopUs:text(measure?to:0)});
-  const rise=width=>raw?.edgePercent?pulseEdgeUs(width,raw.edgePercent):p.riseUs;
-  const edge=(a,b,width,measure)=>({...seg(a,b,rise(width),measure),...pulseEdge(width,raw?.edgePercent)});
-  const pulse=(h,v,measure,width=v==='minus'?p.widthMinusUs:p.widthUs)=>[edge(h,v,width,measure),seg(v,v,width,measure),edge(v,h,width,measure)];
+  const rise=width=>raw?.totalPulseWidths?Number(raw.edgeTimeUs):raw?.edgePercent?pulseEdgeUs(width,raw.edgePercent):p.riseUs;
+  const flat=width=>pulseFlatUs(width,rise(width),raw);
+  const edge=(a,b,width,measure)=>({...seg(a,b,rise(width),measure),...measuredPulseEdge(width,raw)});
+  const pulse=(h,v,measure,width=v==='minus'?p.widthMinusUs:p.widthUs)=>[edge(h,v,width,measure),seg(v,v,flat(width),measure),edge(v,h,width,measure)];
   const resistance=p.readType==='resistance',hold=p.readMode==='continuous'&&resistance?'read':'zero';
   const gap=p.readMode==='continuous'&&resistance?p.readWidthUs:p.gapUs;
   // One stress cycle at hold level h; `sample` measures all of it (whole) or only the holds (holds).
   // The last hold of a whole sampled cycle stops at 80 %, so two sampled cycles in a row stay apart in time.
   const cycle=(sample)=>[...pulse(hold,'plus',sample==='whole'),seg(hold,hold,gap,sample!==false,sample==='holds'?gap*0.2:0,gap),
    ...pulse(hold,'minus',sample==='whole'),seg(hold,hold,gap,sample!==false,sample==='holds'?gap*0.2:0,sample==='whole'?gap*0.8:gap)];
-  const pulseSpan=2*rise(p.widthUs)+p.widthUs,minusSpan=2*rise(p.widthMinusUs)+p.widthMinusUs;
+  const pulseSpan=2*rise(p.widthUs)+flat(p.widthUs),minusSpan=2*rise(p.widthMinusUs)+flat(p.widthMinusUs);
   const checkpoints=enduranceCheckpoints(p),blocks=[],reads=[];
   const stress=loops=>{if(loops>0)blocks.push({loops:String(loops),segments:cycle(false)});};
   let previous=0;
@@ -356,10 +410,11 @@
     // Resistance: one stress cycle with a read pulse after each stress pulse; the stress pulses are not sampled.
     stress(cycles-previous-1);
     const gapSegment=()=>seg('zero','zero',p.gapUs);
-    const read=()=>[edge('zero','read',p.readWidthUs),seg('read','read',p.readWidthUs,true,p.readWidthUs*0.2,p.readWidthUs),
+    const readFlat=flat(p.readWidthUs),readStart=pulseWindowUs(readFlat*0.2,raw),readDuration=readFlat-readStart;
+    const read=()=>[edge('zero','read',p.readWidthUs),seg('read','read',readFlat,true,readStart,readFlat),
      edge('read','zero',p.readWidthUs),gapSegment()];
     blocks.push({loops:'1',segments:[...pulse('zero','plus',false),gapSegment(),...read(),...pulse('zero','minus',false),gapSegment(),...read()]});
-    for(const kind of ['after+','after-'])reads.push({cycles,kind,durationUs:p.readWidthUs*0.8,windows:[{name:kind,startUs:0,stopUs:p.readWidthUs*0.8}]});
+    for(const kind of ['after+','after-'])reads.push({cycles,kind,durationUs:readDuration,windows:[{name:kind,startUs:0,stopUs:readDuration}]});
    }else{
     stress(cycles-previous-1);
     const segments=cycle(resistance?'holds':'whole');
@@ -447,17 +502,18 @@
  function peProgram(raw){
   const p=peParams(raw),text=n=>String(Number(Number(n).toPrecision(12))||0);
   if(p.method==='pulse-read'){
-   const rise=Number(autoEdgeUs(Math.min(p.writeUs,p.readUs)));
+   const rise=raw.totalPulseWidths?Number(raw.edgeTimeUs):Number(autoEdgeUs(Math.min(p.writeUs,p.readUs)));
+   const writeFlat=pulseFlatUs(p.writeUs,rise,raw),readFlat=pulseFlatUs(p.readUs,rise,raw);
    const seg=(a,b,us,measure=false,from=0)=>({startV:text(a),stopV:text(b),durationUs:text(us),measure,
     measureStartUs:text(measure?from:0),measureStopUs:text(measure?us:0)});
-   const edge=(a,b,width)=>({...seg(a,b,raw.edgePercent?pulseEdgeUs(width,raw.edgePercent):rise),...pulseEdge(width,raw.edgePercent)});
+   const edge=(a,b,width)=>({...seg(a,b,raw.totalPulseWidths||!raw.edgePercent?rise:pulseEdgeUs(width,raw.edgePercent)),...measuredPulseEdge(width,raw)});
    const writes=peWriteLevels(p),segments=[seg(0,0,p.gapUs)];
    // The read is averaged over its last 80 %, after the edge has settled.
-   for(const w of writes)segments.push(edge(0,w,p.writeUs),seg(w,w,p.writeUs),edge(w,0,p.writeUs),seg(0,0,p.gapUs),
-    edge(0,p.vRead,p.readUs),seg(p.vRead,p.vRead,p.readUs,true,p.readUs*0.2),edge(p.vRead,0,p.readUs),seg(0,0,p.gapUs));
-   const measuredUs=writes.length*p.readUs*0.8,n=Math.max(1,Math.ceil(200e6*measuredUs*1e-6/50000-1e-9));
+   for(const w of writes)segments.push(edge(0,w,p.writeUs),seg(w,w,writeFlat),edge(w,0,p.writeUs),seg(0,0,p.gapUs),
+    edge(0,p.vRead,p.readUs),seg(p.vRead,p.vRead,readFlat,true,pulseWindowUs(readFlat*0.2,raw)),edge(p.vRead,0,p.readUs),seg(0,0,p.gapUs));
+   const measuredUs=writes.length*readFlat*0.8,n=Math.max(1,Math.ceil(200e6*measuredUs*1e-6/50000-1e-9));
    return Object.freeze({params:p,arb:{blocks:[{loops:'1',segments}]},windows:writes.map((writeV,i)=>({name:'W'+(i+1),writeV})),
-    riseUs:raw.edgePercent?pulseEdgeUs(Math.min(p.writeUs,p.readUs),raw.edgePercent):rise,
+    riseUs:raw.totalPulseWidths||!raw.edgePercent?rise:pulseEdgeUs(Math.min(p.writeUs,p.readUs),raw.edgePercent),
     rateHz:String(Math.max(1000,Math.floor(200e6/n))),rangeV:p.vMax>10?'40':'10'});
   }
   const q=Number((1e6/(4*p.freqHz)).toFixed(2)),half=2*q,d=p.delayUs;
@@ -493,9 +549,15 @@
   catch{return false;}
  }
  // Built-in tests that are Segment ARB waveforms with their own parameter row (R-20261211-010, -015).
- const WAVEFORM_PRESETS=Object.freeze({pund:{timing:()=>pundTiming()},endurance:{timing:()=>enduranceTiming()},'pe-loop':{timing:()=>peTiming()},
+ function newPulsedPreset(key,raw={}){
+  const params={...(key==='pund'?PUND_DEFAULTS:ENDURANCE_DEFAULTS),...raw};
+  const settings={...TIMED_DEFAULTS.pulse,rangeV:'10'};
+  const automatic=pmuPresetEdges(key,params,settings,undefined,pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT);
+  return key==='pund'?pundTiming(automatic):enduranceTiming(automatic);
+ }
+ const WAVEFORM_PRESETS=Object.freeze({pund:{timing:()=>newPulsedPreset('pund')},endurance:{timing:()=>newPulsedPreset('endurance')},'pe-loop':{timing:()=>peTiming()},
   // R-20261211-017: one program (+) and one erase (−) pulse, each followed by a resistance read.
-  'prog-erase':{timing:()=>enduranceTiming({purpose:'prog-erase',readType:'resistance',cycles:'1',readSpacing:'linear',readCount:'1',vPlus:'2',vMinus:'-2',widthUs:'1000'})}});
+  'prog-erase':{timing:()=>newPulsedPreset('endurance',{purpose:'prog-erase',readType:'resistance',cycles:'1',readSpacing:'linear',readCount:'1',vPlus:'2',vMinus:'-2',widthUs:'1000'})}});
  function pundTiming(raw){
   const pund={...PUND_DEFAULTS,...raw};
   return {...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',mode:'waveform',rangeV:Math.abs(Number(pund.vp))>10?'40':'10',
@@ -2030,10 +2092,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    const segments=arbFromLevelRows([
     {level:'1',edgeUs:'10',holdUs:'100',measure:'top'},{level:'0',edgeUs:'10',holdUs:'10',measure:'off'}
    ],'0');
-   const arbEdgePercent=pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT;
-   const {arb}=retimeArbEdges({blocks:[{loops:'1',segments}]},null,arbEdgePercent);
-   Object.assign(s.pages.at(-1),{name:'任意波形',timing:{...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',
-    currentRangeA:'0.01',arbEdgePercent,arb}});
+   const timing={...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',currentRangeA:'0.01',arb:{blocks:[{loops:'1',segments}]}};
+   const {arb,percent}=fitArbPulses(timing,pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT,undefined,[{1:'100'}]);
+   Object.assign(s.pages.at(-1),{name:'任意波形',timing:{...timing,arbEdgeMode:'auto',arbEdgePercent:percent,arb}});
   }
   // R-20261201-015: a new page never repeats an existing name in its routine.
   {const created=s.pages.at(-1),taken=new Set(s.pages.filter(p=>p!==created&&p.routineId===target).map(p=>p.name));
@@ -2728,6 +2789,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({PE_PULSE_READ,arbEdgeBases,retimeArbEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

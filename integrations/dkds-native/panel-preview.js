@@ -7,16 +7,17 @@
   const {units,ICON_SPACER}=app;
   Object.assign(app,{createPlanPlot,arbSegmentColor,closeTimeTimingTip,timeHelp,formatSi,pmuLoadChooser,
    timeWaitHelp,reciprocal,renderSamplingField,timingTableHeader});
-  function timingTableHeader(host,{showDetails,onToggle,count=0,page=0,onPage}){
+  function timingTableHeader(host,{showDetails,onToggle,count=0,page=0,onPage,labels}){
    if(!host)return;
    host.classList?.add('dkts-segment-header-actions');
-   const label=showDetails?tr('按偏置显示','Show by bias level'):tr('按段显示','Show by segment');
+   const label=labels?.[Number(showDetails)]??(showDetails?tr('按偏置显示','Show by bias level'):tr('按段显示','Show by segment'));
    const button=units.action.create(host,{id:'dkts-arb-segment-view',label:'',title:label,variant:'secondary',
     className:'dkts-segment-view-toggle',direct:true,onInvoke:onToggle}).element;
    button?.setAttribute('aria-label',label);
    button?.setAttribute('aria-pressed',String(showDetails));
-   button?.setAttribute('data-dkds-tooltip',label);
    if(button)units.layout.create(button,{variant:'identity',tagName:'span',className:'dkts-segment-view-icon'})?.setAttribute('aria-hidden','true');
+   const tip=units.note.create(host,{variant:'meta',className:'dkts-segment-view-tip',text:label});
+   tip?.setAttribute('aria-hidden','true');
    if(count<=32)return;
    dcSelect(host,false,String(page),Array.from({length:Math.ceil(count/32)},(_,i)=>({
     value:String(i),label:(i*32+1)+'–'+Math.min(count,(i+1)*32)

@@ -35,7 +35,7 @@ test('a new PUND test is an executable 17-segment Segment ARB waveform',()=>{
  const summary=model.timedSummary('pulse',page.timing);
  assert.equal(summary.segments.length,17);assert.ok(summary.estimatedRecords<=50000);
  assert.ok(model.pundMatches(page.timing));
- assert.deepEqual(JSON.parse(JSON.stringify(model.pundWindows(page.timing.pund).map(w=>[w.name,w.startUs,w.stopUs]))),[['P',10,40],['U',50,80],['N',90,120],['D',130,160]]);
+ assert.deepEqual(JSON.parse(JSON.stringify(model.pundWindows(page.timing.pund).map(w=>[w.name,w.startUs,w.stopUs]))),[['P',10,20],['U',30,40],['N',50,60],['D',70,80]]);
 });
 test('PUND parameters bound the sample count, voltage range and edits',()=>{
  const timing=model.pundTiming({vp:'20',riseUs:'100',widthUs:'1000',delayUs:'1000'});

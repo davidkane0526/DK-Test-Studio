@@ -34,3 +34,25 @@ test('PMU compensation follows :PMU:INIT for the card in use',()=>{
  assert.ok(!setup.includes('OV 1, 3'),'no SMU bias, no OV in a PMU-only program');
  assert.deepEqual(setup.filter(c=>!c.startsWith(':PMU:CONNECTION:COMP')),Array.from(plain));
 });
+
+test('PMU bias total times reach SARB TIME with uniform edges and per-row flat tops',()=>{
+ const config=m.defaultPmuTimeSettings();
+ const original=config.biasSteps.segments;
+ const settings={...config,currentRangeA:'0.01',biasSteps:{...config.biasSteps,edgePercent:'0.1',segments:[
+  {...original[0],durationUs:'3'},{...original[1],durationUs:'10',measure:false},{...original[0],durationUs:'3'},
+  {...original[1],biasV:'-1',durationUs:'25',measure:false}
+ ]}};
+ const fit=cap.pmuBiasTiming(settings);
+ assert.equal(fit.fit.percent,'0.2');
+ const plan=m.timedSummary('pulse',settings);
+ assert.equal(plan.durationTicksExact,'4100');
+ const plain={...hardware,inventory:{...hardware.inventory,slots:hardware.inventory.slots.map(slot=>
+  slot.family==='PMU'?{...slot,rpmChannels:[]}:slot)}};
+ const compile=values=>k.compileSweep({executionMode:'pulse',settings:values,
+  summary:m.timedSummary('pulse',values),resource:'PMU1-1',wiringConfirmed:true},plain).pulse.setup;
+ assert.equal(compile(settings).find(cmd=>cmd.startsWith(':PMU:SARB:SEQ:TIME ')),
+  ':PMU:SARB:SEQ:TIME 1,1,0.000003,0.00000002,0.00000996,0.00000002,0.000003,0.00000002,0.00002496,0.00000002');
+ const manual={...settings,biasSteps:{...settings.biasSteps,edgeMode:'manual',returnEdgeUs:'0.12',
+  segments:settings.biasSteps.segments.map((row,i)=>({...row,durationUs:String(fit.holds[i].durationUs),edgeUs:String(fit.edges[i]?.durationUs||'')}))}};
+ assert.equal(m.timedSummary('pulse',manual).segments.at(-1).durationTicks,12);
+});

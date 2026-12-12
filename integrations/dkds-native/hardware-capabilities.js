@@ -386,6 +386,32 @@ function pulseEdgeUs(widthUs,edgePercent=DEFAULT_PMU_EDGE_PERCENT){
  if(!Number.isFinite(width)||width<=0)throw Error('边沿须对应大于 0 的脉宽。');
  return Math.ceil(width*percent-1e-10)/100;
 }
+function fitPmuEdges(pulses,minimumUs,requested){
+ const field='edgePercent';
+ const fail=message=>{throw Object.assign(Error(message),{field});};
+ const widths=pulses.filter(row=>row.edges>0);
+ if(!widths.length)return {percent:'',edgeUs:0};
+ for(const {widthUs} of widths)if(!(Number(widthUs)>0)||!Number.isFinite(Number(widthUs)))fail('脉宽须大于 0 µs。');
+ const shortest=Math.min(...widths.map(row=>Number(row.widthUs)));
+ const floor=Math.ceil(minimumUs/shortest*1e10-1e-8)/1e8;
+ if(requested!==undefined&&(!String(requested).trim()||!Number.isFinite(Number(requested))||Number(requested)<=0||Number(requested)>=100))
+  fail('上升/下降沿比例须大于 0% 且小于 100%。');
+ const percent=Math.max(floor,Number(requested??floor));
+ const edgeUs=percent===floor?minimumUs:Math.max(minimumUs,pulseEdgeUs(shortest,percent));
+ for(const {widthUs,edges} of widths)if(Number(widthUs)-edges*edgeUs<0.02-1e-9)
+  fail('总脉宽须容纳上升沿、下降沿和至少 0.02 µs 的平顶，请增大脉宽或减小边沿比例。');
+ return {percent:String(percent),edgeUs};
+}
+function pmuTransitionMinimumUs(config,from,to,measure,withRpm=false,{typical=false}={}){
+ if(Number(from)===Number(to))return 0;
+ const range=Number(config.rangeV),rpm=Boolean(withRpm&&measure),selected=Number(config.currentRangeA);
+ const current=measure&&getPmuCurrentRanges(range,rpm).includes(selected)?selected:null;
+ const timing=getPulseTimingRecommendation(range,current,measure,'pmu',rpm,
+  Math.max(Math.abs(from),Math.abs(to),Math.abs(to-from)));
+ const limits=getSegmentArbLimits('pmu',range);
+ return Math.ceil(Math.max(limits.kxciMinSegmentS,timing.transitionMinS??timing.transitionMinSAbove10V??0,
+  typical?(timing.publishedTypicalTiming?.recommendedMinTransitionS??0):0)/limits.timeResolutionS-1e-9)/100;
+}
 function expandBiasSteps(settings,{withRpm=false}={}){
  const plan=settings.biasSteps;
  if(!Array.isArray(plan?.segments)||plan.segments.length<1||plan.segments.length>2048)
@@ -393,7 +419,6 @@ function expandBiasSteps(settings,{withRpm=false}={}){
  const auto=plan.edgeUs==null||plan.edgeUs==='';
  if(!auto&&(!String(plan.edgeUs).trim()||!Number.isFinite(Number(plan.edgeUs))||Number(plan.edgeUs)<=0))
   throw Object.assign(Error('偏置过渡时间必须大于 0'),{field:'biasSteps.edgeUs'});
- const limits=getSegmentArbLimits('pmu',settings.rangeV);
  const measured=plan.segments.some(row=>row?.measure===true);
  const field=index=>(settings.biasChannel===1?'biasSteps.segments.'+index+'.partnerBiasV':'biasSteps.segments.'+index+'.biasV');
  const levels=(rows,key)=>rows.map((row,index)=>{
@@ -402,53 +427,58 @@ function expandBiasSteps(settings,{withRpm=false}={}){
    throw Object.assign(Error('第 '+(index+1)+' 行偏置电压无效'),{field:key(index)});
   return voltage;
  });
- const channel=(config,key)=>{
-  const current=Number(config.currentRangeA);
-  const valid=rpm=>measured&&getPmuCurrentRanges(config.rangeV,rpm).includes(current)?current:null;
-  return {rangeV:config.rangeV,currentRange:valid(withRpm),currentFor:valid,levels:levels(config.biasSteps.segments,key)};
- };
+ const channel=(config,key)=>({...config,levels:levels(config.biasSteps.segments,key)});
  const own=channel(settings,field);
  const other=settings.biasPairedWith?channel({...settings.biasPairedWith,rangeV:segmentArbVoltageRange(settings.biasPairedWith)},
   index=>(settings.biasChannel===1?'biasSteps.segments.'+index+'.biasV':'biasSteps.segments.'+index+'.partnerBiasV')):null;
- const edgeFor=(config,from,to)=>{
-  if(from===to)return 0;
-  const peak=Math.max(Math.abs(from),Math.abs(to),Math.abs(to-from));
-  // Two channels may differ in RPM wiring; both then use the longer of the two edges so they stay in step.
-  const rpm=other?[false,true]:[withRpm];
-  const need=rpm.map(r=>{
-   const timing=getPulseTimingRecommendation(config.rangeV,other?config.currentFor(r):config.currentRange,measured,'pmu',measured&&r,peak);
-   // At the unspecified 10 V boundary in the 40 V source-only spec, use the longer edge.
-   const hardwareMinimum=timing.transitionMinS??timing.transitionMinSAbove10V;
-   const recommended=timing.publishedTypicalTiming?.recommendedMinTransitionS??0;
-   return Math.max(limits.kxciMinSegmentS,hardwareMinimum,recommended);
-  });
-  return Math.ceil(Math.max(...need)/limits.timeResolutionS-1e-9)/100;
- };
- const segments=[],transitionTimes=new Set();
- let previous=0,previousOther=0;
- const transitionTo=(bias,otherBias,widthUs)=>{
-  // Both channels change together: one transition segment on each, as long as the slower one needs.
-  if(bias===previous&&(!other||otherBias===previousOther))return;
-  const minimum=Math.max(edgeFor(own,previous,bias),other?edgeFor(other,previousOther,otherBias):0);
-  const ratio=plan.edgePercent!==undefined&&plan.edgePercent!=='';
-  const durationUs=ratio?pulseEdgeUs(widthUs,plan.edgePercent):auto?minimum:Number(plan.edgeUs);
-  if(ratio&&widthUs*Number(plan.edgePercent)/100<minimum-1e-12)
-   throw Object.assign(Error('计算边沿 '+durationUs+' µs，当前输出条件至少需要 '+minimum+' µs。请增大上升/下降沿比例。'),
-    {field:'biasSteps.edgePercent'});
-  transitionTimes.add(durationUs);
-  segments.push({startV:previous,stopV:bias,durationUs,measure:false});
-  previous=bias;previousOther=otherBias;
- };
- for(const [index,row] of plan.segments.entries()){
-  const voltage=own.levels[index];
-  const prior=plan.segments[index-1],otherLevel=other?other.levels[index]:0;
-  const towardZero=Math.abs(voltage)+Math.abs(otherLevel)<Math.abs(previous)+Math.abs(previousOther);
-  transitionTo(voltage,otherLevel,towardZero?(prior?.durationUs??row.durationUs):row.durationUs);
-  segments.push({startV:voltage,stopV:voltage,durationUs:row.durationUs,measure:row.measure,
-   measureStartUs:row.measureStartUs??'0',measureStopUs:row.measureStopUs==null||row.measureStopUs===''?row.durationUs:row.measureStopUs});
+ const edgeFor=(config,from,to)=>Math.max(...(other?[false,true]:[withRpm]).map(rpm=>
+  pmuTransitionMinimumUs(config,from,to,measured,rpm,{typical:true})));
+ const rows=plan.segments,last=rows.length-1;
+ // A transition toward idle belongs to the preceding pulse, one away from idle to the following pulse.
+ const boundaries=Array.from({length:rows.length+1},(_,i)=>{
+  const startV=own.levels[i-1]??0,stopV=own.levels[i]??0;
+  const fromOther=other?.levels[i-1]??0,toOther=other?.levels[i]??0;
+  if(startV===stopV&&fromOther===toOther)return null;
+  const owner=i===rows.length||i>0&&Math.abs(stopV)+Math.abs(toOther)<Math.abs(startV)+Math.abs(fromOther)?i-1:i;
+  const minimum=Math.max(edgeFor(own,startV,stopV),other?edgeFor(other,fromOther,toOther):0);
+  return {owner,minimum,startV,stopV};
+ });
+ const counts=rows.map(()=>0);
+ for(const edge of boundaries)if(edge)counts[edge.owner]++;
+ let fit=null;
+ if(plan.edgeMode==='auto'){
+  try{
+   fit=fitPmuEdges(rows.map((row,i)=>({widthUs:row.durationUs,edges:counts[i]})),
+    Math.max(0,...boundaries.map(edge=>edge?.minimum??0)),plan.edgeRequest==='auto'?undefined:plan.edgeRequest||plan.edgePercent||undefined);
+  }catch(error){error.field='biasSteps.edgePercent';throw error;}
  }
- transitionTo(0,0,plan.segments.at(-1).durationUs);
- return {segments,loops:plan.loops,transitionUs:[...transitionTimes].sort((a,b)=>a-b)};
+ const owned=rows.map(()=>0),transitionTimes=new Set();
+ const edges=boundaries.map((edge,i)=>{
+  if(!edge)return null;
+  const {owner,minimum,startV,stopV}=edge;
+  const manual=i>last?plan.returnEdgeUs:rows[i].edgeUs;
+  const durationUs=fit?fit.edgeUs:plan.edgeMode==='manual'?Number(manual||minimum):
+   plan.edgePercent?pulseEdgeUs(rows[owner].durationUs,plan.edgePercent):auto?minimum:Number(plan.edgeUs);
+  if(plan.edgeMode==='manual'&&durationUs<minimum-1e-9||plan.edgePercent&&!fit&&plan.edgeMode!=='manual'&&
+   Number(rows[owner].durationUs)*Number(plan.edgePercent)/100<minimum-1e-9)
+   throw Object.assign(Error('边沿须至少 '+minimum+' µs。'),{field:plan.edgeMode==='manual'?
+    (i>last?'biasSteps.returnEdgeUs':'biasSteps.segments.'+i+'.edgeUs'):'biasSteps.edgePercent'});
+  owned[owner]+=durationUs;
+  transitionTimes.add(durationUs);
+  return {startV,stopV,durationUs,measure:false};
+ });
+ const holds=rows.map((row,i)=>{
+  const durationUs=fit&&owned[i]>0?Number((Number(row.durationUs)-owned[i]).toFixed(8)):row.durationUs;
+  return {startV:own.levels[i],stopV:own.levels[i],durationUs,measure:row.measure,
+   measureStartUs:row.measureStartUs??'0',measureStopUs:row.measureStopUs==null||row.measureStopUs===''?durationUs:row.measureStopUs};
+ });
+ const segments=holds.flatMap((hold,i)=>edges[i]?[edges[i],hold]:[hold]);
+ if(edges.at(-1))segments.push(edges.at(-1));
+ return {segments,holds,edges,owned,fit,loops:plan.loops,transitionUs:[...transitionTimes].sort((a,b)=>a-b)};
+}
+function pmuBiasTiming(settings,context){
+ const config=settings.biasPartner?biasStepChannel(settings,0):settings;
+ return expandBiasSteps({...config,rangeV:segmentArbVoltageRange(config)},context);
 }
 function normalizeSegmentArb(settings,context){
  if(settings?.testMode==='bias-steps'&&settings.biasPartner)return normalizeSegmentArb(biasStepChannel(settings,0),context);
@@ -492,15 +522,12 @@ function normalizeSegmentArb(settings,context){
  let peakV=0,minV=Infinity,maxV=-Infinity,previous=null,totalTicks=0,measureTicks=0,minMeasureTicks=Infinity,measureCount=0;
  const segments=arb.segments.map((s,i)=>{
   const label='第 '+(i+1)+' 段',startV=num(s.startV,label+' 起始电压'),stopV=num(s.stopV,label+' 终止电压'),durationTicks=ticks(s.durationUs,label+' 时长');
-  if(s.edgeBasisUs!==undefined&&startV!==stopV){
-   const withRpm=Boolean(context?.withRpm&&s.measure),selectedRange=Number(v.currentRangeA);
-   const current=s.measure&&getPmuCurrentRanges(rangeV,withRpm).includes(selectedRange)?selectedRange:null;
-   const timing=getPulseTimingRecommendation(rangeV,current,s.measure,'pmu',withRpm,
-    Math.max(Math.abs(startV),Math.abs(stopV),Math.abs(stopV-startV)));
-   const minimum=Math.max(limits.kxciMinSegmentS,timing.transitionMinS??timing.transitionMinSAbove10V??0)*1e6;
-   if(Number(s.edgeBasisUs)*Number(s.edgePercent)/100<minimum-1e-12)
+  if((s.edgeBasisUs!==undefined||s.checkedEdge)&&startV!==stopV){
+   const minimum=pmuTransitionMinimumUs(v,startV,stopV,s.measure,context?.withRpm);
+   const edgeUs=s.checkedEdge?durationTicks/100:Number(s.edgeBasisUs)*Number(s.edgePercent)/100;
+   if(edgeUs<minimum-1e-12)
     throw Object.assign(Error(label+'计算边沿 '+s.durationUs+' µs，当前输出条件至少需要 '+Number(minimum.toPrecision(8))+' µs。请增大上升/下降沿比例。'),
-     {field:'edgePercent'});
+     {field:s.checkedEdge==='manual'?'arb.segments.'+i+'.durationUs':'edgePercent'});
   }
   check(Math.abs(startV)<=rangeV&&Math.abs(stopV)<=rangeV,label+' 电压超出档位');
   check(previous===null||startV===previous,label+' 起始电压须等于上一段终止电压');
@@ -540,7 +567,7 @@ function normalizeArbPair(settings,context){
  if(!partner)return main;
  if(!partner.arb||partner.terminal===settings.terminal)throw Error('时序端子必须不同');
  const v={...settings,...partner,arbPartner:null,secondary:null,rateHz:settings.rateHz,testMode:'sequence'};
- const second=normalizeSegmentArb(v,context);
+ const second=normalizeSegmentArb(v,{withRpm:context?.partnerWithRpm??context?.withRpm});
  if(main.durationTicksExact!==second.durationTicksExact)throw Error('双通道总时长必须相等；请设置明确的等待段，不自动补齐');
  return Object.freeze({...main,partner:second,totalEstimatedRecords:main.estimatedRecords+second.estimatedRecords});
 }
@@ -550,7 +577,7 @@ function segmentArbPreview(settings,blockIndex=0,context){
  const arb=settings?.arb,blocks=biasSteps?[settings.biasSteps]:arb?.blocks||[arb];
  if(!Number.isInteger(blockIndex)||blockIndex<0||blockIndex>=blocks.length)throw Error('时序序列不存在');
  const b=blocks[blockIndex],summary=biasSteps?normalizeSegmentArb(settings,context):
-  normalizeSegmentArb({...settings,arbPartner:null,secondary:null,arb:{loops:b.loops,segments:b.segments}});
+  normalizeSegmentArb({...settings,arbPartner:null,secondary:null,arb:{loops:b.loops,segments:b.segments}},context);
  let elapsed=0;
  const segments=summary.segments.map((s,index)=>{
   const startTicks=elapsed,endTicks=startTicks+s.durationTicks;elapsed=endTicks;
@@ -558,12 +585,12 @@ function segmentArbPreview(settings,blockIndex=0,context){
  });
  return Object.freeze({source:'user-configured-plan',blockIndex,loops:summary.loops,durationTicks:elapsed,durationS:elapsed/1e8,minV:summary.minV,maxV:summary.maxV,segments:Object.freeze(segments)});
 }
-function segmentArbTimeline(settings,blockIndex=null){
+function segmentArbTimeline(settings,blockIndex=null,context){
  const blocks=settings.arb.blocks||[settings.arb],segments=[];
  let elapsed=0,ordinal=0;
  for(const [index,block] of blocks.entries()){
   if(blockIndex!==null&&index!==blockIndex){ordinal+=block.segments.length;continue;}
-  const preview=segmentArbPreview(settings,index);
+  const preview=segmentArbPreview(settings,index,context);
   for(const segment of preview.segments){
    const {startTicks,endTicks,window}=segment;
    segments.push({...segment,sequence:index+1,ordinal:ordinal++,repeats:preview.loops,
@@ -720,7 +747,7 @@ function segmentArbTimeline(settings,blockIndex=null){
     });
   }
   function exportDatabase() { return JSON.parse(JSON.stringify(DATABASE)); }
-  const api = Object.freeze({ DATABASE, DEFAULT_PMU_EDGE_PERCENT, pulseEdgeUs, exportDatabase, getModuleCapability, getSmuLimits, verifiedCurrentRanges, getSourceLimits, getPulseOutputLimits, getSegmentArbLimits, normalizeSegmentArb, normalizeArbPair, biasStepChannel, segmentArbPreview, segmentArbTimeline, segmentArbSampleRate, segmentArbVoltageRange, getPmuCurrentRanges, getPmuCaptureBudget, getPulseTimingRecommendation, calculateChassisPower, getCvuCapabilities });
+  const api = Object.freeze({ DATABASE, DEFAULT_PMU_EDGE_PERCENT, pulseEdgeUs, fitPmuEdges, pmuTransitionMinimumUs, pmuBiasTiming, exportDatabase, getModuleCapability, getSmuLimits, verifiedCurrentRanges, getSourceLimits, getPulseOutputLimits, getSegmentArbLimits, normalizeSegmentArb, normalizeArbPair, biasStepChannel, segmentArbPreview, segmentArbTimeline, segmentArbSampleRate, segmentArbVoltageRange, getPmuCurrentRanges, getPmuCaptureBudget, getPulseTimingRecommendation, calculateChassisPower, getCvuCapabilities });
   if (typeof window !== 'undefined') {
     if (window.DKDSPluginModules) window.DKDSPluginModules.define('com.dkts.keithley-4200', 'dkts-capabilities',api,{replace:true});
   }
