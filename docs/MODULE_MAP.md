@@ -10,6 +10,7 @@
 |---|---|---|
 | 插件入口 | `integrations/dkds-native/plugin.js`（约 580 行）、`plugin.json` | 建立工作区、共享状态、启动与退出；按顺序装载下列界面文件 |
 | 界面文件 | `panel-*.js`、`plugin-update.js` | 每个文件一项职责，见文件第 3 行说明。借用别的文件的函数写在开头 `late`／`app`，会变化的共享状态写作 `ws.名字`，说明在 `panel-context.js` |
+| 4200 规范控件库 | `integrations/dkds-native/panel-controls.js`（`app.controls4200`） | PMU 电压量程、固定电流量程、估计负载、循环次数和边沿百分比的统一标签、选项与显示；各测试面板从这里取，不再各写一份 |
 | 框架 | DKDS `main`；提交记在 `tools/dkds-pin.json`，`node tools/dkds-source.cjs` 取得，加 `update` 换到最新 | DKTS 内没有框架代码；框架改动写到 DKDS |
 | DKTS 产品设置 | `product.json`（读取：`tools/dkts-product.cjs`；套用：`tools/stage-dkds-host.cjs`、`tools/dkts-update.cjs`） | 名称、图标、包名、更新地址、默认工作区；改这里，不改脚本 |
 | 仓库边界 | `tests/repo-boundary.test.cjs` | 拦下框架文件夹和从 DKDS 复制来的文件 |

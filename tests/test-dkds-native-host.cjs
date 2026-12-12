@@ -14,7 +14,7 @@ const sandbox={
 };
 for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.js',
  'measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js',
- 'measurement-runtime.js','ai-workflow.js','workspace-recovery.js','acquisition-chunks.js','language-en.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js'])
+ 'measurement-runtime.js','ai-workflow.js','workspace-recovery.js','acquisition-chunks.js','language-en.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-controls.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js'])
  vm.runInNewContext(fs.readFileSync(dir+'/'+file,'utf8'),sandbox,{filename:file});
 // The real framework parts, not a mock of them.
 for(const file of ['ui/language-translate.js','ui/language-runtime.js','ui/look.js','ui/parts-runtime.js','project/recovery-runtime.js','plugins/package-check-runtime.js'])
@@ -340,15 +340,18 @@ const ctx={
  pulseType().spec.onChange({target:{value:'pulse-sequence'}});
  assert.equal(pulseTiming().testMode,'sequence');
  assert.equal(pulseTiming().mode,'waveform','R-20261209-019: arbitrary waveform defaults to Waveform');
- // The automatic view shows the complete pulse, including the two saved 1 µs edges.
+ // R-20261212-007: switching opens on the arbitrary-waveform parent's defaults (the same pulse, 10 mA and
+ // automatic edges as a new arbitrary-waveform test).
+ assert.equal(pulseTiming().currentRangeA,'0.01');
+ assert.equal(pulseTiming().arbEdgeMode,'auto');
  assert.equal(arbitraryField('arb.segments.0.stopV').control.value,'1');
  assert.equal(arbitraryField('arb.segments.0.durationUs'),undefined,'the editable table omits edge durations');
- assert.equal(arbitraryField('arb.segments.1.durationUs').control.value,'12');
+ assert.equal(arbitraryField('arb.segments.1.durationUs').control.value,'100','the pulse row shows its 100 µs total');
  pulseType().spec.onChange({target:{value:'pulse'}});
  assert.equal(pulseTiming().mode,'spot','Pulse I–V defaults to Spot mean');
  assert.equal(arbitraryField('smu.onMs').control.value,'5');
  // R-20261209-031: the arbitrary waveform keeps its own settings while Pulse I–V is shown.
- assert.equal(state.pages.find(page=>page.id===state.activeId).pulseAlternate.arb.segments[1].measureStartUs,'2');
+ assert.equal(state.pages.find(page=>page.id===state.activeId).pulseAlternate.arb.blocks[0].segments[1].measure,true);
  assert.equal(pulseTiming().arb??null,null,'Pulse I–V does not carry the arbitrary waveform segments');
  const pulseRoleFields=record.fields.length;
  setPort('D','PMU1-1');

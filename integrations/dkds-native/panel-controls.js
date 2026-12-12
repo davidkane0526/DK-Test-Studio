@@ -1,0 +1,50 @@
+(()=>{
+ 'use strict';
+ // 4200 standard control library: one label, set of choices and units for each 4200 setting.
+ // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
+ // R-20261212-007: a parameter that maps to one 4200 setting is drawn from here, so every test that has it
+ // shows the same control. Panels pass the value and what to do on a change; they do not build their own options.
+ //
+ //  control            4200 setting                                   used by
+ //  pmuVoltageRange    :PMU:SOURCE:RANGE (10 V / 40 V)                Pulse I–V, waveform, retention (PMU)
+ //  pmuCurrentRange    :PMU:MEASURE:RANGE ch,2,range (fixed range)     waveform, retention (PMU)
+ //  pmuLoad            :PMU:LOAD                                       Pulse I–V, waveform, retention (PMU)
+ //  cycles (label)     SARB:WFM:SEQ:LIST loop count / repeat count     endurance, program/erase, time
+ //  edgePercent        edge time as a share of the shortest pulse      every waveform with pulses
+ function attach({app,late}){
+  const LABELS=Object.freeze({
+   voltageRange:['电压量程','Voltage range'],currentRange:['电流量程','Current measurement range'],
+   load:['估计负载','Estimated load'],cycles:['循环次数','Cycles'],edgePercent:['占最短脉宽 (%)','% of shortest pulse']
+  });
+  const label=key=>late.tr(...LABELS[key]);
+  const PMU_VOLTAGE_RANGES=Object.freeze(['10','40']);
+  function pmuVoltageRangeOptions(){
+   return PMU_VOLTAGE_RANGES.map(value=>({value,label:value+' V'}));
+  }
+  // A waveform measures on one fixed range. Offline the instrument's ranges are unknown, so only the saved one
+  // is listed (R-20261212-005); with a verified port the ranges it offers on this voltage range are listed.
+  function pmuCurrentRangeOptions(config,port){
+   const {tr,formatSi}=late,{hardware}=app;
+   const range=Number(config?.rangeV),selected=config?.currentRangeA;
+   const options=[{value:'',label:tr('选择量程','Select range')}];
+   if(![10,40].includes(range))return options;
+   const ranges=port?.pmuVerified?hardware.getPmuCurrentRanges(range,port.withRpm):[];
+   for(const value of ranges)options.push({value:selected&&Number(selected)===value?String(selected):String(value),label:formatSi(value,'A')});
+   if(selected&&!options.some(option=>option.value===String(selected)))options.push({value:String(selected),label:formatSi(selected,'A')});
+   return options;
+  }
+  // One load chooser everywhere: the usual loads, or a custom value in ohms.
+  function pmuLoad(host,value,onCommit,rerender,customField,key){
+   return late.pmuLoadChooser(host,label('load'),value,onCommit,rerender,customField,key);
+  }
+  // Shown percentages keep four significant digits: 0.16666667 reads 0.1667.
+  function percentText(value){
+   const number=Number(value);
+   if(value===''||value==null||!Number.isFinite(number))return String(value??'');
+   return String(Number(number.toPrecision(4)));
+  }
+  Object.assign(app,{controls4200:Object.freeze({LABELS,label,pmuVoltageRangeOptions,
+   pmuCurrentRangeOptions,pmuLoad,percentText})});
+ }
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','controlsPanel',Object.freeze({attach}),{replace:true});
+})();

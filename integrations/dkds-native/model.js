@@ -2225,14 +2225,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   if(preset)s.pages.at(-1).name=KINDS.find(x=>x.id===kind).label;
   if(WAVEFORM_PRESETS[kind])Object.assign(s.pages.at(-1),{name:KINDS.find(x=>x.id===kind).label,timing:WAVEFORM_PRESETS[kind].timing()});
   if(kind==='retention')s.pages.at(-1).timing={...clone(TIMED_DEFAULTS.retention),readType:'scheduled',windowS:'0.2'};
-  if(kind==='arb'){
-   const segments=arbFromLevelRows([
-    {level:'1',edgeUs:'10',holdUs:'100',measure:'top'},{level:'0',edgeUs:'10',holdUs:'10',measure:'off'}
-   ],'0');
-   const timing={...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',currentRangeA:'0.01',arb:{blocks:[{loops:'1',segments}]}};
-   const {arb,percent}=fitArbPulses(timing,pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT,undefined,[{1:'100'}]);
-   Object.assign(s.pages.at(-1),{name:'任意波形',timing:{...timing,arbEdgeMode:'auto',arbEdgePercent:percent,arb}});
-  }
+  if(kind==='arb')Object.assign(s.pages.at(-1),{name:'任意波形',timing:arbParentTiming()});
   // R-20261212-006: a new PMU test opens on a 10 mA current range that every 4225-PMU voltage range offers.
   {const created=s.pages.at(-1);
    if(created.kind==='pulse'){
@@ -2253,6 +2246,19 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    s=validate(s);
   }
   return s;
+ }
+ // R-20261212-007: the arbitrary-waveform parent's defaults. A derived template overrides only what is its own
+ // (its waveform, or a smaller current range such as P–E); every other route starts from here.
+ const ARB_DEFAULT_CURRENT_RANGE_A='0.01';
+ function arbParentTiming(){
+  const segments=arbFromLevelRows([
+   {level:'1',edgeUs:'10',holdUs:'100',measure:'top'},{level:'0',edgeUs:'10',holdUs:'10',measure:'off'}
+  ],'0');
+  // A waveform needs a fixed current range: 10 mA exists on both voltage ranges, with or without an RPM.
+  const timing={...clone(TIMED_DEFAULTS.pulse),testMode:'sequence',mode:'waveform',currentRangeA:ARB_DEFAULT_CURRENT_RANGE_A,
+   arb:{blocks:[{loops:'1',segments}]}};
+  const {arb,percent}=fitArbPulses(timing,pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT,undefined,[{1:'100'}]);
+  return {...timing,arbEdgeMode:'auto',arbEdgePercent:percent,arb};
  }
  // R-20261211-013: a transfer, output or dual-gate test is set up for every I–V type at creation, so the type
  // menu (DC, DC point by point, Pulse I–V, arbitrary waveform) opens on the same measurement in each.
@@ -2619,18 +2625,13 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     const other=page.pulseAlternate;
     if(page.timing?.testMode)page.pulseAlternate=page.timing;
     if(other&&family(other.testMode)===family(mode))page.timing=other;
-    else{
-     page.timing=clone(TIMED_DEFAULTS.pulse);
-     // R-20261209-019: Arbitrary waveform starts on Waveform, Pulse I–V on Spot mean.
-     page.timing.mode=mode==='sequence'?'waveform':'spot';
-    }
+    // R-20261212-007: every route into the arbitrary waveform opens on the parent's defaults (the same
+    // waveform, 10 mA range and automatic edges as a new arbitrary-waveform test); Pulse I–V on Spot mean.
+    else page.timing=mode==='sequence'?arbParentTiming():{...clone(TIMED_DEFAULTS.pulse),mode:'spot'};
    }
    page.timing.testMode=mode;
-   if(mode==='sequence'&&!page.timing.arb)page.timing.arb={loops:'1',segments:[
-    {startV:'0',stopV:'1',durationUs:'1',measure:false,measureStartUs:'0',measureStopUs:'0'},
-    {startV:'1',stopV:'1',durationUs:'10',measure:true,measureStartUs:'2',measureStopUs:'8'},
-    {startV:'1',stopV:'0',durationUs:'1',measure:false,measureStartUs:'0',measureStopUs:'0'}
-   ]};
+   if(mode==='sequence'&&!page.timing.arb){const parent=arbParentTiming();page.timing={...parent,...page.timing,arb:parent.arb};}
+   if(mode==='sequence'&&!page.timing.currentRangeA)page.timing.currentRangeA=ARB_DEFAULT_CURRENT_RANGE_A;
   }
   return validate(s);
  }

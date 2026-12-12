@@ -435,7 +435,9 @@ test('R-20261212-006: unified template identity, single bottom plan check card, 
  assert.equal(s.pages.find(p=>p.template==='pund').timing.currentRangeA,'0.01');
  // Preserved main usability layout contracts:
  assert.match(shell,/\.dkts-endurance-pair\{[^}]*318px/,'endurance panels stay side-by-side on standard desktops');
- assert.match(shell,/\.dkts-retention-workspace\{\s*display:grid;grid-template-columns:minmax\(235px,\.72fr\) minmax\(0,1\.8fr\)/,'retention settings and preview stay side-by-side');
+ assert.match(shell,/\.dkts-retention-workspace\{\s*display:grid;grid-template-columns:minmax\(360px,1fr\) minmax\(0,1\.25fr\)/,'retention settings and preview stay side-by-side');
+ // R-20261212-007: the nine schedule fields fill three rows of three, not five rows of two.
+ assert.match(shell,/\.dkts-retention-workspace \.dkts-timing-panel>:dkds\(panel-body\)>\.dkts-timing-fields\{\s*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
  assert.match(shell,/\.dkts-time-terminal\{\s*display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/,'each SMU terminal keeps its own 3-column row');
  assert.match(read('panel-time.js'),/const repeat=dcPanel\(input,tr\('重复','Repeat'\)/,'time sweep keeps separate Repeat card beside Input settings');
  assert.match(read('panel-dc.js'),/key:'retention-type',path:'readType'/,'retention keeps scheduled/timeline Type selector');

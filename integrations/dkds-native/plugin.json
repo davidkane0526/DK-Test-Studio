@@ -1,7 +1,7 @@
 {
   "id": "com.dkts.keithley-4200",
   "name": "DK Test Studio - Keithley 4200A",
-  "version": "0.8.183",
+  "version": "0.8.184",
   "apiVersion": "1.19.0",
   "entry": "plugin.js",
   "scripts": [
@@ -25,6 +25,7 @@
     "panel-run.js",
     "panel-numeric-pad.js",
     "panel-fields.js",
+    "panel-controls.js",
     "panel-pulse.js",
     "panel-preview.js",
     "panel-waveform.js",

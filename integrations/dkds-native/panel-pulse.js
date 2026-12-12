@@ -3,7 +3,7 @@
  // Pulse I-V parameters and timing.
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
-  const {tr,t,fsproField,state,scalarField,validatedField,sweepSegmentActions,nextSweepSegment,insertSweepSegment,editSweepSegment,focusParameter,orientStepInput,parameterInput,timeHelp,formatSi,pmuLoadChooser,
+  const {tr,t,fsproField,state,scalarField,validatedField,sweepSegmentActions,nextSweepSegment,insertSweepSegment,editSweepSegment,focusParameter,orientStepInput,parameterInput,timeHelp,formatSi,
    renderArbTiming,dcLayout,dcPanel,planMessage,updateEditorPlan,dcInput,dcSelect,redrawDc,renderDcLimitTable,
    render,mountParameterIssue,createPlanPlot,emptyPlanPlot,terminalColor,formatSampleRate}=late;
   const {model,units,timingDrafts,hardware,measurementRuntime,logicalNames}=app;
@@ -206,10 +206,10 @@
      continue;
     }
     const channelFields=hardwareFields(logical,port.resource);
-    select(channelFields,'rangeV','电压量程','Voltage range',[{value:'10',label:'10 V'},{value:'40',label:'40 V'}],true);
+    // R-20261212-007: voltage range and load are the 4200 control library's, as in the waveform and retention tests.
+    select(channelFields,'rangeV','电压量程','Voltage range',app.controls4200.pmuVoltageRangeOptions(),true);
     if(/^PMU[1-9]$/.test(mapping))select(channelFields,'channel','卡内通道','Card channel',[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],true);
-    const loadLabel=tr('估计负载','Estimated load');
-    pmuLoadChooser(channelFields,loadLabel,config.loadOhms,value=>set('loadOhms',value),redrawDc,
+    app.controls4200.pmuLoad(channelFields,config.loadOhms,value=>set('loadOhms',value),redrawDc,
      (host,label)=>number(host,'loadOhms',label),'pulse-'+logical+'-'+prefix);
     const ranges=port.pmuVerified?hardware.getPmuCurrentRanges(Number(config.rangeV),port.withRpm):[];
     select(channelFields,'currentRangeA','电流量程','Current measurement range',[{value:'',label:tr('自动','Auto')},
@@ -446,18 +446,23 @@
      }
      fields(input,current?[['readA','读出电流 (A)','Read current (A)'],['complianceV','电压保护 (V)','Voltage compliance (V)']]:
       [['readV','读出电压 (V)','Read voltage (V)'],...(!pmu?[['complianceA','电流保护 (A)','Current compliance (A)']]:[])]);
+     // R-20261212-007: a PMU read uses the same voltage range, load and fixed current range controls as the
+     // arbitrary waveform it is derived from.
+     const controls=app.controls4200,asPairs=options=>options.map(option=>[option.value,option.label]);
      if(pmu){
-      select(input,'rangeV',tr('电压量程','Voltage range'),['10','40'].filter(v=>pmuVerified||v===String(values.rangeV)).map(v=>[v,v+' V']));
-      fields(input,[['loadOhms','估计负载 (Ω)','Estimated load (Ω)']]);
+      select(input,'rangeV',controls.label('voltageRange'),asPairs(controls.pmuVoltageRangeOptions()));
+      controls.pmuLoad(input,values.loadOhms,value=>put('loadOhms',value),render,
+       (target,label)=>scalarField(target,label,values.loadOhms,value=>{put('loadOhms',value);refreshTimingSummary();},false,
+        {'data-dkts-timing-field':'loadOhms','data-dkts-parameter-path':'loadOhms'},false,true),'retention');
      }
      const rangeKey=pmu?'currentRangeA':'smuRangeA',stored=values[rangeKey];
      const ranges=pmu?(pmuVerified?hardware.getPmuCurrentRanges(Number(values.rangeV),withRpm):null):
       measurementRuntime.currentRanges(resource,[Number(current?values.complianceV:values.readV)]);
-     const applicable=(ranges||[]).filter(r=>pmu||(current?r>=Math.abs(Number(values.readA)):r<=0.1));
+     const applicable=(ranges||[]).filter(r=>current?r>=Math.abs(Number(values.readA)):r<=0.1);
      if(stored&&stored!=='auto'&&!applicable.some(v=>Number(v)===Number(stored)))applicable.push(Number(stored));
-     const range=select(input,rangeKey,tr('电流量程','Current range'),[
-      [pmu?'':'auto',pmu?tr('选择量程','Select range'):tr('自动','Auto')],
-      ...applicable.map(v=>[Number(stored)===v?String(stored):String(v),formatSi(v,'A')])]);
+     const range=select(input,rangeKey,controls.label('currentRange'),pmu?
+      asPairs(controls.pmuCurrentRangeOptions(values,{pmuVerified,withRpm})):[
+      ['auto',tr('自动','Auto')],...applicable.map(v=>[Number(stored)===v?String(stored):String(v),formatSi(v,'A')])]);
      if(!ranges)timeHelp(range.label,tr('电流量程','Current range'),tr('连接并确认模块后显示可用量程。','Connect and verify the installed module to list its ranges.'));
      const scheduleRow=dcLayout(host,'dkts-retention-workspace');
      const schedule=panel('保持时序','Retention schedule',scheduleRow);

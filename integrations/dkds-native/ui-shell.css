@@ -1424,11 +1424,13 @@
 #dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-timing-fields.dkts-retention-input{
  grid-template-columns:repeat(auto-fit,minmax(min(100%,122px),1fr))
 }
+/* R-20261212-007: three columns put the nine schedule fields in three full rows instead of five, with no
+   field left alone, and the preview keeps the rest of the same row (R-20261212-005). */
 #dktsKeithley4200Page .dkts-retention-workspace{
- display:grid;grid-template-columns:minmax(235px,.72fr) minmax(0,1.8fr);gap:9px;align-items:start;min-width:0
+ display:grid;grid-template-columns:minmax(360px,1fr) minmax(0,1.25fr);gap:9px;align-items:start;min-width:0
 }
 #dktsKeithley4200Page .dkts-retention-workspace .dkts-timing-panel>:dkds(panel-body)>.dkts-timing-fields{
- grid-template-columns:repeat(2,minmax(0,1fr))
+ grid-template-columns:repeat(3,minmax(0,1fr))
 }
 @container dkts-dc-page (max-width:620px){
  #dktsKeithley4200Page .dkts-retention-workspace{grid-template-columns:minmax(0,1fr)}

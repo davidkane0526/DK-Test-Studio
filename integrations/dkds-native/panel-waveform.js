@@ -4,7 +4,7 @@
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
    const {tr,t,fsproField,scalarField,pulsePort,createPlanPlot,emptyPlanPlot,arbSegmentColor,timeHelp,formatSi,
-   pmuLoadChooser,reciprocal,renderSamplingField,dcLayout,dcPanel,dcInput,dcSelect,redrawDc,terminalColor,
+   reciprocal,renderSamplingField,dcLayout,dcPanel,dcInput,dcSelect,redrawDc,terminalColor,
    renderTimeMode,render,mountParameterIssue,timingTableHeader,timingTablePager,formatSampleRate}=late;
   const {model,units,hardware,logicalNames}=app;
   Object.assign(app,{renderArbTiming});
@@ -192,19 +192,9 @@
     const input=panel('输入设置','Input settings',setup,portButton);
     input?.classList?.add('dkts-pmu-port-panel');
     if(byBias)input?.classList?.add('dkts-pmu-time-settings');
-    const loadLabel=tr('估计负载','Estimated load'),currentLabel=tr('电流量程','Current measurement range');
-    const fixedRanges=rangeOptions=(config,info)=>{
-     const range=Number(config.rangeV);
-     if(![10,40].includes(range))return [{value:'',label:tr('选择量程','Select range')}];
-     const ranges=info.pmuVerified?hardware.getPmuCurrentRanges(range,info.withRpm):[];
-     const selected=config.currentRangeA;
-     const options=[{value:'',label:tr('选择量程','Select range')},...ranges.map(value=>({
-      value:selected&&Number(selected)===value?String(selected):String(value),
-      label:formatSi(value,'A')
-     }))];
-     if(selected&&!options.some(option=>option.value===String(selected)))options.push({value:String(selected),label:formatSi(selected,'A')});
-     return options;
-    };
+    // R-20261212-007: range and load choices come from the 4200 control library, as in every other PMU test.
+    const lib=app.controls4200,currentLabel=lib.label('currentRange');
+    const fixedRanges=rangeOptions=lib.pmuCurrentRangeOptions;
     const otherChannel=values.channel==='1'?'2':'1';
     const portLabel=(key,config)=>t(logicalNames[key])+' · '+pulsePort(p,{...values,...config,terminal:key}).resource;
     // Row 1: the terminal and its output; the + in the panel title adds the second terminal (row 2).
@@ -222,8 +212,8 @@
      pulsePort(p,{...values,...config}).match?.[3]||String(config.channel),[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],
      onChange,{key,path,disabled:Boolean(pulsePort(p,{...values,...config}).match?.[3])});
     channelField(mainRow,values,value=>{put('channel',value);render();},'arb-channel',(byBias?'pmu.':'')+'channel');
-    if(!byBias)mainSelect('rangeV',tr('电压量程','Voltage range'),[['10','10 V'],['40','40 V']]);
-    pmuLoadChooser(mainRow,loadLabel,values.loadOhms,v=>put('loadOhms',v),render,
+    if(!byBias)mainSelect('rangeV',lib.label('voltageRange'),lib.pmuVoltageRangeOptions());
+    lib.pmuLoad(mainRow,values.loadOhms,v=>put('loadOhms',v),render,
      (host,label)=>field(host,label,values.loadOhms,v=>{put('loadOhms',v);refresh();},'loadOhms'),'time-main');
     if(byBias)currentRangeControl=dcSelect(mainRow,currentLabel,values.currentRangeA,
      [{value:'',label:tr('请选择','Select')}],value=>{put('currentRangeA',value);refresh();},{key:'arb-currentRangeA'});
@@ -255,9 +245,9 @@
       'Both terminals must use the two channels of one PMU card (such as PMU1-1 and PMU1-2).'));
      const pport=pulsePort(p,{...values,...pc});
      channelField(secondRow,pc,value=>{putPartner('channel',value);render();},'pmu-partner-channel',pathFor('channel'));
-     if(!byBias)dcSelect(secondRow,tr('电压量程','Voltage range'),String(pc.rangeV),[{value:'10',label:'10 V'},{value:'40',label:'40 V'}],
+     if(!byBias)dcSelect(secondRow,lib.label('voltageRange'),String(pc.rangeV),lib.pmuVoltageRangeOptions(),
       value=>setVoltageRange(partnerKey,{...values[partnerKey],rangeV:value},pathFor('rangeV')),{key:'pmu-partner-rangeV',path:pathFor('rangeV')});
-     pmuLoadChooser(secondRow,loadLabel,pc.loadOhms,v=>putPartner('loadOhms',v),render,
+     lib.pmuLoad(secondRow,pc.loadOhms,v=>putPartner('loadOhms',v),render,
       (host,label)=>field(host,label,pc.loadOhms,v=>{putPartner('loadOhms',v);refresh();},(byBias?'biasPartner.':'arbPartner.')+'loadOhms'),'time-second');
      if(byBias)partnerRangeControl=dcSelect(secondRow,currentLabel,pc.currentRangeA,[{value:'',label:tr('请选择','Select')}],
       value=>{putPartner('currentRangeA',value);refresh();},{key:'pmu-partner-currentRangeA',path:pathFor('currentRangeA')});
@@ -290,7 +280,7 @@
     }
     if(byBias){
      const repeat=dcPanel(setup,tr('重复','Repeat'),'dkts-time-panel dkts-time-repeat');
-     field(dcLayout(repeat,'dkts-time-grid-fields'),tr('循环次数','Cycles'),arb.loops,v=>change('loops',v),'biasSteps.loops');
+     field(dcLayout(repeat,'dkts-time-grid-fields'),app.controls4200.label('cycles'),arb.loops,v=>change('loops',v),'biasSteps.loops');
     }
     // R-20261211-010: PUND parameters rebuild the 17 segments (wait, P, wait, U, wait, N, wait, D, wait).
     // A value is applied when it is committed (Enter or leaving the field), then the table is redrawn.
@@ -409,9 +399,10 @@
       if(help)timeHelp(f.label,label,help);
      };
      const count=panel('重复','Repeat',setup);
-     endField(count,'cycles',tr('循环次数','Cycles'));
+     endField(count,'cycles',app.controls4200.label('cycles'));
      const voltagePair=dcLayout(host,'dkts-endurance-pair');
-     const commonPair=dcLayout(host,'dkts-endurance-pair');
+     // R-20261212-007: program/erase with one terminal has two short cards, so they share one row.
+     const commonPair=progErase&&!partner?voltagePair:dcLayout(host,'dkts-endurance-pair');
      const cycleTitle=progErase?['编程与擦除脉冲','Program and erase pulses']:['单循环','Single cycle'];
      const titleFor=(terminal)=>' · '+terminal+' '+t(logicalNames[terminal]);
      const voltageLabels=[
@@ -555,7 +546,7 @@
     if(pulseEdges){
      const edges=panel('上升／下降沿','Rise and fall',controls);
      edges?.classList?.add('dkts-waveform-edge-controls');
-     const label=tr('占最短脉宽 (%)','% of shortest pulse');
+     const label=app.controls4200.label('edgePercent');
      const edgePath=byBias?'biasSteps.edgePercent':'edgePercent';
      let current=byBias?biasLayout?.fit:preset&&values[preset].totalPulseWidths?
       {percent:values[preset].edgePercent,edgeUs:values[preset].edgeTimeUs}:null;
@@ -570,7 +561,7 @@
      const apply=percent=>{
       if(attempt(edgePath,()=>applyEdges(percent)))redrawDc();
      };
-     const ratio=field(edges,label,current?.percent||requested||hardware.DEFAULT_PMU_EDGE_PERCENT,apply,edgePath,showDetails,false,false);
+     const ratio=field(edges,label,app.controls4200.percentText(current?.percent||requested||hardware.DEFAULT_PMU_EDGE_PERCENT),apply,edgePath,showDetails,false,false);
      ratio.control?.setAttribute('inputmode','decimal');
      timeHelp(ratio.label,label,tr('按最短脉宽计算，同一边沿时长用于所有脉冲。','All pulses share the edge duration calculated from the shortest pulse.'));
      dcInput(edges,tr('边沿时长 (µs)','Edge duration (µs)'),current?.edgeUs||'—',null,{readOnly:true,disabled:showDetails,key:'pmu-edge-result'});
