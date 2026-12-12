@@ -187,7 +187,7 @@
      button?.setAttribute?.('aria-label',label);
      button?.classList?.add('dkts-pmu-port-button');
     };
-    const input=byBias?panel('输入设置','Input settings',setup,portButton):panel('输入设置','Input settings',setup,portButton);
+    const input=panel('输入设置','Input settings',setup,portButton);
     input?.classList?.add('dkts-pmu-port-panel');
     if(byBias)input?.classList?.add('dkts-pmu-time-settings');
     const loadLabel=tr('估计负载','Estimated load'),currentLabel=tr('电流量程','Current measurement range');

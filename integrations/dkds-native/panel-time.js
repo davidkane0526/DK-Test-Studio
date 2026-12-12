@@ -161,6 +161,7 @@
      },{scientificRate:true});
     }
     samplePoints=dcInput(controls,tr('单周期总采样点','Total Time Points'),'—',null,{readOnly:true,key:'time-points'}).control;
+    plannedText(controls,settings,'cycles','循环次数','Cycles');
     const unitFor=key=>settings.sourceModes[key]==='current'?'A':'V';
     const relations=dcLayout(oneCycle,'dkts-time-relations');
     const links=settings.biasRelations||{};
@@ -194,8 +195,6 @@
        'getx() takes the '+link.source+' setpoint ('+unitFor(link.source)+'). The result is the '+key+' setpoint ('+unitFor(key)+').'),true);
      }
     }
-    const repeat=dcPanel(input,tr('重复','Repeat'),'dkts-time-panel dkts-time-repeat');
-    plannedText(dcLayout(repeat,'dkts-time-grid-fields'),settings,'cycles','循环次数','Cycles');
     const panels=dcLayout(surface,'dkts-time-workspace');
     const inputs=dcPanel(panels,tr('时序表','Timing table'),'dkts-time-panel dkts-time-inputs',{onHeader:actions=>
      timingTableHeader(actions,{showDetails:detailed,onToggle:()=>{draft.timeSegmentDetails=!detailed;redrawDc();}})});
