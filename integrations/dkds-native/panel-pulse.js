@@ -5,17 +5,18 @@
  function attach({ctx,app,late,ws}){
   const {tr,t,fsproField,state,scalarField,validatedField,sweepSegmentActions,nextSweepSegment,insertSweepSegment,editSweepSegment,focusParameter,orientStepInput,parameterInput,timeHelp,formatSi,pmuLoadChooser,
    renderArbTiming,dcLayout,dcPanel,planMessage,updateEditorPlan,dcInput,dcSelect,redrawDc,renderDcLimitTable,
-   render,mountParameterIssue,createPlanPlot,emptyPlanPlot,terminalColor}=late;
+   render,mountParameterIssue,createPlanPlot,emptyPlanPlot,terminalColor,formatSampleRate}=late;
   const {model,units,timingDrafts,hardware,measurementRuntime,logicalNames}=app;
   Object.assign(app,{pulsePort,pulseCaptureChecks,pulseCompatibility,plannedTimingDraft,terminalInputRow,dualSweepBox,
    renderTiming});
   function pulsePort(page,values){
    const mapped=page.terminals.find(term=>term.logical===values.terminal)?.resource||'None';
-   const resource=page.kind==='pulse'||values.testMode==='bias-steps'?measurementRuntime.resolvePulsePort(mapped,values.channel):mapped;
-   const inventory=measurementRuntime.status().connection.inventory;
+   const resource=page.kind==='pulse'||values.testMode==='bias-steps'||page.kind==='retention'&&values.readType!=='legacy'&&values.instrument==='pmu'?measurementRuntime.resolvePulsePort(mapped,values.channel):mapped;
+   const connection=measurementRuntime.status().connection,inventory=connection.inventory;
    const match=/^(SMU|PMU)([1-9])(?:-([12]))?$/.exec(resource);
    const slot=inventory?.slots?.find(row=>row.family===match?.[1]&&row.channel===Number(match?.[2]));
-   const pmuVerified=slot?.family==='PMU'&&slot.physicalIdentityVerified===true&&slot.ratingsVerified===true;
+   const pmuVerified=connection.phase==='connected'&&!connection.inventoryError&&!connection.inventoryPending&&
+    slot?.family==='PMU'&&slot.physicalIdentityVerified===true&&slot.ratingsVerified===true;
    const withRpm=slot?.rpmChannels?.includes(Number(match?.[3]||values.channel))===true;
    return {resource,match,slot,pmuVerified,withRpm};
   }
@@ -425,8 +426,9 @@
      }
     }else{
      const input=panel('输入设置','Input settings');
+     input.classList?.add('dkts-retention-input');
      const terminal=tr('读出端子','Read terminal');
-     fsproField(input,{kind:'input',label:terminal,value:t(logicalNames.D)+' · '+(p.terminals.find(term=>term.logical==='D')?.resource||'None'),readOnly:true});
+     fsproField(input,{kind:'input',label:terminal,value:t(logicalNames.D)+' · '+resource,readOnly:true});
      const legacy=['conditionV','conditionS','holdV'];
      if(values.terminal!=='D'||legacy.some(key=>Number(values[key])!==0)){
       const label=tr('清除旧版保持偏置','Clear legacy retention bias');
@@ -435,18 +437,75 @@
        put('terminal','D');render();
       }});
      }
-     // R-20261211-019: retention shows its bias here: off between reads (断电) or held on (不断电), read voltage
-     // and compliance, so the input tab is a complete test on its own.
-     const between=select(input,'hold',tr('读出之间','Between reads'),[['off',tr('断电','Power off')],['on',tr('不断电','Bias on')]]);
-     timeHelp(between?.label,tr('读出之间','Between reads'),tr('断电：每次读出之间关闭输出，只在读出时加读出电压。不断电：读出电压从开始一直加在器件上，到时间读一次电流。',
-      'Power off: the output is off between reads and the read voltage is applied only to read. Bias on: the read voltage stays on from the start and current is read at each scheduled time.'));
-     fields(input,[['readV','读出电压 (V)','Read voltage (V)'],['complianceA','电流保护 (A)','Compliance (A)']]);
+     const windowed=values.readType!=='legacy',pmu=windowed&&values.instrument==='pmu';
+     const current=windowed&&!pmu&&values.sourceMode==='current';
+     if(windowed)select(input,'instrument',tr('读出仪器','Read instrument'),[['smu','SMU'],['pmu','PMU']]);
+     if(windowed&&!pmu)select(input,'sourceMode',tr('输出模式','Source mode'),[
+      ['voltage',tr('电压源 (V)','Voltage source (V)')],['current',tr('电流源 (A)','Current source (A)')]]);
+     if(values.readType!=='timeline'){
+      const between=select(input,'hold',tr('读出之间','Between reads'),[['off',tr('断电','Power off')],['on',tr('不断电','Bias on')]]);
+      timeHelp(between.label,tr('读出之间','Between reads'),tr('断电：各窗口之间关闭输出。不断电：测试开始后持续施加读出偏置。',
+       'Power off disables output between windows. Bias on applies the read bias throughout the test.'));
+     }
+     fields(input,current?[['readA','读出电流 (A)','Read current (A)'],['complianceV','电压保护 (V)','Voltage compliance (V)']]:
+      [['readV','读出电压 (V)','Read voltage (V)'],...(!pmu?[['complianceA','电流保护 (A)','Current compliance (A)']]:[])]);
+     if(pmu){
+      select(input,'rangeV',tr('电压量程','Voltage range'),['10','40'].filter(v=>pmuVerified||v===String(values.rangeV)).map(v=>[v,v+' V']));
+      fields(input,[['loadOhms','估计负载 (Ω)','Estimated load (Ω)']]);
+     }
+     const rangeKey=pmu?'currentRangeA':'smuRangeA',stored=values[rangeKey];
+     const ranges=pmu?(pmuVerified?hardware.getPmuCurrentRanges(Number(values.rangeV),withRpm):null):
+      measurementRuntime.currentRanges(resource,[Number(current?values.complianceV:values.readV)]);
+     const applicable=(ranges||[]).filter(r=>pmu||(current?r>=Math.abs(Number(values.readA)):r<=0.1));
+     if(stored&&stored!=='auto'&&!applicable.some(v=>Number(v)===Number(stored)))applicable.push(Number(stored));
+     const range=select(input,rangeKey,tr('电流量程','Current range'),[
+      [pmu?'':'auto',pmu?tr('选择量程','Select range'):tr('自动','Auto')],
+      ...applicable.map(v=>[Number(stored)===v?String(stored):String(v),formatSi(v,'A')])]);
+     if(!ranges)timeHelp(range.label,tr('电流量程','Current range'),tr('连接并确认模块后显示可用量程。','Connect and verify the installed module to list its ranges.'));
      const scheduleRow=dcLayout(host,'dkts-retention-workspace');
      const schedule=panel('保持时序','Retention schedule',scheduleRow);
-     select(schedule,'spacing',tr('取点方式','Spacing'),[['log',tr('对数','Logarithmic')],['linear',tr('线性','Linear')]]);
-     fields(schedule,[['firstS','首次读出 (s)','First read (s)'],['lastS','末次读出 (s)','Last read (s)'],['points','读出点数','Read count']]);
+     if(values.readType==='timeline'){
+      const stages=dcLayout(schedule,'dkts-retention-stages');
+      const setStage=(rows,key)=>{put('timeline',rows,key);refreshTimingSummary();};
+      values.timeline.forEach((stage,i)=>{
+       const row=dcLayout(stages,'dkts-retention-stage');
+       const replace=patch=>values.timeline.map((item,index)=>index===i?{...item,...patch}:item);
+       dcSelect(row,tr('阶段 ','Phase ')+(i+1),stage.kind,[
+        {value:'off',label:tr('断电','Power off')},{value:'bias',label:tr('保持偏置','Hold bias')},{value:'read',label:tr('读出','Read')}],
+        kind=>{setStage(replace({kind}),'timeline.'+i+'.kind');render();},{key:'retention-stage-'+i});
+       const path='timeline.'+i+'.durationS',label=tr('时长 (s)','Duration (s)');
+       scalarField(row,label,stage.durationS,durationS=>setStage(replace({durationS}),path),false,{'data-dkts-parameter-path':path});
+       units.action.create(row,{id:'dkts-retention-stage-remove-'+i,label:'−',ariaLabel:tr('删除阶段 ','Remove phase ')+(i+1),
+        variant:'quiet',direct:true,enabled:values.timeline.length>1,onInvoke:()=>{
+         setStage(values.timeline.filter((_,index)=>index!==i),'timeline');render();
+        }});
+      });
+      if(values.timeline.length<64)units.action.create(stages,{id:'dkts-retention-stage-add',label:'＋ '+tr('新增阶段','Add phase'),
+       variant:'secondary',direct:true,onInvoke:()=>{
+        setStage([...values.timeline,{kind:'off',durationS:'1'}],'timeline');render();
+       }});
+     }else{
+      select(schedule,'spacing',tr('读出分布','Read spacing'),[['log',tr('对数','Logarithmic')],['linear',tr('线性','Linear')]]);
+      fields(schedule,[['firstS','首次读出 (s)','First read (s)'],['lastS','末次读出 (s)','Last read (s)'],['points','读出次数','Read windows']]);
+      if(windowed)fields(schedule,[['windowS','单次采样时长 (s)','Acquisition window (s)']]);
+     }
+     if(windowed){
+      const rateKey=pmu?'pmuRateHz':'rateHz',label=tr('采样率 (采样点/秒)','Sample rate (samples/s)');
+      const number=scalarField(schedule,label,formatSampleRate(values[rateKey]),value=>{put(rateKey,value);refreshTimingSummary();},
+       false,{'data-dkts-parameter-path':rateKey});
+      number.control?.addEventListener?.('blur',()=>number.setValue(formatSampleRate(number.control.value)));
+      timeHelp(number.label,label,pmu?tr('PMU 在每个读出窗口内按仪器时钟采样。','The PMU samples each read window on its instrument clock.'):
+       tr('SMU 由主机定时读取，实际采样率受积分时间和通信速度限制。','The host schedules SMU reads. Integration and communication limit the achieved rate.'));
+      select(schedule,'resultMode',tr('读出结果','Read result'),[
+       ['mean',tr('窗口均值','Window mean')],['raw',tr('原始波形','Raw waveform')]]);
+      if(values.resultMode==='mean'){
+       fields(schedule,[['averageStartS','均值起点 (s)','Mean start (s)'],['averageEndS','均值终点 (s)','Mean end (s)']]);
+       const end=schedule.querySelector?.('[data-dkts-timing-field="averageEndS"]');
+       if(end)end.placeholder=tr('窗口结束','End of window');
+      }
+     }
      retentionPlot=createPlanPlot(scheduleRow,p,tr('保持时序预览','Retention timing preview'),
-      tr('计划时间 (s)','Scheduled time (s)'),tr('偏置 (V)','Bias (V)'),()=>retentionData,()=>[]);
+      tr('计划时间 (s)','Scheduled time (s)'),current?tr('偏置 (A)','Bias (A)'):tr('偏置 (V)','Bias (V)'),()=>retentionData,()=>[]);
     }
    }else if(ws.editorSection==='target'){
     const event=panel('测量事件','Measure event');
@@ -484,13 +543,12 @@
      units.note.create(timing,{variant:'meta',text:'4225-PMU'});
      timeHelp(timing,'4225-PMU',tr('脉冲与测量窗口由仪器定时。','The instrument times the pulse and measurement window.'));
     }else{
-     const held=values.hold==='on';
-     const note=units.note.create(strategy,{variant:'meta',text:held?tr('SMU 持续偏置，按时读出','SMU held bias, timed reads'):tr('SMU 单点读出','SMU spot read')});
-     timeHelp(note,tr('保持计时','Retention timing'),held?tr(
-      '从开始测试计时。读出偏置一直保持，到每个计划时间读一次电流。R–t 使用收到仪器读数的实际时间。',
-      'Timing starts with the test. The read bias stays on and current is read at each scheduled time. R–t uses actual receipt time.'):tr(
-      '从开始测试计时。各次读出之间关闭输出。R–t 使用收到仪器读数的实际时间，原始表同时保留计划时间与仪器时间。',
-      'Timing starts with the test. Outputs are off between spot reads. R–t uses actual receipt time. The raw table preserves scheduled and instrument times.'));
+     const pmu=values.readType!=='legacy'&&values.instrument==='pmu';
+     const label=pmu?tr('PMU 仪器定时','PMU instrument clock'):tr('SMU 主机定时','SMU host clock');
+     const note=units.note.create(strategy,{variant:'meta',text:label});
+     timeHelp(note,label,pmu?tr('超过 1 秒的持续偏置会拆成连续 KXCI 段。原始数据保留仪器时间。',
+      'Continuous bias beyond 1 s is split into contiguous KXCI segments. Raw data retains instrument time.'):
+      tr('原始数据同时保留计划时间和实际采样时间。','Raw data retains both scheduled and actual acquisition times.'));
     }
    }
    const checks=panel('方案校验','Plan checks');
@@ -503,26 +561,37 @@
    try{
     const result=model.timedSummary(p.kind,values);
     if(retentionPlot){
-     const {hold,schedule,readV,readSettleS}=result,held=hold==='on';
-     const color=terminalColor(values.terminal);
+     const {hold,schedule,readV,readSettleS}=result;
+     const color=terminalColor(values.terminal),level=result.sourceMode==='current'?result.readA:readV;
      const points=[{x:0,y:0}];
-     if(held)points.push({x:0,y:readV},{x:schedule.at(-1),y:readV});
-     let previousEnd=0;
-     for(const [i,scheduled] of schedule.entries()){
-      let sample=scheduled;
-      if(!held){
-       const start=Math.max(scheduled,previousEnd);
-       sample=start+readSettleS;
-       points.push({x:start,y:0},{x:start,y:readV},{x:sample,y:readV},{x:sample,y:0});
-       previousEnd=sample;
+     if(result.windows){
+      for(const {startS,endS} of result.groups)points.push({x:startS,y:0},{x:startS,y:level},{x:endS,y:level},{x:endS,y:0});
+      points.push({x:result.durationS,y:0});
+      for(const {index,startS,endS,count} of result.windows){
+       retentionData.markers.push({id:'retention-read-'+index,x:startS,y:level,label:String(index),color});
+       retentionData.rows.push({source:'planned',read:index,scheduled_s:startS,end_s:endS,planned_samples:count,
+        ...(result.sourceMode==='current'?{current_A:level}:{voltage_V:level})});
       }
-      retentionData.markers.push({id:'retention-read-'+i,x:sample,y:readV,label:String(i+1),color});
-      retentionData.rows.push({source:'planned',read:i+1,scheduled_s:scheduled,preview_read_s:sample,voltage_V:readV,bias_between_reads:hold});
+     }else{
+      const held=hold==='on';
+      if(held)points.push({x:0,y:readV},{x:schedule.at(-1),y:readV});
+      let previousEnd=0;
+      for(const [i,scheduled] of schedule.entries()){
+       let sample=scheduled;
+       if(!held){
+        const start=Math.max(scheduled,previousEnd);
+        sample=start+readSettleS;
+        points.push({x:start,y:0},{x:start,y:readV},{x:sample,y:readV},{x:sample,y:0});
+        previousEnd=sample;
+       }
+       retentionData.markers.push({id:'retention-read-'+i,x:sample,y:readV,label:String(i+1),color});
+       retentionData.rows.push({source:'planned',read:i+1,scheduled_s:scheduled,preview_read_s:sample,voltage_V:readV,bias_between_reads:hold});
+      }
      }
      retentionData.curves.push({id:'retention-bias',label:tr('读出偏置','Read bias'),color,points});
     }
     units.note.create(summary,{variant:'meta',text:pulse?`${result.points}${result.secondary&&values.secondary?.role!=='condition'?' × '+result.secondary.points:''} ${tr('扫描点','sweep points')} × ${result.pulseCount} ${tr('脉冲','pulses')}`:
-     `${result.points} ${tr('次读出','reads')} · ${result.firstS}–${result.lastS} s · ${tr('稳定等待','Settle')} ${result.readSettleS} s`});
+     `${result.points} ${tr('次读出','reads')} · ${result.firstS}–${result.lastS} s · ${tr('稳定等待','Settle')} ${result.readSettleS} s`+(result.windows?' · '+result.totalPoints+' '+tr('计划采样点','scheduled samples'):'')});
     units.note.create(summary,{variant:'meta',text:resource+(slot?.physicalIdentityVerified===true?
      ' · '+String(slot.physicalModel||slot.family)+(withRpm?' + RPM':''):' · '+tr('模块待核验','Module unverified'))});
     let reason='';
@@ -542,11 +611,16 @@
      else if(!reason&&!pmuVerified)reason=tr('请为该端子选择脉冲通道，或在仪器连接菜单确认 RPM 接线。','Select a pulse channel for this terminal or confirm its RPM wiring in the instrument menu.');
      else if(!reason&&values.currentRangeA&&!hardware.getPmuCurrentRanges(result.rangeV,withRpm).includes(Number(values.currentRangeA)))
       reason=tr('请选择与该 PMU 通道及 RPM 配置匹配的电流量程。','Select a current range for this PMU channel and RPM configuration.');
+    }else if(result.instrument==='pmu'){
+     if(!pmuVerified)reason=tr('请将读出端子映射到已核验的 PMU。','Map the read terminal to a verified PMU.');
+     else if(!hardware.getPmuCurrentRanges(Number(values.rangeV),withRpm).includes(Number(values.currentRangeA)))
+      reason=tr('请从已连接通道选择电流量程。','Select a current range for the connected channel.');
     }else if(slot?.family!=='SMU')reason=tr('该逻辑端子需映射到实装 SMU。','Map this terminal to an installed SMU.');
     else{
      // Retention summaries carry readV (plus legacy condition/hold levels), not peakV.
      const peakV=result.peakV??Math.max(...['readV','conditionV','holdV'].map(key=>Math.abs(Number(result[key]??values[key]))||0));
-     const limits=hardware.getSmuLimits(slot,peakV,result.complianceA);
+     const limits=hardware.getSmuLimits(slot,result.sourceMode==='current'?result.complianceV:peakV,
+      result.sourceMode==='current'?Math.abs(result.readA)||undefined:result.complianceA);
      if(!limits.known||limits.requiresInterlock)reason=tr('SMU 额定值或现场互锁待核验。','Verify the SMU rating or physical interlock.');
     }
     if(reason)units.note.create(summary,{variant:'warning',text:reason});

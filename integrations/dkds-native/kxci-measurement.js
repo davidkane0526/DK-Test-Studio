@@ -433,8 +433,100 @@ async function executeRetentionTask(program,io){
  }
  return {state:io.cancelled()?'stopped':'completed',shutdown,error:''};
 }
+function retentionClock(io){
+ const clock=()=>globalThis.performance?.now?.()??Date.now(),origin=clock();
+ const elapsed=()=>Math.max(0,(clock()-origin)/1000);
+ const waitUntil=async time=>{
+  while(!io.cancelled()){
+   const ms=(time-elapsed())*1000;
+   if(ms<=1e-8)return;
+   await (io.waitForPoll||io.wait)(Math.min(Math.ceil(ms-1e-8)||1,60000));
+  }
+ };
+ return {elapsed,waitUntil};
+}
+async function executeSmuRetention(program,io){
+ const p=program.retentionSmu,{command,cancelled}=io;
+ const {elapsed,waitUntil}=retentionClock(io);
+ let sequence=0,active=false,touched=false,shutdown='not-started',state='completed',error='';
+ const captured=new Set();
+ const verify=async()=>{
+  const flags=parseStatusByte(await command('SP',true));
+  if(flags.busy||flags.syntaxError)throw Error('保持特性仪器状态异常 SP='+flags.value);
+ };
+ const send=async cmd=>{await command(cmd);await verify();};
+ const off=async()=>{await send(p.off);active=false;shutdown='commands-sent';io.onShutdown?.(shutdown);};
+ const switched=[];
+ try{
+  await verify();
+  for(const cmd of program.setup.filter(cmd=>cmd.startsWith('OV ')))await send(cmd);
+  if(p.routes.length){
+   if(String(await command(':PMU:TEST:STATUS?',true)).trim()!=='0')throw Error('PMU 未空闲，不能切换 RPM');
+   await send('SS');await send('ZE');
+   for(const route of p.routes){
+    await send(':PMU:OUTPUT:STATE '+route.pulseChannel+',0');
+    switched.push(route);await send('RP '+route.pmu+', 2');
+   }
+  }
+  for(const cmd of p.setup)await send(cmd);
+  await send(p.off);
+  // Start the experiment clock after communication, integration and routing setup.
+  const start=elapsed(),time=()=>elapsed()-start,waitAt=value=>waitUntil(start+value);
+  for(const group of p.groups){
+   await waitAt(group.startS);
+   if(cancelled())break;
+   touched=active=true;shutdown='pending';io.onShutdown?.(shutdown);
+   await send(p.on);
+   if(p.range)await send(p.range);
+   const actualOn=time();
+   for(const window of group.windows){
+    const from=Math.max(window.startS,actualOn+p.settleS);
+    for(let i=0;i<window.count&&!cancelled();i++){
+     const target=from+i/p.rateHz;
+     if(target>=window.endS)break;
+     await waitAt(target);
+     if(cancelled())break;
+     const sampleTime=time();
+     if(sampleTime>=window.endS)break;
+     // Keep the intended cadence after a slow read; do not make up missed points.
+     if(time()-target>=1/p.rateHz)continue;
+     const current=parseTi(await command(p.current,true),p.channel);
+     const voltage=parseTv(await command(p.voltage,true),p.channel);
+     await verify();
+     const status=current.status==='C'||voltage.status==='C'?'C':'N';
+     const resistance=status==='N'&&current.currentA!==0?Math.abs(voltage.voltageV/current.currentA):NaN;
+     sequence++;captured.add(window.index);
+     io.onBatch([{source:'4200A-KXCI-TI',timeOrigin:'host-elapsed',timeS:sampleTime,plannedTimeS:window.startS+i/p.rateHz,
+      sequence,point:sequence,cycle:1,retentionRead:window.index,retentionOffsetS:sampleTime-window.startS,retentionTriggerS:actualOn,
+      retentionExpectedSamples:window.count,
+      drainCurrentA:current.currentA,drainVoltageV:voltage.voltageV,
+      retentionResistanceOhm:Number.isFinite(resistance)?resistance:null,measurementCompleteness:'complete',measurementStatus:status,
+      rawKxciResponse:current.rawResponse,rawKxciResponses:{'drain:I':current.rawResponse,'drain:V':voltage.rawResponse}}]);
+    }
+   }
+   await waitAt(group.endS);
+   await off();
+  }
+  await waitAt(p.durationS);
+  if(!cancelled()&&captured.size!==p.groups.reduce((sum,group)=>sum+group.windows.length,0))
+   throw Error('部分 SMU 窗口未取得样本，已保留实测数据。请延长读出窗口或降低采样率。');
+ }catch(e){state='failed';error=String(e.message||e);}
+ finally{
+  try{
+   if(active){try{await command('SP',true);}catch{} await off();}
+   if(switched.length){
+    await send('SS');await send('ZE');
+    for(const route of [...switched].reverse())await send('RP '+route.pmu+', 0');
+    await send('DE');
+   }
+  }catch(e){state='failed';shutdown='unconfirmed';error=[error,'关断或恢复 RPM 未确认：'+String(e.message||e)].filter(Boolean).join('；');}
+  if(!touched&&shutdown!=='unconfirmed')shutdown='not-started';
+  io.onShutdown?.(shutdown);
+ }
+ return {state:state==='completed'&&cancelled()?'stopped':state,shutdown,error};
+}
 function executeSystemProgram(program,io){
- return program.retentionSchedule?executeRetentionTask(program,io):executeSystemTask(program,io);
+ return program.retentionSmu?executeSmuRetention(program,io):program.retentionSchedule?executeRetentionTask(program,io):executeSystemTask(program,io);
 }
 function compilePulse(input,hardware){
  const {inventory,capabilities:h}=hardware,v=input.settings,s=input.summary;
@@ -551,7 +643,35 @@ async function executePulseSegments(programs,io){
  }
  return {state:'completed',shutdown,error:''};
 }
+async function executePmuRetention(program,io){
+ const {elapsed,waitUntil}=retentionClock(io);
+ let shutdown='not-started',sequence=0;
+ for(const burst of program.retentionBursts){
+  if(io.cancelled())break;
+  let trigger=elapsed();
+  const captured=new Set();
+  const result=await executePulseTask(burst.pulse,{...io,beforeEnable:()=>waitUntil(burst.startS),
+   onTrigger:()=>{trigger=elapsed();},onBatch:rows=>{
+   io.onBatch(rows.map(row=>{
+    const window=burst.windows.find(win=>row.timeS>=win.fromS-1e-8&&row.timeS<win.toS-1e-9);
+    const resistance=row.pulseCurrentA!==0?Math.abs(row.pulseVoltageV/row.pulseCurrentA):NaN;
+    if(window)captured.add(window.index);
+    sequence++;
+    return {...row,point:sequence,sequence,pulseChannelSequence:sequence,timeOrigin:'instrument-plus-host-trigger',
+     timeS:trigger+row.timeS,retentionInstrumentTimeS:row.timeS,retentionTriggerS:trigger,
+     retentionRead:window?.index,retentionOffsetS:window?Math.max(0,row.timeS-window.fromS):null,
+     retentionExpectedSamples:window?.count,plannedTimeS:window?.startS,retentionResistanceOhm:Number.isFinite(resistance)?resistance:null};
+   }));
+  }});
+  shutdown=result.shutdown;
+  if(result.state!=='completed')return result;
+  if(captured.size!==burst.windows.length)return {state:'failed',shutdown,error:'部分 PMU 窗口未取得样本，已保留实测数据'};
+ }
+ await waitUntil(program.retentionEndS);
+ return {state:io.cancelled()?'stopped':'completed',shutdown,error:''};
+}
 async function executePulseTask(p,io){
+ if(p.retentionBursts)return executePmuRetention(p,io);
  if(p.programs)return executePulseSegments(p.programs,io);
  const {command,wait,cancelled,onBatch}=io;
  const waitForPoll=io.waitForPoll||wait;
@@ -625,7 +745,13 @@ async function executePulseTask(p,io){
    if((await verify()).busy||await status())throw Error('仪器正在执行其他测试');
    if(cancelled())return {state:'stopped',shutdown,error};
    await command(':ERROR:LAST:CLEAR');touched=true;
-   for(const c of p.setup){if(cancelled())break;await command(c);if(cancelled())break;if((await verify()).busy)throw Error('配置期间 Busy')}
+   for(const c of p.setup){
+     if(io.beforeEnable&&/^:PMU:OUTPUT:STATE [1-8],1$/.test(c))await io.beforeEnable();
+     if(cancelled())break;
+     await command(c);
+     if(cancelled())break;
+     if((await verify()).busy)throw Error('配置期间 Busy');
+   }
    if(p.smuBias?.length&&!cancelled()){
      biasTouched=true;await command(USER_MODE);
      for(const b of p.smuBias){await command(b.on);if((await verify()).busy)throw Error('SMU'+b.channel+' 固定偏置配置期间 Busy');
@@ -639,7 +765,7 @@ async function executePulseTask(p,io){
        if(Math.abs(tv.voltageV-b.voltageV)>0.02+Math.abs(b.voltageV)*0.01)throw Error('SMU'+b.channel+' 固定偏置回读 '+tv.voltageV+' V，与设定 '+b.voltageV+' V 不符');}
    }
    if(!cancelled()){
-     started=true;await command(':PMU:EXECUTE');acknowledged=true;
+     started=true;io.onTrigger?.();await command(':PMU:EXECUTE');acknowledged=true;
      while(!cancelled()){
        const busy=await status();if(!cancelled())await verify();
        if(!busy){started=false;break}
@@ -1139,6 +1265,11 @@ function withInstrumentSettings(compiled,input){
  if(compiled.system)fields.system=Object.freeze({...compiled.system,setup:Object.freeze([...s.ov,...compiled.system.setup])});
  else if(compiled.smuPulse)fields.smuPulse=Object.freeze({...compiled.smuPulse,setup:Object.freeze([...s.ov,...compiled.smuPulse.setup])});
  else if(compiled.pulse){
+  if(compiled.pulse.retentionBursts){
+   const bursts=compiled.pulse.retentionBursts.map(burst=>({...burst,pulse:withInstrumentSettings({pulse:burst.pulse},input).pulse}));
+   fields.pulse=mergeRetentionBursts(bursts,compiled.pulse.retentionEndS);
+   return Object.freeze({...compiled,...fields,instrumentSettings:Object.freeze({overvoltage:Object.freeze(s.ov.slice()),compensation:Object.freeze(s.comp.slice())})});
+  }
   const p=compiled.pulse;let setup=p.setup.slice();
   for(const b of p.smuBias||[])over(b.channel,b.voltageV);
   if(p.smuBias?.length)setup=[...s.ov,...setup];
@@ -1214,11 +1345,86 @@ async function executeNativeSequence(compiled,io){
     !hardware.capabilities.getSmuLimits(slot,bias.voltageV,bias.complianceA).known)throw Error('漏极 SMU 型号或额定值未核验。');
    return withSmuBias(compileSegmentArbPair(input,hardware),input);
   }
+  function compilePmuRetention(input,hardware){
+   const plan=input.retentionPlan,v=input.settings,cap=hardware.capabilities;
+   const limits=cap.getSegmentArbLimits('pmu',Number(v.rangeV));
+   const ticks=seconds=>Math.round(seconds*1e8);
+   const minimum=ticks(limits.kxciMinSegmentS),limit=ticks(limits.kxciMaxSegmentS);
+   const port=/^PMU([1-9])-([12])$/.exec(input.resource);
+   const withRpm=hardware.inventory?.slots?.find(row=>row.family==='PMU'&&row.channel===Number(port?.[1]))?.rpmChannels?.includes(Number(port?.[2]))===true;
+   const rise=Math.max(minimum,Math.ceil(cap.pmuTransitionMinimumUs(v,0,plan.readV,false,withRpm)*100-1e-8));
+   const segment=(startV,stopV,duration,measure=false)=>({startV,stopV,durationUs:duration/100,
+    measure,measureStartUs:0,measureStopUs:measure?duration/100:0});
+   const bursts=plan.groups.map(group=>{
+    const segments=[segment(0,plan.readV,rise)],windows=[];
+    const end=ticks(group.endS-group.startS)-rise;
+    let cursor=rise;
+    const hold=(duration,measure)=>{
+     if(!duration)return;
+     // TIME:ADD is limited to 1 s. Equal chunks avoid an undersized tail.
+     const count=Math.ceil(duration/limit);
+     if(segments.length+count>=limits.maxSegments||duration<minimum)
+      throw Error('PMU 持续偏置超过段表容量，或某段小于设备最短时长；请拆分读出区间');
+     for(let i=0;i<count;i++){
+      const end=Math.round(duration*(i+1)/count),start=Math.round(duration*i/count);
+      segments.push(segment(plan.readV,plan.readV,end-start,measure));
+     }
+    };
+    for(const window of group.windows){
+     const from=Math.max(rise,ticks(window.startS-group.startS)),to=Math.min(end,ticks(window.endS-group.startS));
+     if(to<=from)throw Error('读出窗口不足以容纳 PMU 输出边沿，请延长时长');
+     hold(from-cursor,false);hold(to-from,true);cursor=to;
+     windows.push({...window,fromS:from/1e8,toS:to/1e8});
+    }
+    if(end<cursor)throw Error('保持阶段不足以容纳 PMU 输出边沿，请延长时长');
+    hold(end-cursor,false);
+    segments.push(segment(plan.readV,0,rise));
+    const compiled=compileSegmentArb({...input,settings:{...v,arb:{loops:'1',segments}}},hardware);
+    return {...group,windows,pulse:compiled.pulse,compiled};
+   });
+   const first=bursts[0].compiled;
+   const pulse=mergeRetentionBursts(bursts,plan.durationS);
+   return {...first,pulse,totalPoints:bursts.reduce((sum,b)=>sum+b.compiled.totalPoints,0),
+    canExecute:bursts.every(b=>b.compiled.canExecute),requiresInterlock:bursts.some(b=>b.compiled.requiresInterlock)};
+  }
+  function mergeRetentionBursts(bursts,durationS){
+   const union=key=>[...new Set(bursts.flatMap(b=>b.pulse[key]))];
+   return {...bursts[0].pulse,setup:union('setup'),reads:union('reads'),cleanup:union('cleanup'),
+    retentionBursts:bursts.map(({compiled,...burst})=>burst),retentionEndS:durationS};
+  }
+  function compileSmuRetention(system,input,hardware){
+   const plan=input.retentionPlan,port=input.sweepProgram.terminals.drain,ch=channelNumber(port);
+   const slot=hardware.inventory.slots.find(row=>row.family==='SMU'&&row.channel===ch);
+   const current=plan.sourceMode==='current',rating=hardware.capabilities.getSmuLimits(slot,current?plan.complianceV:plan.readV,
+    current&&plan.readA===0?undefined:current?Math.abs(plan.readA):plan.complianceA);
+   if(!rating.known||rating.requiresInterlock)throw Error('保持读出需要已核验的 SMU 量程和电压保护');
+   const chosen=input.retentionRangeA==='auto'?null:Number(input.retentionRangeA);
+   const codes=new Map([[1e-9,1],[1e-8,2],[1e-7,3],[1e-6,4],[1e-5,5],[1e-4,6],[1e-3,7],[1e-2,8],[0.1,9],[1,10],[1e-12,11],[1e-11,12],[1e-10,13]]);
+   const fitted=current||chosen===null?null:dcPlanner().fitCurrentRange(chosen,plan.complianceA);
+   if(chosen!==null&&(!rating.availableCurrentRangesA.includes(chosen)||current&&(!codes.has(chosen)||Math.abs(plan.readA)>chosen)||
+    !current&&(chosen>0.1||fitted.rangeA!==chosen||fitted.complianceA!==plan.complianceA)))
+    throw Error('所选 SMU 量程与实装端口、设定值或限流不匹配');
+   const driver=current?'DI':'DV';
+   const on=driver+ch+','+(current?codes.get(chosen)||0:0)+','+numeric(current?plan.readA:plan.readV)+','+numeric(current?plan.complianceV:plan.complianceA);
+   const off=driver+ch;
+   const range=current?null:chosen===null?'RG '+ch+','+numeric(slot.preamplifier?1e-9:1e-7):
+    'RI '+ch+','+numeric(chosen)+','+numeric(plan.complianceA);
+   const routes=system.rpmRoutes||[],integration=system.timing?.integration||input.systemIntegration||'IT2';
+   if(!['IT1','IT2','IT3'].includes(integration))throw Error('SMU 积分档无效');
+   const setup=[':ERROR:LAST:CLEAR','EM 1,0','US','BC',integration];
+   const voltage='TV'+voltageTrigger(ch),readCurrent='TI'+ch;
+   const routeCommands=routes.flatMap(route=>[':PMU:OUTPUT:STATE '+route.pulseChannel+',0','RP '+route.pmu+', 2','RP '+route.pmu+', 0']);
+   return {...system,setup:[...setup,on,...(range?[range]:[]),'SS','ZE','DE',...routeCommands],
+    reads:[readCurrent,voltage,...(routes.length?[':PMU:TEST:STATUS?']:[])],cleanup:[off],rdNames:[],
+    retentionSmu:{setup,channel:ch,on,off,range,routes,current:readCurrent,voltage,settleS:plan.readSettleS,
+     groups:plan.groups,rateHz:plan.rateHz,durationS:plan.durationS}};
+  }
   function compileSweepCore(input,hardware={}){
     if(input.executionMode==='routine')return compileNativeSequence(input,hardware);
     if(input.executionMode==='smu-pulse')return compileSmuPulse(input,hardware);
     if(input.executionMode==='smu-timed')return compileSmuTimed(input,hardware);
     if(input.executionMode==='pulse'){
+      if(input.retentionPlan)return compilePmuRetention(input,hardware);
       const mode=input.settings?.testMode;
       if(mode==='bias-steps')return input.settings.biasPartner?compileSegmentArbPair(input,hardware):compileSegmentArb(input,hardware);
       if(mode==='sequence'||mode===undefined&&input.settings?.arb!=null)
@@ -1267,6 +1473,7 @@ async function executeNativeSequence(compiled,io){
     const base={plan,channels,active};
     let system=input.executionMode==='system'?compileSystemPlan(base,input,hardware.inventory):null;
     if(system&&input.stopOnCompliance===false)system=Object.freeze({...system,stopOnCompliance:false});
+    if(system&&input.retentionPlan)system=compileSmuRetention(system,input,hardware);
     const schedule=input.retentionSchedule;
     if(schedule!==undefined){
       if(!system||!system.timing||system.count!==1||system.cycles!==1||
@@ -1287,7 +1494,7 @@ async function executeNativeSequence(compiled,io){
       capabilityVerified:limitRoles,requiresInterlock,
       canExecute:physicalVerified&&limitRoles&&!requiresInterlock,
       commandMode:system?'KXCI-SYSTEM-ME1':'KXCI-US-DV-TI',measurementChannel:channels.drain,
-      stopOnCompliance:input.stopOnCompliance!==false,markCompliance:input.markCompliance===true,totalPoints:schedule?.length??plan.totalPoints,integration:input.systemIntegration||'IT2',timeProgram:input.timeProgram||null});
+      stopOnCompliance:input.stopOnCompliance!==false,markCompliance:input.markCompliance===true,totalPoints:input.retentionPlan?.totalPoints??schedule?.length??plan.totalPoints,integration:input.systemIntegration||'IT2',timeProgram:input.timeProgram||null});
   }
 // Signals such as Id, Ig, Vd → per role whether to read current (TI) and voltage (TV).
 // Without requested signals every active role is read as before.
@@ -1700,10 +1907,12 @@ function parseStatusByte(raw){
         const context='流程阶段 '+stage.scope.pageName+'：';
         if(stage.compiled.pulse)checkPulsePolicy(stage.compiled.pulse,context);
         else if(stage.compiled.smuPulse){if(!(policy.smuPulseKultManualVerified&&policy.allowSmuPulseOutput))throw Error(context+'当前策略未开放 KULT SMU 输出');}
-        else if(stage.compiled.system&&(policy.allowSystemModeOutput!==true||policy.smuSystemModeManualVerified!==true))
+        else if(stage.compiled.system&&!stage.compiled.system.retentionSmu&&(policy.allowSystemModeOutput!==true||policy.smuSystemModeManualVerified!==true))
           throw Error(context+'当前策略未开放 System Mode 实机输出');
       }
       if(compiled.pulse)checkPulsePolicy(compiled.pulse);
+      if([compiled,...stages.map(stage=>stage.compiled)].some(item=>item.system?.retentionSmu)&&
+       !(policy.smuUserModeManualVerified&&policy.allowUserModeOutput))throw Error('当前策略未开放 SMU 用户模式保持读出');
       if(compiled.smuPulse&&!(policy.smuPulseKultManualVerified&&policy.allowSmuPulseOutput))
        throw Error('当前策略未开放 KULT SMU 脉冲输出');
       if(!compiled.capabilityVerified||!compiled.physicalVerified)

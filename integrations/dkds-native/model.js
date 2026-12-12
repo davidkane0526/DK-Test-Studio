@@ -88,7 +88,10 @@
    segments:Object.freeze([{durationS:'1',bias:timeTerminalDefaults('0'),currentBias:timeTerminalDefaults('0')}]),
    events:Object.freeze([{terminal:'D',quantity:'Current',startS:'0.1',intervalS:'0.1',averageS:'0.02',points:'9'}]),modeSettings:null}),
   retention:Object.freeze({terminal:'D',hold:'off',conditionV:'0',conditionS:'0',holdV:'0',readV:'0.1',
-   firstS:'1',lastS:'100',windowS:'0.05',readSettleS:'0.05',points:'10',spacing:'log',complianceA:'0.001'}),
+   firstS:'1',lastS:'100',windowS:'0.05',readSettleS:'0.05',points:'10',spacing:'log',complianceA:'0.001',
+   readType:'legacy',instrument:'smu',sourceMode:'voltage',readA:'1e-6',complianceV:'1',smuRangeA:'auto',
+   rateHz:'10',pmuRateHz:'1000',rangeV:'10',loadOhms:'1000000',currentRangeA:'',resultMode:'mean',averageStartS:'0',averageEndS:'',
+   timeline:Object.freeze([{kind:'off',durationS:'1'},{kind:'read',durationS:'0.25'}])}),
   pulse:Object.freeze({terminal:'D',channel:'1',rangeV:'10',loadOhms:'1000000',sweep:'amplitude',fixedV:'0',basePeakV:'',
    start:'0.1',stop:'1',step:'0.1',widthUs:'500',periodUs:'1000',riseUs:'10',fallUs:'10',
    delayUs:'0',holdUs:'0',baseDelayUs:'0',windowStartUs:'100',windowTimeUs:'300',
@@ -427,12 +430,33 @@
    previous=cycles;
   });
   if(hold!=='zero'){const last=blocks.at(-1).segments;last.push(edge(hold,'zero',p.readWidthUs),seg('zero','zero',rise(p.readWidthUs)));}
+  const stages=raw?.extraStages??[];
+  if(!Array.isArray(stages)||stages.length>64)invalidField('endurance.extraStages','最多可添加 64 个自定义阶段');
+  const stageLevels=[];
+  for(const [stageIndex,stage] of stages.entries()){
+   const path='endurance.extraStages.'+stageIndex;
+   const loops=atField(path+'.loops',()=>positiveInt(stage.loops,1e9,'Phase repeats'));
+   const total=atField(path+'.widthUs',()=>numeric(stage.widthUs,'Phase duration'));
+   const key=companion?'companionV':'voltageV',voltage=atField(path+'.'+key,()=>numeric(stage[key]??'0','Phase voltage'));
+   const edgeUs=Math.ceil(Math.max(0.1,rise(Math.min(p.widthUs,p.widthMinusUs)))*100)/100;
+   const flatUs=Number((total-2*edgeUs).toFixed(9));
+   if(Math.abs(voltage)>40)invalidField(path+'.'+key,'自定义阶段电压须在 ±40 V 以内');
+   if(total>1e6||flatUs<0.02||Math.abs(total*100-Math.round(total*100))>1e-6)
+    invalidField(path+'.widthUs','阶段时长须容纳两个边沿和至少 0.02 µs 的平顶，并以 0.01 µs 递增');
+   levels.stage=voltage;
+   stageLevels.push(Math.abs(voltage));
+   blocks.push({loops:String(loops),stageIndex,segments:[
+    {...seg('zero','stage',edgeUs),checkedEdge:'manual'},
+    seg('stage','stage',flatUs),
+    {...seg('stage','zero',edgeUs),checkedEdge:'manual'}
+   ]});
+  }
   const segmentCount=blocks.reduce((n,b)=>n+b.segments.length,0);
   if(blocks.length>512||segmentCount>2048)throw Object.assign(Error('读取点太多（'+blocks.length+' 个序列、'+segmentCount+' 段，上限 512 个序列、2048 段）；请减少读取次数'),
    {field:p.legacyPerDecade?'endurance.perDecade':'endurance.readCount'});
   const measuredUs=reads.reduce((n,r)=>n+r.durationUs,0);
   const n=Math.max(1,Math.ceil(200e6*measuredUs*1e-6/50000-1e-9));
-  const peak=Math.max(...Object.values(levels).map(Math.abs));
+  const peak=Math.max(...Object.values(levels).map(Math.abs),...stageLevels);
   return Object.freeze({params:p,checkpoints,arb:{blocks},reads,rateHz:String(Math.max(1000,Math.floor(200e6/n))),rangeV:peak>10?'40':'10'});
  }
  function enduranceTiming(raw){
@@ -582,6 +606,7 @@
  const XY_SIGNALS=Object.freeze({timeS:['Time','s'],drainVoltageV:['Vd real','V'],gateVoltageV:['Vg real','V'],sourceVoltageV:['Vs real','V'],bodyVoltageV:['Vb real','V'],
   drainCurrentA:['Id','A'],gateCurrentA:['Ig','A'],sourceCurrentA:['Is','A'],bodyCurrentA:['Ib','A'],
   pulseVoltageV:['Vpulse','V'],pulseCurrentA:['Ipulse','A'],retentionResistanceOhm:['R','Ω'],
+  retentionMeanA:['I mean','A'],retentionMeanV:['V mean','V'],retentionMeanResistanceOhm:['R mean','Ω'],
   plannedXVoltageV:['V','V'],plannedXCurrentA:['I','A'],peFieldKVcm:['E','kV/cm'],pePolarizationUCcm2:['P','µC/cm²'],peWriteV:['V write','V'],peReadConductanceS:['G read','S']});
  // R-20261209-004: Outputs such as "Id, Ig" plotted against the programmed Xsweep level.
  const OUTPUT_COLUMNS=Object.freeze({d:'drain',g:'gate',s:'source',b:'body'});
@@ -1160,6 +1185,81 @@
   if(p.role!==undefined&&!['psweep','condition'].includes(p.role))throw Error('Invalid second pulse terminal role');
   if(p.direction!==undefined&&!SWEEP_DIRECTIONS.includes(p.direction))throw Error('Invalid second pulse sweep direction');
  }
+ // The host schedules powered intervals. Each interval can contain one or more sampled windows.
+ function retentionWindowPlan(v){
+  const number=(key,min,max=Infinity)=>{
+   const n=atField(key,()=>numeric(v[key],key));
+   if(n<min||n>max)invalidField(key,'参数超出允许范围：'+key);
+   return n;
+  };
+  if(!['scheduled','timeline'].includes(v.readType)||!['smu','pmu'].includes(v.instrument)||
+   !['voltage','current'].includes(v.sourceMode)||!['mean','raw'].includes(v.resultMode))
+   invalidField('readType','请选择读出类型、仪器与输出模式');
+  const pmu=v.instrument==='pmu',sourceMode=pmu?'voltage':v.sourceMode;
+  const readV=sourceMode==='voltage'?number('readV',-21,21):0;
+  const readA=sourceMode==='current'?number('readA',-0.1,0.1):0;
+  const complianceA=!pmu&&sourceMode==='voltage'?number('complianceA',1e-10,1.05):0;
+  const complianceV=sourceMode==='current'?number('complianceV',0.001,21):0;
+  const rateKey=pmu?'pmuRateHz':'rateHz',rateHz=number(rateKey,pmu?1000:0.001,pmu?200e6:1000);
+  if(pmu&&!Number.isInteger(rateHz))invalidField(rateKey,'PMU 采样率须为整数');
+  const settle=number('readSettleS',0,100),hold=v.hold;
+  const groups=[],windows=[];
+  const seconds=value=>Number(value.toFixed(9));
+  const group=(startS,endS)=>{const entry={startS,endS,windows:[]};groups.push(entry);return entry;};
+  const add=(entry,startS,endS,field)=>{
+   const width=seconds(endS-startS),count=Math.ceil(width*rateHz-1e-8);
+   if(!(width>0)||count<1)invalidField(field,'读出阶段须剩余至少一个采样点');
+   const window={index:windows.length+1,startS,endS,count};
+   entry.windows.push(window);windows.push(window);
+  };
+  let durationS=0;
+  if(v.readType==='scheduled'){
+   const points=atField('points',()=>positiveInt(v.points,4096,'Read windows'));
+   const first=number('firstS',0),last=number('lastS',first),width=number('windowS',1e-8);
+   if(!['off','on'].includes(hold)||!['log','linear'].includes(v.spacing)||v.spacing==='log'&&first<=0||points===1&&first!==last||points>1&&first===last)
+    invalidField('lastS','请核对首末读出时间及读出次数');
+   const held=hold==='on',shared=held?group(0,0):null;
+   let previousEnd=0;
+   for(let i=0;i<points;i++){
+    const f=i/Math.max(1,points-1);
+    const scheduled=i===0?first:i===points-1?last:v.spacing==='linear'?first+f*(last-first):Math.exp(Math.log(first)+f*(Math.log(last)-Math.log(first)));
+    const start=seconds(held?scheduled:scheduled+settle),end=seconds(start+width);
+    if((held?start:scheduled)<previousEnd-1e-9||held&&start<settle)
+     invalidField('windowS','读出窗口重叠或未等偏置稳定，请调整时间或窗口长度');
+    add(shared||group(scheduled,end),start,end,'windowS');
+    previousEnd=end;
+   }
+   durationS=previousEnd;
+   if(shared)shared.endS=durationS;
+  }else{
+   if(!Array.isArray(v.timeline)||!v.timeline.length||v.timeline.length>64)invalidField('timeline','时间表支持 1–64 个阶段');
+   let powered=null;
+   for(const [i,row] of v.timeline.entries()){
+    const field='timeline.'+i+'.durationS',width=atField(field,()=>numeric(row.durationS,field));
+    if(width<=0||!['off','bias','read'].includes(row.kind))invalidField(field,'阶段时长须大于零');
+    const end=seconds(durationS+width);
+    if(row.kind==='off')powered=null;
+    else{
+     powered=powered||group(durationS,end);
+     powered.endS=end;
+     if(row.kind==='read')add(powered,seconds(Math.max(durationS,powered.startS+settle)),end,field);
+    }
+    durationS=end;
+   }
+  }
+  if(!windows.length)invalidField('timeline','请加入至少一个读出阶段');
+  const totalPoints=windows.reduce((sum,row)=>sum+row.count,0);
+  if(!Number.isSafeInteger(totalPoints)||totalPoints>16*65536||!Number.isSafeInteger(Math.round(durationS*1e8)))
+   invalidField(rateKey,'计划数据过多或时间过长，请降低采样率或分次测量');
+  const shortest=Math.min(...windows.map(row=>seconds(row.endS-row.startS)));
+  const mean=v.resultMode==='mean',averageStartS=mean?number('averageStartS',0):0;
+  const averageEndS=mean&&String(v.averageEndS).trim()?number('averageEndS',averageStartS):null;
+  if(mean&&((averageEndS??shortest)<=averageStartS||averageEndS!==null&&averageEndS>shortest+1e-9))
+   invalidField('averageEndS','平均区间须落在每个读出窗口内');
+  return {instrument:v.instrument,sourceMode,readV,readA,complianceA,complianceV,hold,readSettleS:settle,
+   rateHz,groups,windows,durationS,totalPoints,points:windows.length,firstS:windows[0].startS,lastS:windows.at(-1).startS,
+   schedule:windows.map(row=>row.startS),resultMode:v.resultMode,averageStartS,averageEndS};
+ }
  function timedSummary(kind,settings,context){
   const defaults=TIMED_DEFAULTS[kind];
   if(!defaults)return null;
@@ -1211,6 +1311,7 @@
   if(!['S','D','G'].includes(v.terminal))throw Error('Select a Source, Drain or Gate terminal');
   const n=key=>numeric(v[key],key);
   if(kind==='retention'){
+   if(v.readType!=='legacy')return retentionWindowPlan(v);
    const points=atField('points',()=>positiveInt(v.points,4096,'Read points'));
    const first=atField('firstS',()=>n('firstS')),last=atField('lastS',()=>n('lastS'));
    const settle=atField('readSettleS',()=>n('readSettleS'));
@@ -2097,6 +2198,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   s.sequence++;s.pages.push(page(preset?'dc':WAVEFORM_PRESETS[kind]||kind==='arb'?'pulse':kind,id,target));
   if(preset)s.pages.at(-1).name=KINDS.find(x=>x.id===kind).label;
   if(WAVEFORM_PRESETS[kind])Object.assign(s.pages.at(-1),{name:KINDS.find(x=>x.id===kind).label,timing:WAVEFORM_PRESETS[kind].timing()});
+  if(kind==='retention')s.pages.at(-1).timing={...clone(TIMED_DEFAULTS.retention),readType:'scheduled',windowS:'0.2'};
   if(kind==='arb'){
    const segments=arbFromLevelRows([
     {level:'1',edgeUs:'10',holdUs:'100',measure:'top'},{level:'0',edgeUs:'10',holdUs:'10',measure:'off'}
@@ -2743,8 +2845,10 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    // voltage is the fallback for records saved before set levels were kept.
    const planned=axis==='iv'?choose(pulse?['plannedxvoltagev']:['planneddrainvoltagev'],null,false):axis==='transfer'?choose(['plannedgatevoltagev'],null,false):null;
    const x=xy?choose([xy.x.toLowerCase()],null,false):axis==='target'?Object.values(targetCols)[0]:planned||(pulse?choose(axis==='iv'?['pulsevoltagev']:xkeys[axis],'x',false):choose(xkeys[axis],'x',axis==='iv'));
-   const y=axis==='target'?x:axis==='rt'?choose(['retentionresistanceohm'],'y',false):ref.plotSignal?choose([ref.plotSignal.key.toLowerCase()],'y',false):pulse?choose(axis==='vt'?['pulsevoltagev']:['pulsecurrenta'],'y',false):axis==='vt'?choose(['drainvoltagev','measuredvoltagev','measuredvoltage','voltagev','voltage','vd'],'y',false):
-    choose(['draincurrenta','id','current','ids','i','draincurrent','y'],'y',axis!=='it');
+   const meanColumn={it:'retentionmeana',vt:'retentionmeanv',rt:'retentionmeanresistanceohm'}[axis];
+   const mean=meanColumn&&choose([meanColumn],'y',false);
+   const y=mean||(axis==='target'?x:axis==='rt'?choose(['retentionresistanceohm'],'y',false):ref.plotSignal?choose([ref.plotSignal.key.toLowerCase()],'y',false):pulse?choose(axis==='vt'?['pulsevoltagev']:['pulsecurrenta'],'y',false):axis==='vt'?choose(['drainvoltagev','measuredvoltagev','measuredvoltage','voltagev','voltage','vd'],'y',false):
+    choose(['draincurrenta','id','current','ids','i','draincurrent','y'],'y',axis!=='it'));
       if(!x||!y||(axis!=='target'&&x===y))continue;
    const total=Math.min(...(targetCols?Object.values(targetCols):[x,y]).map(c=>Number(c.length)||0));
    // R-20261208-014: against time, the cycles of one run follow each other; split them and the curve looks broken.

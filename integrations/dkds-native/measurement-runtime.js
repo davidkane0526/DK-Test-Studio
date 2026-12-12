@@ -22,13 +22,20 @@
    delayMs:finite(row.delayMs,label+' 第 '+(index+1)+' 段点间延迟')
   }));
  }
-function pageToRetentionProgram(page,model,globalIntegration){
+function pageToRetentionProgram(page,model,globalIntegration,pulseResource){
  const settings=page.timing,summary=model.timedSummary('retention',settings);
  const ports=Object.fromEntries(page.terminals.map(term=>[term.logical,term.resource]));
- if(settings.terminal!=='D'||!/^SMU[1-8]$/.test(ports.D)||ports.S!=='GNDU')
-  throw Error('阻态保持使用漏极 SMU 读出和源极 GNDU 回路');
+ if(settings.terminal!=='D'||ports.S!=='GNDU')throw Error('保持特性使用 D 读出和 S 接 GNDU');
  if(['conditionV','conditionS','holdV'].some(key=>Number(settings[key])!==0))
   throw Error('请清除旧版初始或保持偏置。此测试读取已有阻态');
+ if(summary.instrument==='pmu'){
+  const resource=pulseResource||ports.D;
+  if(!/^PMU[1-9]-[12]$/.test(resource))throw Error('请将 D 分配到已核验的 PMU 通道');
+  return {executionMode:'pulse',pageKind:'retention',resource,wiringConfirmed:true,retentionPlan:summary,
+   settings:{testMode:'sequence',terminal:'D',channel:resource.at(-1),rangeV:settings.rangeV,loadOhms:settings.loadOhms,
+    currentRangeA:settings.currentRangeA,rateHz:String(summary.rateHz),mode:'waveform'}};
+ }
+ if(!/^SMU[1-8]$/.test(ports.D))throw Error('请将 D 分配到已核验的 SMU');
  const synthetic={
   ...page,kind:'time',
   terminals:page.terminals.map(term=>term.logical==='D'?{...term,rangeMode:'auto',complianceMode:'custom',compliance:String(summary.complianceA)}:
@@ -38,7 +45,14 @@ function pageToRetentionProgram(page,model,globalIntegration){
  synthetic.timing={...time,mode:'native-fixed',reference:'S',
   segments:[{...time.segments[0],bias:{...time.segments[0].bias,D:String(summary.readV)}}],
   events:[{...time.events[0],startS:String(summary.readSettleS),intervalS:'0',points:'1'}]};
+ if(summary.instrument==='smu'&&summary.sourceMode==='current'){
+  synthetic.timing.sourceModes={...time.sourceModes,D:'current'};
+  synthetic.timing.voltageLimitsV={...time.voltageLimitsV,D:String(summary.complianceV)};
+  synthetic.timing.segments[0].currentBias={...time.segments[0].currentBias,D:String(summary.readA)};
+ }
  const input=pageToBasicProgram(synthetic,model,globalIntegration);
+ if(summary.instrument==='smu')return {...input,pageKind:'retention',requestedOutputs:['Vd','Id'],retentionPlan:summary,
+  retentionRangeA:settings.smuRangeA||'auto'};
  // R-20261211-019: 不断电 keeps the read bias on the whole time (point by point: DV once, TI at each planned
  // time); 断电 (default) turns the output off between reads, one instrument test per read.
  if(summary.hold==='on'){
@@ -481,7 +495,9 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
      // R-20261211-020: write voltage and read conductance of a pulsed write–read loop.
      ...(page.kind==='pulse'&&model.peMatches?.(pulse)&&pulse.mode==='spot'&&pulse.peLoop?.method==='pulse-read'?['peWriteV','peReadConductanceS']:[])];
    }
-   if(page.kind==='retention')return ['timeS','drainVoltageV','drainCurrentA','retentionResistanceOhm'];
+   if(page.kind==='retention')return ['timeS','drainVoltageV','drainCurrentA','retentionResistanceOhm',
+    ...(input.retentionPlan?['plannedTimeS','retentionTriggerS','retentionInstrumentTimeS','retentionRead','retentionOffsetS',
+     'retentionExpectedSamples','retentionMeanA','retentionMeanV','retentionMeanCount','retentionMeanResistanceOhm','pulseVoltageV','pulseCurrentA']:[])];
    if(page.kind==='time')return ['timeS',...signals(input.requestedOutputs)];
    if(page.dc){
     const xy=model.parseXyKind(model.dcOutputsKind(page)||'');
@@ -514,7 +530,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
     for(const [key,row] of Object.entries(page.dc.terminals||{}))if(['X','P'].includes(row.role)&&mapped.has(key))found[row.role]=key;
     return Object.keys(found).length?{sweepTerminals:found}:{};
    })(),
-   ...(['time','retention'].includes(page.kind)&&prepared.input.executionMode==='system'?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),
+   ...(['time','retention'].includes(page.kind)&&prepared.input.executionMode==='system'&&!prepared.input.retentionPlan?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),
    ...(prepared.input.timeProgram?.events?{timeEvents:prepared.input.timeProgram.events.map(e=>({...e})),timeEventGrid:prepared.input.timeProgram.count}:{}),
   });
   const notify=(event,details)=>{try{onChange(Object.freeze({event,...status(),...details}));}catch{}};
@@ -591,9 +607,14 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
       const settings=model.pulseSecondarySettings({...v,xSegments:[]});
       input.secondary={settings,summary:model.timedSummary('pulse',settings),resource:companion,wiringConfirmed:true};
      }
+    }else if(page.kind==='retention'&&page.timing.readType!=='legacy'&&page.timing.instrument==='pmu'){
+     const routing=pulseRouting(page,{terminal:'D',channel:page.timing.channel||'1'});
+     if(routing.issues.length)throw Error(pulseRouteMessage(routing.issues));
+     protocol.planSmURoutes(connection.inventory,connection.identity.serial,topologyProfile,[]);
+     input=pageToRetentionProgram(page,model,options.getSmuIntegration?.(),routing.resources[0]);
     }else{
      input=pageToSweepProgram(page,model,options.getSmuIntegration?.(),resource=>smuPreamp(connection,resource));
-     const routes=protocol.planSmURoutes(connection.inventory,connection.identity.serial,topologyProfile,Object.values(input.sweepProgram.terminals));
+     const routes=protocol.planSmURoutes(connection.inventory,connection.identity.serial,topologyProfile,Object.values(input.sweepProgram?.terminals||{}));
      // User mode switches these RPMs to SMU itself (R-20261201-008).
      input.rpmRoutes=routes;
     }
@@ -604,7 +625,8 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
      inventory:connection.inventory,capabilities:hardwareCapabilities
     });
     const protocolPolicy=hardwareCapabilities.DATABASE?.safetyPolicies?.kxci||{};
-    const protocolVerified=compiled.smuPulse?protocolPolicy.smuPulseKultManualVerified===true&&protocolPolicy.allowSmuPulseOutput===true:compiled.pulse?protocolPolicy.pmuModeManualVerified===true&&protocolPolicy.allowPulseModeOutput===true&&(!compiled.pulse.arb||protocolPolicy.segmentArbManualVerified===true&&protocolPolicy.allowSegmentArbOutput===true):compiled.system?protocolPolicy.smuSystemModeManualVerified===true&&protocolPolicy.allowSystemModeOutput===true&&(!(compiled.system.timeList?.multiChannel||compiled.system.dcList?.multiChannel)||protocolPolicy.allowMultiChannelListOutput===true):protocolPolicy.smuUserModeManualVerified===true&&protocolPolicy.allowUserModeOutput===true;
+    const userMode=protocolPolicy.smuUserModeManualVerified===true&&protocolPolicy.allowUserModeOutput===true;
+    const protocolVerified=compiled.system?.retentionSmu?userMode:compiled.smuPulse?protocolPolicy.smuPulseKultManualVerified===true&&protocolPolicy.allowSmuPulseOutput===true:compiled.pulse?protocolPolicy.pmuModeManualVerified===true&&protocolPolicy.allowPulseModeOutput===true&&(!compiled.pulse.arb||protocolPolicy.segmentArbManualVerified===true&&protocolPolicy.allowSegmentArbOutput===true):compiled.system?protocolPolicy.smuSystemModeManualVerified===true&&protocolPolicy.allowSystemModeOutput===true&&(!(compiled.system.timeList?.multiChannel||compiled.system.dcList?.multiChannel)||protocolPolicy.allowMultiChannelListOutput===true):userMode;
     let reason='';
     if(!protocolVerified)reason=compiled.smuPulse?'当前策略未开放 KULT SMU 脉冲输出':compiled.pulse?
      '当前策略未开放此 PMU 模式的实机输出':compiled.system?'当前策略未开放此仪器原生模式的实机输出':'逐点模式（KXCI 用户模式）尚未开放实机输出，请在 DC 策略中选择 Optimized（仪器原生）';

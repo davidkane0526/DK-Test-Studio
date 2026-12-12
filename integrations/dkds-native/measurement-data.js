@@ -12,7 +12,10 @@
   ['plannedTimeS','Time set','s','raw'],
   ['segmentStartS','Segment Start','s','raw'],['plannedSegmentStartS','Segment Start set','s','raw'],['segmentWidthS','Segment Width','s','raw'],['readDurationS','Read Duration','s','raw'],
   ['retentionTriggerS','Read Trigger','s','raw'],['retentionInstrumentTimeS','Instrument Time','s','raw'],
-  ['retentionResistanceOhm','R','Ohm','derived'],['pundChargeC','Q','C','derived'],['enduranceCycle','Endurance Cycle','','derived'],['peFieldKVcm','E','kV/cm','derived'],['pePolarizationUCcm2','P','µC/cm²','derived'],['peWriteV','V write','V','derived'],['peReadConductanceS','G read','S','derived'],['sampleStartS','Host Sample Start','s','raw'],['sampleWindowOverrun','Sample Window Overrun','','raw'],
+  ['retentionRead','Read Window','','index'],['retentionOffsetS','Time in Read Window','s','raw'],
+  ['retentionExpectedSamples','Planned Window Samples','','raw'],
+  ['retentionMeanA','Window Mean I','A','derived'],['retentionMeanV','Window Mean V','V','derived'],['retentionMeanCount','Samples in Mean','','derived'],
+  ['retentionMeanResistanceOhm','Window Mean R','Ohm','derived'],['retentionResistanceOhm','R','Ohm','derived'],['pundChargeC','Q','C','derived'],['enduranceCycle','Endurance Cycle','','derived'],['peFieldKVcm','E','kV/cm','derived'],['pePolarizationUCcm2','P','µC/cm²','derived'],['peWriteV','V write','V','derived'],['peReadConductanceS','G read','S','derived'],['sampleStartS','Host Sample Start','s','raw'],['sampleWindowOverrun','Sample Window Overrun','','raw'],
   ['plannedXCurrentA','Xsweep I set','A','raw'],['plannedPCurrentA','Psweep I set','A','raw'],['xCurrentA','Xsweep I','A','raw'],['pCurrentA','Psweep I','A','raw'],
   ['plannedSourceVoltageV','Vs set','V','raw'],['plannedDrainVoltageV','Vd set','V','raw'],['plannedGateVoltageV','Vg set','V','raw'],
   ['plannedSourceCurrentA','Is set','A','raw'],['plannedDrainCurrentA','Id set','A','raw'],['plannedGateCurrentA','Ig set','A','raw'],
@@ -107,7 +110,15 @@
  // the curve group; measured currents are Y. Every other numeric channel stays
  // in the table as 'raw' so nothing is lost, but plots never guess the axis.
  function assignAxes(columns,{kind,retention,pulseRun,scope}={}){
-  if(pulseRun)return columns;
+  if(retention&&scope?.settings?.timing?.resultMode==='mean'&&columns.some(c=>c.key==='retentionMeanA'&&c.values.some(Number.isFinite))){
+   for(const c of columns){
+    if(c.key==='timeS')c.role='x';
+    else if(c.key==='retentionMeanA')c.role='y';
+    else if(c.role==='x'||c.role==='y')c.role='raw';
+   }
+   return columns;
+  }
+  if(pulseRun&&!retention)return columns;
   const has=key=>columns.some(c=>c.key===key&&c.values.some(Number.isFinite));
   const timeKind=retention||['time','retention'].includes(kind);
   // R-20261209-004: a DC record plots its Outputs against the programmed Xsweep level.
@@ -120,7 +131,7 @@
    if(c.key===x)c.role='x';
    else if(c.key===group)c.role='group';
    else if(outputs&&!timeKind)c.role=outputs.includes(c.key)&&c.values.some(Number.isFinite)?'y':'raw';
-   else if(/CurrentA$/.test(c.key)&&!/^(planned|x|p)/.test(c.key))c.role=c.values.some(Number.isFinite)?'y':'raw';
+   else if(/CurrentA$/.test(c.key)&&!/^(planned|x|p[A-Z])/.test(c.key))c.role=c.values.some(Number.isFinite)?'y':'raw';
    else if(c.role==='x'||c.role==='group')c.role='raw';
   }
   return columns;
@@ -276,6 +287,25 @@
  }
  const peLoopMetadata=e=>{const {polarizationOf,fieldOf,writeOf,conductanceOf,...rest}=e;return JSON.parse(JSON.stringify(rest));};
  const pundMetadata=pund=>{const {cumulative,...rest}=pund;return JSON.parse(JSON.stringify(rest));};
+ function retentionMeans(rows,timing){
+  if(timing?.resultMode!=='mean')return rows;
+  const start=Number(timing.averageStartS||0),stop=String(timing.averageEndS??'').trim()===''?Infinity:Number(timing.averageEndS);
+  const windows=new Map();
+  for(const [index,row] of rows.entries()){
+   if(!row.retentionRead||!Number.isFinite(row.retentionOffsetS)||row.retentionOffsetS<start-1e-9||row.retentionOffsetS>=stop)continue;
+   if(row.source==='4200A-KXCI-PMU'?Number(row.pulseStatusRaw)!==0:row.measurementStatus!=='N')continue;
+   const current=row.drainCurrentA??row.pulseCurrentA,voltage=row.drainVoltageV??row.pulseVoltageV;
+   if(!Number.isFinite(current)||!Number.isFinite(voltage))continue;
+   const acc=windows.get(row.retentionRead)||{count:0,current:0,voltage:0,index};
+   acc.count++;acc.current+=current;acc.voltage+=voltage;acc.index=index;windows.set(row.retentionRead,acc);
+  }
+  const at=new Map([...windows.values()].map(acc=>[acc.index,acc]));
+  return rows.map((row,index)=>{
+   const acc=at.get(index);
+   return acc?{...row,retentionMeanA:acc.current/acc.count,retentionMeanV:acc.voltage/acc.count,retentionMeanCount:acc.count,
+    retentionMeanResistanceOhm:acc.current===0?null:Math.abs(acc.voltage/acc.current)}:row;
+  });
+ }
  function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope,capture,recovered}={}){
   if(!ctx?.data?.model?.createTable||!ctx?.data?.artifacts?.publish)
    throw Error('DKDS Data Center model/Artifact publication is unavailable');
@@ -318,7 +348,9 @@
   // Numeric acquisition channels stay in original units. Missing measurements
   // are NaN in the numeric DataTable; their null/status/response information
   // remains preserved verbatim in the raw metadata/text columns.
-  const retention=rows[0].timeOrigin==='host-receipt',markCompliance=scope?.markCompliance===true;
+  const retention=scope?.pageKind==='retention'||rows[0].timeOrigin==='host-receipt',markCompliance=scope?.markCompliance===true;
+  const windowed=retention&&rows.some(row=>row.retentionRead!=null);
+  if(windowed)rows=retentionMeans(rows,scope?.settings?.timing);
   // Optional provenance columns that are empty for this run (routine indices of
   // a single test, unused planned levels …) are omitted instead of being stored
   // as all-NaN columns; core acquisition columns are always kept.
@@ -347,7 +379,7 @@
   const plannedX=pulseRun&&columns.find(c=>c.key==='plannedXVoltageV'&&c.values.some(Number.isFinite));
   if(plannedX){for(const c of columns)if(c.role==='x')c.role='raw';plannedX.role='x';}
   assignAxes(columns,{kind:scope?.pageKind,retention,pulseRun,scope});
-  for(const [key,name] of STRINGS.filter(([key])=>(pulseRun||!key.startsWith('pulse'))&&!(pulseRun&&STATUS_ROLES[key])&&(markCompliance||!COMPLIANCE_COLUMNS.has(key))&&(!saved||markCompliance&&COMPLIANCE_COLUMNS.has(key)))){
+  for(const [key,name] of STRINGS.filter(([key])=>(pulseRun||!key.startsWith('pulse'))&&!(pulseRun&&STATUS_ROLES[key])&&(markCompliance||!COMPLIANCE_COLUMNS.has(key))&&(!saved||windowed&&['rawKxciResponse','rawKxciResponses','pulseStatusRaw'].includes(key)||markCompliance&&COMPLIANCE_COLUMNS.has(key)))){
    if(STATUS_ROLES[key]){columns.push({key,name,unit:'',role:'raw',dtype:'string',values:rows.map(row=>pointStatus(row,STATUS_ROLES[key]))});continue;}
    columns.push({key,name,unit:'',role:'raw',dtype:'string',
     values:rows.map(row=>
@@ -362,7 +394,7 @@
    transient:false,
    source:source||{name:'KI4200A '+instrument},
    metadata:{instrument:'KI4200A',instrumentSerial:instrument,
-    rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),...(pund?{pund:pundMetadata(pund)}:{}),...(endurance?{endurance:enduranceMetadata(endurance)}:{}),...(peLoop?{peLoop:peLoopMetadata(peLoop)}:{}),timeOrigin:retention?'host-receipt':rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
+    rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),...(pund?{pund:pundMetadata(pund)}:{}),...(endurance?{endurance:enduranceMetadata(endurance)}:{}),...(peLoop?{peLoop:peLoopMetadata(peLoop)}:{}),timeOrigin:retention?(rows[0].timeOrigin||'host-receipt'):rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
      pulseRun&&rows[0].xSegment!=null?'instrument-per-segment':pulseRun||rows[0].source!=='4200A-KXCI-TI'?'instrument':'host-elapsed',...(pulseRun?{pulseResource:rows[0].pulseResource,pulseMode:rows[0].pulseMode,pulseProgram:rows[0].pulseProgram||'pulse-sweep'}:{}),...(scope?.pageId&&scope?.routineId?{dktsScope:Object.fromEntries(Object.entries(scope).filter(([key])=>key!=='settings'))}:{}),...(scope?.settings?{dktsSettings:scope.settings}:{}),
     acquisition:{runId:id,timestamp:String(startedAt||''),sequenceIndex:0,provenance:'source'},
     dktsRun:{finishedAt:String(finishedAt||''),runState,provenance:'kxci-native-acquisition',...(recovered===true?{recovered:true}:{})},

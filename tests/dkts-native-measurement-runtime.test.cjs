@@ -840,7 +840,7 @@ test('retention reuses verified SMU time reads, turns output off between reads, 
  const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules);
  const api=modules.get('measurementRuntime');
  const page=model.add(model.validate(model.initial()),'retention').pages.at(-1);
- Object.assign(page.timing,{firstS:'0.001',lastS:'0.004',points:'3',readSettleS:'0.01',spacing:'log'});
+ Object.assign(page.timing,{readType:'legacy',firstS:'0.001',lastS:'0.004',points:'3',readSettleS:'0.01',spacing:'log'});
  const settings=api.pageToSweepProgram(page,model);
  assert.deepEqual(Array.from(settings.retentionSchedule,t=>Math.round(t*1000)),[1,2,4]);
  assert.throws(()=>api.pageToSweepProgram({...page,timing:{...page.timing,holdV:'0.1'}},model),/旧版/);
@@ -877,7 +877,7 @@ test('retention reuses verified SMU time reads, turns output off between reads, 
 test('retention can stop during a long interval without applying the next read bias',async()=>{
  const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules);
  const page=model.add(model.validate(model.initial()),'retention').pages.at(-1);
- Object.assign(page.timing,{firstS:'0',lastS:'60',points:'2',spacing:'linear'});
+ Object.assign(page.timing,{readType:'legacy',firstS:'0',lastS:'60',points:'2',spacing:'linear'});
  let enterLongWait;
  const waiting=new Promise(resolve=>{enterLongWait=resolve;});
  const timeout=mock.ctx.ui.dom.timeout;
@@ -1798,7 +1798,7 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
  const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules);
  const pageState=model.add(model.validate(model.initial()),'retention');
  const page=pageState.pages.at(-1);
- Object.assign(page.timing,{firstS:'0',lastS:'0.002',points:'2',spacing:'linear'});
+ Object.assign(page.timing,{readType:'legacy',firstS:'0',lastS:'0.002',points:'2',spacing:'linear'});
  const commands=new Map(),caps=new Map();
  let project={id:'a',title:'设备 A'},journalState;
  mock.ctx.project.current=()=>project;
@@ -1882,7 +1882,7 @@ test('R-20261208-012: one grant from the MCP window covers every test; the AI to
  const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules);
  const pageState=model.add(model.validate(model.initial()),'retention');
  const page=pageState.pages.at(-1);
- Object.assign(page.timing,{firstS:'0',lastS:'0.002',points:'2',spacing:'linear'});
+ Object.assign(page.timing,{readType:'legacy',firstS:'0',lastS:'0.002',points:'2',spacing:'linear'});
  const commands=new Map(),caps=new Map(),events=[];
  let journalState;
  mock.ctx.project.current=()=>({id:'a',title:'设备 A'});
@@ -1929,7 +1929,7 @@ test('R-20261207-005: an unlimited grant has no run count or expiry and still en
  const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules);
  const pageState=model.add(model.validate(model.initial()),'retention');
  const page=pageState.pages.at(-1);
- Object.assign(page.timing,{firstS:'0',lastS:'0.002',points:'2',spacing:'linear'});
+ Object.assign(page.timing,{readType:'legacy',firstS:'0',lastS:'0.002',points:'2',spacing:'linear'});
  const commands=new Map(),caps=new Map(),timers=[];
  let journalState;
  mock.ctx.project.current=()=>({id:'a',title:'设备 A'});

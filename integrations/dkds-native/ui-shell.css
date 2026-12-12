@@ -1383,6 +1383,14 @@
  grid-template-columns:repeat(2,minmax(0,1fr)) auto;align-items:end;gap:6px 8px
 }
 #dktsKeithley4200Page .dkts-segment-duration-controls{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+#dktsKeithley4200Page .dkts-segment-duration-controls.dkts-scan-timing-fields{grid-template-columns:repeat(4,minmax(0,1fr))}
+#dktsKeithley4200Page :is(.dkts-waveform-edge-controls,.dkts-segment-duration-controls,.dkts-arb-rate-control,.dkts-arb-sequence-actions,.dkts-retention-stage){
+ --dkds-field-control-min-height:28px;--dkds-workbench-button-min-height:var(--dkds-field-control-min-height)
+}
+#dktsKeithley4200Page .dkts-retention-stages{display:grid;grid-column:1/-1;gap:6px;min-width:0}
+#dktsKeithley4200Page .dkts-retention-stage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:8px;align-items:end}
+#dktsKeithley4200Page .dkts-retention-stage button{min-inline-size:28px}
+#dktsKeithley4200Page .dkts-retention-stages>button{justify-self:start}
 #dktsKeithley4200Page .dkts-arb-rate-control{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;min-width:0}
 #dktsKeithley4200Page .dkts-bias-manual-table{--dkts-pmu-segment-columns:22px repeat(6,minmax(0,1fr)) 30px}
 #dktsKeithley4200Page .dkts-bias-manual-table.dkts-bias-pair-table{--dkts-pmu-segment-columns:22px repeat(7,minmax(0,1fr)) 30px}
@@ -1407,6 +1415,9 @@
  #dktsKeithley4200Page .dkts-pe-panel .dkts-preset-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 #dktsKeithley4200Page [data-dkts-editor-kind="retention"]{container:dkts-dc-page / inline-size}
+#dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-retention-input{
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,134px),1fr))
+}
 #dktsKeithley4200Page .dkts-retention-workspace{
  display:grid;grid-template-columns:minmax(235px,.72fr) minmax(0,1.8fr);gap:9px;align-items:start;min-width:0
 }
@@ -1422,6 +1433,13 @@
 }
 #dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-endurance-fields{
  grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr));align-content:start
+}
+@container dkts-pulse-page (min-width:850px){
+ #dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-endurance-fields:has(>:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}
+ #dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-endurance-fields:has(>:nth-child(5)){grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@container dkts-pulse-page (max-width:440px){
+ #dktsKeithley4200Page .dkts-segment-duration-controls.dkts-scan-timing-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 #dktsKeithley4200Page .dkts-endurance-fields .dkts-native-field{min-width:0}
 #dktsKeithley4200Page .dkts-waveform-voltage-link{

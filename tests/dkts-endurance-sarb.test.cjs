@@ -108,3 +108,17 @@ test('an endurance record keeps the read cycle as a derived column and the reads
  assert.equal(cycle.role,'derived');assert.equal(cycle.values[0],0);assert.equal(cycle.values.at(-1),1000000);
  assert.equal(table.metadata.endurance.points.length,8);assert.equal(table.metadata.endurance.cycleOf,undefined);
 });
+
+test('optional endurance phases are programmed after the generated readouts and do not move checkpoints',()=>{
+ const baseline=model.enduranceTiming({cycles:'3',readCount:'2'});
+ const timing=model.enduranceTiming({...baseline.endurance,extraStages:[{loops:'4',widthUs:'100',voltageV:'2',companionV:'1'}]});
+ const phase=timing.arb.blocks.at(-1),companion=model.enduranceProgram(timing.endurance,{}).arb.blocks.at(-1);
+ assert.equal(phase.loops,'4');
+ assert.ok(phase.segments.every(segment=>!segment.measure));
+ assert.equal(phase.segments.reduce((us,segment)=>us+Number(segment.durationUs),0),100);
+ assert.equal(phase.segments[1].stopV,'2');
+ assert.equal(companion.segments[1].stopV,'1');
+ assert.equal(timing.arb.blocks.length,baseline.arb.blocks.length+1);
+ assert.deepEqual(model.enduranceProgram(timing.endurance).reads,model.enduranceProgram(baseline.endurance).reads);
+ assert.equal(model.enduranceMatches(timing),true);
+});

@@ -52,9 +52,11 @@
    const scanTemplate=['transfer','output','dualgate-sync'].includes(p.template)||Boolean(values.sequenceDrainBias);
    const isTriangle=scanTemplate||Boolean(values.peLoop&&values.peLoop.method!=='pulse-read');
    const cycleSeries=preset==='endurance';
+   const phaseSettings=values.endurance?.extraStages||[];
+   const firstCustom=blocks.length-phaseSettings.length;
    const cycleKeys=new Set();
    const distinctBlocks=blocks.map((block,index)=>({block,index})).filter(({block,index})=>{
-    if(!cycleSeries)return true;
+    if(!cycleSeries||index>=firstCustom)return true;
     const key=JSON.stringify([block.segments,partnerBlocks()[index]?.segments]);
     if(cycleKeys.has(key))return false;
     cycleKeys.add(key);return true;
@@ -132,8 +134,8 @@
     const next=model.pmuPresetEdges(key,raw,{...values,...additional},timingContext(),percent);
     const program=key==='pund'?{arb:model.pundArb(next),rateHz:model.pundRateHz(next)}:
      key==='endurance'?model.enduranceProgram(next):model.peProgram(next);
-    const companion=key==='endurance'&&values.arbPartner?.enduranceBias?
-     model.enduranceProgram(next,values.arbPartner.enduranceBias).arb:undefined;
+    const companion=key==='endurance'&&values.arbPartner?
+     model.enduranceProgram(next,values.arbPartner.enduranceBias||{}).arb:undefined;
     putPreset(key,next,program,{...additional,arbEdgeMode:'auto'},companion);
    }
    function applyEdges(percent){
@@ -149,7 +151,7 @@
     }
     redrawDc();
    }
-   let sequenceLayout,rangeDisplay,currentRangeControl,partnerRangeControl,rangeOptions;
+   let sequenceLayout,rangeDisplay,currentRangeControl,partnerRangeControl,rangeOptions,editEndurance;
    if(ws.editorSection==='sweep'){
     const setup=byBias||values.endurance?dcLayout(host,'dkts-time-setup dkts-pmu-setup'):host;
     // R-20261210-030: a terminal on GNDU can never be a PMU channel, so it is not offered.
@@ -194,15 +196,13 @@
     const fixedRanges=rangeOptions=(config,info)=>{
      const range=Number(config.rangeV);
      if(![10,40].includes(range))return [{value:'',label:tr('选择量程','Select range')}];
-     const pmu=hardware.getPmuCurrentRanges(range).map(String),rpm=hardware.getPmuCurrentRanges(range,true).map(String);
-     const ranges=info.pmuVerified?(info.withRpm?rpm:pmu):[...new Set([...pmu,...rpm])].sort((a,b)=>Number(a)-Number(b));
+     const ranges=info.pmuVerified?hardware.getPmuCurrentRanges(range,info.withRpm):[];
      const selected=config.currentRangeA;
      const options=[{value:'',label:tr('选择量程','Select range')},...ranges.map(value=>({
-      value:selected&&Number(selected)===Number(value)?String(selected):value,
-      label:formatSi(value,'A')+(info.pmuVerified||pmu.includes(value)&&rpm.includes(value)?'':
-       pmu.includes(value)?tr(' · 直连 PMU',' · Direct PMU'):tr(' · 需 RPM',' · Requires RPM'))
+      value:selected&&Number(selected)===value?String(selected):String(value),
+      label:formatSi(value,'A')
      }))];
-     if(selected&&!options.some(option=>option.value===String(selected)))options.push({value:String(selected),label:formatSi(selected,'A')+tr(' · 不匹配',' · Incompatible')});
+     if(selected&&!options.some(option=>option.value===String(selected)))options.push({value:String(selected),label:formatSi(selected,'A')});
      return options;
     };
     const otherChannel=values.channel==='1'?'2':'1';
@@ -358,8 +358,8 @@
      if(pulseRead){
       peField('vMax',tr('写入范围 ± (V)','Write range ± (V)'),tr('写入电压在 ±这个值之间来回扫一圈。','Write voltages sweep a full loop within ± this value.'));
       peField('stepV',tr('写入步长 (V)','Write step (V)'),tr('相邻两次写入的电压差。一条回线 4 × 范围 / 步长 个写入，最多 255 个。','Voltage change between writes. A loop has 4 × range / step writes, at most 255.'));
-      peField('writeUs',tr('写入脉宽 τ (µs)','Write width τ (µs)'),tr('每个写入脉冲的总时长。','Total duration of each write pulse.'));
       peField('vRead',tr('读取电压 (V)','Read voltage (V)'),tr('读取用小电压，不应改变器件状态。','A small voltage that does not change the state.'));
+      peField('writeUs',tr('写入脉宽 τ (µs)','Write width τ (µs)'),tr('每个写入脉冲的总时长。','Total duration of each write pulse.'));
       peField('readUs',tr('读取脉宽 (µs)','Read width (µs)'),tr('取后 80 % 的平均电流算电导。','The conductance is the mean over the last 80 %.'));
       peField('gapUs',tr('间隔 (µs)','Gap (µs)'),tr('写入和读取之间在 0 V 等待的时间。','Wait at 0 V between write and read.'));
       const d=dcSelect(row,tr('先写方向','First direction'),String(e.direction||'positive'),[{value:'positive',label:tr('先正后负','Positive first')},{value:'negative',label:tr('先负后正','Negative first')}],
@@ -385,20 +385,21 @@
     }
     if(!byBias&&values.endurance){
      const e=values.endurance,progErase=e.purpose==='prog-erase',resistance=progErase||e.readType==='resistance';
-     const apply=(key,value)=>{
-      const next={...e,[key]:String(value).trim()};
+     const apply=(key,value,selectCustom,path='endurance.'+key)=>{
+      const next={...e,[key]:key==='extraStages'?value:String(value).trim()};
       if(progErase&&key==='cycles')Object.assign(next,{readSpacing:'linear',readCount:next.cycles});
-      if(!attempt('endurance.'+key,()=>{
-       const range={rangeV:Math.max(Math.abs(Number(next.vPlus)),Math.abs(Number(next.vMinus)))>10?'40':'10'};
+      if(!attempt(path,()=>{
+       const program=model.enduranceProgram(next);
+       const companion=partner?model.enduranceProgram(next,values.arbPartner.enduranceBias||{}):null;
+       const range={rangeV:program.rangeV,...(companion?{arbPartner:{...values.arbPartner,rangeV:companion.rangeV}}:{})};
        if(!showDetails)fitPreset('endurance',next,edgeRequest(next.edgeRequest,next.edgePercent),range);
-       else{
-        const program=model.enduranceProgram(next),companion=values.arbPartner?.enduranceBias;
-        putPreset('endurance',next,program,range,companion?model.enduranceProgram(next,companion).arb:undefined);
-       }
+       else putPreset('endurance',next,program,range,companion?.arb);
       }))return;
-      draft.arbBlock=0;draft.arbPage=0;
+      draft.arbBlock=selectCustom===undefined?0:blockList().length-next.extraStages.length+selectCustom;
+      draft.arbPage=0;
       clearPreview();redrawDc();
      };
+     editEndurance=apply;
      const choose=(target,key,label,options,help)=>{
       const f=dcSelect(target,label,String(e[key]??''),options,v=>apply(key,v),{key:'endurance-'+key,path:'endurance.'+key});
       if(help)timeHelp(f.label,label,help);
@@ -490,8 +491,10 @@
      const sequencePanel=panel('序列组合','Sequence list',controls);
      sequencePanel.classList?.add('dkts-arb-sequence-controls');
      const sequenceLabel=cycleSeries?tr('查看单循环','View one cycle'):tr('编辑序列','Edit sequence');
-     const sequenceOptions=()=>distinctBlocks.map(({block,index},i)=>({
-      value:String(index),label:cycleSeries?tr('阶段 ','Phase ')+(i+1):(index+1)+' · '+block.loops+' '+tr('次','repeats')
+     const sequenceOptions=()=>distinctBlocks.map(({block,index})=>({
+      value:String(index),label:!cycleSeries?(index+1)+' · '+block.loops+' '+tr('次','repeats'):
+       index>=firstCustom?tr('自定义阶段 ','Custom phase ')+(index-firstCustom+1):
+       block.segments.some(segment=>segment.measure)?tr('读出阶段','Readout phase'):tr('循环应力','Stress cycle')
      }));
      const sequence=dcSelect(sequencePanel,sequenceLabel,String(selected),sequenceOptions(),v=>{
       draft.arbBlock=Number(v);draft.arbPage=0;delete draft.arbPreviewBlock;draft.arbPreviewSegment='';redrawDc();
@@ -499,6 +502,28 @@
      timeHelp(sequence.label,sequenceLabel,tr(
       '选择要编辑的序列。下方段表随之切换，时序预览可以单独筛选。实机按编号执行全部序列。',
       'Choose the sequence to show in the segment table. The preview has its own filters. The instrument runs every sequence in order.'));
+     if(cycleSeries){
+      const actions=dcLayout(sequencePanel,'dkts-arb-sequence-actions');
+      if(phaseSettings.length<64)units.action.create(actions,{id:'dkts-endurance-phase-add',label:'＋ '+tr('新增阶段','Add phase'),
+       variant:'secondary',direct:true,onInvoke:()=>editEndurance('extraStages',[
+        ...phaseSettings,{loops:'1',widthUs:'100',voltageV:'0',companionV:'0'}],phaseSettings.length)});
+      if(selected>=firstCustom){
+       const index=selected-firstCustom,phase=phaseSettings[index];
+       const stage=panel(tr('自定义阶段 ','Custom phase ')+(index+1),tr('自定义阶段 ','Custom phase ')+(index+1),host,actions=>{
+        units.action.create(actions,{id:'dkts-endurance-phase-remove',label:tr('删除阶段','Remove phase'),variant:'quiet',direct:true,
+         onInvoke:()=>editEndurance('extraStages',phaseSettings.filter((_,i)=>i!==index))});
+        timeHelp(actions,tr('自定义阶段','Custom phase'),tr('在计划读取结束后执行，仅施加脉冲。','Applies pulses after the scheduled readouts.'));
+       });
+       const fields=[['loops',tr('重复次数','Repeats')],['widthUs',tr('脉宽 (µs)','Width (µs)')],
+        ['voltageV',partner?values.terminal+' · '+tr('电压 (V)','Voltage (V)'):tr('电压 (V)','Voltage (V)')]];
+       if(partner&&!derived)fields.push(['companionV',partner.terminal+' · '+tr('电压 (V)','Voltage (V)')]);
+       for(const [key,label] of fields){
+        const path='endurance.extraStages.'+index+'.'+key;
+        field(stage,label,phase[key],value=>editEndurance('extraStages',
+         phaseSettings.map((row,i)=>i===index?{...row,[key]:value}:row),index,path),path,false,false,false);
+       }
+      }
+     }
      if(!cycleSeries){
      const repeatLabel=tr('序列重复次数','Sequence repeats');
      const repeats=field(sequencePanel,repeatLabel,arb.loops,v=>{
@@ -558,6 +583,7 @@
      ]:null;
      const timing=phases?panel('扫描时序','Sweep timing',controls):panel('段时长','Segment duration',controls);
      timing?.classList?.add('dkts-segment-duration-controls');
+     if(phases)timing.classList.add('dkts-scan-timing-fields');
      const resize=(index,value)=>{
       const path='arb.segments.'+index+'.durationUs';
       if(!attempt(path,()=>{

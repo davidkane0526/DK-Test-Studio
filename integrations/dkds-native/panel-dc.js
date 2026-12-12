@@ -176,6 +176,14 @@
    const timing=ws.editorPlan?.draft.settings;
    // R-20261210-029: a time sweep's 类型 picks its method (SMU bias / PMU segments / plan); no separate 方式 control.
    if(p.kind==='time')late.renderTimeMode(type,timing,tr('类型','Type'));
+   else if(p.kind==='retention'){
+    const options=[{value:'scheduled',label:tr('定时读出','Scheduled reads')},{value:'timeline',label:tr('时间测试','Time test')}];
+    if(timing.readType==='legacy')options.push({value:'legacy',label:tr('旧版单点读出','Legacy spot read')});
+    dcSelect(type,tr('类型','Type'),timing.readType,options,value=>{
+     timing.readType=value;
+     updateEditorPlan('readType');render();
+    },{key:'retention-type',path:'readType',size:'content'});
+   }
    else dcInput(type,tr('类型','Type'),testTypeLabel(p.testType),null,{readOnly:true,key:'test-type',size:'content'});
    const refs=dcLayout(row,'dkts-dc-reference-fields');
    const ground=p.terminals.find(term=>term.resource==='GNDU');
