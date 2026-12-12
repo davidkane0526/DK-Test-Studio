@@ -187,7 +187,7 @@
      button?.setAttribute?.('aria-label',label);
      button?.classList?.add('dkts-pmu-port-button');
     };
-    const input=byBias?panel('时间扫描 · 单周期','Time sweep · One cycle',setup,portButton):panel('输入设置','Input settings',setup,portButton);
+    const input=byBias?panel('输入设置','Input settings',setup,portButton):panel('输入设置','Input settings',setup,portButton);
     input?.classList?.add('dkts-pmu-port-panel');
     if(byBias)input?.classList?.add('dkts-pmu-time-settings');
     const loadLabel=tr('估计负载','Estimated load'),currentLabel=tr('电流量程','Current measurement range');
@@ -590,7 +590,7 @@
       return {r,i,first};
      }).filter(({r,first})=>r.hold||part.own[first]===null);
      const startPartner=partner?String(selected===0?paired[0].segments[0].startV:paired[selected-1].segments.at(-1).stopV):undefined;
-     const seq=panel('时序段表 · 单循环','Sequence segments · One cycle',sequenceLayout,tableHeader);
+     const seq=panel('时序表','Timing table',sequenceLayout,tableHeader);
      const totalOther=blocks.reduce((n,b,i)=>n+(i===selected?0:b.segments.length),0);
      // Rebuild this sequence from its rows, then the later ones from where each one now starts.
      const commit=next=>{
@@ -702,7 +702,7 @@
     if(!levelView){
     const rowIndices=arb.segments.map((_,i)=>i);
     const count=rowIndices.length;
-    const seq=panel(byBias?'分段偏置表 · 单循环':'时序段表 · 单循环',byBias?'Bias segments · One cycle':'Sequence segments · One cycle',sequenceLayout,tableHeader);
+    const seq=panel('时序表','Timing table',sequenceLayout,tableHeader);
     const pageIndex=pageFor(count);
     // A waveform row ends at its level: the segment runs from the previous level to this one, so an equal
     // level holds and a different one ramps. The next row (and sequence) starts where this one stops.
@@ -884,7 +884,7 @@
      ...segmentOptions],value=>{draft.arbPreviewSegment=value;draw();},{key:'arb-preview-segment'});
    }
    if(ws.editorSection==='sweep'){
-    plot=createPlanPlot(sequenceLayout||host,p,tr('时序预览','Sequence preview'),byBias?tr('时间 (µs)','Time (µs)'):tr('预览时间 (µs)','Preview time (µs)'),tr('计划偏置 (V)','Planned bias (V)'),()=>data,
+    plot=createPlanPlot(sequenceLayout||host,p,tr('时序预览','Timing preview'),byBias?tr('时间 (µs)','Time (µs)'):tr('预览时间 (µs)','Preview time (µs)'),tr('计划偏置 (V)','Planned bias (V)'),()=>data,
      ()=>[{id:'dkts-plan-windows',label:(draft.hideWindows?'':'✓ ')+tr('测量窗口','Acquisition windows'),onInvoke:()=>{
       draft.hideWindows=!draft.hideWindows;draw();
      }}],byBias||cycleSeries?undefined:renderPreviewFilters);

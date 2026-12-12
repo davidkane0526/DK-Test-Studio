@@ -136,7 +136,7 @@
    const action=(parent,id,label,title,enabled,onInvoke)=>units.action.create(parent,{id,label,title,variant:'quiet',enabled,onInvoke});
    if(ws.editorSection==='sweep'){
     const input=dcLayout(surface,'dkts-time-setup');
-    const oneCycle=dcPanel(input,tr('时间扫描 · 单周期','Time sweep · One cycle'),'dkts-time-panel dkts-time-settings');
+    const oneCycle=dcPanel(input,tr('输入设置','Input settings'),'dkts-time-panel dkts-time-settings');
     const controls=dcLayout(oneCycle,'dkts-time-grid-fields');
     if(timed){
      renderSamplingField(controls,draft,[
@@ -197,7 +197,7 @@
     const repeat=dcPanel(input,tr('重复','Repeat'),'dkts-time-panel dkts-time-repeat');
     plannedText(dcLayout(repeat,'dkts-time-grid-fields'),settings,'cycles','循环次数','Cycles');
     const panels=dcLayout(surface,'dkts-time-workspace');
-    const inputs=dcPanel(panels,tr('时间偏置表','Time Bias Table'),'dkts-time-panel dkts-time-inputs',{onHeader:actions=>
+    const inputs=dcPanel(panels,tr('时序表','Timing table'),'dkts-time-panel dkts-time-inputs',{onHeader:actions=>
      timingTableHeader(actions,{showDetails:detailed,onToggle:()=>{draft.timeSegmentDetails=!detailed;redrawDc();}})});
     if(timed&&smus.some(term=>settings.sourceModes[term.logical]==='current')){
      const sourceSettings=dcLayout(inputs,'dkts-time-source-modes');
@@ -262,7 +262,7 @@
     const displayUnit=unitsUsed.includes(draft.previewUnit)?draft.previewUnit:unitsUsed[0]||'V';
     displayTerminals=smus.filter(term=>unitFor(term.logical)===displayUnit);
     const axisTitle=tr('时间 (s)','Time (s)');
-    plot=createPlanPlot(panels,p,tr('计划时序预览','Planned timing'),
+    plot=createPlanPlot(panels,p,tr('时序预览','Timing preview'),
      axisTitle,displayUnit==='A'?tr('计划偏置 (A)','Planned bias (A)'):tr('计划偏置 (V)','Planned bias (V)'),()=>plotData,()=>[
       ...unitsUsed.map(unit=>({id:'dkts-plan-unit-'+unit,label:(displayUnit===unit?'✓ ':'')+(unit==='A'?tr('电流 (A)','Current (A)'):tr('电压 (V)','Voltage (V)')),
        onInvoke:()=>{draft.previewUnit=unit;redrawDc();}}))
@@ -293,7 +293,7 @@
     action(target,'add-time-event','＋ '+addLabel,addLabel,settings.events.length<(bySignal?Math.min(6,smus.length*2):16),
      ()=>{if(bySignal){const candidates=smus.flatMap(term=>['Current','Voltage'].map(quantity=>({terminal:term.logical,quantity})));const next=candidates.find(c=>!settings.events.some(e=>e.terminal===c.terminal&&e.quantity===c.quantity));if(!next)return;settings.events.push({...settings.events[0],...next});}else settings.events.push({...settings.events.at(-1)});redrawDc();});
    }else{
-    const strategy=dcPanel(surface,tr('测试策略','Measurement strategy'),'dkts-time-panel');
+    const strategy=dcPanel(surface,tr('测量策略','Measurement strategy'),'dkts-time-panel');
     const controls=dcLayout(strategy,'dkts-dc-strategy-fields');
     const presets=[{value:'instrument',label:timed?tr('自动（按段时长）','Auto (fits the segments)'):tr('计划默认','Planning default')},...smuIntegrationPresets()];
     if(settings.integrationS!=='')presets.push({value:'legacy',label:tr('旧方案 · ','Legacy plan · ')+settings.integrationS+' s'});

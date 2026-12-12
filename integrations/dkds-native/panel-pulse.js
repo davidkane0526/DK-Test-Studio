@@ -281,7 +281,7 @@
    // R-20261209-006: target and strategy show their fixed settings as read-only fields, laid out like the other tests.
    if(ws.editorSection!=='sweep'){
     const target=ws.editorSection==='target';
-    const fields=dcLayout(dcPanel(host,target?tr('采集信号','Measured signals'):tr('仪器执行','Instrument execution'),'dkts-timing-panel'),'dkts-timing-fields');
+    const fields=dcLayout(dcPanel(host,target?tr('采集信号','Measured signals'):tr('测量策略','Measurement strategy'),'dkts-timing-panel'),'dkts-timing-fields');
     const drain=page.terminals.find(term=>term.logical==='D')?.resource||'None';
     const rows=target?[
      [tr('采集端子','Terminal'),t(logicalNames.D)+' · '+drain.replace(/^SMU(\d)$/,'SMU $1')],
@@ -439,10 +439,10 @@
       'Power off: the output is off between reads and the read voltage is applied only to read. Bias on: the read voltage stays on from the start and current is read at each scheduled time.'));
      fields(input,[['readV','读出电压 (V)','Read voltage (V)'],['complianceA','电流保护 (A)','Compliance (A)']]);
      const scheduleRow=dcLayout(host,'dkts-retention-workspace');
-     const schedule=panel('保持时序','Retention schedule',scheduleRow);
+     const schedule=panel('保持特性参数','Retention settings',scheduleRow);
      select(schedule,'spacing',tr('取点方式','Spacing'),[['log',tr('对数','Logarithmic')],['linear',tr('线性','Linear')]]);
      fields(schedule,[['firstS','首次读出 (s)','First read (s)'],['lastS','末次读出 (s)','Last read (s)'],['points','读出点数','Read count']]);
-     retentionPlot=createPlanPlot(scheduleRow,p,tr('保持时序预览','Retention timing preview'),
+     retentionPlot=createPlanPlot(scheduleRow,p,tr('时序预览','Timing preview'),
       tr('计划时间 (s)','Scheduled time (s)'),tr('偏置 (V)','Bias (V)'),()=>retentionData,()=>[]);
     }
    }else if(ws.editorSection==='target'){
@@ -475,7 +475,7 @@
      if(draft.customRate||!selected)fields(event,[['rateHz','自定义采样率 (采样点/秒)','Custom rate (samples/s)']]);
     }else fields(event,[['readSettleS','读出稳定等待 (s)','Read settling time (s)']]);
    }else{
-    const strategy=panel('仪器与调度','Instrument and scheduling');
+    const strategy=panel('测量策略','Measurement strategy');
     if(pulse){
      dcInput(strategy,tr('定时','Timing'),tr('4225-PMU 硬件定时','4225-PMU hardware timing'),null,{key:'pmu-timing',readOnly:true});
     }else{

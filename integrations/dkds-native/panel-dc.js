@@ -500,7 +500,7 @@
    }
   }
   function renderDcStrategy(host,dc,redraw){
-   const panel=dcPanel(host,tr('测试策略','Measurement strategy'),'dkts-dc-strategy');
+   const panel=dcPanel(host,tr('测量策略','Measurement strategy'),'dkts-dc-strategy');
    const row=dcLayout(panel,'dkts-dc-strategy-fields'),settings=dc.strategy;
    dcSelect(row,tr('设置','Setting'),settings.mode,[{value:'global',label:'Global Setting'},
     {value:'local',label:'Local Setting'}],value=>{settings.mode=value;redraw();},{key:'strategy'});

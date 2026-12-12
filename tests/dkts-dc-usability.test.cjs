@@ -403,7 +403,7 @@ test('R-20261211-002: terminal block is a Core display field; panel +/- is the r
  assert.match(pulse,/if\(ctx\.ui\.parts\.createDisplayField\)\{/);
  assert.match(pulse,/createDisplayField\(units,head,\{label:resourceText,className:'dkts-native-field dkts-dc-terminal-field'\}\)/);
  assert.match(wave,/ctx\.ui\.parts\.markRowButton\(button,kind\);/);
- assert.match(wave,/panel\('时间扫描 · 单周期','Time sweep · One cycle',setup,portButton\)/);
+ assert.match(wave,/panel\('输入设置','Input settings',setup,portButton\)/);
  assert.match(read('panel-plan-check.js'),/if\(onHeader\)onHeader\(panel\.header\?\.actionHost\|\|panel\.header\?\.actions\);/);
  assert.ok((dc.match(/size:'content'/g)||[]).length>=8,'类型, Ref Node and Ref (V) are content-sized');
  assert.match(shell,/\.dkts-time-setup>\*\{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:0\}/);
