@@ -1611,7 +1611,7 @@ test('PMU time keeps legacy profiles and selects auto edges for the installed ha
  assert.ok(compiled.setup.includes(':PMU:SOURCE:RANGE 1,40'));
  assert.equal(compiled.durationTicksExact,String(capabilities.segmentArbPreview(loaded,0,{withRpm:true}).durationTicks));
  assert.throws(()=>t({...loaded,loadOhms:'1'}),/输出能力/);
- assert.throws(()=>t({sampleStepUs:'0.001'}),/采样步长/);
+ assert.throws(()=>t({sampleStepUs:'0.001'}),/采样间隔/);
 });
 
 test('R-20261207-009: SMU time bias plans readings inside each segment and keeps the set pulse width',()=>{

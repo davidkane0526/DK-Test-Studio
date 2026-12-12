@@ -124,7 +124,10 @@
    for(const end of ['mouseleave','blur'])icon.addEventListener?.(end,()=>{if(ws.timeTimingTip?.anchor===icon)closeTimeTimingTip();});
    icon.addEventListener?.('keydown',event=>{if(event.key==='Escape')closeTimeTimingTip();});
   }
-  function timeHelp(host,label,text){
+  // R-20261212-006: help marks use an explicit whitelist for non-obvious domain rules (getx() syntax,
+  // dynamic endurance checkpoints, P-E methods, waveform-edited status). Routine field limits go to plan check.
+  function timeHelp(host,label,text,essential=false){
+   if(!essential)return null;
    const icon=timeIcon(host,'?',tr('说明 · ','Help · ')+label,'dkts-time-help');
    bindTimeTip(icon,label,text);
    return icon;

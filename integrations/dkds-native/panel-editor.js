@@ -8,7 +8,17 @@
    refreshParameterIssue,dcDraft,renderParameterControls,renderDc,timeDraft,renderTime,renderSweep,
    renderPageInfo,renderTargetPanel,renderStrategyPanel,render}=late;
   const {model,units,ACTIVITY,PAGE,measurementRuntime,PAGE_TABS,logicalNames}=app;
-  Object.assign(app,{renderSharedPorts,mountParameterIssue,renderEditor});
+  Object.assign(app,{renderSharedPorts,mountParameterIssue,renderEditor,planSummary});
+  // R-20261212-006: the plan check has one place, the last card of the editor, the same on every tab.
+  // Parameter panels never carry issue lines or summaries; renderers write their summary here.
+  function planSummary(){return ws.planSummary;}
+  function mountPlanCheck(host){
+   const panel=units.panel.create(host,{variant:'headed',title:tr('方案校验','Plan checks'),sizing:'content',className:'dkts-plan-check-panel'});
+   const body=units.layout.create(panel.body,{variant:'identity',className:'dkts-plan-check'});
+   mountParameterIssue(body);
+   ws.planSummary=units.layout.create(body,{variant:'identity',className:'dkts-plan-summary'});
+   return panel.element||null;
+  }
   function renderSharedPorts(project){
    const inventory=measurementRuntime.status().connection.inventory;
    const logicals=['S','D','G','B'];
@@ -131,6 +141,8 @@
     })),onChange:selectTab});
    renderParameterControls(ws.editorTabs,p);
    ws.parameters.replaceChildren();
+   ws.planSummary=null;
+   const checkPanel=mountPlanCheck(ws.parameters);
    // R-20261209-043: notices go to the status bar; the plan check sits below the parameters, never on top.
    if(p.previousPortMapping&&Object.keys(s.portMapping).some(key=>p.previousPortMapping[key]!==s.portMapping[key]))
     ctx.status.set(tr(
@@ -143,7 +155,7 @@
    else if(ws.editorSection==='sweep')renderSweep(ws.parameters,p,s);
    else if(ws.editorSection==='target')renderTargetPanel(ws.parameters,p);
    else if(ws.editorSection==='strategy')renderStrategyPanel(ws.parameters,p);
-   if(ws.editorSection==='info'||!['time','pulse'].includes(p.kind))mountParameterIssue(ws.parameters);
+   if(checkPanel)ws.parameters.appendChild(checkPanel);
    refreshParameterIssue(p);
   }
   ctx.ui.activities.add({id:ACTIVITY,label:'4200A',contextLabel:'DK Test Studio',icon:'▦',

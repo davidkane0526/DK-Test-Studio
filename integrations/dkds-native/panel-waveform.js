@@ -189,7 +189,7 @@
      button?.setAttribute?.('aria-label',label);
      button?.classList?.add('dkts-pmu-port-button');
     };
-    const input=byBias?panel('时间扫描 · 单周期','Time sweep · One cycle',setup,portButton):panel('输入设置','Input settings',setup,portButton);
+    const input=panel('输入设置','Input settings',setup,portButton);
     input?.classList?.add('dkts-pmu-port-panel');
     if(byBias)input?.classList?.add('dkts-pmu-time-settings');
     const loadLabel=tr('估计负载','Estimated load'),currentLabel=tr('电流量程','Current measurement range');
@@ -232,8 +232,8 @@
     }
     if(byBias){
      renderSamplingField(mainRow,draft,[
-      [tr('采样步长 (µs)','Sampling step (µs)'),'pmu.sampleStepUs'],
-      [tr('采样频率 (Sa/s)','Sample rate (samples/s)'),'pmu.rateHz']
+      [tr('采样间隔 (µs)','Sampling interval (µs)'),'pmu.sampleStepUs'],
+      [tr('采样率 (采样点/秒)','Sample rate (samples/s)'),'pmu.rateHz']
      ],showRate=>{
       if(!showRate)return String(values.sampleStepUs??'').trim()||reciprocal(values.rateHz,1e6);
       try{return String(hardware.segmentArbSampleRate(values));}catch{return '';}
@@ -285,7 +285,7 @@
       const formula=fsproField(link,{kind:'input',label,value:pc.voltageFormula,
        attributes:{'data-dkts-parameter-path':pathFor('voltageFormula')},onChange:apply});
       timeHelp(formula.label,label,tr('getx() 取主端子电压，例如 0.5*getx()。按各段端点计算，段内线性过渡。',
-       'getx() is the main terminal voltage, e.g. 0.5*getx(). Each endpoint is calculated, with linear ramps between endpoints.'));
+       'getx() is the main terminal voltage, e.g. 0.5*getx(). Each endpoint is calculated, with linear ramps between endpoints.'),true);
      }
     }
     if(byBias){
@@ -298,7 +298,7 @@
      const pundPanel=panel('PUND 参数','PUND parameters',host,actions=>{
       if(!model.pundMatches(values))timeHelp(actions,tr('电荷计算','Charge calculation'),partner?
        tr('双通道记录原始数据。PUND 电荷计算目前仅支持单通道。','Dual-channel runs record raw data. PUND charge calculation currently uses single-channel runs.'):
-       tr('当前段表与 PUND 参数不符。修改任一 PUND 参数可重建波形。','The segment table differs from the PUND settings. Edit a PUND parameter to regenerate it.'));
+       tr('当前段表与 PUND 参数不符。修改任一 PUND 参数可重建波形。','The segment table differs from the PUND settings. Edit a PUND parameter to regenerate it.'),true);
      });
      pundPanel?.classList?.add('dkts-pund-panel');
      // Same five-column row as the port row above, so the fields line up under it.
@@ -325,7 +325,7 @@
     if(!byBias&&values.peLoop){
      const e=values.peLoop,pePanel=panel('P-E 参数','P-E parameters',host,actions=>{
       if(!model.peMatches(values))timeHelp(actions,tr('波形已改动','Waveform edited'),tr(
-       '段表与 P-E 参数不同。修改 P-E 参数可重建回线。','The segment table differs from the P-E settings. Edit a P-E parameter to rebuild the loop.'));
+       '段表与 P-E 参数不同。修改 P-E 参数可重建回线。','The segment table differs from the P-E settings. Edit a P-E parameter to rebuild the loop.'),true);
      });
      pePanel?.classList?.add('dkts-pund-panel','dkts-pe-panel');
      const row=dcLayout(pePanel,'dkts-preset-fields');
@@ -350,7 +350,7 @@
       {value:'pulse-read',label:tr('脉冲写读回线','Pulsed write–read loop')}],
       v=>{apply('method',v);render();},{key:'pe-method',path:'peLoop.method'});
      timeHelp(f1.label,tr('测量方式','Method'),tr('PUND 修正：负预脉冲后打 P、U（+）和 N、D（−）四个三角波，用 P−U、N−D 的开关电流积分出剩余极化回线，去掉漏电和线性介电电荷，二维铁电漏电大时推荐。单周期三角波：负预脉冲后采一个完整 0→+V→0→−V→0，直接积分电流，回线包含介电和漏电。脉冲写读回线：写入脉冲按步长从 0 → +Vmax → −Vmax → 0 逐级变化，每个写入后打一个小读取脉冲，用读取电导对写入电压画回线。',
-      'PUND corrected: after a negative pre-pulse, four triangles P, U (+) and N, D (−); the switching current P−U and N−D gives the remanent loop without leakage or linear dielectric charge. Recommended for leaky 2D ferroelectrics. Single triangle cycle: one full 0→+V→0→−V→0 cycle after the pre-pulse, integrated as measured, including dielectric and leakage charge. Pulsed write–read loop: write pulses step 0 → +Vmax → −Vmax → 0, each followed by a small read pulse; the read conductance against the write voltage gives the loop.'));
+      'PUND corrected: after a negative pre-pulse, four triangles P, U (+) and N, D (−); the switching current P−U and N−D gives the remanent loop without leakage or linear dielectric charge. Recommended for leaky 2D ferroelectrics. Single triangle cycle: one full 0→+V→0→−V→0 cycle after the pre-pulse, integrated as measured, including dielectric and leakage charge. Pulsed write–read loop: write pulses step 0 → +Vmax → −Vmax → 0, each followed by a small read pulse; the read conductance against the write voltage gives the loop.'),true);
      const peField=(key,label,help)=>{
       const f=scalarField(row,label,String(e[key]??''),v=>apply(key,v),false,{'data-dkts-parameter-path':'peLoop.'+key});
       if(help)timeHelp(f.label,label,help);
@@ -409,7 +409,7 @@
       if(help)timeHelp(f.label,label,help);
      };
      const count=panel('重复','Repeat',setup);
-     endField(count,'cycles',progErase?tr('重复次数','Repeats'):tr('循环次数','Cycles'));
+     endField(count,'cycles',tr('循环次数','Cycles'));
      const voltagePair=dcLayout(host,'dkts-endurance-pair');
      const commonPair=dcLayout(host,'dkts-endurance-pair');
      const cycleTitle=progErase?['编程与擦除脉冲','Program and erase pulses']:['单循环','Single cycle'];
@@ -428,7 +428,7 @@
       const gate=panel(cycleTitle[0]+owner,cycleTitle[1]+owner,voltagePair,actions=>{
        if(fixed)timeHelp(actions,tr('伴随端子','Companion terminal'),derived?
         tr('电压由函数计算，见段表。','Voltage follows the function. See the segment table.'):
-        tr('当前为自定义段表。请直接编辑伴随端电压。','This is a custom waveform. Edit companion voltages in the segment table.'));
+        tr('当前为自定义段表。请直接编辑伴随端电压。','This is a custom waveform. Edit companion voltages in the segment table.'),true);
       });
       gate?.classList?.add('dkts-endurance-fields');
       for(const [key,label] of voltageLabels)
@@ -451,11 +451,11 @@
        try{
         const points=model.enduranceCheckpoints(e).filter(c=>c>0),show=points.length>8?[...points.slice(0,4),'…',...points.slice(-2)]:points;
         timeHelp(actions,tr('读取时点','Read checkpoints'),tr('在第 ','Reads after cycle ')+show.map(c=>c==='…'?c:Number(c).toLocaleString(ws.language))
-         .join(tr('、',', '))+tr(' 次循环后读取，共 ',' · ')+points.length+tr(' 次',' reads'));
+         .join(tr('、',', '))+tr(' 次循环后读取，共 ',' · ')+points.length+tr(' 次',' reads'),true);
        }catch{}
        if(!model.enduranceMatches(values))timeHelp(actions,tr('波形已改动','Waveform edited'),tr(
         '主端子段表与设定不一致或正使用双通道，当前不计算 Pr 或电阻。',
-        'Per-read Pr or resistance is unavailable with an edited primary waveform or two active channels.'));
+        'Per-read Pr or resistance is unavailable with an edited primary waveform or two active channels.'),true);
       });
       reading?.classList?.add('dkts-endurance-fields');
       choose(reading,'readType',tr('读取内容','Read'),[{value:'resistance',label:tr('电阻（阻变 / 相变）','Resistance (RRAM / PCM)')},
@@ -616,7 +616,7 @@
       return {r,i,first};
      }).filter(({r,first})=>r.hold||part.own[first]===null);
      const startPartner=partner?String(selected===0?paired[0].segments[0].startV:paired[selected-1].segments.at(-1).stopV):undefined;
-     const seq=panel('时序段表 · 单循环','Sequence segments · One cycle',sequenceLayout,tableHeader);
+     const seq=panel('时序表','Timing table',sequenceLayout,tableHeader);
      const totalOther=blocks.reduce((n,b,i)=>n+(i===selected?0:b.segments.length),0);
      // Rebuild this sequence from its rows, then the later ones from where each one now starts.
      const commit=next=>{
@@ -728,7 +728,7 @@
     if(!levelView){
     const rowIndices=arb.segments.map((_,i)=>i);
     const count=rowIndices.length;
-    const seq=panel(byBias?'分段偏置表 · 单循环':'时序段表 · 单循环',byBias?'Bias segments · One cycle':'Sequence segments · One cycle',sequenceLayout,tableHeader);
+    const seq=panel('时序表','Timing table',sequenceLayout,tableHeader);
     const pageIndex=pageFor(count);
     // A waveform row ends at its level: the segment runs from the previous level to this one, so an equal
     // level holds and a different one ramps. The next row (and sequence) starts where this one stops.
@@ -857,12 +857,10 @@
     const event=panel('测量事件','Measure event');
     for(const [label,config,isPartner] of [[t(logicalNames[values.terminal]),values,false],...(partner?[[t(logicalNames[partner.terminal]),byBias?partnerConfig():partner,true]]:[])]){
      const acquisition=dcSelect(event,label+' · '+tr('采样方式','Acquisition'),config.mode,[
-      {value:'spot',label:tr('窗口均值','Spot mean')},{value:'waveform',label:tr('窗口波形','Waveform')}
+      {value:'spot',label:tr('窗口均值（每窗 1 点）','Spot mean (1 point per window)')},{value:'waveform',label:tr('窗口波形（逐点）','Waveform (every sample)')}
      ],v=>{if(isPartner)put(partnerKey,{...values[partnerKey],mode:v});else put('mode',v);refresh();},{key:'arb-mode-'+label});
      if(byBias)timeHelp(acquisition.label,tr('采样方式','Acquisition'),tr(
       '窗口均值每窗返回一条，波形返回逐点数据。','Spot mean returns one result per window. Waveform returns each sample.'));
-     // R-20261208-023: say what the choice gives, without hovering.
-     if(byBias)modeNotes.push([units.note.create(event,{variant:'meta',text:perWindowText(config)}),isPartner]);
     }
     if(!byBias){
      const controls=dcLayout(event,'dkts-arb-rate-control');
@@ -884,9 +882,7 @@
     const strategy=panel('测量策略','Strategy');
     if(byBias)rangeDisplay=dcInput(strategy,tr('电压量程（自动）','Auto voltage range'),'—',null,{key:'pmu-auto-range',readOnly:true}).control;
     if(!byBias){
-     const timing=dcLayout(strategy,'dkts-bias-column-caption');
-     units.note.create(timing,{variant:'meta',text:'4225-PMU'});
-     timeHelp(timing,'4225-PMU',tr('序列与重复次数由仪器执行。','The instrument executes the sequences and repeats.'));
+     dcInput(strategy,tr('定时','Timing'),tr('4225-PMU 硬件定时','4225-PMU hardware timing'),null,{key:'pmu-timing',readOnly:true});
     }
    }
    function perWindowText(config,known){
@@ -913,7 +909,7 @@
      ...segmentOptions],value=>{draft.arbPreviewSegment=value;draw();},{key:'arb-preview-segment'});
    }
    if(ws.editorSection==='sweep'){
-    plot=createPlanPlot(sequenceLayout||host,p,tr('时序预览','Sequence preview'),byBias?tr('时间 (µs)','Time (µs)'):tr('预览时间 (µs)','Preview time (µs)'),tr('计划偏置 (V)','Planned bias (V)'),()=>data,
+    plot=createPlanPlot(sequenceLayout||host,p,tr('时序预览','Timing preview'),byBias?tr('时间 (µs)','Time (µs)'):tr('预览时间 (µs)','Preview time (µs)'),tr('计划偏置 (V)','Planned bias (V)'),()=>data,
      ()=>[{id:'dkts-plan-windows',label:(draft.hideWindows?'':'✓ ')+tr('测量窗口','Acquisition windows'),onInvoke:()=>{
       draft.hideWindows=!draft.hideWindows;draw();
      }}],byBias||cycleSeries?undefined:renderPreviewFilters);
@@ -971,9 +967,7 @@
     }catch{}
     plot.requestRender?.('timing-plan');
    }
-   const planPanel=panel('方案校验','Plan checks');
-   mountParameterIssue(planPanel);
-   const summary=dcLayout(planPanel,'dkts-plan-summary');
+   const summary=app.planSummary()||dcLayout(host,'dkts-plan-summary');
    function refresh(){
     draw();summary.replaceChildren();
     for(const [note,isPartner] of modeNotes){const text=perWindowText(isPartner?partnerConfig():values);if(note&&note.textContent!==text)note.textContent=text;}

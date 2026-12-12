@@ -319,7 +319,8 @@ test('R-20261209-042/043: count and copy dialogs are comfortable; notices never 
  assert.match(read('panel-run.js'),/title:tr\('测试次数','Number of runs'\),message,size:'comfortable'/);
  assert.equal((read('panel-navigation.js').match(/size:'comfortable'/g)||[]).length,2);
  const editor=read('panel-editor.js');
- assert.ok(editor.indexOf('mountParameterIssue(ws.parameters)')>editor.indexOf("renderStrategyPanel(ws.parameters,p);"),'the plan check is below the parameters');
+ // R-20261212-006: one plan check card, appended below whatever the tab rendered.
+ assert.ok(editor.indexOf('ws.parameters.appendChild(checkPanel)')>editor.indexOf("renderStrategyPanel(ws.parameters,p);"),'the plan check is below the parameters');
  assert.doesNotMatch(read('panel-dc.js'),/units\.note\.create\([^)]*variant:'warning'/);
  assert.doesNotMatch(read('panel-fields.js'),/variant:'warning',text:ws\.sweepIssue/);
 });
@@ -402,7 +403,7 @@ test('R-20261211-002: terminal block is a Core display field; panel +/- is the r
  assert.match(pulse,/if\(ctx\.ui\.parts\.createDisplayField\)\{/);
  assert.match(pulse,/createDisplayField\(units,head,\{label:resourceText,className:'dkts-native-field dkts-dc-terminal-field'\}\)/);
  assert.match(wave,/ctx\.ui\.parts\.markRowButton\(button,kind\);/);
- assert.match(wave,/panel\('时间扫描 · 单周期','Time sweep · One cycle',setup,portButton\)/);
+ assert.match(wave,/panel\('输入设置','Input settings',setup,portButton\)/);
  assert.match(read('panel-plan-check.js'),/if\(onHeader\)onHeader\(panel\.header\?\.actionHost\|\|panel\.header\?\.actions\);/);
  assert.ok((dc.match(/size:'content'/g)||[]).length>=8,'类型, Ref Node and Ref (V) are content-sized');
  assert.match(shell,/\.dkts-time-setup>\*\{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:0\}/);
@@ -419,4 +420,27 @@ test('R-20261211-003: Core number fields, Outputs without the system keyboard, c
  assert.match(shell,/\.dkts-pmu-port-host\{display:flex;align-items:center\}/);
  assert.match(shell,/\.dkts-editor-tabs>\.dkts-page-reference\{--dkds-look:no-line-top\}/);
  assert.match(shell,/\[data-dkts-dc-field="referenceV"\]\{\s*min-inline-size:calc\(2ch/);
+});
+
+test('R-20261212-006: unified template identity, single bottom plan check card, and preserved main usability layouts', () => {
+ const m=load().get('model'),shell=read('ui-shell.css'),pageCss=read('ui-page.css');
+ let s=m.validate(m.initial());
+ for(const [kind,expectedParent] of [['pund','arb'],['pe-loop','arb'],['endurance','arb'],['prog-erase','arb'],['retention','time'],['dualgate-sync','dc']]){
+  s=m.add(s,kind);
+  const p=s.pages.at(-1);
+  assert.equal(m.templateOf(p),kind);
+  assert.equal(m.parentOf(p),expectedParent);
+ }
+ // New PMU presets open with a valid 10 mA default range when not overridden.
+ assert.equal(s.pages.find(p=>p.template==='pund').timing.currentRangeA,'0.01');
+ // Preserved main usability layout contracts:
+ assert.match(shell,/\.dkts-endurance-pair\{[^}]*318px/,'endurance panels stay side-by-side on standard desktops');
+ assert.match(shell,/\.dkts-retention-workspace\{\s*display:grid;grid-template-columns:minmax\(235px,\.72fr\) minmax\(0,1\.8fr\)/,'retention settings and preview stay side-by-side');
+ assert.match(shell,/\.dkts-time-terminal\{\s*display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/,'each SMU terminal keeps its own 3-column row');
+ assert.match(read('panel-time.js'),/const repeat=dcPanel\(input,tr\('重复','Repeat'\)/,'time sweep keeps separate Repeat card beside Input settings');
+ assert.match(read('panel-dc.js'),/key:'retention-type',path:'readType'/,'retention keeps scheduled/timeline Type selector');
+ assert.match(pageCss,/min-inline-size:136px;max-inline-size:min\(210px,100%\)/,'Type select keeps compact steady width');
+ assert.doesNotMatch(read('panel-pulse.js'),/mountParameterIssue\(/,'pulse/retention panels delegate issues to the single bottom card');
+ assert.doesNotMatch(read('panel-time.js'),/mountParameterIssue\(/,'time panel delegates issues to the single bottom card');
+ assert.doesNotMatch(read('panel-waveform.js'),/mountParameterIssue\(/,'waveform panel delegates issues to the single bottom card');
 });

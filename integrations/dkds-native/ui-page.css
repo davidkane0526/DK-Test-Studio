@@ -277,3 +277,13 @@
 #dktsKeithley4200Page .dkts-dc-terminal-field :dkds(field-label){--dkds-look:text-muted size-12}
 #dktsKeithley4200Page .dkts-dc-terminal-field .dkts-dc-terminal-symbol{--dkds-look:radius-4 tone-fill on-fill size-13 weight-600 tone-text-shadow lead-100}
 #dktsKeithley4200Page .dkts-dc-terminal-field .dkts-dc-terminal-name{--dkds-look:text size-14 weight-650}
+/* R-20261212-006: one control height. A field keeps its label on the first line even when its card is stretched,
+   so every control in a row starts at the same height; buttons that sit in a card body beside fields are 28px. */
+#dktsKeithley4200Page .dkts-page-editor .dkts-native-field{align-content:start}
+#dktsKeithley4200Page .dkts-page-editor :is(.dkts-bias-step-add,[data-action-id=dkts-arb-auto-rate],[data-action-id=dkts-reset-edge-percent],[data-action-id=dkts-arb-add],[data-action-id=add-time-segment],[data-action-id=dkts-level-add],[data-action-id=dkts-endurance-phase-add],[data-action-id=dkts-retention-stage-add]){
+ --dkds-look:min-h-28 h-28 pad-y-0
+}
+/* R-20261212-006: the 类型 select keeps a compact steady width so Ref Node, Ref (V) and Outputs do not jump
+   when switching tests, without leaving wide empty space or crowding tablet Outputs. */
+#dktsKeithley4200Page .dkts-page-reference .dkts-dc-preset select{min-inline-size:136px;max-inline-size:min(210px,100%)}
+#dktsKeithley4200Page .dkts-page-reference>.dkts-dc-preset{flex:0 0 auto}

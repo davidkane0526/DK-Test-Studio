@@ -282,8 +282,7 @@
    // R-20261209-006: target and strategy show their fixed settings as read-only fields, laid out like the other tests.
    if(ws.editorSection!=='sweep'){
     const target=ws.editorSection==='target';
-    const fields=dcLayout(dcPanel(host,target?tr('采集信号','Measured signals'):tr('仪器执行','Instrument execution'),'dkts-timing-panel'),'dkts-timing-fields');
-    mountParameterIssue(fields);
+    const fields=dcLayout(dcPanel(host,target?tr('采集信号','Measured signals'):tr('测量策略','Measurement strategy'),'dkts-timing-panel'),'dkts-timing-fields');
     const drain=page.terminals.find(term=>term.logical==='D')?.resource||'None';
     const rows=target?[
      [tr('采集端子','Terminal'),t(logicalNames.D)+' · '+drain.replace(/^SMU(\d)$/,'SMU $1')],
@@ -298,7 +297,6 @@
     return;
    }
    const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
-   mountParameterIssue(input);
    const terminals=[];
    for(const logical of ['D','G','S']){
     const mapped=page.terminals.find(term=>term.logical===logical)?.resource||'None';
@@ -394,7 +392,6 @@
    if(ws.editorSection==='sweep'){
     if(pulse){
      const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
-     mountParameterIssue(input);
      const channels=dcPanel(host,tr('PMU 通道设置','PMU channel settings'),'dkts-pulse-channel-panel');
      const shared=panel(values.secondary?'双通道脉冲设置':'脉冲设置',values.secondary?'Dual-channel pulse settings':'Pulse settings');
      fields(shared,[['periodUs','脉冲周期 (µs)','Pulse period (µs)'],['pulseCount','每点脉冲数','Pulses per point'],
@@ -445,7 +442,7 @@
      if(values.readType!=='timeline'){
       const between=select(input,'hold',tr('读出之间','Between reads'),[['off',tr('断电','Power off')],['on',tr('不断电','Bias on')]]);
       timeHelp(between.label,tr('读出之间','Between reads'),tr('断电：各窗口之间关闭输出。不断电：测试开始后持续施加读出偏置。',
-       'Power off disables output between windows. Bias on applies the read bias throughout the test.'));
+       'Power off disables output between windows. Bias on applies the read bias throughout the test.'),true);
      }
      fields(input,current?[['readA','读出电流 (A)','Read current (A)'],['complianceV','电压保护 (V)','Voltage compliance (V)']]:
       [['readV','读出电压 (V)','Read voltage (V)'],...(!pmu?[['complianceA','电流保护 (A)','Current compliance (A)']]:[])]);
@@ -504,7 +501,7 @@
        if(end)end.placeholder=tr('窗口结束','End of window');
       }
      }
-     retentionPlot=createPlanPlot(scheduleRow,p,tr('保持时序预览','Retention timing preview'),
+     retentionPlot=createPlanPlot(scheduleRow,p,tr('时序预览','Timing preview'),
       tr('计划时间 (s)','Scheduled time (s)'),current?tr('偏置 (A)','Bias (A)'):tr('偏置 (V)','Bias (V)'),()=>retentionData,()=>[]);
     }
    }else if(ws.editorSection==='target'){
@@ -537,24 +534,19 @@
      if(draft.customRate||!selected)fields(event,[['rateHz','自定义采样率 (采样点/秒)','Custom rate (samples/s)']]);
     }else fields(event,[['readSettleS','读出稳定等待 (s)','Read settling time (s)']]);
    }else{
-    const strategy=panel('仪器与调度','Instrument and scheduling');
+    const strategy=panel('测量策略','Measurement strategy');
     if(pulse){
-     const timing=dcLayout(strategy,'dkts-bias-column-caption');
-     units.note.create(timing,{variant:'meta',text:'4225-PMU'});
-     timeHelp(timing,'4225-PMU',tr('脉冲与测量窗口由仪器定时。','The instrument times the pulse and measurement window.'));
+     dcInput(strategy,tr('定时','Timing'),tr('4225-PMU 硬件定时','4225-PMU hardware timing'),null,{key:'pmu-timing',readOnly:true});
     }else{
      const pmu=values.readType!=='legacy'&&values.instrument==='pmu';
      const label=pmu?tr('PMU 仪器定时','PMU instrument clock'):tr('SMU 主机定时','SMU host clock');
-     const note=units.note.create(strategy,{variant:'meta',text:label});
-     timeHelp(note,label,pmu?tr('超过 1 秒的持续偏置会拆成连续 KXCI 段。原始数据保留仪器时间。',
+     const timingField=dcInput(strategy,tr('定时','Timing'),label,null,{key:'retention-timing',readOnly:true});
+     timeHelp(timingField.label,label,pmu?tr('超过 1 秒的持续偏置会拆成连续 KXCI 段。原始数据保留仪器时间。',
       'Continuous bias beyond 1 s is split into contiguous KXCI segments. Raw data retains instrument time.'):
-      tr('原始数据同时保留计划时间和实际采样时间。','Raw data retains both scheduled and actual acquisition times.'));
+      tr('原始数据同时保留计划时间和实际采样时间。','Raw data retains both scheduled and actual acquisition times.'),true);
     }
    }
-   const checks=panel('方案校验','Plan checks');
-   if(!pulse)checks?.classList?.add('dkts-retention-checks');
-   if(pulse&&ws.editorSection!=='sweep')mountParameterIssue(checks);
-   const summary=pulse?dcLayout(checks,'dkts-plan-summary'):checks;
+   const summary=app.planSummary()||dcLayout(host,'dkts-plan-summary');
    function refreshTimingSummary(){
     summary.replaceChildren();
     if(retentionPlot)retentionData=emptyPlanPlot();
