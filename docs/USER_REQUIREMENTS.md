@@ -2637,3 +2637,10 @@ SMU 多段脉冲逐段显示需要把一次 Smupulselist 拆成多次，会改�
 验收：
   1. 所有时序表的两项切换器用同一组文字「按偏置｜按段」，含脉冲边沿自动计算的页面。
   2. 全量回归；1440 截图复查。仅为预览与测试核对。
+
+## R-20261212-014 · 2026-12-12 · 打包发布 DKTS V0.3.97（内置 DKDS V3.72.38 + 插件 0.8.189）
+
+- 原话：「打包发布新版完整安装包 DKTS V0.3.97（内置 DKDS V3.72.38 + 插件 0.8.189）到 GitHub Release」
+- 验收：
+  1. 应用版本由 `V0.3.96` 升至 `V0.3.97`（`package.json`、`README.md`、`BUILD-INFO.md` 一致），保留已锁定的 DKDS `V3.72.38`（`228d0541`）与原生插件 `0.8.189`。
+  2. 全量回归测试通过后，以 `[DKTS-FINAL-BUILD]` 推送 `main`，触发统一 Core Release 工作流编译签名 Windows Portable、Windows Setup、Android APK 及配套插件与源码归档，发布至 GitHub Release 并自动刷新应用更新通道。

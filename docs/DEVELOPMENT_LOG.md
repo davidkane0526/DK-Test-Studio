@@ -2986,3 +2986,8 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 
 - 脉冲边沿自动计算的页面（PUND、P–E、耐久、编程/擦除等）原先切换器写「自动边沿｜按段编辑」，任意波形写「按偏置｜按段」；统一为「按偏置｜按段」。
 - 验证：`npm test` 383/383（新增 `tests/dkts-view-switch-labels.test.cjs`），插件与宿主专项 PASS；1440 截图复查 PUND、任意波形时序表。仅为预览与测试核对。
+
+## 2026-12-12 · R-20261212-014 · 正式发版 DKTS V0.3.97（DKDS V3.72.38 + 插件 0.8.189）
+
+- 按用户明确发版指令，在 `main` 已合入 `R-20261212-007` 至 `R-20261212-013`（插件 `0.8.189`，锁定只读 DKDS `V3.72.38` `228d0541566e09d6ac42a897c9c67937f6cafb12`）基础上，将应用版本由 `V0.3.96` 递增至 `V0.3.97`（`package.json`、`README.md`、`BUILD-INFO.md`）。
+- 验证：本地全量回归 `npm test` 383/383 通过，插件与宿主契约校验通过；推送带 `[DKTS-FINAL-BUILD]` 标记的 `main` 提交，由 GitHub Actions `dkts-framework-contract.yml` 构建签名 Windows Portable、Windows Setup、固定签名 Android APK、原生插件包及源码归档并发布 GitHub Release（仅代表 CI 打包与契约校验通过，真实 4200A 实机测量与 Windows/Android 设备覆盖升级仍以现场验收为准）。
