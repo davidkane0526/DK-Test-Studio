@@ -100,7 +100,7 @@
   pulse:Object.freeze({terminal:'D',channel:'1',rangeV:'10',loadOhms:'1000000',sweep:'amplitude',fixedV:'0',basePeakV:'',
    start:'0.1',stop:'1',step:'0.1',widthUs:'500',periodUs:'1000',riseUs:'10',fallUs:'10',
    delayUs:'0',holdUs:'0',baseDelayUs:'0',windowStartUs:'100',windowTimeUs:'300',
-   pulseCount:'1',outputs:'',mode:'spot',rateHz:'1000000',sampleStepUs:'',currentRangeA:'',rangePolicy:'fixed',prePercent:'0',postPercent:'0',
+   pulseCount:'1',outputs:'',mode:'spot',rateHz:'1000000',sampleStepUs:'',currentRangeA:'',rangePolicy:'fixed',llec:'off',prePercent:'0',postPercent:'0',
    secondary:null,arb:null,arbPartner:null,sequenceDrainBias:null,arbEdgeMode:'',arbEdgePercent:'',arbEdgeRequest:'',biasSteps:null,biasPartner:null,smu:null,xSegments:Object.freeze([]),
    sweepMode:'sweep',testMode:'sweep',direction:'forward',pund:null,endurance:null,peLoop:null})
  });
@@ -1053,7 +1053,7 @@
   const keys=['channel','rangeV','loadOhms','fixedV','start','stop','step','widthUs','riseUs','fallUs','delayUs',
    'windowStartUs','windowTimeUs','currentRangeA','sweep','basePeakV','rangePolicy','prePercent','postPercent'];
   const initial=Object.fromEntries(keys.map(key=>[key,String(values[key])]));
-  return {...initial,terminal,role,conditionV:'0',stop:String(values.start),step:'0',currentRangeA:''};
+  return {...initial,terminal,role,conditionV:'0',llec:'off',stop:String(values.start),step:'0',currentRangeA:''};
  }
  const PULSE_SEGMENT_FIELDS=['start','stop','step','fixedV','basePeakV'];
  const SMU_SEGMENT_FIELDS=['start','stop','step'];
@@ -1154,7 +1154,7 @@
   const secondary=v.secondary;
   const settings={...v,...secondary,secondary:null,direction:'forward',sweep:secondary?.sweep??'amplitude',
    xSegments:[],
-   basePeakV:secondary?.basePeakV??'',rangePolicy:secondary?.rangePolicy??'fixed',
+   basePeakV:secondary?.basePeakV??'',rangePolicy:secondary?.rangePolicy??'fixed',llec:secondary?.llec??'off',
    periodUs:v.periodUs,pulseCount:v.pulseCount,widthUs:v.widthUs,riseUs:v.riseUs,fallUs:v.fallUs,delayUs:v.delayUs,
    windowStartUs:v.windowStartUs,windowTimeUs:v.windowTimeUs,prePercent:v.prePercent??'0',postPercent:v.postPercent??'0'};
   if(secondary?.role==='condition')Object.assign(settings,{
@@ -1207,7 +1207,7 @@
   if(p===null)return;
   if(!p||typeof p!=='object'||Array.isArray(p)||p.terminal===v.terminal||!['S','D','G'].includes(p.terminal))throw Error('Select a distinct second pulse terminal');
   const required=['terminal','channel','rangeV','loadOhms','fixedV','start','stop','step','widthUs','riseUs','fallUs','delayUs','windowStartUs','windowTimeUs','currentRangeA'];
-  const optional=['sweep','basePeakV','rangePolicy','prePercent','postPercent','role','conditionV','direction'];
+  const optional=['sweep','basePeakV','rangePolicy','llec','prePercent','postPercent','role','conditionV','direction'];
   if(Object.keys(p).some(key=>key==='segments'?!Array.isArray(p[key]):![...required,...optional].includes(key)||typeof p[key]!=='string')||
      required.some(key=>typeof p[key]!=='string'))throw Error('Invalid second pulse terminal parameters');
   if(p.role!==undefined&&!['psweep','condition'].includes(p.role))throw Error('Invalid second pulse terminal role');
@@ -1384,6 +1384,7 @@
   if(rateHz<1000)throw Error('Sample rate is below 1 kSa/s');
   if(v.currentRangeA!==''&&n('currentRangeA')<=0)throw Error('Current range must be positive');
   if(!['fixed','limited-auto'].includes(v.rangePolicy))throw Error('Invalid current range policy');
+  if(!['off','on'].includes(v.llec??'off'))throw Error('Invalid load-line compensation');
   const pre=n('prePercent'),post=n('postPercent'),duration=rise+width+fall;
   if(pre<0||pre>1||post<0||post>1)throw Error('Waveform pre/post fraction must be between 0 and 1');
   if(v.mode==='waveform'&&(pre*duration>delay+1e-9||post*duration>period-delay-duration+1e-9))throw Error('Waveform pre/post capture exceeds available base time');

@@ -568,11 +568,14 @@ function compilePulse(input,hardware){
  const expected=waveform?null:totalSweep*bursts;check(expected===null||expected<=65536,'记录数越界');
  const ir=v.currentRangeA===''?null:n('currentRangeA');check(ir===null||h.getPmuCurrentRanges(range,rpm).some(z=>Math.abs(z-ir)<=z*1e-12),'电流量程不受支持');
  const policy=v.rangePolicy??'fixed';check(['fixed','limited-auto'].includes(policy),'量程模式无效');
+ // R-20261212-011: load-line effect compensation, standard Pulse I–V only (Segment ARB has none).
+ const llec=v.llec??'off';check(['off','on'].includes(llec),'负载线补偿设置无效');
+ const llecOn=llec==='on'&&!(rpm&&ir!==null&&ir<=10e-6);
  const power=h.calculateChassisPower({inventory,activePulseChannels:[{family:'PMU',cardIndex:card,rangeV:range}]});check(power.known&&power.withinLimit,'机箱功耗未核验');
  const cmd=(name,...args)=>':PMU:'+name+' '+args.map(z=>typeof z==='number'?systemNumber(z):z).join(',');
  const setup=['SS','ZE',':PMU:INIT 0'];
  if(rpm)setup.push(cmd('RPM:CONFIGURE',input.resource,0));
- setup.push(cmd('LOAD',ch,load),cmd('LLEC:CONFIGURE',ch,0),cmd('SOURCE:RANGE',ch,range),cmd('MEASURE:RANGE',ch,ir===null?0:policy==='limited-auto'?1:2,...(ir===null?[]:[ir])),cmd('MEASURE:MODE',waveform?2:1),cmd('SAMPLE:RATE',rate),cmd('PULSE:BURST:COUNT',bursts),points===1?cmd('PULSE:TRAIN',ch,base,topA):v.sweep==='base'?cmd('SWEEP:PULSE:BASE',ch,a,b,step,topA,0):cmd('SWEEP:PULSE:AMPLITUDE',ch,topA,topB,step,base,0),cmd('PULSE:TIMES',ch,period,width,rise,fall,delay));
+ setup.push(cmd('LOAD',ch,load),cmd('LLEC:CONFIGURE',ch,llecOn?1:0),cmd('SOURCE:RANGE',ch,range),cmd('MEASURE:RANGE',ch,ir===null?0:policy==='limited-auto'?1:2,...(ir===null?[]:[ir])),cmd('MEASURE:MODE',waveform?2:1),cmd('SAMPLE:RATE',rate),cmd('PULSE:BURST:COUNT',bursts),points===1?cmd('PULSE:TRAIN',ch,base,topA):v.sweep==='base'?cmd('SWEEP:PULSE:BASE',ch,a,b,step,topA,0):cmd('SWEEP:PULSE:AMPLITUDE',ch,topA,topB,step,base,0),cmd('PULSE:TIMES',ch,period,width,rise,fall,delay));
  if(waveform)setup.push(cmd('TIMES:WAVEFORM',ch,pre,post));else setup.push(cmd('MEASURE:PIV',ch,1,0),cmd('TIMES:PIV',ch,begin/flat,(begin+window)/flat));
  setup.push(cmd('OUTPUT:STATE',ch,1));
  const countQuery=cmd('DATA:COUNT?',ch),statusQuery=':PMU:TEST:STATUS?',fields=waveform?'V,I,T,S':'VH,IH,TH,SH',offCommand=cmd('OUTPUT:STATE',ch,0);
@@ -581,7 +584,7 @@ function compilePulse(input,hardware){
  const sweepLevels=Array.from({length:points},(_,k)=>{const level=k===points-1?b:gridLevel(a+k*step,step);
   return v.sweep==='amplitude'?gridLevel(fixed+level,step||1):level;});
  const plannedSweep=waveform?null:Object.freeze({x:Object.freeze({levels:sweepLevels,stride:bursts})});
- const pulse=Object.freeze({plannedSweep,setup,reads:[countQuery,statusQuery],cleanup:[offCommand,':PMU:ABORT'],rdNames:[],count:65536,pulseChannel:ch,fields,countQuery,statusQuery,offCommand,resource:input.resource,role,waveform,expected,points,bursts,rate,peak,base,baseEnd,topA,topB,withRpm:rpm,rangeV:range,card,estimatedRecords:waveform?budget.sampleCountAtSelectedRate:expected});
+ const pulse=Object.freeze({plannedSweep,setup,reads:[countQuery,statusQuery],cleanup:[offCommand,':PMU:ABORT'],rdNames:[],count:65536,pulseChannel:ch,fields,countQuery,statusQuery,offCommand,resource:input.resource,role,waveform,expected,points,bursts,rate,peak,base,baseEnd,topA,topB,withRpm:rpm,llec:llecOn,rangeV:range,card,estimatedRecords:waveform?budget.sampleCountAtSelectedRate:expected});
  const physicalVerified=inventory?.physicalModelsVerified===true&&inventory?.hardwareLimitsVerified===true;
  return {plan:{kind:'pulse'},pulse,physicalVerified,capabilityVerified:true,requiresInterlock:peak>21,canExecute:physicalVerified&&peak<=21,channels:{[role]:ch},active:[role],totalPoints:pulse.estimatedRecords,commandMode:'KXCI-PMU'};
 }

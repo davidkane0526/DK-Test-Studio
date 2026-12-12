@@ -211,6 +211,13 @@
     if(/^PMU[1-9]$/.test(mapping))select(channelFields,'channel','卡内通道','Card channel',[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],true);
     app.controls4200.pmuLoad(channelFields,config.loadOhms,value=>set('loadOhms',value),redrawDc,
      (host,label)=>number(host,'loadOhms',label),'pulse-'+logical+'-'+prefix);
+    // R-20261212-011: load-line effect compensation sits next to the load it corrects for.
+    // RPM ranges of 10 µA and below compensate in the RPM itself, so the switch is off there.
+    const rpmLow=port.withRpm&&config.currentRangeA!==''&&Number(config.currentRangeA)<=10e-6;
+    dcSelect(channelFields,'LLEC',rpmLow?'off':config.llec??'off',[{value:'off',label:tr('关','Off')},{value:'on',label:tr('开','On')}],
+     value=>{set('llec',value);redrawDc();},{key:'pulse-'+logical+'-llec',path:prefix+'llec',terminal:logical,disabled:rpmLow,size:'content',
+      help:rpmLow?tr('RPM 10 µA 及以下量程由 RPM 自行补偿负载线。','RPM ranges of 10 µA and below compensate the load line in the RPM.')
+       :tr('负载线补偿：仪器逐次调整源电压，使器件上的电压达到设定值；测试时间会变长。','Load-line effect compensation: the PMU adjusts its source until the DUT sees the set voltage. Tests take longer.')});
     const ranges=port.pmuVerified?hardware.getPmuCurrentRanges(Number(config.rangeV),port.withRpm):[];
     select(channelFields,'currentRangeA','电流量程','Current measurement range',[{value:'',label:tr('自动','Auto')},
      ...ranges.map(range=>({value:String(range),label:formatSi(range,'A')}))],true);

@@ -2961,3 +2961,10 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 数据：每段单独成记录，名称「BTI · 测量 3（累计应力 10 s）」「BTI · 应力 3（9 s，累计 10 s）」，元数据带 `dktsStress`（阶段、序号、累计应力、偏置）。
 - LLEC 核对（4200A-PMU 手册 2-21/2-23/2-24/3-13）：只用于标准两电平 Pulse I–V 与波形采集、PMU 量程；Segment ARB 不可用；4225-RPM ≤10 µA 量程由 RPM 自带模拟补偿。本轮未改界面，待用户决定。
 - 验证：`npm test` 375/375（新增 `tests/dkts-stress-measure.test.cjs`），插件与宿主专项 PASS；Electron 预览 1440 宽度截图复查 BTI、HCI、应力–测量三页的扫描与应力选项卡。仅为预览与测试核对，不代表 4200A 实机验收。
+
+## R-20261212-011 · 插件 0.8.187 · DKDS V3.72.38 与 LLEC 开关
+
+- DKDS：`claude/secondary-light-tint` 快进合入 main，发布提交 `228d0541` 「DKDS V3.72.38: light secondary buttons」（10 个版本文件，Android versionCode 314，CHANGELOG 与 README_CN 补记，含此前未发布的「框选无动作时默认放大」）。`npm run check` 仅剩既有的 d3 缺失失败；release identity PASS。main 与 dev 已推送，dev 触发 Windows、安卓与界面热更新工作流。轻量标签 `v3.72.38` 推送被网络策略拒绝（HTTP 403），未改用其他途径；CI 自行创建 dkds-windows/android 发布标签。
+- DKTS：`tools/dkds-pin.json` 与 BUILD-INFO 改到 `228d0541`（V3.72.38），全量测试 378/378。
+- LLEC：PUND、P–E、耐久、编程/擦除即使用 PMU 也跑在 Segment ARB，手册写明 Segment ARB 不能用 LLEC，不加。开关不放「目标」，放在 Pulse I–V 的「PMU 通道设置」行，紧跟估计负载，默认关；`llec:'off'|'on'` 存在 pulse 设置与伴随端子上，编译为 `:PMU:LLEC:CONFIGURE ch,1|0`。RPM 且电流量程固定在 10 µA 及以下时开关置灰、编译强制为 0（RPM 自带补偿）。手册：状态码第 1 位 A 为 LLEC 状态（0 关，1 失败，3 成功；4/5/7 为跳过扫描的对应值）；KXCI 返回的状态格式未经实机确认，暂保留原始值 `pulseStatusRaw`，不解码。
+- 新测试 `tests/dkts-pulse-llec.test.cjs`（3 项）。1440 截图：LLEC 与电压量程、估计负载、电流量程、量程模式同一行。仅为预览与测试核对，不代表 4200A 实机验收。
