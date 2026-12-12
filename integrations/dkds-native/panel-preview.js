@@ -7,17 +7,21 @@
   const {units,ICON_SPACER}=app;
   Object.assign(app,{createPlanPlot,arbSegmentColor,closeTimeTimingTip,timeHelp,formatSi,pmuLoadChooser,
    timeWaitHelp,reciprocal,renderSamplingField,timingTableHeader,timingTablePager,formatSampleRate});
+  // R-20261212-008 item 7: a two-way text switch in the table header (no icon, no hover tip); the active view is
+  // the pressed one, and pressing the other view toggles.
   function timingTableHeader(host,{showDetails,onToggle,labels}){
    if(!host)return;
    host.classList?.add('dkts-segment-header-actions');
-   const label=labels?.[Number(showDetails)]??(showDetails?tr('按偏置显示','Show by bias level'):tr('按段显示','Show by segment'));
-   const button=units.action.create(host,{id:'dkts-arb-segment-view',label:'',title:label,variant:'secondary',
-    className:'dkts-segment-view-toggle',direct:true,onInvoke:onToggle}).element;
-   button?.setAttribute('aria-label',label);
-   button?.setAttribute('aria-pressed',String(showDetails));
-   if(button)units.layout.create(button,{variant:'identity',tagName:'span',className:'dkts-segment-view-icon'})?.setAttribute('aria-hidden','true');
-   const tip=units.note.create(host,{variant:'meta',className:'dkts-segment-view-tip',text:label});
-   tip?.setAttribute('aria-hidden','true');
+   const names=labels||[tr('按偏置','By level'),tr('按段','By segment')];
+   const group=dcLayout(host,'dkts-view-switch');
+   group?.setAttribute?.('role','group');
+   group?.setAttribute?.('aria-label',tr('时序表显示方式','Timing table view'));
+   names.forEach((name,index)=>{
+    const active=Number(Boolean(showDetails))===index;
+    const button=units.action.create(group,{id:'dkts-arb-segment-view-'+index,label:name,title:name,variant:'quiet',
+     className:'dkts-view-switch-option',direct:true,onInvoke:active?()=>{}:onToggle}).element;
+    button?.setAttribute('aria-pressed',String(active));
+   });
   }
   function timingTablePager(host,{count,page,onPage}){
    if(count<=32)return;
@@ -211,13 +215,14 @@
   }
   function formatSampleRate(value){
    const rate=samplingNumber(value);
-   return Number.isFinite(rate)?Number(rate.toPrecision(12)).toExponential():value;
+   return Number.isFinite(rate)?Number(rate.toPrecision(12)).toExponential().toUpperCase():value;
   }
   function renderSamplingField(host,draft,fields,read,write,{scientificRate=false}={}){
    const showRate=draft.sampleAsRate===true;
    const [label,path]=fields[showRate?1:0];
    const value=read(showRate),format=showRate&&scientificRate;
-   const field=scalarField(host,label,format?formatSampleRate(value):value,next=>write(showRate,next),false,
+   // R-20261212-008 item 3: exponents are written with a capital E (1E+7, 1E-7).
+   const field=scalarField(host,label,format?formatSampleRate(value):app.controls4200.scientificText(value),next=>write(showRate,next),false,
     {'data-dkts-parameter-path':path},false,true);
    if(format)field.control?.addEventListener?.('blur',()=>field.setValue(formatSampleRate(field.control.value)));
    const title=fields[showRate?0:1][0];

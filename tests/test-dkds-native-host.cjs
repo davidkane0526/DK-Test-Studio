@@ -509,12 +509,12 @@ const ctx={
  assert.ok(!fieldAt('events.0.points'),'no reading counts in the segment-duration mode');
  assert.ok(!record.fields.slice(beforeTime).some(row=>row.spec.attributes?.['data-dkts-dc-field']==='time-current-range'));
  const timeAction=id=>record.actions.findLast(row=>row.id===id).onInvoke();
- timeAction('add-time-segment');
+ timeAction('time-segment-0-add');
  assert.equal(currentTime().mode,'smu-timed');
  assert.deepEqual(Array.from(currentTime().segments,segment=>segment.durationS),['1','1']);
  fieldAt('segments.1.durationS').spec.onInput({target:{value:'0.02'}});
  assert.equal(currentTime().segments[1].durationS,'0.02');
- timeAction('remove-time-segment-1');
+ timeAction('time-segment-1-remove');
  assert.equal(currentTime().segments.length,1);
  const reference=fieldAt('reference');
  assert.equal(reference.spec.kind,'select');
@@ -534,7 +534,7 @@ const ctx={
  const beforeTimeTarget=record.fields.length;
  record.tabs.at(-1).onChange('target');
  assert.ok(!record.fields.slice(beforeTimeTarget).some(row=>row.spec.attributes?.['data-dkts-parameter-path']==='events.0.points'));
- record.actions.findLast(row=>row.id==='add-time-event').onInvoke();
+ record.actions.findLast(row=>row.id==='time-event-0-add').onInvoke();
  assert.equal(currentTime().events.length,2);
  record.tabs.at(-1).onChange('sweep');
  const isSwitchStep=row=>row.spec.attributes?.['data-dkts-timing-field']==='switchStepS';
@@ -551,7 +551,7 @@ const ctx={
  assert.equal(timeField('time-points').control.value,'10');
  record.fields.findLast(row=>row.spec.attributes?.['data-dkts-dc-field']==='time-source-D').spec.onChange({target:{value:'current'}});
  record.fields.findLast(row=>row.spec.attributes?.['data-dkts-parameter-path']==='segments.0.currentBias.D').spec.onInput({target:{value:'0.001'}});
- record.actions.findLast(row=>row.id==='add-time-segment').onInvoke();
+ record.actions.findLast(row=>row.id==='time-segment-0-add').onInvoke();
  const plan=state.pages.find(row=>row.id===state.activeId).timing;
  assert.equal(plan.sourceModes.D,'current');
  assert.equal(plan.segments[1].currentBias.D,'0.001');

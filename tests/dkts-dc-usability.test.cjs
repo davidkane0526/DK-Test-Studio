@@ -438,7 +438,9 @@ test('R-20261212-006: unified template identity, single bottom plan check card, 
  assert.match(shell,/\.dkts-retention-workspace\{\s*display:grid;grid-template-columns:minmax\(360px,1fr\) minmax\(0,1\.25fr\)/,'retention settings and preview stay side-by-side');
  // R-20261212-007: the nine schedule fields fill three rows of three, not five rows of two.
  assert.match(shell,/\.dkts-retention-workspace \.dkts-timing-panel>:dkds\(panel-body\)>\.dkts-timing-fields\{\s*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
- assert.match(shell,/\.dkts-time-terminal\{\s*display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/,'each SMU terminal keeps its own 3-column row');
+ // R-20261212-008 item 2: the terminals' mode and relation fields share one line when the card is wide enough.
+ assert.match(shell,/\.dkts-time-relations\{display:flex;flex-wrap:wrap/,'terminal rows flow onto one line');
+ assert.match(shell,/\.dkts-time-terminal\{\s*flex:1 1 280px;min-width:0;display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,'each terminal keeps its two fields together');
  assert.match(read('panel-time.js'),/const repeat=dcPanel\(input,tr\('重复','Repeat'\)/,'time sweep keeps separate Repeat card beside Input settings');
  assert.match(read('panel-dc.js'),/key:'retention-type',path:'readType'/,'retention keeps scheduled/timeline Type selector');
  assert.match(pageCss,/min-inline-size:136px;max-inline-size:min\(210px,100%\)/,'Type select keeps compact steady width');

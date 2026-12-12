@@ -11,7 +11,8 @@
  //  pmuLoad            :PMU:LOAD                                       Pulse I–V, waveform, retention (PMU)
  //  cycles (label)     SARB:WFM:SEQ:LIST loop count / repeat count     endurance, program/erase, time
  //  edgePercent        edge time as a share of the shortest pulse      every waveform with pulses
- function attach({app,late}){
+ //  rowActions         − / + at the end of a table row (Core row buttons)  every timing table, stages, sequences
+ function attach({ctx,app,late}){
   const LABELS=Object.freeze({
    voltageRange:['电压量程','Voltage range'],currentRange:['电流量程','Current measurement range'],
    load:['估计负载','Estimated load'],cycles:['循环次数','Cycles'],edgePercent:['占最短脉宽 (%)','% of shortest pulse']
@@ -43,8 +44,28 @@
    if(value===''||value==null||!Number.isFinite(number))return String(value??'');
    return String(Number(number.toPrecision(4)));
   }
+  // R-20261212-008: the − and + at the end of a table row are the DC segment's pair (Core row buttons):
+  // − removes this row, + inserts a row after it. Tables have no "add" button under them.
+  function rowActions(row,{id,removeTitle,addTitle,canRemove=true,canAdd=true,onRemove,onAdd}){
+   const actions=late.dcLayout(row,'dkts-dc-segment-actions dkts-row-actions');
+   const button=(kind,title,enabled,onInvoke)=>{
+    const element=app.units.action.create(actions,{id:id+'-'+kind,label:'',title,variant:'secondary',direct:true,
+     enabled:Boolean(enabled&&onInvoke),onInvoke}).element;
+    ctx.ui.parts.markRowButton(element,kind);
+    element?.setAttribute?.('data-dkts-segment-icon',kind==='add'?'plus':'minus');
+    element?.setAttribute?.('aria-label',title);
+    return element;
+   };
+   button('remove',removeTitle,canRemove,onRemove);
+   button('add',addTitle,canAdd,onAdd);
+   return actions;
+  }
+  // R-20261212-008: scientific notation is shown with a capital E (1E+7); input still accepts 1e7.
+  function scientificText(value){
+   return String(value??'').replace(/(\d)e([+-]?\d)/g,'$1E$2');
+  }
   Object.assign(app,{controls4200:Object.freeze({LABELS,label,pmuVoltageRangeOptions,
-   pmuCurrentRangeOptions,pmuLoad,percentText})});
+   pmuCurrentRangeOptions,pmuLoad,percentText,rowActions,scientificText})});
  }
  window.DKDSPluginModules.define('com.dkts.keithley-4200','controlsPanel',Object.freeze({attach}),{replace:true});
 })();

@@ -464,7 +464,7 @@
     const levelView=!byBias&&!showDetails;
     const pageFor=count=>Math.max(0,Math.min(Math.ceil(count/32)-1,draft.arbPage||0));
     const tableHeader=actions=>timingTableHeader(actions,{showDetails,
-     labels:pulseEdges?[tr('手动编辑边沿','Edit edges manually'),tr('自动计算边沿','Calculate edges automatically')]:undefined,
+     labels:pulseEdges?[tr('自动边沿','Auto edges'),tr('按段编辑','Per segment')]:undefined,
      onToggle:()=>{
       if(showDetails){
        if(pulseEdges&&!attempt(byBias?'biasSteps.edgePercent':'edgePercent',()=>applyEdges(requested)))return;
@@ -494,15 +494,20 @@
       '选择要编辑的序列。下方段表随之切换，时序预览可以单独筛选。实机按编号执行全部序列。',
       'Choose the sequence to show in the segment table. The preview has its own filters. The instrument runs every sequence in order.'));
      if(cycleSeries){
-      const actions=dcLayout(sequencePanel,'dkts-arb-sequence-actions');
-      if(phaseSettings.length<64)units.action.create(actions,{id:'dkts-endurance-phase-add',label:'＋ '+tr('新增阶段','Add phase'),
-       variant:'secondary',direct:true,onInvoke:()=>editEndurance('extraStages',[
-        ...phaseSettings,{loops:'1',widthUs:'100',voltageV:'0',companionV:'0'}],phaseSettings.length)});
+      // R-20261212-008: the DC − / + beside the phase list; − removes the chosen custom phase, + adds one after it.
+      const custom=selected>=firstCustom?selected-firstCustom:-1;
+      app.controls4200.rowActions(sequencePanel,{id:'dkts-endurance-phase',
+       removeTitle:tr('删除当前自定义阶段','Remove this custom phase'),addTitle:tr('新增自定义阶段','Add a custom phase'),
+       canRemove:custom>=0,canAdd:phaseSettings.length<64,
+       onRemove:()=>editEndurance('extraStages',phaseSettings.filter((_,i)=>i!==custom)),
+       onAdd:()=>{
+        const at=custom>=0?custom+1:phaseSettings.length;
+        editEndurance('extraStages',[...phaseSettings.slice(0,at),{loops:'1',widthUs:'100',voltageV:'0',companionV:'0'},
+         ...phaseSettings.slice(at)],at);
+       }});
       if(selected>=firstCustom){
        const index=selected-firstCustom,phase=phaseSettings[index];
        const stage=panel(tr('自定义阶段 ','Custom phase ')+(index+1),tr('自定义阶段 ','Custom phase ')+(index+1),host,actions=>{
-        units.action.create(actions,{id:'dkts-endurance-phase-remove',label:tr('删除阶段','Remove phase'),variant:'quiet',direct:true,
-         onInvoke:()=>editEndurance('extraStages',phaseSettings.filter((_,i)=>i!==index))});
         timeHelp(actions,tr('自定义阶段','Custom phase'),tr('在计划读取结束后执行，仅施加脉冲。','Applies pulses after the scheduled readouts.'));
        });
        const fields=[['loops',tr('重复次数','Repeats')],['widthUs',tr('脉宽 (µs)','Width (µs)')],
@@ -524,22 +529,25 @@
      timeHelp(repeats.label,repeatLabel,tr(
       '当前序列的整张段表重复几遍，包括已启用的测量窗口，然后才执行下一个序列。',
       'Repeat the full segment table, including enabled measurement windows, this many times before moving to the next sequence.'));
-     const actions=dcLayout(sequencePanel,'dkts-arb-sequence-actions');
-     if(blocks.length<512&&blocks.reduce((n,b)=>n+b.segments.length,0)<=2045)
-      units.action.create(actions,{id:'dkts-arb-block-add',label:'＋ '+tr('新增序列','Add sequence'),variant:'secondary',direct:true,onInvoke:()=>{
-       const currentBlocks=blockList();
-       const end=currentBlocks.at(-1).segments.at(-1).stopV;
-       const segment={startV:end,stopV:end,durationUs:'10',measure:false,measureStartUs:'0',measureStopUs:'0'};
-       putArb({blocks:[...currentBlocks,{loops:'1',segments:Array.from({length:3},()=>({...segment}))}]});
-       draft.arbBlock=currentBlocks.length;draft.arbPage=0;render();
-      }});
-     if(blocks.length>1)units.action.create(actions,{id:'dkts-arb-block-remove',label:tr('删除当前序列','Remove sequence'),
-      variant:'quiet',direct:true,onInvoke:()=>{
+     // R-20261212-008: the DC − / + beside the sequence list replaces 新增序列 / 删除当前序列;
+     // + inserts a three-segment sequence holding the current end level after the chosen one.
+     app.controls4200.rowActions(sequencePanel,{id:'dkts-arb-block',
+      removeTitle:tr('删除当前序列','Remove this sequence'),addTitle:tr('在当前序列后新增序列','Add a sequence after this one'),
+      canRemove:blocks.length>1,canAdd:blocks.length<512&&blocks.reduce((n,b)=>n+b.segments.length,0)<=2045,
+      onRemove:()=>{
        const withoutSelected=blocks=>blocks.filter((_,i)=>i!==selected);
        const next={blocks:withoutSelected(blockList())};
        const companion=partner?{blocks:withoutSelected(partnerBlocks())}:undefined;
        putArb(linkLevels(next),companion?linkLevels(companion):undefined);
        draft.arbBlock=Math.max(0,selected-1);draft.arbPage=0;clearPreview();redrawDc();
+      },
+      onAdd:()=>{
+       const currentBlocks=blockList();
+       const end=currentBlocks[selected].segments.at(-1).stopV;
+       const segment={startV:end,stopV:end,durationUs:'10',measure:false,measureStartUs:'0',measureStopUs:'0'};
+       const added={loops:'1',segments:Array.from({length:3},()=>({...segment}))};
+       putArb(linkLevels({blocks:[...currentBlocks.slice(0,selected+1),added,...currentBlocks.slice(selected+1)]}));
+       draft.arbBlock=selected+1;draft.arbPage=0;clearPreview();render();
       }});
      }
     }
@@ -702,18 +710,16 @@
       if(cycleSeries)return;
       const without=rows.filter((_,j)=>j!==i);
       const remaining=model.arbFromLevelRows(without,startLevel,startPartner).length;
-      const remove=units.action.create(row,{id:'dkts-level-remove-'+i,label:'−',variant:'secondary',direct:true,
-       enabled:remaining>=3,onInvoke:()=>commit(without)}).element;
-      ctx.ui.parts.markRowButton(remove,'remove');
-      remove?.setAttribute?.('aria-label',tr('删除第 ','Remove row ')+(i+1)+tr(' 行',''));
-     });
-     if(!cycleSeries&&totalOther+arb.segments.length<2046)
-      units.action.create(seq,{id:'dkts-level-add',label:'＋ '+tr('新增一行','Add row'),variant:'secondary',className:'dkts-bias-step-add',direct:true,
-       onInvoke:()=>{
-        const last=rows.at(-1);
-        draft.arbPage=Math.floor(shownRows.length/32);
-        commit([...rows,{level:last?.level??startLevel,edgeUs:'',holdUs:'10',measure:'off',ramp:null,hold:null}]);
+      // R-20261212-008: the row ends with the DC − / +; + inserts a row holding this level after it.
+      app.controls4200.rowActions(row,{id:'dkts-level-'+i,
+       removeTitle:tr('删除第 ','Remove row ')+(i+1)+tr(' 行',''),addTitle:tr('在第 ','Insert a row after row ')+(i+1)+tr(' 行后插入一行',''),
+       canRemove:remaining>=3,canAdd:totalOther+arb.segments.length<2046,
+       onRemove:()=>commit(without),
+       onAdd:()=>{
+        draft.arbPage=Math.floor((i+1)/32);
+        commit([...rows.slice(0,i+1),{level:r.level??startLevel,edgeUs:'',holdUs:'10',measure:'off',ramp:null,hold:null},...rows.slice(i+1)]);
        }});
+     });
      pager(seq,shownRows.length);
     }
     if(!levelView){
@@ -815,33 +821,31 @@
       input.control?.setAttribute('aria-label',labelFor(label));
      }
      if(!byBias)continue;
-     const remove=units.action.create(row,{id:'dkts-arb-remove-'+i,label:'−',variant:'secondary',direct:true,
-      enabled:count>(byBias?1:3),onInvoke:()=>{
+     // R-20261212-008: the row ends with the DC − / +; + inserts a 10 µs segment at this bias after it.
+     const putBias=change=>{
+      const active=values.biasSteps,base=showDetails||active.edgeMode==='auto'?active:resizedBias(active,'auto');
+      const next={...base,segments:change(base.segments)};
+      return attempt('biasSteps',()=>put('biasSteps',showDetails?next:fitBias(next,edgeRequest(next.edgeRequest,next.edgePercent))));
+     };
+     app.controls4200.rowActions(row,{id:'dkts-arb-'+i,
+      removeTitle:tr('删除段 ','Remove segment ')+(i+1),addTitle:tr('在段 ','Insert a segment after segment ')+(i+1)+tr(' 后插入一段',''),
+      canRemove:count>1,canAdd:blocks.reduce((n,b)=>n+b.segments.length,0)<2048,
+      onRemove:()=>{draft.arbPreviewSegment='';if(putBias(list=>list.filter((_,j)=>i!==j)))redrawDc();},
+      onAdd:()=>{
        draft.arbPreviewSegment='';
-        const active=values.biasSteps,base=showDetails||active.edgeMode==='auto'?active:resizedBias(active,'auto');
-       const next={...base,segments:base.segments.filter((_,j)=>i!==j)};
-       if(attempt('biasSteps',()=>put('biasSteps',showDetails?next:fitBias(next,edgeRequest(next.edgeRequest,next.edgePercent)))))redrawDc();
-      }}).element;
-     ctx.ui.parts.markRowButton(remove,'remove');
-     remove?.setAttribute?.('aria-label',tr('删除段 ','Remove segment ')+(i+1));
+       const source=blockList()[selected].segments[i]||{};
+       const added={biasV:source.biasV??'0',...(partner?{partnerBiasV:source.partnerBiasV??'0'}:{}),
+        durationUs:'10',measure:false,measureStartUs:'0',measureStopUs:''};
+       if(!putBias(list=>[...list.slice(0,i+1),added,...list.slice(i+1)]))return;
+       draft.arbPage=Math.floor((i+1)/32);redrawDc();
+       late.focusParameter(path+'.segments.'+(i+1)+'.biasV');
+      }});
     }
     if(byBias&&showDetails&&(biasLayout?.edges.at(-1)||arb.returnEdgeUs)){
      const end=dcLayout(seq,'dkts-bias-return-edge');
      field(end,tr('回到 0 V 的边沿 (µs)','Return to 0 V edge (µs)'),arb.returnEdgeUs||biasLayout.edges.at(-1).durationUs,
       v=>editBias(null,'returnEdgeUs',v),'biasSteps.returnEdgeUs',false,false,false);
     }
-    if(byBias&&blocks.reduce((n,b)=>n+b.segments.length,0)<2048)
-     units.action.create(seq,{id:'dkts-arb-add',label:'＋ '+(byBias?tr('新增时间段','Add time segment'):tr('新增时序段','Add segment')),
-      variant:'secondary',className:'dkts-bias-step-add',direct:true,onInvoke:()=>{
-       const segments=blockList()[selected].segments,last=segments.at(-1);
-       const voltage=byBias?{biasV:last.biasV,...(partner?{partnerBiasV:last.partnerBiasV??'0'}:{})}:{startV:last.stopV,stopV:last.stopV};
-       const next=[...segments,{...voltage,durationUs:'10',measure:false,measureStartUs:'0',measureStopUs:byBias?'':'0'}];
-       const active=values.biasSteps,base=showDetails||active.edgeMode==='auto'?active:resizedBias(active,'auto');
-       const appended={...base,segments:[...base.segments,next.at(-1)]};
-       if(!attempt('biasSteps',()=>put('biasSteps',showDetails?appended:fitBias(appended,edgeRequest(appended.edgeRequest,appended.edgePercent)))))return;
-       draft.arbPage=Math.floor(count/32);redrawDc();
-       late.focusParameter(path+'.segments.'+count+'.'+(byBias?'biasV':'stopV'));
-      }});
     pager(seq,count);
     }
    }else if(ws.editorSection==='target'){

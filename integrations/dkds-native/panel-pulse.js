@@ -477,15 +477,14 @@
         kind=>{setStage(replace({kind}),'timeline.'+i+'.kind');render();},{key:'retention-stage-'+i});
        const path='timeline.'+i+'.durationS',label=tr('时长 (s)','Duration (s)');
        scalarField(row,label,stage.durationS,durationS=>setStage(replace({durationS}),path),false,{'data-dkts-parameter-path':path});
-       units.action.create(row,{id:'dkts-retention-stage-remove-'+i,label:'−',ariaLabel:tr('删除阶段 ','Remove phase ')+(i+1),
-        variant:'quiet',direct:true,enabled:values.timeline.length>1,onInvoke:()=>{
-         setStage(values.timeline.filter((_,index)=>index!==i),'timeline');render();
-        }});
+       // R-20261212-008: each phase ends with the standard − / +; + inserts a phase after this one.
+       app.controls4200.rowActions(row,{id:'dkts-retention-stage-'+i,
+        removeTitle:tr('删除阶段 ','Remove phase ')+(i+1),addTitle:tr('在阶段 ','Insert a phase after phase ')+(i+1)+tr(' 后插入阶段',''),
+        canRemove:values.timeline.length>1,canAdd:values.timeline.length<64,
+        onRemove:()=>{setStage(values.timeline.filter((_,index)=>index!==i),'timeline');render();},
+        onAdd:()=>{setStage([...values.timeline.slice(0,i+1),{kind:'off',durationS:'1'},...values.timeline.slice(i+1)],'timeline');render();}});
       });
-      if(values.timeline.length<64)units.action.create(stages,{id:'dkts-retention-stage-add',label:'＋ '+tr('新增阶段','Add phase'),
-       variant:'secondary',direct:true,onInvoke:()=>{
-        setStage([...values.timeline,{kind:'off',durationS:'1'}],'timeline');render();
-       }});
+      schedule.classList?.add('dkts-retention-timeline');
      }else{
       select(schedule,'spacing',tr('读出分布','Read spacing'),[['log',tr('对数','Logarithmic')],['linear',tr('线性','Linear')]]);
       fields(schedule,[['firstS','首次读出 (s)','First read (s)'],['lastS','末次读出 (s)','Last read (s)'],['points','读出次数','Read windows']]);

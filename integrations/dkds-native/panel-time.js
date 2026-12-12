@@ -241,22 +241,19 @@
       }else plannedText(line,segment[bank],key,label,label,'segments.'+index+'.'+bank+'.'+key);
      }
      if(detailed)continue;
-     const removeSegment=units.action.create(line,{id:'remove-time-segment-'+index,label:'−',title:tr('删除时间段','Remove time segment'),
-      variant:'secondary',direct:true,enabled:settings.segments.length>1,onInvoke:()=>{
-       settings.segments.splice(index,1);
+     // R-20261212-008: the row ends with the DC − / +; + copies this segment in after it.
+     app.controls4200.rowActions(line,{id:'time-segment-'+index,
+      removeTitle:tr('删除时间段 ','Remove time segment ')+(index+1),addTitle:tr('在时间段 ','Insert a time segment after segment ')+(index+1)+tr(' 后插入一段',''),
+      canRemove:settings.segments.length>1,canAdd:settings.segments.length<64,
+      onRemove:()=>{settings.segments.splice(index,1);redrawDc();},
+      onAdd:()=>{
+       settings.segments.splice(index+1,0,{...segment,bias:{...segment.bias},currentBias:{...segment.currentBias}});
+       draft.timeSegmentPage=Math.floor((index+1)/32);
        redrawDc();
+       late.focusParameter('segments.'+(index+1)+'.durationS');
       }});
-     ctx.ui.parts.markRowButton(removeSegment?.element,'remove');
     }
     refreshStarts();
-    if(!detailed)units.action.create(inputs,{id:'add-time-segment',label:'＋ '+tr('新增时间段','Add time segment'),
-     variant:'secondary',direct:true,enabled:settings.segments.length<64,onInvoke:()=>{
-      const last=settings.segments.at(-1);
-      draft.timeSegmentPage=Math.floor(settings.segments.length/32);
-      settings.segments.push({...last,bias:{...last.bias},currentBias:{...last.currentBias}});
-      redrawDc();
-      late.focusParameter('segments.'+(settings.segments.length-1)+'.durationS');
-     }});
     timingTablePager(inputs,{count:settings.segments.length,page:pageIndex,onPage:value=>{draft.timeSegmentPage=value;redrawDc();}});
     const unitsUsed=[...new Set(smus.map(term=>unitFor(term.logical)))];
     const displayUnit=unitsUsed.includes(draft.previewUnit)?draft.previewUnit:unitsUsed[0]||'V';
@@ -285,13 +282,21 @@
       plannedText(row,event,'averageS','平均窗口 (s)','Average Time (s)',path('averageS'));
       plannedText(row,event,'points','点数','Points',path('points'));
      }
-     const removeEvent=action(row,'remove-time-event-'+index,'−',bySignal?tr('删除采集信号','Remove measured signal'):tr('删除测量事件','Remove measure event'),settings.events.length>1,
-      ()=>{settings.events.splice(index,1);redrawDc();});
-     ctx.ui.parts.markRowButton(removeEvent?.element,'remove');
+     // R-20261212-008: the row ends with the DC − / +; + inserts the next unused signal (or a copy of this event) after it.
+     const candidates=smus.flatMap(term=>['Current','Voltage'].map(quantity=>({terminal:term.logical,quantity})));
+     const unused=candidates.find(c=>!settings.events.some(e=>e.terminal===c.terminal&&e.quantity===c.quantity));
+     app.controls4200.rowActions(row,{id:'time-event-'+index,
+      removeTitle:bySignal?tr('删除采集信号','Remove measured signal'):tr('删除测量事件','Remove measure event'),
+      addTitle:bySignal?tr('新增采集信号','Add signal'):tr('新增测量事件','Add measure event'),
+      canRemove:settings.events.length>1,
+      canAdd:bySignal?Boolean(unused)&&settings.events.length<Math.min(6,smus.length*2):settings.events.length<16,
+      onRemove:()=>{settings.events.splice(index,1);redrawDc();},
+      onAdd:()=>{
+       if(bySignal){if(!unused)return;settings.events.splice(index+1,0,{...event,...unused});}
+       else settings.events.splice(index+1,0,{...event});
+       redrawDc();
+      }});
     }
-    const addLabel=bySignal?tr('新增采集信号','Add signal'):tr('新增测量事件','Add measure event');
-    action(target,'add-time-event','＋ '+addLabel,addLabel,settings.events.length<(bySignal?Math.min(6,smus.length*2):16),
-     ()=>{if(bySignal){const candidates=smus.flatMap(term=>['Current','Voltage'].map(quantity=>({terminal:term.logical,quantity})));const next=candidates.find(c=>!settings.events.some(e=>e.terminal===c.terminal&&e.quantity===c.quantity));if(!next)return;settings.events.push({...settings.events[0],...next});}else settings.events.push({...settings.events.at(-1)});redrawDc();});
    }else{
     const strategy=dcPanel(surface,tr('测量策略','Measurement strategy'),'dkts-time-panel');
     const controls=dcLayout(strategy,'dkts-dc-strategy-fields');
