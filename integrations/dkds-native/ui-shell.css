@@ -820,6 +820,7 @@
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:6px 10px
 }
 #dktsKeithley4200Page .dkts-arb-preview-filters .dkts-native-field{min-width:0}
+#dktsKeithley4200Page .dkts-arb-preview-filters select{inline-size:100%;max-inline-size:none}
 #dktsKeithley4200Page .dkts-arb-step-table{--dkts-pmu-segment-columns:22px repeat(6,minmax(0,1fr)) 30px}
 #dktsKeithley4200Page .dkts-arb-step-table .dkts-bias-step-header{align-items:end}
 #dktsKeithley4200Page :is(.dkts-arb-step-table,.dkts-dc-terminal) :dkds(field-label){min-width:0}
@@ -896,7 +897,7 @@
 #dktsKeithley4200Page[data-dkds-nav-rail="true"] [data-dkts-nav-toggle][data-action-id="close-project-drawer"],#dktsKeithley4200Page [data-dkds-nav-rail="true"] [data-action-id="close-project-drawer"]{scale:-1 1}
 /* Other settings may keep compact fields. Sweeps and timing fill their tracks. */
 #dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-event *,.dkts-time-terminal *,.dkts-time-segment *,.dkts-dc-reference *,.dkts-pmu-port-row *,.dkts-bias-step-row *,.dkts-dc-limits *,.dkts-pulse-channel *,.dkts-timing-fields *)) :is(input:not([type]),input[type=text],input[type=number]):not([readonly]){--dkds-look:max-w-118}
-#dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-event *,.dkts-time-terminal *,.dkts-time-source-modes *,.dkts-dc-reference *,.dkts-pmu-port-row *,.dkts-bias-step-row *,.dkts-dc-limits *,.dkts-pulse-channel *,.dkts-timing-fields *)) select{--dkds-look:max-w-240}
+#dktsKeithley4200Page .dkts-native-field:not(:where(.dkts-dc-segment-fields *,.dkts-time-grid-fields *,.dkts-time-event *,.dkts-time-terminal *,.dkts-time-source-modes *,.dkts-dc-reference *,.dkts-pmu-port-row *,.dkts-bias-step-row *,.dkts-dc-limits *,.dkts-pulse-channel *,.dkts-timing-fields *,.dkts-arb-preview-filters *)) select{--dkds-look:max-w-240}
 /* Tree rows: give the test name the width; settings/run stay 24 px touch targets. */
 
 /* P1-04: per-signal start / interval / readings sit on the signal row. */
@@ -1148,9 +1149,7 @@
    instead of one field stretching across the page; labels sit clear of their controls. */
 /* R-20261209-006: auto-fill with 1fr tracks: a short row keeps compact fields, a long row stays on one line while it fits
    (the 220px cap of R-004 made the grid count 220px columns and wrapped six fields that fit). */
-/* R-20261212-005: one field column width on every card (auto-fill keeps empty tracks), so cards of the same
-   width share their columns and two fields never stretch across the whole page. */
-#dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-timing-fields:not(.dkts-arb-sequence-controls,.dkts-waveform-edge-controls,.dkts-segment-duration-controls){grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr))}
+#dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-timing-fields:not(.dkts-arb-sequence-controls,.dkts-waveform-edge-controls,.dkts-segment-duration-controls){grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr))}
 /* R-20261212-005: one gap between a label and its control on every editor card. */
 #dktsKeithley4200Page .dkts-page-editor .dkts-native-field>:dkds(field-label-row){margin-bottom:3px}
 /* R-20261209-006: 「双向扫描」 sits beside the Xsweep / Psweep select, on its row and at its height. */
@@ -1406,6 +1405,10 @@
  grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,134px),1fr));gap:6px 9px;align-items:end;min-width:0
 }
 #dktsKeithley4200Page .dkts-pe-panel .dkts-preset-fields{grid-template-columns:repeat(4,minmax(0,1fr))}
+/* R-20261212-005: on a wide page the seven P-E parameters share one row instead of leaving a gap after 4 + 3. */
+@container dkts-pulse-page (min-width:1100px){
+ #dktsKeithley4200Page .dkts-pe-panel .dkts-preset-fields{grid-template-columns:repeat(7,minmax(0,1fr))}
+}
 @container dkts-pulse-page (max-width:570px){
  #dktsKeithley4200Page .dkts-pe-panel .dkts-preset-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
@@ -1419,8 +1422,10 @@
 @container dkts-dc-page (max-width:620px){
  #dktsKeithley4200Page .dkts-retention-workspace{grid-template-columns:minmax(0,1fr)}
 }
+/* R-20261212-005: two cards share a row only when each has room for its four fields on one line; otherwise they
+   stack at full width, so a card never wraps a single field onto a second row. */
 #dktsKeithley4200Page .dkts-endurance-pair{
- display:grid;grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(min(100%,318px),1fr));
+ display:grid;grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(min(100%,640px),1fr));
  gap:8px;align-items:stretch;min-width:0
 }
 #dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-endurance-fields{
@@ -1450,24 +1455,20 @@
 #dktsKeithley4200Page .dkts-retention-workspace .dkts-timing-panel>:dkds(panel-body)>.dkts-timing-fields{
  grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))
 }
-/* R-20261212-005: the time-scan 输入设置 card is one regular grid. 循环次数 sits with the sampling fields (no separate
-   重复 card), and each terminal row uses the same field columns, so every column lines up from row to row. */
+/* R-20261212-005: the time-scan 输入设置 card fills its width at every window size. 循环次数 sits with the sampling
+   fields (no separate 重复 card); each terminal's 输出模式 and 偏置关系 stay together as one group, and the groups
+   share the row, so no row ends in empty space and a pair is never split. */
 #dktsKeithley4200Page .dkts-time-setup:has(>:only-child){grid-template-columns:minmax(0,1fr)}
-#dktsKeithley4200Page .dkts-time-setup .dkts-time-settings :is(.dkts-time-grid-fields.dkts-time-grid-fields,.dkts-time-terminal){
- display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:7px 10px;align-items:end
+#dktsKeithley4200Page .dkts-time-setup .dkts-time-settings .dkts-time-grid-fields.dkts-time-grid-fields{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:7px 10px;align-items:end
+}
+#dktsKeithley4200Page .dkts-time-setup .dkts-time-settings .dkts-time-relations{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:7px 10px;margin-block-start:7px
+}
+#dktsKeithley4200Page .dkts-time-setup .dkts-time-settings .dkts-time-terminal{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:7px 10px;align-items:end
 }
 #dktsKeithley4200Page .dkts-time-setup .dkts-time-settings .dkts-time-terminal>:nth-child(2):last-child{grid-column:auto}
-#dktsKeithley4200Page .dkts-time-setup .dkts-time-settings .dkts-time-relations{gap:7px;margin-block-start:0}
-@container dkts-dc-page (max-width:620px){
- #dktsKeithley4200Page .dkts-time-setup .dkts-time-settings :is(.dkts-time-grid-fields.dkts-time-grid-fields,.dkts-time-terminal){grid-template-columns:repeat(2,minmax(0,1fr))}
-}
 /* R-20261212-005: a timing table and its preview each keep their own height; neither card is stretched to the
    other, so no card shows empty space under its content (the same on every template). */
 #dktsKeithley4200Page :is(.dkts-time-workspace,.dkts-arb-workspace,.dkts-bias-step-layout)>*{align-self:start}
-/* R-20261212-005: when 序列组合 has the row to itself it keeps the field column width of the cards above it,
-   so its fields line up with those columns instead of stretching across the page. */
-@container dkts-pulse-page (min-width:760px){
- #dktsKeithley4200Page .dkts-sequence-and-edges:has(>:only-child) .dkts-arb-sequence-controls{grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr))}
-}
-/* R-20261212-005: the PUND and P-E parameter rows use the columns of their card, the same as every other card. */
-#dktsKeithley4200Page .dkts-pund-panel>.dkts-preset-fields.dkts-preset-fields{grid-template-columns:subgrid}

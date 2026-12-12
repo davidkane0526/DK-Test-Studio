@@ -283,3 +283,7 @@
 #dktsKeithley4200Page .dkts-page-editor :is(.dkts-bias-step-add,[data-action-id=dkts-arb-auto-rate],[data-action-id=dkts-reset-edge-percent],[data-action-id=dkts-arb-add],[data-action-id=add-time-segment],[data-action-id=dkts-level-add]){
  --dkds-look:min-h-28 h-28 pad-y-0
 }
+/* R-20261212-005: the 类型 select keeps one width on every test, so Ref Node, Ref (V) and Outputs sit in the same
+   place when you switch between tests. */
+#dktsKeithley4200Page .dkts-page-reference .dkts-dc-preset select{field-sizing:fixed;inline-size:260px;max-inline-size:100%}
+#dktsKeithley4200Page .dkts-page-reference>.dkts-dc-preset{flex:0 0 auto}

@@ -408,7 +408,7 @@
       if(help)timeHelp(f.label,label,help);
      };
      const count=panel('重复','Repeat',setup);
-     endField(count,'cycles',progErase?tr('重复次数','Repeats'):tr('循环次数','Cycles'));
+     endField(count,'cycles',tr('循环次数','Cycles'));
      const voltagePair=dcLayout(host,'dkts-endurance-pair');
      const commonPair=dcLayout(host,'dkts-endurance-pair');
      const cycleTitle=progErase?['编程与擦除脉冲','Program and erase pulses']:['单循环','Single cycle'];

@@ -57,11 +57,10 @@
   }
   // R-20261212-005: a test that has one way to run shows its own name in the same 类型 select, fixed.
   function fixedType(host,p){
-   const label=t(model.templateLabel(p)||testTypeLabel(p.testType));
+   const label=t(model.parentLabel(p)||testTypeLabel(p.testType));
    dcSelect(host,tr('类型','Type'),'fixed',[{value:'fixed',label}],null,{key:'test-type',disabled:true,size:'content'});
   }
   function renderIvType(host,p){
-   if(model.WAVEFORM_TEMPLATES.includes(model.templateOf(p))){fixedType(host,p);return;}
    const dc=p.kind==='dc',settings=ws.editorPlan.draft.settings;
    const value=dc?settings.preset:settings.testMode==='sequence'?'pulse-sequence':'pulse';
    const options=[
