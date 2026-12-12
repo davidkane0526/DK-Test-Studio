@@ -793,7 +793,7 @@ function compileSegmentArb(input,hardware){
  const ir=Number(v.currentRangeA);check(v.currentRangeA!==''&&h.getPmuCurrentRanges(s.rangeV,rpm).some(x=>Math.abs(x-ir)<=x*1e-12),'任意序列必须选择实际支持的固定电流量程');
  const power=h.calculateChassisPower({inventory,activePulseChannels:[{family:'PMU',cardIndex:card,rangeV:s.rangeV}]});
  check(power.known&&power.withinLimit,'机箱功耗未核验或超限');
- const role={D:'drain',G:'gate',S:'source'}[v.terminal],waveform=v.mode==='waveform',cmd=(name,...args)=>':PMU:'+name+' '+args.map(x=>typeof x==='number'?systemNumber(x):x).join(',');
+ const role={D:'drain',G:'gate',S:'source',B:'body'}[v.terminal],waveform=v.mode==='waveform',cmd=(name,...args)=>':PMU:'+name+' '+args.map(x=>typeof x==='number'?systemNumber(x):x).join(',');
  // Exact decimal representation of 10 ns ticks, including long-duration values.
  const sec=t=>{const whole=Math.floor(t/1e8),frac=String(t%1e8).padStart(8,'0').replace(/0+$/,'');return String(whole)+(frac?'.'+frac:'')};
  const setup=['SS','ZE',':PMU:INIT 1'];
@@ -1202,6 +1202,18 @@ async function executeNativeSequence(compiled,io){
       :window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-plan');
   }
   function compileSweep(input,hardware={}){return withInstrumentSettings(compileSweepCore(input,hardware),input);}
+  function compileArbSequence(input,hardware){
+   const settings=input.settings,drain=settings.sequenceDrainBias;
+   if(!drain)return settings.arbPartner?compileSegmentArbPair(input,hardware):compileSegmentArb(input,hardware);
+   const bias=input.smuBias?.[0];
+   if(settings.terminal!=='G'||settings.arbPartner?.terminal!=='B'||input.smuBias?.length!==1||
+    bias.logical!=='D'||Number(bias.voltageV)!==Number(drain.voltageV)||Number(bias.complianceA)!==Number(drain.complianceA))
+    throw Error('双栅同步需要 G、B 两路 PMU 及已经规划的 D 固定偏置。');
+   const slot=hardware.inventory?.slots?.find(item=>item.family==='SMU'&&item.channel===bias.channel);
+   if(!slot?.physicalIdentityVerified||!slot.ratingsVerified||
+    !hardware.capabilities.getSmuLimits(slot,bias.voltageV,bias.complianceA).known)throw Error('漏极 SMU 型号或额定值未核验。');
+   return withSmuBias(compileSegmentArbPair(input,hardware),input);
+  }
   function compileSweepCore(input,hardware={}){
     if(input.executionMode==='routine')return compileNativeSequence(input,hardware);
     if(input.executionMode==='smu-pulse')return compileSmuPulse(input,hardware);
@@ -1210,7 +1222,7 @@ async function executeNativeSequence(compiled,io){
       const mode=input.settings?.testMode;
       if(mode==='bias-steps')return input.settings.biasPartner?compileSegmentArbPair(input,hardware):compileSegmentArb(input,hardware);
       if(mode==='sequence'||mode===undefined&&input.settings?.arb!=null)
-        return input.settings.arbPartner?compileSegmentArbPair(input,hardware):compileSegmentArb(input,hardware);
+        return compileArbSequence(input,hardware);
       if(input.summary?.segments||input.settings?.xSegments?.length)return withSmuBias(compilePulseSegments(input,hardware),input);
       return withSmuBias(input.secondary?compilePulsePair(input,hardware):compilePulse(input,hardware),input);
     }

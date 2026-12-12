@@ -197,3 +197,22 @@ test('automatic PUND and pulsed P–E keep total pulse widths and their original
  assert.equal(rows[1].durationUs,rows[5].durationUs);
  assert.doesNotThrow(()=>m.timedSummary('pulse',{...pund,mode:'spot',rateHz:pe.rateHz,arb:pe.arb}));
 });
+
+test('automatic ARB sampling respects the intersection of channel and sequence budgets',()=>{
+ const cap=modules.get('dkts-capabilities');
+ const state=m.add(m.initial(),'arb'),settings=state.pages.at(-1).timing;
+ const row=(durationUs,measure)=>({startV:'0',stopV:'0',durationUs,measure,measureStartUs:'0',measureStopUs:measure?durationUs:'0'});
+ const main={loops:'2',segments:[row('1000',false),row('1000',true),row('1000',false)]};
+ const peer={...main,segments:[row('1000',true),row('1000',true),row('1000',true)]};
+ const paired={...settings,rateHz:'1e8',arb:{blocks:[main,main]},arbPartner:{
+  terminal:'G',channel:'2',rangeV:'10',loadOhms:'1000000',currentRangeA:'0.01',mode:'waveform',arb:{blocks:[peer,peer]}
+ }};
+ assert.throws(()=>m.timedSummary('pulse',paired),error=>error.field==='rateHz');
+ const rate=cap.suggestArbSampleRate(paired);
+ assert.equal(rate,5405405);
+ const checked=m.timedSummary('pulse',{...paired,rateHz:String(rate)});
+ assert.ok(checked.partner.estimatedRecords<=65535);
+ const impossible={...paired,arb:{blocks:[main,{...main,segments:[row('1000',false),
+  {...row('1000',true),measureStopUs:'0.02'},row('1000',false)]}]}};
+ assert.throws(()=>cap.suggestArbSampleRate(impossible),error=>error.field==='rateHz'&&/共同可用/.test(error.message));
+});

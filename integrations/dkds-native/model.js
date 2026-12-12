@@ -93,7 +93,7 @@
    start:'0.1',stop:'1',step:'0.1',widthUs:'500',periodUs:'1000',riseUs:'10',fallUs:'10',
    delayUs:'0',holdUs:'0',baseDelayUs:'0',windowStartUs:'100',windowTimeUs:'300',
    pulseCount:'1',outputs:'',mode:'spot',rateHz:'1000000',sampleStepUs:'',currentRangeA:'',rangePolicy:'fixed',prePercent:'0',postPercent:'0',
-   secondary:null,arb:null,arbPartner:null,arbEdgeMode:'',arbEdgePercent:'',arbEdgeRequest:'',biasSteps:null,biasPartner:null,smu:null,xSegments:Object.freeze([]),
+   secondary:null,arb:null,arbPartner:null,sequenceDrainBias:null,arbEdgeMode:'',arbEdgePercent:'',arbEdgeRequest:'',biasSteps:null,biasPartner:null,smu:null,xSegments:Object.freeze([]),
    sweepMode:'sweep',testMode:'sweep',direction:'forward',pund:null,endurance:null,peLoop:null})
  });
  function defaultBiasSteps(){
@@ -555,7 +555,7 @@
   const automatic=pmuPresetEdges(key,params,settings,undefined,pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT);
   return key==='pund'?pundTiming(automatic):enduranceTiming(automatic);
  }
- const WAVEFORM_PRESETS=Object.freeze({pund:{timing:()=>newPulsedPreset('pund')},endurance:{timing:()=>newPulsedPreset('endurance')},'pe-loop':{timing:()=>peTiming()},
+ const WAVEFORM_PRESETS=Object.freeze({pund:{timing:()=>newPulsedPreset('pund')},endurance:{timing:()=>newPulsedPreset('endurance',{readType:'resistance'})},'pe-loop':{timing:()=>peTiming()},
   // R-20261211-017: one program (+) and one erase (−) pulse, each followed by a resistance read.
   'prog-erase':{timing:()=>newPulsedPreset('endurance',{purpose:'prog-erase',readType:'resistance',cycles:'1',readSpacing:'linear',readCount:'1',vPlus:'2',vMinus:'-2',widthUs:'1000'})}});
  function pundTiming(raw){
@@ -1196,6 +1196,15 @@
   }
   if(kind==='pulse'&&['sequence','bias-steps'].includes(v.testMode)){
    const capabilities=window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-capabilities');
+   if(v.sequenceDrainBias){
+    const bias=v.sequenceDrainBias;
+    if(v.testMode!=='sequence'||v.terminal!=='G'||v.arbPartner?.terminal!=='B')
+     invalidField('sequenceDrainBias.voltageV','双栅同步需要 G 和 B 各占一个 PMU 通道。');
+    if(!String(bias.voltageV??'').trim()||!Number.isFinite(Number(bias.voltageV))||Math.abs(Number(bias.voltageV))>21)
+     invalidField('sequenceDrainBias.voltageV','漏极偏置须在 ±21 V 以内。');
+    if(!(Number(bias.complianceA)>0&&Number(bias.complianceA)<=0.1))
+     invalidField('sequenceDrainBias.complianceA','漏极固定偏置限流须大于 0 且不超过 0.1 A。');
+   }
    v=resolveTimingVoltages(v);
    return v.testMode==='sequence'||v.biasPartner?capabilities.normalizeArbPair(v,context):capabilities.normalizeSegmentArb(v,context);
   }
@@ -2145,12 +2154,44 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    rateHz:'10000000',currentRangeA:'0.01',arb:{loops:'1',segments:main},
    arbPartner:{terminal:t.other,channel:pmuChannel(t.other),rangeV,loadOhms:'1000000',currentRangeA:'0.01',mode:'waveform',arb:{blocks:[{loops:'1',segments:other}]}}};
  }
+ function synchronousGateTiming(page,dc){
+  const {G:gate,B:back,D:drain,S:source}=dc.terminals;
+  const g=gate.segments[0],b=back.segments[0],d=drain.segments[0];
+  if([gate,back,drain].some(row=>row.mode!=='voltage'||row.segments.length!==1)||
+   gate.role!=='X'||!['step','points'].includes(g.method)||back.role!=='CONDITION'||b.method!=='generator'||
+   drain.role!=='CONDITION'||d.method!=='constant'||Number(dc.referenceV)!==0||
+   [gate,back,drain].some(row=>!['GND','S'].includes(row.ref))||
+   page.terminals.find(term=>term.logical==='S')?.resource!=='GNDU'||source.role!=='CONDITION')
+   throw Error('PMU 双栅同步需要 G 线性扫描、B 由 G 计算、D 固定电压，S 接 GNDU。');
+  const vars=Object.fromEntries((page.variables||[]).map(row=>[row.name.toLowerCase(),Number(row.value)]));
+  let relation;
+  try{relation=dcAffine(String(b.formula).toLowerCase(),vars,dc.polarity);}
+  catch{throw Error('PMU 双栅同步的 B 偏置关系须为 G 的线性函数，例如 getx()。');}
+  const {ratio,offset}=relation;
+  const value=raw=>dcExpression(raw,vars,dc.polarity);
+  const start=value(g.start),stop=value(g.stop),voltageV=value(d.value),complianceA=value(drain.limitI);
+  if(start===stop)throw Error('G 扫描起点和终点须不同。');
+  const nodes=[0,start,stop,start,0],backNodes=nodes.map(v=>v*ratio+offset);
+  const peak=Math.max(...[...nodes,...backNodes].map(Math.abs));
+  if(peak>40||Math.abs(voltageV)>21||!(complianceA>0&&complianceA<=0.1))
+   throw Error('核对 PMU 栅极电压及 SMU 漏极偏置、限流。');
+  const rangeV=peak>10?'40':'10';
+  const block=levels=>({loops:'1',segments:['10','1000','1000','10'].map((durationUs,i)=>({
+   startV:String(levels[i]),stopV:String(levels[i+1]),durationUs,measure:i===1||i===2,measureStartUs:'0',measureStopUs:durationUs
+  }))});
+  const formula=ratio===1&&offset===0?'getx()':ratio+'*getx()'+(offset<0?String(offset):'+'+offset);
+  return {...clone(TIMED_DEFAULTS.pulse),terminal:'G',channel:'1',testMode:'sequence',mode:'waveform',rangeV,
+   outputs:'Ig, Vg, Ib, Vb',rateHz:'10000000',currentRangeA:'0.01',arb:block(nodes),
+   sequenceDrainBias:{voltageV:String(voltageV),complianceA:String(complianceA)},
+   arbPartner:{terminal:'B',channel:'2',rangeV,loadOhms:'1000000',currentRangeA:'0.01',mode:'waveform',
+    voltageFormula:formula,arb:block(backNodes)}};
+ }
  function fillTemplateTypes(page,kind){
   if(!PULSED_TEMPLATES[kind]||page.kind!=='dc')return;
   page.template=kind;
   page.dcAlternate={...clone(page.dc),preset:page.dc.preset==='optimized'?'point-by-point':'optimized'};
   page.ivAlternate=templatePulseTiming(kind);
-  page.pulseAlternate=templateSequenceTiming(kind);
+  if(kind!=='dualgate-sync')page.pulseAlternate=templateSequenceTiming(kind);
  }
  function templateSnapshot(state,kind,id){
   const s=validate(state);
@@ -2165,10 +2206,11 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {kind,name:routine.name,loops:routine.loops,pages:pages.map(templatePage)};
  }
  function templatePage(page){
-  const {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,dcAlternate,pulseAlternate,target,targets,variables}=clone(page);
+  const {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,dcAlternate,pulseAlternate,target,targets,variables,template}=clone(page);
   const dcConfig=dc||(kind==='pulse'?ivAlternate:null);
   for(const config of [dcConfig,dcAlternate])if(config){config.specIds=[];config.bodyResource='None';}
-  return {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,...(dcAlternate?{dcAlternate}:{}),...(pulseAlternate?{pulseAlternate}:{}),target,targets,variables};
+  return {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,...(dcAlternate?{dcAlternate}:{}),...(pulseAlternate?{pulseAlternate}:{}),
+   ...(template?{template}:{}),target,targets,variables};
  }
  function numberedCopy(name,n){
   const suffix=' ('+n+')';
@@ -2387,14 +2429,19 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    if(!row||term.resource==='GNDU'||['G','D'].includes(term.logical))continue;
    if(['X','P'].includes(row.role)||(row.segments||[]).some(segment=>segment.method==='generator')){terminal=term.logical;break;}
   }
-  if(!terminal&&['dualgate','dualgate-sync'].includes(page.template))terminal='B';
+  if(page.template==='dualgate-sync'){
+   if(page.kind==='pulse'&&page.timing?.sequenceDrainBias)return {blocked:['pulse'],terminal:'B'};
+   try{synchronousGateTiming(page,dc);return {blocked:['pulse'],terminal:'B'};}
+   catch(error){return {blocked:['pulse','pulse-sequence'],terminal:'B',reason:error.message};}
+  }
+  if(!terminal&&page.template==='dualgate')terminal='B';
   return {blocked:terminal?['pulse','pulse-sequence']:[],terminal};
  }
  function setIvType(s,value){
   s=validate(s);
   const page=s.pages.find(p=>p.id===s.activeId);
-  if(page&&ivTypeSupport(page).blocked.includes(value))
-   throw Error('This test sweeps a third terminal, which a pulse test cannot drive');
+  const support=ivTypeSupport(page);
+  if(support.blocked.includes(value))throw Error(support.reason||'This test sweeps a third terminal, which a pulse test cannot drive');
   const pulseMode=value==='pulse'?'sweep':value==='pulse-smu'?'smu-sweep':value==='pulse-sequence'?'sequence':null;
   if(!['dc','pulse'].includes(page.kind)||(!DC_PRESETS.includes(value)&&!pulseMode))
    throw Error('Unknown I–V test type');
@@ -2430,7 +2477,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    // R-20261209-031: Pulse I–V and Arbitrary waveform are separate tests with separate settings (sampling,
    // ranges, load, channel...). The one not shown waits in page.pulseAlternate.
    const family=m=>m==='sequence'?'sequence':'sweep';
-   if(!page.timing?.testMode||family(page.timing.testMode)!==family(mode)){
+   if(mode==='sequence'&&page.template==='dualgate-sync'&&!page.timing?.sequenceDrainBias)
+    page.timing=page.pulseAlternate?.sequenceDrainBias?page.pulseAlternate:synchronousGateTiming(page,page.ivAlternate);
+   else if(!page.timing?.testMode||family(page.timing.testMode)!==family(mode)){
     const other=page.pulseAlternate;
     if(page.timing?.testMode)page.pulseAlternate=page.timing;
     if(other&&family(other.testMode)===family(mode))page.timing=other;

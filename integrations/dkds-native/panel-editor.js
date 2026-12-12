@@ -16,13 +16,15 @@
     .filter(port=>['SMU','PMU'].includes(port.family)).map(port=>port.id):['SMU1','SMU2','SMU3','SMU4'];
    const offlinePmu=inventory?[]:[1,2,3,4].flatMap(card=>[1,2].map(channel=>'PMU'+card+'-'+channel));
    const resources=[...new Set(['None','GNDU',...hardware,...offlinePmu])];
+   const active=project.pages.find(page=>page.id===project.activeId);
+   const bodyPmu=Boolean(active?.timing?.sequenceDrainBias);
    const portOptions=(value,logical)=>[
-    ...resources.filter(resource=>logical!=='B'||!resource.startsWith('PMU')).map(resource=>({value:resource,
+    ...resources.filter(resource=>logical!=='B'||bodyPmu||!resource.startsWith('PMU')||resource===value).map(resource=>({value:resource,
      label:resource==='None'?t(resource):resource.replace(/^SMU(\d)$/,'SMU $1')})),
     ...(resources.includes(value)?[]:[{value,label:value+' · '+(inventory?
      tr('未检测到','Not detected'):tr('未核验','Unverified'))}])
    ];
-   const changePort=(draft,logical,value)=>logical==='B'?model.editDcBody(draft,value):model.edit(draft,logical,{resource:value});
+   const changePort=(draft,logical,value)=>logical==='B'&&!value.startsWith('PMU')?model.editDcBody(draft,value):model.edit(draft,logical,{resource:value});
    // Android WebView ignores field-sizing: reserve the selected text itself.
    const fitText=text=>'calc('+[...String(text||'')].reduce((sum,char)=>sum+(char.charCodeAt(0)>255?1.08:.68),0).toFixed(2)+'em + 36px)';
    const portLabel=logical=>t(logicalNames[logical])+' ('+logical+') '+t('端口');

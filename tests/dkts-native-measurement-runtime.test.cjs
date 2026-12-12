@@ -2018,3 +2018,33 @@ test('R-20261208-010: MCP reads and edits page parameters; edits reach the saved
   assert.equal(JSON.stringify(shown),JSON.stringify([['arrived',page.id,'dc.terminals.D.limitI','2e-3',1,'dc.terminals.D.limitI']]));
  }finally{workflow.revoke();await runtime.dispose();}
 });
+
+test('dual-gate Segment ARB verifies drain bias before pulsing and releases it after both gates',async()=>{
+ const {modules}=loadModules(),m=modules.get('model');
+ let project=m.setIvType(m.add(m.initial(),'dualgate-sync'),'pulse-sequence');
+ project=m.edit(project,'G',{resource:'PMU1-1'});
+ project=m.edit(project,'B',{resource:'PMU1-2'});
+ const timing=project.pages.find(page=>page.id===project.activeId).timing;
+ project=m.editTiming(project,{mode:'spot',arbPartner:{...timing.arbPartner,mode:'spot'}});
+ const page=project.pages.find(row=>row.id===project.activeId);
+ const fixture=makeInstrumentContext(modules,{pmu:true,pmuPair:true});
+ const runtime=modules.get('measurementRuntime').createRuntime(fixture.ctx,{wait:async()=>{}});
+ try{
+  await runtime.connectAndInspect({host:'169.254.111.118',expectedSerial:'1498377'});
+  const prepared=runtime.prepare(page);
+  assert.ok(prepared.canExecute,prepared.reason);
+  assert.equal(prepared.input.smuBias[0].logical,'D');
+  assert.equal(prepared.input.arbPartner.resource,'PMU1-2');
+  runtime.start(page,true);
+  const result=await runtime.waitForCompletion();
+  assert.equal(result.run.state,'completed',result.run.error);
+  assert.equal(result.run.shutdown,'commands-sent');
+  const sent=fixture.commands.map(row=>row.command);
+  const start=sent.indexOf(':PMU:EXECUTE\0'),readback=sent.indexOf('TV1\0');
+  const drainOn=sent.findIndex(c=>c.startsWith('DV1,0,0.1,'));
+  const drainOff=sent.indexOf('DV1\0');
+  assert.ok(drainOn>=0&&drainOn<readback&&readback<start);
+  assert.ok(start<sent.indexOf(':PMU:OUTPUT:STATE 2,0\0')&&sent.indexOf(':PMU:OUTPUT:STATE 2,0\0')<drainOff);
+  assert.deepEqual(Array.from(result.run.rows.filter(row=>row.pulseResource==='PMU1-2'),row=>row.bodyVoltageV),[1.01,1.02]);
+ }finally{await runtime.dispose();}
+});

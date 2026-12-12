@@ -122,26 +122,40 @@
    return '';
   }
   // Show the tab that holds the field, scroll to it, put the cursor there and flash it.
+  function editableParameter(path){
+   const input=parameterInput(path);
+   return input&&!input.disabled&&!input.readOnly?input:null;
+  }
+  function parameterSection(path){
+   if(path==='pmu.rateHz')return 'sweep';
+   if(/^(?:pmu\.)?(?:rateHz$|events\.|.*window(?:Start|Time)Us$)/.test(path))return 'target';
+   if(/^(?:pmu\.)?(?:arb\.|biasSteps\.|pund\.|endurance\.|peLoop\.|edgePercent$|sequenceDrainBias\.|biasRelations\.|segments\.|(?:arbPartner\.|biasPartner\.)?currentRangeA$)/.test(path))return 'sweep';
+   if(/^(?:markCompliance|onLimit|integrationPreset)$/.test(path))return 'strategy';
+   return null;
+  }
   function jumpToParameter(path){
    if(!path)return;
    const show=input=>{
     input.scrollIntoView?.({block:'center',behavior:'smooth'});
     input.focus?.({preventScroll:true});
-    input.select?.();
+    if(input.tagName==='INPUT'||input.tagName==='TEXTAREA')input.select?.();
     const target=input.closest?.('.dkts-native-field,.dkts-dc-dual-sweep')||input;
     target.classList?.remove('dkts-parameter-jump-flash');
     void target.offsetWidth;
     target.classList?.add('dkts-parameter-jump-flash');
     ctx.ui.dom?.timeout?.(()=>target.classList?.remove('dkts-parameter-jump-flash'),1800);
    };
-   let input=parameterInput(path);
+   let input=editableParameter(path);
    if(input){show(input);return;}
    const original=ws.editorSection;
-   for(const section of ['sweep','target','strategy']){
-    if(section===original)continue;
+   const draft=ws.editorPlan?.draft;
+   if(draft&&path==='pmu.rateHz')draft.sampleAsRate=true;
+   const preferred=parameterSection(path);
+   for(const section of new Set([preferred,'sweep','target','strategy'].filter(Boolean))){
+    if(section===original&&path!=='pmu.rateHz')continue;
     ws.editorSection=section;
     render();
-    input=parameterInput(path);
+    input=editableParameter(path);
     if(input){show(input);return;}
    }
    ws.editorSection=original;
@@ -174,9 +188,14 @@
    return ({reference:'Ref Node',referenceV:'Ref (V)',outputs:'Outputs',direction:tr('双向扫描','Dual sweep'),
     directionP:tr('Psweep 双向扫描','Psweep dual sweep'),markCompliance:tr('策略 · 限流点标记','Strategy · Compliance flag'),
     hold:tr('策略 · 首点保持','Strategy · Hold time'),delay:tr('策略 · 延迟时间','Strategy · Delay time'),onLimit:tr('策略 · 超限处理','Strategy · On limit'),
-    sampleStepS:tr('计划采样','Planned sampling'),listDelayS:tr('每点稳定等待','Settling delay per point'),switchStepS:tr('切换步长','Switching Step'),
+    rateHz:tr('采样率','Sample rate'),sampleStepS:tr('计划采样','Planned sampling'),listDelayS:tr('每点稳定等待','Settling delay per point'),switchStepS:tr('切换步长','Switching Step'),
     integrationPreset:tr('策略 · SMU 积分档','Strategy · SMU integration preset'),
     cycles:tr('循环次数','Cycles'),roles:tr('扫描角色','Scan role')}[path]||'');
+  }
+  function checkPmuRange(page,settings,rangeV,field){
+   const port=pulsePort(page,settings);
+   if(port.pmuVerified&&settings.currentRangeA&&!hardware.getPmuCurrentRanges(rangeV,port.withRpm).includes(Number(settings.currentRangeA)))
+    throw Object.assign(Error(tr('该电流量程与实装 PMU/RPM 不匹配。','This range is incompatible with installed PMU/RPM.')),{field});
   }
   function checkedPlan(page,settings){
    if(page.kind==='dc'){
@@ -189,8 +208,8 @@
     const pmu={...settings.pmu,rangeV:'auto'},port=pulsePort(page,pmu);
     try{
      const result=model.timedSummary('pulse',pmu,{withRpm:port.pmuVerified&&port.withRpm});
-     if(port.pmuVerified&&pmu.currentRangeA&&!hardware.getPmuCurrentRanges(result.rangeV,port.withRpm).includes(Number(pmu.currentRangeA)))
-      throw Object.assign(Error(tr('该电流量程与实装 PMU/RPM 不匹配。','This range is incompatible with installed PMU/RPM.')),{field:'currentRangeA'});
+     checkPmuRange(page,pmu,result.rangeV,'currentRangeA');
+     if(pmu.biasPartner)checkPmuRange(page,{...pmu,...pmu.biasPartner},result.partner.rangeV,'biasPartner.currentRangeA');
      return result;
     }catch(error){
      if(error.field)error.field='pmu.'+error.field;
@@ -220,7 +239,11 @@
    }
    if(page.kind==='pulse'){
     if(settings.testMode==='smu-sweep')return result;
-    if(settings.testMode!=='sweep'){const port=pulsePort(page,settings);if(port.pmuVerified&&settings.currentRangeA&&!hardware.getPmuCurrentRanges(settings.rangeV,port.withRpm).includes(Number(settings.currentRangeA)))throw Object.assign(Error(tr('该电流量程与实装 PMU/RPM 不匹配。','This range is incompatible with installed PMU/RPM.')),{field:'currentRangeA'});return result;}
+    if(settings.testMode!=='sweep'){
+     checkPmuRange(page,settings,result.rangeV,'currentRangeA');
+     if(settings.arbPartner)checkPmuRange(page,{...settings,...settings.arbPartner},result.partner.rangeV,'arbPartner.currentRangeA');
+     return result;
+    }
     const {x,p}=pulseCaptureChecks(result);
     const axes=[['Xsweep',settings,x]];
     if(settings.secondary)axes.push([settings.secondary.role==='condition'?tr('固定偏置','Fixed bias'):'Psweep',model.pulseSecondarySettings(settings),p]);
@@ -288,6 +311,9 @@
      if(second&&settings.pmu.biasSteps.segments.some(row=>row.measure)&&second.currentRangeA==='')
       return {path:'pmu.biasPartner.currentRangeA',message:tr('请选择第二 PMU 通道的固定电流量程。','Select the fixed current range of the second PMU channel.')};
     }
+     if(pulse?.settings.sequenceDrainBias&&(!/^SMU[1-8]$/.test(page.terminals.find(term=>term.logical==='D')?.resource||'')||
+      page.terminals.find(term=>term.logical==='S')?.resource!=='GNDU'))
+      return {path:'',message:tr('双栅同步需要 D 直连 SMU，S 接 GNDU。','Synchronous dual-gate scans require a direct drain SMU and GNDU at S.')};
     if(page.kind==='time'&&settings.mode!==model.TIME_PMU_MODE){
      const unmapped=settings.events.findIndex(event=>!page.terminals.some(term=>term.logical===event.terminal&&isSmu(term)));
      if(unmapped>=0)return {path:'events.'+unmapped+'.terminal',message:tr(
@@ -344,7 +370,7 @@
     ws.parameterStatus.hidden=!issue;
     ws.parameterIssuePath=path;
     if(ws.parameterIssueBox)ws.parameterIssueBox.hidden=!issue;
-    if(ws.parameterJump)ws.parameterJump.hidden=!issue||!path;
+    if(ws.parameterJump)ws.parameterJump.hidden=!issue||!path||(!editableParameter(path)&&!parameterSection(path));
    }
    // R-20261209-012: never overwrite what the user is typing into Outputs.
    if(ws.parameterOutputs?.control&&ws.parameterOutputs.control.ownerDocument?.activeElement!==ws.parameterOutputs.control){

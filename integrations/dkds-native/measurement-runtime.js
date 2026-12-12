@@ -468,6 +468,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    if(pulse){
     const keep=model.pulseOutputQuantities(pulse),smu=page.kind==='pulse'&&pulse.testMode==='smu-sweep';
     return [...(keep.V?[smu?'drainVoltageV':'pulseVoltageV']:[]),...(keep.I?[smu?'drainCurrentA':'pulseCurrentA']:[]),...(keep.N?['point']:[]),
+     ...(pulse.sequenceDrainBias?[...(keep.V?['gateVoltageV','bodyVoltageV']:[]),...(keep.I?['gateCurrentA','bodyCurrentA']:[])]:[]),
      // R-20261210-020: the set level is always kept, so a record without V still has its X.
      ...(smu?['plannedDrainVoltageV']:['plannedXVoltageV','plannedPVoltageV','plannedPBaseV','plannedPPeakV']),
      ...(page.kind==='time'||pulse.mode==='waveform'?['timeS']:[]),
@@ -563,7 +564,15 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
      input={executionMode:'pulse',settings:v,summary:pmuTime?null:model.timedSummary('pulse',v),resource,wiringConfirmed:true};
      // P1-03: other terminals mapped to a directly wired SMU hold their fixed
      // bias (non-zero only; a 0 V SMU is equivalent to idle) during the pulse.
-     if(!pmuTime){
+     if(v.sequenceDrainBias){
+      const drain=page.terminals.find(term=>term.logical==='D')?.resource;
+      if(!/^SMU[1-8]$/.test(drain||'')||page.terminals.find(term=>term.logical==='S')?.resource!=='GNDU')
+       throw Error('双栅同步需要 D 直连 SMU，S 接 GNDU。');
+      if(protocol.planSmURoutes(connection.inventory,connection.identity.serial,topologyProfile,[drain]).length)
+       throw Error('D 经 RPM 接线，双栅同步需要直连的 SMU。');
+      input.smuBias=[{channel:Number(drain.slice(3)),logical:'D',voltageV:Number(v.sequenceDrainBias.voltageV),
+       complianceA:Number(v.sequenceDrainBias.complianceA)}];
+     }else if(v.testMode==='sweep'){
       const pulsed=new Set([v.terminal,v.secondary?.terminal,v.arbPartner?.terminal].filter(Boolean));
       const bias=page.terminals.filter(t=>/^SMU[1-8]$/.test(t.resource)&&!pulsed.has(t.logical)&&Number(t.bias)!==0);
       if(bias.some(t=>!Number.isFinite(Number(t.bias))))throw Error('SMU 固定偏置不是有效数字');

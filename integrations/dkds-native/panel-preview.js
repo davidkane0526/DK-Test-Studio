@@ -6,8 +6,8 @@
   const {tr,t,scalarField,dcLayout,dcSelect,showPageGraphs,render}=late;
   const {units,ICON_SPACER}=app;
   Object.assign(app,{createPlanPlot,arbSegmentColor,closeTimeTimingTip,timeHelp,formatSi,pmuLoadChooser,
-   timeWaitHelp,reciprocal,renderSamplingField,timingTableHeader});
-  function timingTableHeader(host,{showDetails,onToggle,count=0,page=0,onPage,labels}){
+   timeWaitHelp,reciprocal,renderSamplingField,timingTableHeader,timingTablePager,formatSampleRate});
+  function timingTableHeader(host,{showDetails,onToggle,labels}){
    if(!host)return;
    host.classList?.add('dkts-segment-header-actions');
    const label=labels?.[Number(showDetails)]??(showDetails?tr('按偏置显示','Show by bias level'):tr('按段显示','Show by segment'));
@@ -18,8 +18,11 @@
    if(button)units.layout.create(button,{variant:'identity',tagName:'span',className:'dkts-segment-view-icon'})?.setAttribute('aria-hidden','true');
    const tip=units.note.create(host,{variant:'meta',className:'dkts-segment-view-tip',text:label});
    tip?.setAttribute('aria-hidden','true');
+  }
+  function timingTablePager(host,{count,page,onPage}){
    if(count<=32)return;
-   dcSelect(host,false,String(page),Array.from({length:Math.ceil(count/32)},(_,i)=>({
+   const footer=dcLayout(host,'dkts-segment-footer');
+   dcSelect(footer,false,String(page),Array.from({length:Math.ceil(count/32)},(_,i)=>({
     value:String(i),label:(i*32+1)+'–'+Math.min(count,(i+1)*32)
    })),value=>onPage(Number(value)),{key:'arb-page',ariaLabel:tr('行范围','Rows'),size:'content'});
   }
@@ -203,17 +206,17 @@
    const result=scale/samplingNumber(value);
    return Number.isFinite(result)&&result>0?String(result):'';
   }
+  function formatSampleRate(value){
+   const rate=samplingNumber(value);
+   return Number.isFinite(rate)?Number(rate.toPrecision(12)).toExponential():value;
+  }
   function renderSamplingField(host,draft,fields,read,write,{scientificRate=false}={}){
    const showRate=draft.sampleAsRate===true;
    const [label,path]=fields[showRate?1:0];
-   const formatRate=value=>{
-    const rate=samplingNumber(value);
-    return Number.isFinite(rate)?Number(rate.toPrecision(12)).toExponential():value;
-   };
    const value=read(showRate),format=showRate&&scientificRate;
-   const field=scalarField(host,label,format?formatRate(value):value,next=>write(showRate,next),false,
+   const field=scalarField(host,label,format?formatSampleRate(value):value,next=>write(showRate,next),false,
     {'data-dkts-parameter-path':path},false,true);
-   if(format)field.control?.addEventListener?.('blur',()=>field.setValue(formatRate(field.control.value)));
+   if(format)field.control?.addEventListener?.('blur',()=>field.setValue(formatSampleRate(field.control.value)));
    const title=fields[showRate?0:1][0];
    const trigger=timeIcon(field.label,'⇄',tr('切换到','Switch to ')+title,'dkts-time-switch');
    if(!trigger)return;

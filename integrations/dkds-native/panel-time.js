@@ -5,7 +5,7 @@
  function attach({ctx,app,late,ws}){
   const {tr,t,scalarField,fsproField,isSmu,createPlanPlot,emptyPlanPlot,
    timeHelp,reciprocal,renderSamplingField,renderArbTiming,dcLayout,dcPanel,updateEditorPlan,
-   dcInput,dcSelect,redrawDc,mountParameterIssue,timingTableHeader}=late;
+   dcInput,dcSelect,redrawDc,mountParameterIssue,timingTableHeader,timingTablePager}=late;
   const {model,units,timeDrafts,logicalNames}=app;
   Object.assign(app,{timeDraft,smuIntegrationPresets,terminalColor,renderTimeMode,renderTime});
   function timeDraft(p){
@@ -198,9 +198,7 @@
     plannedText(dcLayout(repeat,'dkts-time-grid-fields'),settings,'cycles','循环次数','Cycles');
     const panels=dcLayout(surface,'dkts-time-workspace');
     const inputs=dcPanel(panels,tr('时间偏置表','Time Bias Table'),'dkts-time-panel dkts-time-inputs',{onHeader:actions=>
-     timingTableHeader(actions,{showDetails:detailed,count:settings.segments.length,page:pageIndex,
-      onToggle:()=>{draft.timeSegmentDetails=!detailed;redrawDc();},
-      onPage:value=>{draft.timeSegmentPage=value;redrawDc();}})});
+     timingTableHeader(actions,{showDetails:detailed,onToggle:()=>{draft.timeSegmentDetails=!detailed;redrawDc();}})});
     if(timed&&smus.some(term=>settings.sourceModes[term.logical]==='current')){
      const sourceSettings=dcLayout(inputs,'dkts-time-source-modes');
      for(const term of smus.filter(term=>settings.sourceModes[term.logical]==='current'))plannedText(sourceSettings,settings.voltageLimitsV,term.logical,term.logical+' · '+tr('电压保护 (V)','Voltage compliance (V)'),term.logical+' · Voltage compliance (V)','voltageLimitsV.'+term.logical);
@@ -259,6 +257,7 @@
       redrawDc();
       late.focusParameter('segments.'+(settings.segments.length-1)+'.durationS');
      }});
+    timingTablePager(inputs,{count:settings.segments.length,page:pageIndex,onPage:value=>{draft.timeSegmentPage=value;redrawDc();}});
     const unitsUsed=[...new Set(smus.map(term=>unitFor(term.logical)))];
     const displayUnit=unitsUsed.includes(draft.previewUnit)?draft.previewUnit:unitsUsed[0]||'V';
     displayTerminals=smus.filter(term=>unitFor(term.logical)===displayUnit);

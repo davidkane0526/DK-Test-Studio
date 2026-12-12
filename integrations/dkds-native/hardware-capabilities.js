@@ -480,7 +480,14 @@ function pmuBiasTiming(settings,context){
  const config=settings.biasPartner?biasStepChannel(settings,0):settings;
  return expandBiasSteps({...config,rangeV:segmentArbVoltageRange(config)},context);
 }
-function normalizeSegmentArb(settings,context){
+function arbCaptureBudget(totalSeconds,windowSeconds,rateHz,counts,rateBounds){
+ try{
+  const budget=getPmuCaptureBudget(totalSeconds,windowSeconds,rateBounds?undefined:rateHz,counts);
+  if(!rateBounds&&!budget.kxciCompatible)throw Error('采样预算超出 KXCI 65536 点边界');
+  return budget;
+ }catch(error){error.field='rateHz';throw error;}
+}
+function normalizeSegmentArb(settings,context,rateBounds=false){
  if(settings?.testMode==='bias-steps'&&settings.biasPartner)return normalizeSegmentArb(biasStepChannel(settings,0),context);
  if(settings?.testMode==='bias-steps'){
   const rangeV=segmentArbVoltageRange(settings),rateHz=segmentArbSampleRate(settings);
@@ -493,7 +500,7 @@ function normalizeSegmentArb(settings,context){
   if(!Array.isArray(arb.blocks)||arb.blocks.length<1||arb.blocks.length>512)throw Error('序列数量须为 1–512');
   const limits=getSegmentArbLimits('pmu',Number(v.rangeV));
   const blocks=arb.blocks.map((block,i)=>{
-   try{return normalizeSegmentArb({...v,arb:{loops:block.loops,segments:block.segments}},context);}
+   try{return normalizeSegmentArb({...v,arb:{loops:block.loops,segments:block.segments}},context,rateBounds);}
    catch(error){throw Object.assign(Error('序列 '+(i+1)+'：'+error.message),{field:error.field});}
   });
   if(blocks.reduce((n,b)=>n+b.segments.length,0)>limits.maxSegments)throw Error('单通道总定义段数超出 '+limits.maxSegments);
@@ -506,17 +513,17 @@ function normalizeSegmentArb(settings,context){
    if(b.points)minWindow=Math.min(minWindow,b.windowS);
   }
   if(!Number.isSafeInteger(records)||records>65536)throw Error('组合序列记录数超出缓冲容量');
-  const rateHz=blocks[0].rateHz,budget=points?getPmuCaptureBudget(measuredTicks/1e8,minWindow,rateHz):null;
-  if(budget&&!budget.kxciCompatible)throw Error('组合序列总采样容量超出 KXCI 边界');
+  const rateHz=blocks[0].rateHz,budget=points?arbCaptureBudget(measuredTicks/1e8,minWindow,rateHz,undefined,rateBounds):null;
   return Object.freeze({...blocks[0],blocks:Object.freeze(blocks),segments:Object.freeze(blocks.flatMap(b=>b.segments)),loops:null,points,records,estimatedRecords:points?(v.mode==='spot'?records:budget.sampleCountAtSelectedRate):0,peakV:Math.max(...blocks.map(b=>b.peakV)),minV:Math.min(...blocks.map(b=>b.minV)),maxV:Math.max(...blocks.map(b=>b.maxV)),durationS:Number(totalTicks)/1e8,durationTicksExact:String(totalTicks),totalMeasureDurationS:measuredTicks/1e8,windowS:points?minWindow:0,budget});
  }
  const check=(x,m)=>{if(!x)throw Error(m)},num=(x,label)=>{check(x!=null&&String(x).trim()!==''&&Number.isFinite(Number(x)),label+' 无效');return Number(x)};
  check(arb&&typeof arb==='object'&&Array.isArray(arb.segments),'缺少序列段');
  check(v.testMode==='sequence'||v.secondary==null,'任意序列当前仅支持一个端子');
- check(['S','D','G'].includes(v.terminal)&&['1','2'].includes(v.channel)&&['spot','waveform'].includes(v.mode),'端子或测量方式无效');
- const rangeV=num(v.rangeV,'电压量程'),limits=getSegmentArbLimits('pmu',rangeV),loops=num(arb.loops,'序列重复次数'),rateHz=num(v.rateHz,'采样率');
+ check(['S','D','G','B'].includes(v.terminal)&&['1','2'].includes(v.channel)&&['spot','waveform'].includes(v.mode),'端子或测量方式无效');
+ const rangeV=num(v.rangeV,'电压量程'),limits=getSegmentArbLimits('pmu',rangeV),loops=num(arb.loops,'序列重复次数'),rateHz=rateBounds?1000:Number(v.rateHz);
  check(Number.isSafeInteger(loops)&&loops>=1&&loops<=limits.maxSequenceLoops,'重复次数超出 1–1e12');
- check(Number.isInteger(rateHz)&&rateHz>=1000&&rateHz<=200e6,'采样率超出 1 kSa/s–200 MSa/s');
+ if(!Number.isInteger(rateHz)||rateHz<1000||rateHz>200e6)
+  throw Object.assign(Error('采样率须在 1,000 至 200,000,000 采样点/秒之间'),{field:'rateHz'});
  check(arb.segments.length>=limits.minSegments&&arb.segments.length<=limits.maxSegments,'序列段数超出 3–2048');
  const ticks=(x,label)=>{const us=num(x,label),t=us*100,nearest=Math.round(t);check(t>=0&&Number.isSafeInteger(nearest)&&Math.abs(t-nearest)<=Math.max(1e-7,Math.abs(t)*Number.EPSILON*4),label+' 必须符合 0.01 µs 时间分辨率');return nearest};
  let peakV=0,minV=Infinity,maxV=-Infinity,previous=null,totalTicks=0,measureTicks=0,minMeasureTicks=Infinity,measureCount=0;
@@ -550,12 +557,11 @@ function normalizeSegmentArb(settings,context){
  let budget=null;
  if(measureCount){
   check(Number.isSafeInteger(records)&&records<=65536,'实测窗口数超出 KXCI 缓冲容量');
-  budget=getPmuCaptureBudget(measureTicks*loops/1e8,minMeasureTicks/1e8,rateHz,{pulseCount:loops,sweepPoints:measureCount});
-  check(budget.kxciCompatible,'采样预算超出 KXCI 65536 点边界');
+  budget=arbCaptureBudget(measureTicks*loops/1e8,minMeasureTicks/1e8,rateHz,{pulseCount:loops,sweepPoints:measureCount},rateBounds);
  }
  return Object.freeze({arb:true,segments:Object.freeze(segments),loops,rangeV,rateHz,peakV,minV,maxV,loadOhms,points:measureCount,pulseCount:loops,records,estimatedRecords:measureCount?(v.mode==='spot'?records:budget.sampleCountAtSelectedRate):0,windowS:measureCount?minMeasureTicks/1e8:0,totalMeasureDurationS:measureTicks*loops/1e8,durationS:totalTicks*loops/1e8,durationTicksExact:String(BigInt(totalTicks)*BigInt(loops)),budget});
 }
-function normalizeArbPair(settings,context){
+function normalizeArbPair(settings,context,rateBounds=false){
  if(settings?.testMode==='bias-steps'){
   if(!settings.biasPartner)return normalizeSegmentArb(settings,context);
   if(settings.biasPartner.terminal===settings.terminal)throw Object.assign(Error('两个 PMU 端子必须不同'),{field:'biasPartner.terminal'});
@@ -563,13 +569,29 @@ function normalizeArbPair(settings,context){
   if(main.durationTicksExact!==second.durationTicksExact)throw Error('双通道总时长不一致');
   return Object.freeze({...main,partner:second,totalEstimatedRecords:main.estimatedRecords+second.estimatedRecords});
  }
- const main=normalizeSegmentArb(settings,context),partner=settings.arbPartner;
+ const main=normalizeSegmentArb(settings,context,rateBounds),partner=settings.arbPartner;
  if(!partner)return main;
  if(!partner.arb||partner.terminal===settings.terminal)throw Error('时序端子必须不同');
  const v={...settings,...partner,arbPartner:null,secondary:null,rateHz:settings.rateHz,testMode:'sequence'};
- const second=normalizeSegmentArb(v,{withRpm:context?.partnerWithRpm??context?.withRpm});
+ const second=normalizeSegmentArb(v,{withRpm:context?.partnerWithRpm??context?.withRpm},rateBounds);
  if(main.durationTicksExact!==second.durationTicksExact)throw Error('双通道总时长必须相等；请设置明确的等待段，不自动补齐');
  return Object.freeze({...main,partner:second,totalEstimatedRecords:main.estimatedRecords+second.estimatedRecords});
+}
+function suggestArbSampleRate(settings,context){
+ const summary=normalizeArbPair(settings,context,true);
+ const budgets=[summary,summary.partner].flatMap(channel=>[channel?.budget,...(channel?.blocks||[]).map(block=>block.budget)]).filter(Boolean);
+ const {minSampleRateHz,maxSampleRateHz}=getModuleCapability('PMU').measurement;
+ if(!budgets.length)return minSampleRateHz;
+ const minimum=Math.ceil(Math.max(...budgets.map(b=>b.minSampleRateHz)));
+ // Leave the ambiguous exact KXCI point boundary out of automatically chosen rates.
+ const maximum=Math.floor(Math.min(...budgets.map(b=>Math.min(b.kxciMaxSampleRateHz,b.maxSampleRateHz,
+  (b.interfaceMaxPointsPerChannel-1)/b.totalMeasureDurationS))));
+ // Select a hardware clock divider and pass its rate as a KXCI integer.
+ const divider=Math.ceil(maxSampleRateHz/maximum);
+ const rate=maximum>0?Math.floor(maxSampleRateHz/divider):0;
+ if(rate<minimum)throw Object.assign(Error('最短测量窗口与总测量时长没有共同可用的采样率。请延长最短窗口或减少采样段、重复次数。'),{field:'rateHz'});
+ normalizeArbPair({...settings,rateHz:String(rate)},context);
+ return rate;
 }
 function segmentArbPreview(settings,blockIndex=0,context){
  // A single repeat of the selected block. This is planned output, not acquisition data.
@@ -747,7 +769,7 @@ function segmentArbTimeline(settings,blockIndex=null,context){
     });
   }
   function exportDatabase() { return JSON.parse(JSON.stringify(DATABASE)); }
-  const api = Object.freeze({ DATABASE, DEFAULT_PMU_EDGE_PERCENT, pulseEdgeUs, fitPmuEdges, pmuTransitionMinimumUs, pmuBiasTiming, exportDatabase, getModuleCapability, getSmuLimits, verifiedCurrentRanges, getSourceLimits, getPulseOutputLimits, getSegmentArbLimits, normalizeSegmentArb, normalizeArbPair, biasStepChannel, segmentArbPreview, segmentArbTimeline, segmentArbSampleRate, segmentArbVoltageRange, getPmuCurrentRanges, getPmuCaptureBudget, getPulseTimingRecommendation, calculateChassisPower, getCvuCapabilities });
+  const api = Object.freeze({ DATABASE, DEFAULT_PMU_EDGE_PERCENT, pulseEdgeUs, fitPmuEdges, pmuTransitionMinimumUs, pmuBiasTiming, exportDatabase, getModuleCapability, getSmuLimits, verifiedCurrentRanges, getSourceLimits, getPulseOutputLimits, getSegmentArbLimits, normalizeSegmentArb, normalizeArbPair, suggestArbSampleRate, biasStepChannel, segmentArbPreview, segmentArbTimeline, segmentArbSampleRate, segmentArbVoltageRange, getPmuCurrentRanges, getPmuCaptureBudget, getPulseTimingRecommendation, calculateChassisPower, getCvuCapabilities });
   if (typeof window !== 'undefined') {
     if (window.DKDSPluginModules) window.DKDSPluginModules.define('com.dkts.keithley-4200', 'dkts-capabilities',api,{replace:true});
   }

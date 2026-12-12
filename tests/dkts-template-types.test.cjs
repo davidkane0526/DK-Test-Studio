@@ -43,7 +43,7 @@ for(const kind of ['transfer','output'])test(kind+' is configured under every I�
 
 // R-20261211-019: a dual-gate test sweeps the back gate, which a pulse test cannot drive (two PMU channels:
 // gate and drain). Both DC types run; the pulse types are listed but refused.
-for(const kind of ['dualgate','dualgate-sync'])test(kind+' runs under both DC types and refuses the pulse types',()=>{
+for(const kind of ['dualgate','dualgate-sync'])test(kind+' supports the correct DC and PMU modes',()=>{
  const {m,r,k,cap}=load();
  for(const type of ['optimized','point-by-point']){
   let s=m.add(m.validate(m.initial()),kind);
@@ -53,8 +53,9 @@ for(const kind of ['dualgate','dualgate-sync'])test(kind+' runs under both DC ty
   assert.ok(k.compileSweep(r.pageToBasicProgram(p,m),hardware(cap)).plan,kind+' '+type);
  }
  const s=m.add(m.validate(m.initial()),kind),p=s.pages.find(x=>x.id===s.activeId);
- assert.deepEqual(JSON.parse(JSON.stringify(m.ivTypeSupport(p))),{blocked:['pulse','pulse-sequence'],terminal:'B'});
- for(const type of ['pulse','pulse-sequence'])assert.throws(()=>m.setIvType(s,type),/third terminal/);
+ const blocked=kind==='dualgate'?['pulse','pulse-sequence']:['pulse'];
+ assert.deepEqual(JSON.parse(JSON.stringify(m.ivTypeSupport(p))),{blocked,terminal:'B'});
+ for(const type of blocked)assert.throws(()=>m.setIvType(s,type),/third terminal/);
 });
 
 test('switching types keeps each configuration',()=>{
@@ -84,4 +85,31 @@ test('point by point Generator and B: body = k × Vg + b at each point, on its o
  const squared=r.pageToBasicProgram(p,m);
  const squaredLevels=[...k.points(k.compileSweep(squared,hardware(cap)).plan)].map(point=>point.voltages);
  for(const v of squaredLevels)assert.ok(Math.abs(v.body-v.gate*v.gate)<=Math.abs(v.gate*v.gate)*1e-6+1e-12);
+});
+
+test('synchronous dual-gate ARB drives G and B and requires independent drain bias',()=>{
+ const {m,k,cap}=load();
+ let state=m.add(m.initial(),'dualgate-sync');
+ const dc=state.pages.at(-1).dc;
+ dc.terminals.B.segments[0].formula='0.5*getx()+1';
+ dc.terminals.D.segments[0].value='0.12';
+ state=m.setIvType(state,'pulse-sequence');
+ state=m.edit(state,'G',{resource:'PMU1-1'});
+ state=m.edit(state,'B',{resource:'PMU1-2'});
+ assert.equal(state.portMapping.B,'PMU1-2');
+ const timing=m.resolveTimingVoltages(state.pages.at(-1).timing);
+ const ports=pulseInput(m,timing);
+ assert.throws(()=>k.compileSweep(ports,hardware(cap)),/D 固定偏置/);
+ const input={...ports,smuBias:[{channel:1,logical:'D',voltageV:0.12,complianceA:Number(timing.sequenceDrainBias.complianceA)}]};
+ const compiled=k.compileSweep(input,hardware(cap));
+ assert.equal(compiled.pulse.role,'gate');
+ assert.equal(compiled.pulse.channels[1].role,'body');
+ assert.ok(compiled.pulse.setup.includes(':PMU:SARB:SEQ:STOPV 2,1,0,2,0,1'));
+ assert.equal(compiled.pulse.smuBias[0].voltageV,0.12);
+ assert.match(compiled.pulse.smuBias[0].on,/^DV1,0,0\.12,/);
+ assert.equal(compiled.pulse.smuBias[0].release,'DV1');
+ assert.throws(()=>k.compileSweep({...input,smuBias:[{...input.smuBias[0],channel:7}]},hardware(cap)),/未核验/);
+ const unsupported=m.add(m.initial(),'dualgate-sync');
+ unsupported.pages.at(-1).dc.terminals.B.segments[0].formula='getx()*getx()';
+ assert.throws(()=>m.setIvType(unsupported,'pulse-sequence'),/线性函数/);
 });
