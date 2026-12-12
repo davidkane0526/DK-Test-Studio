@@ -141,7 +141,7 @@
     if(timed){
      renderSamplingField(controls,draft,[
       [tr('采样间隔 (s)','Sampling interval (s)'),'sampleStepS'],
-      [tr('采样频率 (Hz)','Sampling rate (Hz)'),'sampleStepS']
+      [tr('采样率 (Sa/s)','Sample rate (Sa/s)'),'sampleStepS']
      ],showRate=>showRate?reciprocal(settings.sampleStepS,1):settings.sampleStepS,(showRate,value)=>{
       settings.sampleStepS=showRate?reciprocal(value,1):value;
       updateEditorPlan('sampleStepS');
@@ -152,8 +152,8 @@
      timeHelp(switchStep.label,tr('切换步长','Switching step'),tr('每段持续时间须为切换步长的整数倍。','Each segment duration must be a whole multiple of the switching step.'));
      segmentCount=dcInput(controls,tr('切换步数','Switch count'),'—',null,{readOnly:true,key:'time-segments'}).control;
      renderSamplingField(controls,draft,[
-      [tr('计划采样步长 (s)','Planned step (s)'),'sampleStepS'],
-      [tr('计划采样频率 (Hz)','Planned rate (Hz)'),'sampleStepS']
+      [tr('计划采样间隔 (s)','Planned interval (s)'),'sampleStepS'],
+      [tr('计划采样率 (Sa/s)','Planned rate (Sa/s)'),'sampleStepS']
      ],showRate=>showRate?reciprocal(settings.sampleStepS,1):settings.sampleStepS,(showRate,value)=>{
       settings.sampleStepS=showRate?reciprocal(value,1):value;
       updateEditorPlan('sampleStepS');

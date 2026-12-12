@@ -463,7 +463,7 @@
      }catch{}
      const selected=rates.find(rate=>Number(rate)===Number(values.rateHz));
      const customLabel=tr('自定义整数采样率','Custom integer rate');
-     const rateLabel=tr('采样率 (采样点/秒)','Sample rate (samples/s)');
+     const rateLabel=tr('采样率 (Sa/s)','Sample rate (samples/s)');
      const sampleRate=dcSelect(event,rateLabel,draft.customRate?'custom':selected||'custom',
       [...rates.map(value=>({value,label:Number(value).toLocaleString(ws.language)})),{value:'custom',label:customLabel}],
       value=>{
@@ -472,7 +472,7 @@
        render();
       },{key:'pulse-rate-preset',path:'rateHz'});
      if(rateHelp)timeHelp(sampleRate.label,rateLabel,rateHelp);
-     if(draft.customRate||!selected)fields(event,[['rateHz','自定义采样率 (采样点/秒)','Custom rate (samples/s)']]);
+     if(draft.customRate||!selected)fields(event,[['rateHz','自定义采样率 (Sa/s)','Custom rate (samples/s)']]);
     }else fields(event,[['readSettleS','读出稳定等待 (s)','Read settling time (s)']]);
    }else{
     const strategy=panel('测量策略','Measurement strategy');

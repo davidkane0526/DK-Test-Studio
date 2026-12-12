@@ -1462,3 +1462,8 @@
 /* R-20261212-005: a timing table and its preview each keep their own height; neither card is stretched to the
    other, so no card shows empty space under its content (the same on every template). */
 #dktsKeithley4200Page :is(.dkts-time-workspace,.dkts-arb-workspace,.dkts-bias-step-layout)>*{align-self:start}
+/* R-20261212-005: when 序列组合 has the row to itself it keeps the four-column rhythm of the parameter card above it,
+   so its fields line up with those columns instead of stretching across the page. */
+@container dkts-pulse-page (min-width:760px){
+ #dktsKeithley4200Page .dkts-sequence-and-edges:has(>:only-child) .dkts-arb-sequence-controls{grid-template-columns:repeat(4,minmax(0,1fr))}
+}

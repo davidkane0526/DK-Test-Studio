@@ -348,7 +348,7 @@ function segmentArbSampleRate(settings){
  if(settings.testMode!=='bias-steps'||settings.sampleStepUs==null||settings.sampleStepUs==='')return Number(settings.rateHz);
  const step=Number(settings.sampleStepUs);
  if(!Number.isFinite(step)||step<0.005||step>1000)
-  throw Object.assign(Error('PMU 采样步长须为 0.005–1000 µs'),{field:'sampleStepUs'});
+  throw Object.assign(Error('PMU 采样间隔须为 0.005–1000 µs'),{field:'sampleStepUs'});
  return Math.round(1e6/step);
 }
 function segmentArbVoltageRange(settings){

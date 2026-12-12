@@ -232,8 +232,8 @@
     }
     if(byBias){
      renderSamplingField(mainRow,draft,[
-      [tr('采样步长 (µs)','Sampling step (µs)'),'pmu.sampleStepUs'],
-      [tr('采样频率 (Sa/s)','Sample rate (samples/s)'),'pmu.rateHz']
+      [tr('采样间隔 (µs)','Sampling interval (µs)'),'pmu.sampleStepUs'],
+      [tr('采样率 (Sa/s)','Sample rate (samples/s)'),'pmu.rateHz']
      ],showRate=>{
       if(!showRate)return String(values.sampleStepUs??'').trim()||reciprocal(values.rateHz,1e6);
       try{return String(hardware.segmentArbSampleRate(values));}catch{return '';}
@@ -551,12 +551,14 @@
      dcInput(edges,tr('边沿时长 (µs)','Edge duration (µs)'),current?.edgeUs||'—',null,{readOnly:true,disabled:showDetails,key:'pmu-edge-result'});
      units.action.create(edges,{id:'dkts-reset-edge-percent',label:tr('自动','Auto'),variant:showDetails?'quiet':'secondary',direct:true,
       enabled:!showDetails,onInvoke:()=>apply(undefined)});
-    }else if(!byBias){
-     const phases=scanTemplate&&selected===0&&arb.segments.length===4?[
+    }else if(!byBias&&scanTemplate&&selected===0&&arb.segments.length===4){
+     // R-20261212-005: only the four sweep phases get a card of their own; any other segment's duration is edited
+     // in the 时序表 row, so there is no second place for the same value.
+     const phases=[
       ['预偏置时长 (µs)','Pre-bias (µs)'],['正扫时长 (µs)','Forward sweep (µs)'],
       ['回扫时长 (µs)','Return sweep (µs)'],['归零时长 (µs)','Return to zero (µs)']
-     ]:null;
-     const timing=phases?panel('扫描时序','Sweep timing',controls):panel('段时长','Segment duration',controls);
+     ];
+     const timing=panel('扫描时序','Sweep timing',controls);
      timing?.classList?.add('dkts-segment-duration-controls');
      const resize=(index,value)=>{
       const path='arb.segments.'+index+'.durationUs';
@@ -570,13 +572,7 @@
      };
      const duration=(index,label)=>field(timing,label,arb.segments[index].durationUs,value=>resize(index,value),
       'arb.segments.'+index+'.durationUs',cycleSeries,false,false);
-     if(phases)phases.forEach(([zh,en],index)=>duration(index,tr(zh,en)));
-     else{
-      const index=Math.max(0,Math.min(arb.segments.length-1,draft.arbDurationSegment??0));
-      dcSelect(timing,tr('段','Segment'),String(index),arb.segments.map((_,i)=>({label:String(i+1),value:String(i)})),
-       value=>{draft.arbDurationSegment=Number(value);redrawDc();},{key:'arb-duration-segment'});
-      duration(index,tr('时长 (µs)','Duration (µs)'));
-     }
+     phases.forEach(([zh,en],index)=>duration(index,tr(zh,en)));
     }
     sequenceLayout=dcLayout(host,byBias?'dkts-bias-step-layout':'dkts-bias-step-layout dkts-arb-workspace');
     if(byBias)sequenceLayout?.setAttribute('data-dkts-bias-timing','true');
@@ -839,7 +835,7 @@
     }
     if(!byBias){
      const controls=dcLayout(event,'dkts-arb-rate-control');
-     const rate=field(controls,tr('采样率 (采样点/秒)','Sample rate (samples/s)'),formatSampleRate(values.rateHz),value=>{
+     const rate=field(controls,tr('采样率 (Sa/s)','Sample rate (samples/s)'),formatSampleRate(values.rateHz),value=>{
       delete draft.pmuTimingIssue;
       put('rateHz',String(value).trim());refresh();
      },'rateHz',false,false,false);
