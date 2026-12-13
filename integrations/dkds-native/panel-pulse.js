@@ -445,7 +445,7 @@
      const current=windowed&&!pmu&&values.sourceMode==='current';
      if(windowed)select(input,'instrument',tr('读出仪器','Read instrument'),[['smu','SMU'],['pmu','PMU']]);
      if(windowed&&!pmu)select(input,'sourceMode',tr('输出模式','Source mode'),[
-      ['voltage',tr('电压源 (V)','Voltage source (V)')],['current',tr('电流源 (A)','Current source (A)')]]);
+      ['voltage',tr('电压源','Voltage source')],['current',tr('电流源','Current source')]]);
      if(values.readType!=='timeline'){
       const between=select(input,'hold',tr('读出之间','Between reads'),[['off',tr('断电','Power off')],['on',tr('不断电','Bias on')]]);
       timeHelp(between.label,tr('读出之间','Between reads'),tr('断电：各窗口之间关闭输出。不断电：测试开始后持续施加读出偏置。',

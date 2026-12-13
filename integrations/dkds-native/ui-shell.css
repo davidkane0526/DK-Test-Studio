@@ -1260,14 +1260,6 @@
 }
 /* R-20261210-029: a time sweep's 类型 names its method, so it gets the room the method needs. */
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference{grid-template-columns:minmax(210px,1fr) minmax(0,2.6fr)}
-/* R-20261213-003: on a narrow editor the reference fields never squeeze Outputs to "O…". Ref Node and Ref (V)
-   keep the width of what they show; Outputs keeps 10.5em (its whole label and a box for "Id, Vd") and otherwise
-   narrows as before (R-20261213-005: it used to keep its full width too, which pushed it to a second line on tablets that
-   had room for one: a wrapping row places an item by its starting width, so Outputs starts at those 10.5em and grows). Only when
-   even its label and box do not fit does Outputs move to a second line of the bar. */
-#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields{flex-wrap:wrap;row-gap:4px}
-#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields>.dkts-native-field:not(:last-child){min-inline-size:max-content}
-#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields>.dkts-native-field:last-child{min-inline-size:10.5em;flex-basis:10.5em}
 /* R-20261210-030: port-row and bias-table controls fill their columns; the +/− is the DC segment row button. */
 #dktsKeithley4200Page :is(.dkts-pmu-port-row,.dkts-bias-step-row) .dkts-native-field :is(input,select){inline-size:100%;max-inline-size:none;min-inline-size:0}
 /* Older hosts only (no Core display field): R-20261211-001 measured numbers, 17.4px label row and 28px block.
@@ -1514,3 +1506,42 @@
 /* R-20261212-006: a timing table and its preview each keep their own height; neither card is stretched to the
    other, so no card shows empty space under its content (the same on every template). */
 #dktsKeithley4200Page :is(.dkts-time-workspace,.dkts-arb-workspace,.dkts-bias-step-layout)>*{align-self:start}
+/* R-20261213-007 (V0.3.99 on the tablet, editor about 715px wide).
+   Top bar: one row. 类型, Ref Node and Ref (V) are as wide as what they show (Ref Node shows the terminal only);
+   Outputs takes the rest and keeps its label and a box for "Vd, Id, R". If even that does not fit, the bar
+   scrolls sideways (R-20261210-029) instead of putting Outputs on a second line. */
+#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields{flex-wrap:nowrap;column-gap:10px}
+#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields>.dkts-native-field:not(:last-child){flex:0 0 auto}
+#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields>.dkts-native-field:last-child{flex:1 0 auto}
+#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields>.dkts-native-field:last-child :is(input,select){
+ field-sizing:content;min-inline-size:calc(2ch + 2 * var(--dkds-field-control-padding-inline,8px) + 2px)
+}
+/* 时间扫描 · 输入设置: the two timing fields and each terminal's 输出模式 / 偏置关系 share one row on a tablet; a
+   terminal with a function (three fields) or a narrow page wraps whole groups. */
+@container dkts-dc-page (min-width:600px){
+ #dktsKeithley4200Page .dkts-time-settings>:has(>.dkts-time-relations){display:flex;flex-wrap:wrap;align-items:end;gap:8px 8px}
+ #dktsKeithley4200Page .dkts-time-settings .dkts-time-grid-fields.dkts-time-grid-fields{flex:2 1 172px;min-width:0;gap:8px}
+ #dktsKeithley4200Page .dkts-time-settings .dkts-time-relations{flex:4 1 352px;margin-block-start:0;gap:7px 8px}
+ #dktsKeithley4200Page .dkts-time-settings .dkts-time-terminal{flex:1 1 172px;gap:7px 8px}
+ /* 输出模式 has a shorter label than 偏置关系 (V), so the relation takes the larger share of each pair. */
+ #dktsKeithley4200Page .dkts-time-settings .dkts-time-terminal:not(:has(>:nth-child(3))){grid-template-columns:minmax(0,4fr) minmax(0,5fr)}
+ /* 时序表: 「D · 漏极 (V)」 stays on one line beside the preview on a tablet (a slightly larger table share, tighter columns). */
+ #dktsKeithley4200Page .dkts-time-workspace{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+ #dktsKeithley4200Page .dkts-time-table .dkts-time-segment{column-gap:6px}
+}
+/* 保持特性 · 输入设置: the seven read settings share one row on a tablet. */
+#dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-timing-fields.dkts-retention-input{
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,84px),1fr))
+}
+/* BTI / HCI · 应力偏置 and 测量时刻: one row that fills the card, no empty column on the right. */
+#dktsKeithley4200Page :is(.dkts-stress-bias,.dkts-stress-times) .dkts-dc-strategy-fields{
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,96px),1fr))
+}
+/* 过压上限与 PMU 补偿: the same width, padding and layer as the SMU 积分档 popover; Core's form grid lays out the
+   fields. */
+.dkts-instrument-protection-popover{
+ z-index:var(--dkds-layer-global-float,2400);inline-size:min(340px,calc(100vw - 16px));
+ max-block-size:calc(100dvh - 16px);overflow-y:auto
+}
+.dkts-instrument-protection-popover>:dkds(popover-body-any){padding:10px 12px}
+

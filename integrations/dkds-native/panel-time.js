@@ -167,8 +167,9 @@
     const links=settings.biasRelations||{};
     for(const {logical:key} of smus){
      const row=dcLayout(relations,'dkts-time-terminal');
-     dcSelect(row,key+' · '+t(logicalNames[key])+' '+tr('输出模式','Source mode'),settings.sourceModes[key],[
-      {value:'voltage',label:tr('电压源 (V)','Voltage source (V)')},{value:'current',label:tr('电流源 (A)','Current source (A)')}
+     // R-20261213-007: 「D · 输出模式」 pairs with 「D · 偏置关系」 and leaves room for one row on a tablet.
+     dcSelect(row,key+' · '+tr('输出模式','Source mode'),settings.sourceModes[key],[
+      {value:'voltage',label:tr('电压源','Voltage source')},{value:'current',label:tr('电流源','Current source')}
      ],value=>{
       if(value===settings.sourceModes[key])return;
       settings.sourceModes[key]=value;
@@ -208,7 +209,7 @@
     if(!smus.length)ctx.status.set(tr('请在工程顶栏分配 SMU 端子。','Assign an SMU terminal in the project toolbar.'));
     const head=dcLayout(table,'dkts-time-segment dkts-time-column-head');
     const detailLabel=timed?tr('读数点数','Read count'):tr('切换步数','Switching steps');
-    for(const label of [tr('段','Index'),tr('起始 (s)','Start (s)'),tr('持续时间 (s)','Duration (s)'),
+    for(const label of [tr('段','Index'),tr('起始 (s)','Start (s)'),tr('时长 (s)','Duration (s)'),
      ...(detailed?[detailLabel]:[]),...smus.map(term=>
      term.logical+' · '+t(logicalNames[term.logical])+' ('+unitFor(term.logical)+')')]){
      units.note.create(head,{variant:'meta',text:label});
@@ -230,9 +231,9 @@
      units.note.create(line,{variant:'meta',text:String(index+1)});
      starts[index]=dcInput(line,tr('起始 (s)','Start (s)'),'0',null,{readOnly:true,key:'time-start'}).control;
      if(detailed){
-      dcInput(line,tr('持续时间 (s)','Duration (s)'),segment.durationS,null,{readOnly:true});
+      dcInput(line,tr('时长 (s)','Duration (s)'),segment.durationS,null,{readOnly:true});
       displayCells.push({cell:dcInput(line,detailLabel,'—',null,{readOnly:true}).control,index});
-     }else plannedText(line,segment,'durationS','持续时间 (s)','Duration (s)','segments.'+index+'.durationS',refreshStarts);
+     }else plannedText(line,segment,'durationS','时长 (s)','Duration (s)','segments.'+index+'.durationS',refreshStarts);
      for(const terminal of smus){
       const key=terminal.logical,unit=unitFor(key),bank=unit==='A'?'currentBias':'bias';
       const label=key+' · '+t(logicalNames[key])+' ('+unit+')';

@@ -48,12 +48,19 @@ test('Overall review fixes (R-20261213-003)',()=>{
  assert.match(css,/@container \(max-width:420px\)\{\n #dktsKeithley4200Page \[data-dkts-time-wide\] \.dkts-time-segment/);
  assert.match(css,/@container \(max-width:300px\)\{\n #dktsKeithley4200Page \.dkts-time-segment\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
  assert.match(read('panel-time.js'),/setAttribute\?\.\('data-dkts-time-wide',''\)/);
- // Reference fields wrap instead of squeezing Outputs.
- assert.match(css,/\.dkts-page-reference>\.dkts-dc-reference-fields\{flex-wrap:wrap;row-gap:4px\}/);
- assert.match(css,/\.dkts-dc-reference-fields>\.dkts-native-field:not\(:last-child\)\{min-inline-size:max-content\}/);
- // R-20261213-005: Outputs is placed by its 10.5em minimum, not its full width, so a bar with room stays one row.
- assert.match(css,/\.dkts-dc-reference-fields>\.dkts-native-field:last-child\{min-inline-size:10\.5em;flex-basis:10\.5em\}/);
- assert.doesNotMatch(css,/\.dkts-dc-reference-fields>\.dkts-native-field\{min-inline-size:max-content\}/);
+ // R-20261213-007: the reference bar never wraps; fields keep their own width, Outputs fits its text and the
+ // bar scrolls sideways if it ever runs out of room. Ref Node shows the terminal only.
+ assert.match(css,/>\.dkts-dc-reference-fields\{flex-wrap:nowrap;column-gap:10px\}/);
+ assert.match(css,/>\.dkts-native-field:not\(:last-child\)\{flex:0 0 auto\}/);
+ assert.match(css,/>\.dkts-native-field:last-child :is\(input,select\)\{\n field-sizing:content/);
+ assert.doesNotMatch(css,/\.dkts-dc-reference-fields\{flex-wrap:wrap/);
+ assert.match(read('panel-dc.js'),/timeGroundNodes\(p\)\.map\(node=>\(\{value:node,label:node\}\)\)/);
+ // Time settings, retention and stress panels fit on one row; the protection popover uses Core's form grid.
+ assert.doesNotMatch(read('panel-time.js'),/持续时间 \(s\)/);
+ const conn=read('panel-connection.js');
+ assert.match(conn,/variant:'form-grid-2',className:'dkts-protection-limits'/);
+ const protection=conn.slice(conn.indexOf('function openInstrumentProtection'),conn.indexOf('function openSmuIntegration'));
+ assert.doesNotMatch(protection,/units\.note\.create/);
  // Stored 1e-6 shows as 1E-6 in number fields and the limit table.
  for(const name of ['panel-fields.js','panel-dc.js'])assert.match(read(name),/value=String\(value\)\.replace\('e','E'\)/,name);
  // An empty erase / − width shows the + width it uses.

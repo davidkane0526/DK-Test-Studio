@@ -195,11 +195,12 @@
    const refs=dcLayout(row,'dkts-dc-reference-fields');
    const ground=p.terminals.find(term=>term.resource==='GNDU');
    if(p.kind==='time'&&timing.mode!==model.TIME_PMU_MODE){
-    const options=model.timeGroundNodes(p).map(node=>({value:node,label:node==='GND'?'GND':node+' · GNDU'}));
+    // R-20261213-007: Ref Node names the terminal only (as on DC pages); the port bar already shows it is on GNDU.
+    const options=model.timeGroundNodes(p).map(node=>({value:node,label:node}));
     dcSelect(refs,'Ref Node',model.timeReference(p,timing),options,value=>{timing.reference=value;},
      {key:'reference',path:'reference',size:'content',help:tr('时间扫描以 0 V 为参考，可选 GND 或接到 GNDU 的端子。','Time sweeps use a 0 V reference. Select GND or a terminal mapped to GNDU.')});
    }else{
-    dcInput(refs,'Ref Node',ground?ground.logical+' · GNDU':'GND',null,{readOnly:true,key:'reference',size:'content'});
+    dcInput(refs,'Ref Node',ground?ground.logical:'GND',null,{readOnly:true,key:'reference',size:'content'});
    }
    dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV',size:'content'});
    const outputs=p.kind==='time'?timePageOutputs(timing):
@@ -561,7 +562,8 @@
    const bias=dcPanel(host,tr('应力偏置','Stress bias'),'dkts-dc-strategy dkts-stress-bias');
    const biasRow=dcLayout(bias,'dkts-dc-strategy-fields');
    for(const key of ['G','D','S'])
-    dcInput(biasRow,key+' (V)',draft.bias[key],change(value=>{draft.bias[key]=value;}),
+    // R-20261213-007: the stress bias labels read like the time-table columns (G · 栅极 (V)).
+    dcInput(biasRow,key+' · '+t(app.logicalNames[key])+' (V)',draft.bias[key],change(value=>{draft.bias[key]=value;}),
      {key:'value',path:'stress.bias.'+key,terminal:key,readOnly:!smus.includes(key)&&Number(draft.bias[key])===0});
    dcInput(biasRow,tr('限流 (A)','Compliance (A)'),draft.limitA,change(value=>{draft.limitA=value;}),{key:'limitI',path:'stress.limitA'});
    dcSelect(biasRow,tr('监测','Monitor'),draft.monitor,smus.map(key=>({value:key,label:'I'+key.toLowerCase()})),

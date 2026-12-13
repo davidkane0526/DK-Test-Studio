@@ -288,26 +288,31 @@
    const pop=units.popover.create(null,{variant:'picker',className:'dkts-instrument-protection-popover',title,role:'dialog',ariaLabel:title,anchor,point:fallbackPoint(anchor),placement:'bottom-start',
     dismissOnOutside:true,offset:4,onClose:()=>{popoverClosed('instrument-protection');if(ws.protectionPopover===pop)ws.protectionPopover=null;}});
    ws.protectionPopover=pop;popoverOpened('instrument-protection',anchor);
-   const form=units.layout.create(pop.body,{variant:'stack-compact'});
+   // R-20261213-007: laid out like the SMU 积分档 popover (same width and padding): the SMU limits in Core's
+   // two-column form grid, the compensation switches on one row, the PMU measurements on the next. No note text
+   // in the panel; the empty box says "不设置", and the measure dialogs explain what to do.
+   const form=units.layout.create(pop.body,{variant:'stack'});
    const connection=measurementRuntime.status().connection,slots=connection.inventory?.slots||[];
    const saved={...instrumentProtection.get('smuOv')};
    const smus=[...new Set([...slots.filter(x=>x.family==='SMU').map(x=>'SMU'+x.channel),...Object.keys(saved)])]
     .filter(name=>/^SMU[1-9]$/.test(name)).sort();
    if(!smus.length)smus.push('SMU1','SMU2','SMU3','SMU4');
+   const limits=units.layout.create(form,{variant:'form-grid-2',className:'dkts-protection-limits'});
+   const numeric=app.numberField;
    for(const name of smus){
-    fsproField(form,{kind:'number',label:name+' '+tr('过压上限 (V)','OV limit (V)'),value:saved[name]??'',min:0,max:221,step:1,
+    const spec={kind:'number',label:name+' '+tr('过压上限 (V)','OV limit (V)'),value:saved[name]??'',min:0,max:221,step:1,
      placeholder:tr('不设置','Not set'),onChange:event=>{
       const raw=String(event.target.value??'').trim(),value=Number(raw);
       if(raw&&!(Number.isFinite(value)&&value>=0&&value<=221)){event.target.value=saved[name]??'';ctx.status.set(tr('过压上限须在 0 至 221 V','OV limit must be 0 to 221 V'));return;}
       const next={...instrumentProtection.get('smuOv')};
       if(raw)next[name]=String(value);else delete next[name];
       instrumentProtection.set({smuOv:next});saved[name]=next[name];render();
-     }});
+     }};
+    (numeric?.(limits,{...spec,padTitle:spec.label})||fsproField(limits,spec));
    }
-   units.note.create(form,{variant:'meta',text:tr('每次运行前发送 OV，超过上限的方案会在检查时被拦下。留空不发送，仪器沿用当前设定。',
-    'OV is sent before every run, and plans above it are stopped at the check. Blank sends nothing; the instrument keeps its current value.')});
+   const checks=units.layout.create(form,{variant:'row-wrap',className:'dkts-protection-checks'});
    for(const [key,label] of [['shortComp',tr('启用短路补偿','Enable short compensation')],['offsetComp',tr('启用开路漏电补偿','Enable offset-current compensation')]])
-    units.check.create(form,{kind:'checkbox',label,checked:instrumentProtection.get(key)===true,
+    units.check.create(checks,{kind:'checkbox',label,checked:instrumentProtection.get(key)===true,
      onChange:event=>{instrumentProtection.set({[key]:event.target.checked===true});render();}});
    const cards=slots.filter(x=>x.family==='PMU'&&x.physicalIdentityVerified).map(x=>x.channel).sort((a,b)=>a-b);
    if(connection.phase==='connected'&&cards.length){
@@ -318,7 +323,8 @@
      units.action.create(actions,{id:'dkts-pmu-comp-'+card+'-'+type,label:'PMU'+card+' '+label,variant:'quiet',direct:true,onInvoke:async()=>{
       pop.close();
       const ok=await ctx.ui.dialogs.confirm({title:'PMU'+card+' '+label,message:setup,
-       detail:tr('仪器会测量并保存这张卡的补偿数据，测量时 PMU 会输出信号。','The instrument measures and stores compensation for this card; the PMU outputs signals while measuring.'),
+       detail:tr('仪器会测量并保存这张卡的补偿数据，测量时 PMU 会输出信号。勾选「启用」后，每次 PMU 初始化都会重新启用补偿。',
+        'The instrument measures and stores compensation for this card; the PMU outputs signals while measuring. With the switch ticked, compensation is re-enabled after every PMU initialisation.'),
        confirmLabel:tr('开始测量','Measure'),cancelLabel:t('取消')});
       if(!ok)return;
       ws.instrumentBusy=true;syncInstrumentButtons();
@@ -328,8 +334,6 @@
       finally{ws.instrumentBusy=false;render();}
      }});
    }
-   units.note.create(form,{variant:'meta',text:tr('补偿数据保存在仪器里（也可在 Clarius 的 Tools › PMU Connection Compensation 中测）。勾选后每次 PMU 初始化后都会重新启用。',
-    'Compensation data is stored on the instrument (Clarius Tools › PMU Connection Compensation also measures it). When ticked it is re-enabled after every PMU initialisation.')});
   }
   function openSmuIntegration(anchor){
    if(!instrumentIdle())return;
@@ -366,8 +370,6 @@
      },event,value);
     }});
    }
-   units.note.create(form,{variant:'meta',text:tr('较长的积分时间可降低噪声，也会增加采样耗时。',
-    'Longer integration reduces noise and increases acquisition time.')});
   }
   function runStatusPresentation({run,runInfo,saving,shutdownUnknown}=measurementRuntime.status()){
    const objectName=[runInfo?.projectName,runInfo?.name].filter(Boolean).join(' / ');
