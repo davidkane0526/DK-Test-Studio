@@ -83,6 +83,7 @@
   return scope?.sweepTerminals?.[role]||saved||pulse||null;
  }
  function pulseTerminal(scope){
+  if(scope&&Object.hasOwn(scope,'pulseTerminal'))return scope.pulseTerminal;
   const timing=scope?.settings?.timing;
   return (scope?.settings?.kind==='time'?timing?.pmu?.terminal:timing?.terminal)||null;
  }
@@ -139,34 +140,78 @@
  // FS-Pro style record name: test name #n (routine cycle), local wall time.
  function localStamp(value){const d=new Date(value);if(Number.isNaN(d.getTime()))return '';
   const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());}
- // R-20261211-010: PUND charges from a sampled waveform. The current is integrated (trapezoid) from the
- // first sample; P/U/N/D are the charge moved during each planned pulse (rise, top and fall), read off the
- // running integral at the window edges. Pr uses P−U = 2Pr and N−D = −2Pr. Times are planned µs from the
- // waveform start; the first sample is the waveform start because every segment is measured from 0.
+ // Nonzero or malformed PMU status is unverified: preserve the raw reading but withhold
+ // inference. This is a quality gate, not a firmware-specific interpretation of packed bits.
+ function usablePulse(row){
+  const status=row?.pulseStatusRaw;
+  return row?.measurementCompleteness!=='partial'&&row?.measurementStatus!=='C'&&
+   (status==null||String(status).trim()!==''&&Number(status)===0);
+ }
+ function analysisWindows(pund,rise,width,delay){
+  if(pund.windows!==undefined)return pund.windows;
+  // Old journals have no compiled snapshot. Use the same model as the preset whenever loaded.
+  const model=window.DKDSPluginModules.require?.(OWNER,'model');
+  if(model?.pundWindows)return model.pundWindows(pund);
+  // Standalone reader for old files: legacy width was the plateau, newer widths include edges.
+  const pulse=pund.totalPulseWidths?width:width+2*rise;
+  return ['P','U','N','D'].map((name,i)=>{const startUs=delay+i*(pulse+delay);return {name,startUs,stopUs:startUs+pulse};});
+ }
+ // R-20261211-010: all SARB segments are sampled from 0. Integrate a contiguous measured
+ // prefix only, with a linear current interpolation at each exact window boundary.
  function pundSummary(rows,pund){
-  const num=(key,label)=>{const text=String(pund?.[key]??'').trim(),n=Number(text);if(!text||!Number.isFinite(n)||n<=0)throw Error(label);return n;};
-  const vp=num('vp','PUND Vp'),rise=num('riseUs','PUND rise'),width=num('widthUs','PUND width'),delay=num('delayUs','PUND delay');
-  const areaText=String(pund?.areaUm2??'').trim(),areaUm2=areaText===''?null:Number(areaText);
-  const usable=rows.filter(row=>Number.isFinite(row.timeS)&&Number.isFinite(row.pulseCurrentA));
-  if(usable.length<2)return null;
-  const t0=usable[0].timeS,times=usable.map(row=>row.timeS-t0),charge=[0];
-  for(let i=1;i<usable.length;i++)charge.push(charge[i-1]+(usable[i].pulseCurrentA+usable[i-1].pulseCurrentA)/2*(times[i]-times[i-1]));
+  if(!rows.length||!pund)return null;
+  const vp=Number(pund.vp),rise=Number(pund.totalPulseWidths?pund.edgeTimeUs??pund.riseUs:pund.riseUs);
+  const width=Number(pund.widthUs),delay=Number(pund.delayUs),areaUm2=Number(pund.areaUm2);
+  const issues=[],names=['P','U','N','D'],charges={P:null,U:null,N:null,D:null};
+  let windows=[];
+  try{windows=analysisWindows(pund,rise,width,delay);}catch{windows=[];}
+  if(!Array.isArray(windows)||windows.length!==4||!windows.every((w,i)=>w?.name===names[i]&&
+   Number.isFinite(w.startUs)&&Number.isFinite(w.stopUs)&&w.startUs>=(i?windows[i-1].stopUs:0)&&w.stopUs>w.startUs)){
+   issues.push('invalid-windows');windows=[];
+  }
+  const rate=Number(pund.rateHz),times=[],charge=[],byRow=new Map();
+  // Older captures lack a programmed rate. A median period resists a single missing block.
+  let period=Number.isFinite(rate)&&rate>0?1/rate:null;
+  if(!period){
+   const deltas=[];
+   for(let i=1;i<rows.length;i++){const dt=rows[i]?.timeS-rows[i-1]?.timeS;if(Number.isFinite(dt)&&dt>0)deltas.push(dt);}
+   deltas.sort((a,b)=>a-b);period=deltas[(deltas.length-1)>>1]??null;
+  }
+  const eps=1e-12;
+  for(const [i,row] of rows.entries()){
+   if(!Number.isFinite(row?.timeS)||!Number.isFinite(row?.pulseCurrentA)||!usablePulse(row)){issues.push('invalid-sample');break;}
+   const t=row.timeS-rows[0].timeS,dt=i?t-times[i-1]:0;
+   if(i&&!(dt>0)){issues.push('nonmonotonic-time');break;}
+   // A gap larger than 1.5 nominal sample periods is not evidence of the missing current.
+   if(i&&period&&dt>1.5*period+eps){issues.push('sample-gap');break;}
+   const q=i?charge[i-1]+(row.pulseCurrentA+rows[i-1].pulseCurrentA)*dt/2:0;
+   if(!Number.isFinite(q)){issues.push('invalid-integral');break;}
+   times.push(t);charge.push(q);byRow.set(row,q);
+  }
   const at=t=>{
-   if(t<times[0]-1e-12||t>times.at(-1)+1e-12)return null;
+   if(times.length<2||t<times[0]-eps||t>times.at(-1)+eps)return null;
    let lo=0,hi=times.length-1;while(hi-lo>1){const mid=(lo+hi)>>1;if(times[mid]<=t)lo=mid;else hi=mid;}
-   const span=times[hi]-times[lo];return span>0?charge[lo]+(charge[hi]-charge[lo])*(t-times[lo])/span:charge[lo];
+   const span=times[hi]-times[lo],dt=Math.max(0,Math.min(span,t-times[lo]));
+   const a=rows[lo].pulseCurrentA,b=rows[hi].pulseCurrentA;
+   return charge[lo]+dt*(a+(b-a)*(dt/span)/2);
   };
-  const pulse=2*rise+width,charges={};
-  ['P','U','N','D'].forEach((name,i)=>{const start=(delay+i*(pulse+delay))*1e-6,a=at(start),b=at(start+pulse*1e-6);charges[name]=a===null||b===null?null:b-a;});
+  let cursor=0;
+  for(const w of windows){
+   const start=w.startUs*1e-6,stop=w.stopUs*1e-6,a=at(start),b=at(stop);
+   while(cursor<times.length&&times[cursor]<start-eps)cursor++;
+   let end=cursor;while(end<times.length&&times[end]<=stop+eps)end++;
+   if(a===null||b===null||end-cursor<2||!Number.isFinite(b-a))issues.push('insufficient-'+w.name);
+   else charges[w.name]=b-a;
+  }
+  const complete=issues.length===0;
   const qswPos=charges.P!=null&&charges.U!=null?charges.P-charges.U:null,qswNeg=charges.N!=null&&charges.D!=null?charges.N-charges.D:null;
   const areaCm2=Number.isFinite(areaUm2)&&areaUm2>0?areaUm2*1e-8:null;
   const perArea=q=>q==null||areaCm2==null?null:q/areaCm2*1e6;
-  const byRow=new Map(usable.map((row,i)=>[row,charge[i]]));
   return Object.freeze({vpV:vp,riseUs:rise,widthUs:width,delayUs:delay,areaUm2:areaCm2==null?null:areaUm2,
+   windows,issues,complete,totalPulseWidths:pund.totalPulseWidths===true,rateHz:Number.isFinite(rate)&&rate>0?rate:null,
    chargeC:Object.freeze(charges),qswPosC:qswPos,qswNegC:qswNeg,
    dPPosUcPerCm2:perArea(qswPos),dPNegUcPerCm2:perArea(qswNeg),
-   prUcPerCm2:qswPos!=null&&qswNeg!=null&&areaCm2!=null?(qswPos-qswNeg)/4/areaCm2*1e6:null,
-   complete:Object.values(charges).every(q=>q!=null),
+   prUcPerCm2:complete&&areaCm2!=null?(qswPos-qswNeg)/4/areaCm2*1e6:null,
    method:'trapezoid current integral over planned pulse windows (rise+top+fall)',
    cumulative:row=>byRow.get(row)??null});
  }
@@ -224,16 +269,19 @@
  // conductance G = I_read / V_read is plotted against the write voltage before it.
  function pulseReadSummary(rows,pe){
   const windows=Array.isArray(pe?.windows)?pe.windows:[];
-  const usable=rows.filter(row=>Number.isFinite(row.pulseCurrentA));
-  if(!windows.length||!usable.length)return null;
-  const vRead=Number(pe.vRead),write=new Map(),conductance=new Map();
-  usable.slice(0,windows.length).forEach((row,i)=>{
-   const v=Number.isFinite(row.pulseVoltageV)&&row.pulseVoltageV!==0?row.pulseVoltageV:vRead;
-   write.set(row,Number(windows[i].writeV));conductance.set(row,v?row.pulseCurrentA/v:null);
+  if(!windows.length||!rows.length)return null;
+  const vRead=Number(pe.vRead),write=new Map(),conductance=new Map(),invalidReads=[];
+  // Do not compact failed reads: the nth reading belongs to the nth programmed write.
+  rows.slice(0,windows.length).forEach((row,i)=>{
+   const v=row.pulseVoltageV,current=row.pulseCurrentA;
+   const value=usablePulse(row)&&Number.isFinite(current)&&Number.isFinite(v)&&v!==0?current/v:null;
+   if(!Number.isFinite(value))invalidReads.push(i+1);
+   write.set(row,Number(windows[i].writeV));conductance.set(row,Number.isFinite(value)?value:null);
   });
   const g=[...conductance.values()].filter(Number.isFinite),pos=g.filter(x=>x>0);
-  return Object.freeze({method:'pulse-read',vRead,writes:windows.length,reads:write.size,complete:write.size>=windows.length,
-   gMaxS:g.length?Math.max(...g):null,gMinS:g.length?Math.min(...g):null,onOff:pos.length?Math.max(...pos)/Math.min(...pos):null,
+  const complete=rows.length===windows.length&&g.length===windows.length;
+  return Object.freeze({method:'pulse-read',vRead,writes:windows.length,reads:write.size,validReads:g.length,invalidReads,complete,
+   gMaxS:g.length?Math.max(...g):null,gMinS:g.length?Math.min(...g):null,onOff:complete&&pos.length>=2?Math.max(...pos)/Math.min(...pos):null,
    writeOf:row=>write.get(row)??null,conductanceOf:row=>conductance.get(row)??null,
    polarizationOf:()=>null,fieldOf:()=>null});
  }
@@ -386,6 +434,13 @@
      key==='rawKxciResponses'||key==='measurementStatusByRole'||key==='measurementOrder'
       ?JSON.stringify(row[key]??null):String(row[key]??''))});
   }
+  // Outputs controls the visible/projected columns, not the canonical PMU evidence.
+  // Store one row-aligned raw sidecar only when the corresponding raw columns were filtered.
+  const pmuRaw=pulseRun&&saved&&!windowed?{
+   version:1,rawKxciResponse:rows.map(r=>r.rawKxciResponse),pulseStatusRaw:rows.map(r=>r.pulseStatusRaw??null),
+   ...(rows.some(r=>r.pulseRunSequence!=null&&r.pulseRunSequence!==r.sequence)?{pulseRunSequence:rows.map(r=>r.pulseRunSequence??null)}:{}),
+   ...(rows.some(r=>r.pulseAutoLoadOhms!=null)?{pulseAutoLoadOhms:rows.map(r=>r.pulseAutoLoadOhms??null)}:{}),
+  }:null;
   const table=ctx.data.model.createTable({
    id:'dkts:kxci:'+id,
    name:scope?.pageName?[scope.pageName+(scope.routineCycle&&!scope.stress?' #'+scope.routineCycle:''),scope.eventLabel,scope.settingsSummary,
@@ -394,6 +449,10 @@
    transient:false,
    source:source||{name:'KI4200A '+instrument},
    metadata:{instrument:'KI4200A',instrumentSerial:instrument,...(scope?.stress?{dktsStress:{...scope.stress}}:{}),
+    // DKDS clones metadata for catalog listings. Keep the sidecar as a single opaque
+    // string; only a full raw export has to materialize the per-row arrays.
+    ...(pmuRaw?{dktsPmuRaw:JSON.stringify(pmuRaw)}:{}),
+    ...(saved&&rows[0].instrumentSample!=null?{dktsInstrumentSample:rows.map(r=>r.instrumentSample)}:{}),
     rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),...(pund?{pund:pundMetadata(pund)}:{}),...(endurance?{endurance:enduranceMetadata(endurance)}:{}),...(peLoop?{peLoop:peLoopMetadata(peLoop)}:{}),timeOrigin:retention?(rows[0].timeOrigin||'host-receipt'):rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
      pulseRun&&rows[0].xSegment!=null?'instrument-per-segment':pulseRun||rows[0].source!=='4200A-KXCI-TI'?'instrument':'host-elapsed',...(pulseRun?{pulseResource:rows[0].pulseResource,pulseMode:rows[0].pulseMode,pulseProgram:rows[0].pulseProgram||'pulse-sweep'}:{}),...(scope?.pageId&&scope?.routineId?{dktsScope:Object.fromEntries(Object.entries(scope).filter(([key])=>key!=='settings'))}:{}),...(scope?.settings?{dktsSettings:scope.settings}:{}),
     acquisition:{runId:id,timestamp:String(startedAt||''),sequenceIndex:0,provenance:'source'},
@@ -441,7 +500,20 @@ function publishRun(ctx,opts){
   if(row.pulseChannelSequence!==undefined&&row.pulseChannelSequence!==group.length+1)throw Error('PMU channel sequence is not contiguous');
   group.push({...row,pulseRunSequence:row.sequence,sequence:group.length+1});
  }
- const artifacts=[];for(const [resource,group] of groups)artifacts.push(publishRaw(ctx,{...opts,runId:groups.size>1?opts.runId+'-'+resource:opts.runId,rows:group}));
+ const artifacts=[];
+ for(const [resource,group] of groups){
+  let scope=opts.scope;
+  const mapped=scope?.pulseTerminals?.[resource];
+  if(mapped||groups.size>1){
+   // Older captures lack the compiled map. Use explicit wiring or unambiguous parser
+   // role fields, never group order or the other terminal's label.
+   const wiring=scope?.settings?.terminals?.filter(t=>t.resource===resource&&SYMBOLS[t.logical])||[];
+   const roles=Object.keys(ROLE_LETTER).filter(role=>group[0][role+'VoltageV']!=null&&group[0][role+'CurrentA']!=null);
+   const terminal=mapped||(wiring.length===1?wiring[0].logical:roles.length===1?ROLE_LETTER[roles[0]]:null);
+   scope={...scope,pulseTerminal:terminal};
+  }
+  artifacts.push(publishRaw(ctx,{...opts,scope,runId:groups.size>1?opts.runId+'-'+resource:opts.runId,rows:group}));
+ }
  return {...artifacts[0],rows:rows.length,artifacts,canonical:true,unprocessed:true};
 }
 function publishSequence(ctx,opts){
@@ -458,9 +530,11 @@ function publishSequence(ctx,opts){
  for(const [key,rows] of groups){
   const stage=stageResults.find(s=>s.routineCycle===rows[0].routineCycle&&s.stageIndex===rows[0].stageIndex);
   if(!stage||stage.pageId!==rows[0].pageId){errors.push('Stage '+key+' status missing');continue;}
-  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName,pageKind:stage.pageKind,...(stage.savedColumns?{savedColumns:stage.savedColumns}:{}),...(stage.pund?{pund:stage.pund}:{}),...(stage.endurance?{endurance:stage.endurance}:{}),...(stage.peLoop?{peLoop:stage.peLoop}:{}),markCompliance:stage.markCompliance===true,routineCycle:stage.routineCycle,stageIndex:stage.stageIndex,routineRunId:opts.runId,...(stage.timeSignals?{timeSignals:stage.timeSignals}:{}),
-   // R-20261212-010: a stress–measure stage keeps its phase, index and cumulative stress, and its plot columns.
-   ...(stage.stress?{stress:stage.stress,...Object.fromEntries(['outputColumns','xColumn','sweepTerminals','timeEvents','timeEventGrid','settingsSummary'].filter(key=>stage[key]!==undefined).map(key=>[key,stage[key]]))}:{})};
+  // Keep the complete acquisition-time scope for every stage, including ordinary repeats.
+  // Result fields are stage-local diagnostics, not part of the saved measurement settings.
+  const {state,shutdown,error,rows:rowCount,stress,...recordedScope}=stage;
+  const scope={...recordedScope,markCompliance:stage.markCompliance===true,routineRunId:opts.runId,
+   ...(stage.stress?{stress:stage.stress}:{})};
   try{const p=publishRun(ctx,{...opts,scope,runId:opts.runId+'-c'+stage.routineCycle+'-s'+stage.stageIndex,runState:stage.state,rows});artifacts.push(...(p.artifacts||[p]));}
   catch(e){errors.push('Stage '+key+': '+String(e.message||e));}
  }

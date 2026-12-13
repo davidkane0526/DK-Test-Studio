@@ -9,26 +9,74 @@
   Object.assign(app,{scalarField,numericField,validatedField,terminalPeaks,currentRanges,rangeChoices,
    terminalChoice,renderSweepAxis,renderTerminalBadge,renderTerminalCaption,sweepSegmentActions,
    segmentStepFor,nextSweepSegment,insertSweepSegment,editSweepSegment,focusParameter,parameterInput,orientStepInput});
+  // Numeric edits are drafts until the whole literal is valid. A cleared optional
+  // value belongs to the model (e.g. no area, auto window end), not to Number('').
+  const optionalNumber=path=>/(?:^|\.)(?:areaUm2|widthMinusUs|averageEndS|measureStopUs|windowStartUs|windowTimeUs|basePeakV)$/.test(path||'');
+  const normalized=value=>String(value??'').replace(/\u2212/g,'-');
+  function validNumber(value,allowEmpty){
+   if(ctx.ui.parts?.numericState)return ctx.ui.parts.numericState(value,allowEmpty)==='valid';
+   // Older Core versions stripped units and punctuation before validation. Keep
+   // the complete draft instead; do not turn "1,2" into "12" or "1m" into "1".
+   const text=normalized(value).trim();
+   if(!text)return allowEmpty;
+   if(!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text))return false;
+   const n=Number(text);
+   return Number.isFinite(n)&&(n!==0||!/[1-9]/.test(text.split(/e/i)[0]));
+  }
+  function numericDraftIssue(page){
+   if(ws.editorPageId!==page.id||!ws.editorOpen)return null;
+   const selector='[data-dkts-number-error],[data-dkds-numeric-state="draft"],[data-dkds-numeric-state="invalid"]';
+   for(const input of ws.editorRegion?.querySelectorAll?.(selector)||[]){
+    if(input.disabled||input.readOnly)continue;
+    const path=input.getAttribute('data-dkts-parameter-path')||'';
+    if(validNumber(input.value,optionalNumber(path)))continue;
+    return {path,label:input.getAttribute('aria-label')||input.labels?.[0]?.textContent,
+     message:tr('请补全数字，去掉单位或分隔符。','Enter a complete number without units or separators.')};
+   }
+   return null;
+  }
+  Object.assign(app,{numericDraftIssue});
   function scalarField(host,label,value,commit,disabled=false,attributes={},readOnly=false,live=false){
    // R-20261213-003: a number in E form always reads with a capital E (1E-6), wherever it was typed or stored.
    if(/^\s*[-+]?(?:\d+\.?\d*|\.\d+)e[-+]?\d+\s*$/.test(String(value??'')))value=String(value).replace('e','E');
    if(readOnly)return fsproField(host,{kind:'input',label,value,attributes,readOnly});
-   let committed=String(value??'').trim();
-   const save=value=>{committed=String(value??'').trim();commit(value);};
-   // R-20261211-003: the Core number field (number characters only, Core pad on touch) where the host has it.
-   const blurSave=event=>{if(!touchNumeric&&String(event.target.value??'').trim()!==committed)save(event.target.value);};
+   const allowEmpty=optionalNumber(attributes['data-dkts-parameter-path']),pageId=ws.editorPageId;
+   let committed=String(value??'').trim(),invalid=false;
+   const check=(input,raw)=>{
+    const next=!validNumber(raw,allowEmpty);
+    if(next!==invalid){
+     invalid=next;
+     if(next)input?.setAttribute?.('data-dkts-number-error','true');
+     else input?.removeAttribute?.('data-dkts-number-error');
+     const page=ws.editorOpen&&ws.editorPageId===pageId&&state().pages.find(row=>row.id===pageId);
+     if(page)refreshParameterIssue(page);
+    }
+    return !invalid;
+   };
+   const save=raw=>{
+    if(!check(field.control,raw))return;
+    const next=normalized(raw);
+    committed=next.trim();commit(next);
+   };
+   const onInput=event=>{
+    if(event.isComposing)return;
+    if(live)save(event.target.value);
+    else check(event.target,event.target.value);
+   };
+   const blurSave=event=>{
+    if(!touchNumeric&&check(event.target,event.target.value)&&normalized(event.target.value).trim()!==committed)save(event.target.value);
+   };
    const field=numberField(host,{label,value,attributes,disabled,onCommit:live?undefined:save,
-    onInput:live?event=>save(event.target.value):undefined,onBlur:blurSave})||fsproField(host,{kind:'input',label,value,attributes,
+    numbersOnly:Boolean(ctx.ui.parts?.numericState),allowEmpty,onInput,onBlur:blurSave})||fsproField(host,{kind:'input',label,value,attributes,
     inputMode:touchNumeric?'none':'decimal',disabled,
     onFocus:event=>openNumericPad(event.target,label||attributes['aria-label'],next=>{
      event.target.value=next;save(next);
-    }),
-    onInput:live?event=>save(event.target.value):undefined,
-    onBlur:blurSave
+    }),onInput,onBlur:blurSave
    });
    return {...field,setValue:next=>{
+    if(!validNumber(next,allowEmpty))return;
     committed=String(next??'').trim();
-    if(field.control)field.control.value=next;
+    if(field.control){field.control.value=next;check(field.control,next);}
    }};
   }
   function numericField(host,logical,key,label,value,disabled=false){
@@ -287,7 +335,7 @@
   }
   function parameterInput(path){
    const selector='[data-dkts-parameter-path="'+path+'"]';
-   return ws.editorRegion?.querySelector?.(selector)||globalThis.document?.querySelector?.(selector)||null;
+   return ws.editorRegion?.querySelector?.(selector)||null;
   }
   // After Start or Stop changed: flip the Step field at stepPath when it points the wrong way.
   // Returns the new Step text, or null when nothing changed.
@@ -302,12 +350,22 @@
   }
   // Put the cursor in a field after the editor redraws (the new segment's Stop).
   function focusParameter(path){
-   const find=()=>parameterInput(path);
-   // The editor may redraw once more after the change; try again until the new field keeps the cursor.
-   const go=()=>{const input=find();if(!input||globalThis.document?.activeElement===input)return;
-    input.focus?.({preventScroll:false});input.select?.();input.scrollIntoView?.({block:'nearest'});};
-   if(typeof ctx.ui.dom?.timeout!=="function"){go();return;}
-   for(const delay of [0,80,240])ctx.ui.dom.timeout(go,delay);
+   const host=ws.editorRegion,pageId=ws.editorPageId;
+   if(!host)return;
+   if(ctx.ui.parts?.focusAfterRender){
+    ctx.ui.parts.focusAfterRender(host,'[data-dkts-parameter-path="'+path+'"]',{select:true});
+    return;
+   }
+   // Legacy hosts: one scoped retry. Never steal focus from another editor.
+   const active=host.ownerDocument?.activeElement;
+   const go=()=>{
+    if(host!==ws.editorRegion||host.isConnected===false||ws.editorPageId!==pageId||!ws.editorOpen)return;
+    const input=parameterInput(path),current=host.ownerDocument?.activeElement;
+    if(!input||input.disabled||input.readOnly||current===input||current!==active&&current!==host.ownerDocument?.body)return;
+    input.focus?.({preventScroll:false});input.select?.();input.scrollIntoView?.({block:'nearest'});
+   };
+   if(ctx.ui.dom?.timeout)ctx.ui.dom.timeout(go,0);
+   else go();
   }
   function sweepSegmentActions(line,{removeId,addId,index,rows,allowAdd=true,editable=true,blockedTitle,remove,add}){
    const actions=dcLayout(line,'dkts-dc-segment-actions');

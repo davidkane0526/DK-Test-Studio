@@ -298,8 +298,20 @@
   return Object.freeze(out);
  }
  // Start and end (µs from the waveform start) of the four pulses, rise to fall included.
- function pundWindows(raw){
+ function pundWindows(raw,compiledSegments){
   const p=pundParams(raw),pulse=2*p.riseUs+p.widthUs;
+  // The submitted SARB table is authoritative. Never reinterpret a total width as a plateau
+  // or silently use the preview if the compiled measurement has a different layout.
+  if(compiledSegments!=null){
+   if(!Array.isArray(compiledSegments)||compiledSegments.length!==17)return [];
+   const ends=[0];
+   for(const s of compiledSegments){
+    if(!s?.measure||s.startTicks!==0||s.stopTicks!==s.durationTicks||!Number.isSafeInteger(s.durationTicks)||s.durationTicks<=0)return [];
+    const end=ends.at(-1)+s.durationTicks;if(!Number.isSafeInteger(end))return [];
+    ends.push(end);
+   }
+   return PUND_PULSES.map((name,i)=>Object.freeze({name,startUs:ends[4*i+1]/100,stopUs:ends[4*i+4]/100,levelV:i<2?p.vp:-p.vp}));
+  }
   return PUND_PULSES.map((name,i)=>{const startUs=p.delayUs+i*(pulse+p.delayUs);
    return Object.freeze({name,startUs,stopUs:startUs+pulse,levelV:i<2?p.vp:-p.vp});});
  }

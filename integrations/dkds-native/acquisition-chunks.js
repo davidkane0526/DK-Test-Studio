@@ -28,7 +28,28 @@
   async function finalize(p,r,final){const k=key(p,r);if(!final||!['completed','stopped','failed','interrupted'].includes(final.state)||!['commands-sent','not-started','unconfirmed','unknown'].includes(final.shutdown)||!Number.isSafeInteger(final.totalRows)||final.totalRows<0)throw Error('Invalid acquisition final state');const f=clone(final);return transact('readwrite',async runs=>{const m=checked(await req(runs.get(k)),p,r);if(m.final){if(JSON.stringify(m.final)===JSON.stringify(f))return m;throw Error('Conflicting final state');}if(m.cursor!==f.totalRows)throw Error('Uncommitted acquisition rows');const next={...m,final:f};await req(runs.put(next));return next;});}
   async function recover(p,r){const k=key(p,r);return transact('readonly',async(runs,chunks)=>{const m=checked(await req(runs.get(k)),p,r),batches=await req(chunks.index('run').getAll(k));let cursor=0;for(const b of batches){if(b.from!==cursor||!Array.isArray(b.rows)||!b.rows.length||b.rows.some((x,i)=>!validRow(x,cursor+i+1)))throw Error('Corrupt acquisition chunk');cursor+=b.rows.length;}if(cursor!==m.cursor||batches.length!==m.chunkCount)throw Error('Corrupt acquisition cursor');return {...m,rows:batches.flatMap(b=>b.rows),recoveryState:m.final?.state??'interrupted',shutdown:m.final?.shutdown??'unknown'};});}
   async function listPending(p){if(!id(p))throw Error('Stable project ID required');return transact('readonly',async runs=>(await req(runs.index('project').getAll(p))).filter(m=>!m.archived).map(m=>checked(m,p,m.runId)));}
-  async function markArchived(p,r,artifactIds){const k=key(p,r);if(!Array.isArray(artifactIds)||!artifactIds.length||artifactIds.some(x=>!id(x)))throw Error('Verified artifact IDs required');return transact('readwrite',async runs=>{const m=checked(await req(runs.get(k)),p,r);if(!m.final)throw Error('Cannot archive an unfinalized acquisition');if(m.archived&&JSON.stringify(m.artifactIds)!==JSON.stringify(artifactIds))throw Error('Conflicting archive receipt');const next={...m,archived:true,artifactIds:clone(artifactIds),archivedAt:m.archivedAt||new Date().toISOString()};await req(runs.put(next));return next;});}
+  async function markArchived(p,r,artifactIds,receipt){
+   const k=key(p,r);
+   if(!Array.isArray(artifactIds)||!artifactIds.length||artifactIds.some(x=>!id(x))||new Set(artifactIds).size!==artifactIds.length)
+    throw Error('Verified artifact IDs required');
+   return transact('readwrite',async runs=>{
+    const m=checked(await req(runs.get(k)),p,r);
+    if(!m.final)throw Error('Cannot archive an unfinalized acquisition');
+    if(m.requireReceipt||receipt){
+     const manifest=receipt?.tables;
+     if(receipt?.runId!==r||receipt.totalRows!==m.cursor||m.ownerProjectId&&receipt.projectId!==m.ownerProjectId||
+       !Array.isArray(manifest)||manifest.length!==artifactIds.length||
+       manifest.some((t,i)=>t?.id!==artifactIds[i]||!Number.isSafeInteger(t.rows)||t.rows<1))
+      throw Error('Incomplete or mismatched archive receipt');
+    }
+    if(m.archived){
+     if(JSON.stringify(m.artifactIds)!==JSON.stringify(artifactIds)||JSON.stringify(m.receipt)!==JSON.stringify(receipt))throw Error('Conflicting archive receipt');
+     return m;
+    }
+    const next={...m,archived:true,artifactIds:clone(artifactIds),...(receipt?{receipt:clone(receipt)}:{}),archivedAt:new Date().toISOString()};
+    await req(runs.put(next));return next;
+   });
+  }
   // R-20261211-008: archived runs are receipts for data already in a project; drop those archived before
   // the cutoff (manifest and chunks in one transaction) so the device store does not grow without end.
   async function pruneArchived(p,beforeMs){if(!id(p)||!Number.isFinite(beforeMs))throw Error('Stable project ID and cutoff required');return transact('readwrite',async(runs,chunks)=>{let removed=0;for(const m of await req(runs.index('project').getAll(p))){const at=Date.parse(m.archivedAt||'');if(!m.archived||!Number.isFinite(at)||at>=beforeMs)continue;for(const c of await req(chunks.index('run').getAll([p,m.runId])))await req(chunks.delete([p,m.runId,c.from]));await req(runs.delete([p,m.runId]));removed++;}return removed;});}

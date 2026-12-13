@@ -17,6 +17,9 @@ function publishCorePreview(preview, siteRoot, commit) {
     throw new Error('Expected an offline same-source Core preview');
   }
 
+  if (manifest.dkds?.verified!==true || manifest.dkds.commit!==require('./dkds-pin.json').commit ||
+      manifest.dkds.sourceTreeSha256!==require('./dkds-pin.json').sourceTreeSha256)
+    throw new Error('Cannot publish an unverified Core preview');
   const absoluteSite = path.resolve(siteRoot);
   // The site root only points at the Core preview; the old standalone web UI is gone.
   fs.mkdirSync(absoluteSite, {recursive: true});

@@ -607,7 +607,7 @@ function compilePulse(input,hardware){
  const plannedSweep=waveform?null:Object.freeze({x:Object.freeze({levels:sweepLevels,stride:bursts})});
  const pulse=Object.freeze({plannedSweep,setup,reads:[countQuery,statusQuery],cleanup:[offCommand,':PMU:ABORT'],rdNames:[],count:65536,pulseChannel:ch,fields,countQuery,statusQuery,offCommand,resource:input.resource,role,waveform,expected,points,bursts,rate,peak,base,baseEnd,topA,topB,withRpm:rpm,llec:llecOn,rangeV:range,card,estimatedRecords:waveform?budget.sampleCountAtSelectedRate:expected,autoLoads:autoLoad?Object.freeze([loadProbe(input,hardware,{ch,range,peak,command:cmd('LOAD',ch,load)})]):undefined});
  const physicalVerified=inventory?.physicalModelsVerified===true&&inventory?.hardwareLimitsVerified===true;
- return {plan:{kind:'pulse'},pulse,physicalVerified,capabilityVerified:true,requiresInterlock:peak>21,canExecute:physicalVerified&&peak<=21,channels:{[role]:ch},active:[role],totalPoints:pulse.estimatedRecords,commandMode:'KXCI-PMU'};
+ return {plan:{kind:'pulse'},pulse,physicalVerified,capabilityVerified:true,requiresInterlock:peak>21,canExecute:physicalVerified&&peak<=21&&!autoLoad,channels:{[role]:ch},active:[role],totalPoints:pulse.estimatedRecords,commandMode:'KXCI-PMU'};
 }
 // R-20261210-020: record i of a spot run is pulse i; pulses run point by point (each point
 // repeats pulseCount times, the Psweep steps after a full Xsweep).
@@ -989,7 +989,7 @@ function compileSegmentArb(input,hardware){
  const countQuery=cmd('DATA:COUNT?',ch),statusQuery=':PMU:TEST:STATUS?',fields=waveform?'V,I,T,S':'VH,IH,TH,SH',offCommand=cmd('OUTPUT:STATE',ch,0);
  const pulse=Object.freeze({setup,reads:[countQuery,statusQuery],cleanup:[offCommand,':PMU:ABORT'],rdNames:[],count:65536,pulseChannel:ch,fields,countQuery,statusQuery,offCommand,resource:input.resource,role,waveform,expected:s.points?(waveform?null:s.records):0,skipRead:s.points===0,peak:s.peakV,estimatedRecords:s.estimatedRecords,arb:true,sequenceLoops:s.loops,sequenceCount:blocks.length,sequenceSchedule:blocks.map((b,i)=>({sequence:i+1,loops:b.loops,segments:b.segments.length})),durationTicksExact:s.durationTicksExact,rangeV:s.rangeV,card,segments:s.segments,autoLoads:s.autoLoad?Object.freeze([loadProbe(input,hardware,{ch,range:s.rangeV,peak:s.peakV,command:cmd('LOAD',ch,s.loadOhms)})]):undefined});
  const physicalVerified=inventory?.physicalModelsVerified===true&&inventory?.hardwareLimitsVerified===true;
- return Object.freeze({plan:{kind:'pulse'},pulse,physicalVerified,capabilityVerified:true,requiresInterlock:s.peakV>21,canExecute:physicalVerified&&s.peakV<=21,channels:{[role]:ch},active:[role],totalPoints:s.estimatedRecords,commandMode:'KXCI-PMU-SARB'});
+ return Object.freeze({plan:{kind:'pulse'},pulse,physicalVerified,capabilityVerified:true,requiresInterlock:s.peakV>21,canExecute:physicalVerified&&s.peakV<=21&&!s.autoLoad,channels:{[role]:ch},active:[role],totalPoints:s.estimatedRecords,commandMode:'KXCI-PMU-SARB'});
 }
 function compileSegmentArbPair(input,hardware){
  const summary=hardware.capabilities.normalizeArbPair(input.settings);
@@ -1082,7 +1082,8 @@ function compileSmuPulse(input,hardware){
   currentPeak:Math.max(drainLimitA,gate?gateLimitA:0)};
  const physicalVerified=inventory?.physicalModelsVerified===true&&inventory.hardwareLimitsVerified===true;
  const channels={drain:drain.channel,...(gate?{gate:gate.channel}:{})};
- return {plan:{kind:'pulse'},smuPulse,channels,active:Object.keys(channels),totalPoints:points,physicalVerified,
+ const roleMaxV=Object.freeze({drain:drainPeak,...(gate?{gate:Math.abs(gateV)}:{})});
+ return {plan:{kind:'pulse'},smuPulse,channels,roleMaxV,active:Object.keys(channels),totalPoints:points,physicalVerified,
   capabilityVerified:true,requiresInterlock:false,canExecute:physicalVerified,commandMode:'KXCI-SMU-PULSE-KULT'};
 }
 // R-20261207-009: SMU time bias by segment duration (DKTSsmu/Smutimed).
@@ -1101,6 +1102,9 @@ function compileSmuTimed(input,hardware){
   Number.isInteger(t.cycles)&&t.cycles>=1&&Array.isArray(t.channels)&&t.channels.length>=1&&t.channels.length<=4&&
   plan.channels===t.channels.length,'时间偏置计划无效');
  const roles=t.channels.map(c=>c.role);
+ // Object.fromEntries below must never hide an earlier active SMU (and its OV).
+ check(new Set(roles).size===roles.length,'时间偏置端子重复，无法逐通道核实过压上限');
+ check(t.channels.every(c=>['drain','gate','source'].includes(c.role)&&['voltage','current'].includes(c.mode)),'时间偏置端子或源模式无效');
  const routes=checkUserRpmRoutes(input.rpmRoutes||[],roles,Object.fromEntries(t.channels.map(c=>[c.role,channelNumber(c.resource)])),inventory);
  const chans=t.channels.map(c=>{
   const channel=/^SMU[1-8]$/.test(c.resource)?channelNumber(c.resource):null;
@@ -1155,7 +1159,8 @@ function compileSmuTimed(input,hardware){
   currentPeak:Math.max(...chans.map(c=>c.mode==='current'?Math.max(...c.levels.map(Math.abs)):c.limit))};
  const physicalVerified=inventory?.physicalModelsVerified===true&&inventory.hardwareLimitsVerified===true;
  const channels=Object.fromEntries(chans.map(c=>[c.role,c.channel]));
- return {plan:{kind:'time'},smuPulse,channels,active:Object.keys(channels),totalPoints:reads,physicalVerified,
+ const roleMaxV=Object.freeze(Object.fromEntries(chans.map(c=>[c.role,c.mode==='current'?c.limit:Math.max(...c.levels.map(Math.abs))])));
+ return {plan:{kind:'time'},smuPulse,channels,roleMaxV,active:Object.keys(channels),totalPoints:reads,physicalVerified,
   capabilityVerified:true,requiresInterlock:false,canExecute:physicalVerified,commandMode:'KXCI-SMU-TIMED-KULT'};
 }
 function smuTimedRows(p,[values,times,durations,edgeStarts],skippedCount){
@@ -1308,6 +1313,42 @@ function instrumentSettings(input){
  const comp=[s.pmuComp?.short?1:0,s.pmuComp?.offset?3:0].filter(Boolean);
  return ov.length||comp.length?{ov:ov.map(([c,v])=>'OV '+c+', '+v),limits:new Map(ov),comp}:null;
 }
+// A routine may carry global protection as well as a stage-specific setting. Never
+// let a blank/looser stage override erase the stricter user-selected bound.
+function stageInput(entry,global){
+ if(!global)return entry;
+ const local=instrumentSettings(entry),smuOv={};
+ for(const {limits} of [global,...(local?[local]:[])])for(const [channel,value] of limits){
+  const name='SMU'+channel;
+  smuOv[name]=Math.min(smuOv[name]??value,value);
+ }
+ const comp=[...global.comp,...(local?.comp||[])];
+ return {...entry,instrumentSettings:{smuOv,pmuComp:{short:comp.includes(1),offset:comp.includes(3)}}};
+}
+function configurePulse(p,s,over){
+ // A container's setup is an allowlist union, not the commands the runner sends.
+ // Apply settings at the executable leaves, then rebuild the parent's exact union.
+ if(p.retentionBursts){
+  const bursts=p.retentionBursts.map(burst=>({...burst,pulse:configurePulse(burst.pulse,s,over)}));
+  return Object.freeze(mergeRetentionBursts(bursts,p.retentionEndS));
+ }
+ if(p.programs){
+  const programs=Object.freeze(p.programs.map(child=>configurePulse(child,s,over)));
+  const setup=Object.freeze([...new Set(programs.flatMap(child=>child.setup))]);
+  return Object.freeze({...p,programs,setup});
+ }
+ let setup=p.setup.slice();
+ for(const b of p.smuBias||[])over(b.channel,b.voltageV);
+ if(p.smuBias?.length)setup=[...s.ov,...setup];
+ if(s.comp.length){
+  const at=setup.findIndex(c=>c.startsWith(':PMU:INIT '));
+  const cards=[...new Set(setup.map(c=>/^:PMU:OUTPUT:STATE ([1-8]),1$/.exec(c)?.[1]).filter(Boolean).map(n=>2*Math.ceil(Number(n)/2)-1))].sort((a,b)=>a-b);
+  if(at<0||!cards.length)throw Error('PMU 初始化或输出通道不明确，无法应用连接补偿');
+  const comp=cards.flatMap(ch=>s.comp.map(t=>':PMU:CONNECTION:COMP '+ch+', '+t+', 1'));
+  setup=[...setup.slice(0,at+1),...comp,...setup.slice(at+1)];
+ }
+ return Object.freeze({...p,setup:Object.freeze(setup)});
+}
 function withInstrumentSettings(compiled,input){
  const s=instrumentSettings(input);
  if(!s||compiled.stages)return compiled;
@@ -1315,60 +1356,57 @@ function withInstrumentSettings(compiled,input){
  const fields={};
  if(compiled.roleMaxV)for(const [role,v] of Object.entries(compiled.roleMaxV))over(compiled.channels[role],v);
  if(compiled.system)fields.system=Object.freeze({...compiled.system,setup:Object.freeze([...s.ov,...compiled.system.setup])});
- else if(compiled.smuPulse)fields.smuPulse=Object.freeze({...compiled.smuPulse,setup:Object.freeze([...s.ov,...compiled.smuPulse.setup])});
- else if(compiled.pulse){
-  if(compiled.pulse.retentionBursts){
-   const bursts=compiled.pulse.retentionBursts.map(burst=>({...burst,pulse:withInstrumentSettings({pulse:burst.pulse},input).pulse}));
-   fields.pulse=mergeRetentionBursts(bursts,compiled.pulse.retentionEndS);
-   return Object.freeze({...compiled,...fields,instrumentSettings:Object.freeze({overvoltage:Object.freeze(s.ov.slice()),compensation:Object.freeze(s.comp.slice())})});
-  }
-  const p=compiled.pulse;let setup=p.setup.slice();
-  for(const b of p.smuBias||[])over(b.channel,b.voltageV);
-  if(p.smuBias?.length)setup=[...s.ov,...setup];
-  const at=setup.findIndex(c=>c.startsWith(':PMU:INIT '));
-  if(s.comp.length&&at>=0){
-   const cards=[...new Set(setup.map(c=>/^:PMU:OUTPUT:STATE ([1-8]),1$/.exec(c)?.[1]).filter(Boolean).map(n=>2*Math.ceil(Number(n)/2)-1))].sort((a,b)=>a-b);
-   const comp=cards.flatMap(ch=>s.comp.map(t=>':PMU:CONNECTION:COMP '+ch+', '+t+', 1'));
-   setup=[...setup.slice(0,at+1),...comp,...setup.slice(at+1)];
-  }
-  fields.pulse=Object.freeze({...p,setup:Object.freeze(setup)});
- }else if(s.ov.length)fields.instrumentSetup=Object.freeze(s.ov.slice());
+ else if(compiled.smuPulse){
+  // KULT reconfigures the sources inside the module. An OV preceding UL/EX
+  // is not evidence that the module kept that limit in force.
+  const ch=Object.values(compiled.channels).find(channel=>s.limits.has(channel));
+  if(ch!==undefined)throw Error('KULT '+compiled.smuPulse.module+' 无法核实 SMU'+ch+' 的过压上限已生效，已阻止执行');
+  return compiled;
+ }else if(compiled.pulse)fields.pulse=configurePulse(compiled.pulse,s,over);
+ else if(s.ov.length)fields.instrumentSetup=Object.freeze(s.ov.slice());
  return Object.freeze({...compiled,...fields,instrumentSettings:Object.freeze({overvoltage:Object.freeze(s.ov.slice()),compensation:Object.freeze(s.comp.slice())})});
 }
 function compileNativeSequence(input,hardware){
  const repeat=Number(input.repeat),entries=input.stages;
  if(!Number.isSafeInteger(repeat)||repeat<1||repeat>10000||!Array.isArray(entries)||!entries.length)throw Error('流程循环或测试页无效');
- const seen=new Set(),stages=entries.map((entry,i)=>{
+ const global=instrumentSettings(input),seen=new Set(),stages=entries.map((entry,i)=>{
   if(!entry?.scope?.pageId||!entry.scope.routineId||seen.has(entry.scope.stageKey||entry.scope.pageId)||!['system','pulse','smu-timed','user'].includes(entry.input?.executionMode))throw Error('流程仅包含独立测试页');
   // R-20261212-010: a stress–measure test runs as stages of one page, each with its own stage key.
   seen.add(entry.scope.stageKey||entry.scope.pageId);
-  const compiled=compileSweep(entry.input,hardware);
+  const compiled=compileSweep(stageInput(entry.input,global),hardware);
   return Object.freeze({index:i+1,scope:Object.freeze({...entry.scope}),compiled});
  });
  if(new Set(stages.map(s=>s.scope.routineId)).size!==1)throw Error('流程包含其他工程的测试页');
  const totalPoints=repeat*stages.reduce((n,s)=>n+s.compiled.totalPoints,0);
  if(!Number.isSafeInteger(totalPoints)||totalPoints<0)throw Error('流程记录数超出软件可表示范围');
  const physicalVerified=stages.every(s=>s.compiled.physicalVerified),capabilityVerified=stages.every(s=>s.compiled.capabilityVerified),requiresInterlock=stages.some(s=>s.compiled.requiresInterlock);
- return Object.freeze({plan:{kind:'routine'},stages:Object.freeze(stages),repeat,totalPoints,physicalVerified,capabilityVerified,requiresInterlock,canExecute:physicalVerified&&capabilityVerified&&!requiresInterlock,commandMode:'KXCI-NATIVE-ROUTINE',channels:{},active:[]});
+ const blocked=stages.find(s=>s.compiled.blockedReason);
+ return Object.freeze({plan:{kind:'routine'},stages:Object.freeze(stages),repeat,totalPoints,physicalVerified,capabilityVerified,requiresInterlock,
+  canExecute:stages.every(s=>s.compiled.canExecute),...(blocked?{blockedReason:'流程阶段 '+blocked.index+'：'+blocked.compiled.blockedReason}:{}),
+  commandMode:'KXCI-NATIVE-ROUTINE',channels:{},active:[]});
 }
 async function executeNativeSequence(compiled,io){
+ if(compiled.blockedReason)return {state:'failed',shutdown:'not-started',error:compiled.blockedReason,stageResults:[]};
  const results=[];let sequence=0,lastShutdown='not-started',state='completed',error='';
  for(let cycle=1;cycle<=compiled.repeat&&!io.cancelled();cycle++){
   for(const stage of compiled.stages){
    if(io.cancelled())break;
-   const stageInfo={routineCycle:cycle,stageIndex:stage.index,...stage.scope};
+   const stageInfo={...stage.scope,routineCycle:cycle,stageIndex:stage.index};
+   // Keep the full settings once per stage, not in every row and journal chunk.
+   const {pageId,routineId,stageKey}=stage.scope;
+   const rowScope={pageId,routineId,...(stageKey?{stageKey}:{}),routineCycle:cycle,stageIndex:stage.index};
    let local=0,result,entered=false;
    try{
     io.onStage?.(stageInfo);
     const program=stage.compiled.pulse||stage.compiled.smuPulse||stage.compiled.system;
     // R-20261209-035: a Point By Point (user mode) stage runs through the runner's user-mode executor.
-    if(!program)result=await io.executeUser(stage.compiled,rows=>io.onBatch(rows.map(row=>({...row,...stageInfo,stageSequence:++local,sequence:++sequence}))));
+    if(!program)result=await io.executeUser(stage.compiled,rows=>io.onBatch(rows.map(row=>({...row,...rowScope,stageSequence:++local,sequence:++sequence}))));
     else{
     io.beginProgram(program);entered=true;
     result=await (stage.compiled.pulse?executePulseTask:stage.compiled.smuPulse?executeSmuPulseTask:executeSystemProgram)(program,{command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
-     onBatch:rows=>io.onBatch(rows.map(row=>({...row,...stageInfo,stageSequence:++local,sequence:++sequence}))),
+     onBatch:rows=>io.onBatch(rows.map(row=>({...row,...rowScope,stageSequence:++local,sequence:++sequence}))),
      onModuleStarted:timer=>io.onModuleStarted?.(timer),
-     onPreview:rows=>io.onPreview(rows.map((row,i)=>({...row,...stageInfo,stageSequence:local+i+1,sequence:sequence+i+1})))});
+     onPreview:rows=>io.onPreview(rows.map((row,i)=>({...row,...rowScope,stageSequence:local+i+1,sequence:sequence+i+1})))});
     }
    }catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}
    finally{if(entered)try{io.endProgram();}catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}io.onPreview([]);}
@@ -1385,7 +1423,19 @@ async function executeNativeSequence(compiled,io){
       ?require('./measurement-plan.js')
       :window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-plan');
   }
-  function compileSweep(input,hardware={}){return withInstrumentSettings(compileSweepCore(input,hardware),input);}
+  function hasAutoProbe(p){
+    return Boolean(p&&(p.autoLoads?.length||p.channels?.some(c=>c.autoLoads?.length)||
+      p.programs?.some(hasAutoProbe)||p.retentionBursts?.some(b=>hasAutoProbe(b.pulse))));
+  }
+  function compileSweep(input,hardware={}){
+    const compiled=withInstrumentSettings(compileSweepCore(input,hardware),input);
+    // The probe is an additional output, not a passive read. Keep its preview
+    // available, but no live lease until both probe status interpretation and the
+    // exact measured-load command are verified for the connected firmware.
+    if(hasAutoProbe(compiled.pulse))return Object.freeze({...compiled,canExecute:false,
+      blockedReason:'PMU 自动负载探测的状态与指令授权尚未核验，已阻止输出；请填写已知负载（Ω）'});
+    return compiled;
+  }
   function compileArbSequence(input,hardware){
    const settings=input.settings,drain=settings.sequenceDrainBias;
    if(!drain)return settings.arbPartner?compileSegmentArbPair(input,hardware):compileSegmentArb(input,hardware);
@@ -1618,11 +1668,21 @@ function parseStatusByte(raw){
   function createRunner(options={}){
     const {controller,execution}=options;
     const wait=typeof options.wait==='function'?options.wait:null;
-    const onProgress=typeof options.onProgress==='function'?options.onProgress:()=>{};
+    const onProgress=typeof options.onProgress==='function'?options.onProgress:null;
+    const onProgressSignal=typeof options.onProgressSignal==='function'?options.onProgressSignal:null;
     if(!controller||typeof controller.measurementExchange!=='function')
       throw Error('缺少经过身份验证的 KXCI 会话');
     let job=null,sequence=0;
-    function publicState(cursor=0){
+    function liveWindow(j){
+      if(j.state!=='running')return [];
+      const preview=j.previewRows||[];
+      if(preview.length>=4096)return preview.slice(-4096);
+      const live=j.rows.slice(preview.length-4096);
+      const stage=j.currentStage;
+      const current=stage?live.filter(r=>r.stageIndex===stage.stageIndex&&r.routineCycle===stage.routineCycle):live;
+      return preview.length?current.concat(preview):current;
+    }
+    function publicState(cursor=0,view){
       const j=job;
       if(!j)return {state:'idle',running:false,rows:[],nextCursor:0,totalRows:0};
       const from=integer(cursor,'数据游标',0,j.rows.length);
@@ -1632,9 +1692,9 @@ function parseStatusByte(raw){
       const running=!j.finishedAt;
       return {runId:j.id,state:running&&j.state==='failed'?'stopping':j.state,running,
         totalPoints:j.compiled.totalPoints,totalRows:j.rows.length,
-        nextCursor:from+rows.length,rows,liveRows:j.state==='running'?[...j.rows.slice(-4096).filter(r=>!j.currentStage||r.stageIndex===j.currentStage.stageIndex),...(j.previewRows||[])].slice(-4096):[],currentStage:j.currentStage||null,
+        nextCursor:from+rows.length,rows,liveRows:view?.rowsOnly?[]:liveWindow(j),currentStage:j.currentStage||null,
         timeSignals:j.currentStage?.timeSignals||(j.compiled.system?.timing||j.compiled.system?.timeList?j.compiled.system.requestedOutputs:null),
-        stageResults:j.stageResults?.slice()||[],error:j.error,moduleTimer:j.state==='running'&&j.moduleTimer||null,
+        stageResults:view?.rowsOnly?[]:(j.stageResults?.slice()||[]),error:j.error,moduleTimer:j.state==='running'&&j.moduleTimer||null,
         shutdown:j.shutdown,startedAt:j.startedAt,finishedAt:j.finishedAt,...(j.autoLoad?{autoLoad:j.autoLoad}:{})};
     }
     async function command(cmd,reply=false){
@@ -1660,7 +1720,12 @@ function parseStatusByte(raw){
         '输出关闭未获确认，请在仪器现场检查：'+failed.join('; ');
       return ok;
     }
-    function progress(){try{onProgress(publicState(0));}catch{}}
+    // UI and journal consumers fetch their own cursors; don't allocate a second
+    // 250-row page and 4096-row live window just to signal that state changed.
+    function progress(){
+      try{onProgressSignal?.();}catch{}
+      try{onProgress?.(publicState(0));}catch{}
+    }
     async function waitForPoll(j,delay){
       if(delay<=0||j.cancelled)return;
       if(!wait)throw Error('宿主缺少受控时序调度器');
@@ -1947,6 +2012,7 @@ function parseStatusByte(raw){
       if(controller.status().phase!=='connected')
         throw Error('4200A 未连接');
       const compiled=compileSweep(input,hardware);
+      if(compiled.blockedReason)throw Error(compiled.blockedReason);
       const policy=hardware.capabilities?.DATABASE?.safetyPolicies?.kxci||{};
       const stages=compiled.stages||[];
       if([compiled,...stages.map(stage=>stage.compiled)].some(c=>c.system?.timeList?.multiChannel||c.system?.dcList?.multiChannel)&&policy.allowMultiChannelListOutput!==true)

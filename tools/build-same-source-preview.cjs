@@ -12,7 +12,7 @@ const {spawnSync}=require('node:child_process');
 const {stage}=require('./stage-dkds-host.cjs');
 const ROOT=path.resolve(__dirname,'..');
 const {commit:PIN,version:EXPECTED_DKDS_VERSION}=require('./dkds-pin.json');
-const IGNORE=new Set(['.git','node_modules','dist','compat','.expo','.gradle','.cache','coverage','build','signing-private']);
+const IGNORE=new Set(['.git','.dkts-cache','node_modules','dist','compat','.expo','.gradle','.cache','coverage','build','signing-private']);
 const IGNORE_PATHS=['android/app/src/main/assets','android/.gradle','android/build','android/app/build','android/signing-private'];
 function ignoredRelative(relative){
  const value=String(relative||'').split(path.sep).join('/');
@@ -61,15 +61,16 @@ function build(upstream,out){
  if(!buildMatch)throw Error('BUILD-INFO.md must declare a provisional aNNN identity');
  process.env.DKTS_PREVIEW_BUILD_NUMBER=buildMatch[1];
  const stageDir=path.join(ROOT,'dist','.same-source-preview-stage');
- const staged=stage(upstream,stageDir,{dktsRoot:ROOT});
+ const localPreview=process.env.DKTS_LOCAL_CORE_PREVIEW==='1';
+ const staged=stage(upstream,stageDir,{dktsRoot:ROOT,localPreview});
  if(staged.upstream.version!==EXPECTED_DKDS_VERSION||staged.counts.retained<10||staged.counts.excluded<1)
   throw Error('DKDS staging profile did not retain the full non-analysis host');
  // Remove this workspace's absolute filesystem path from the distributable manifest.
  const stageManifestPath=path.join(stageDir,'DKTS_FRAMEWORK_STAGING.json');
  const stageManifest=JSON.parse(fs.readFileSync(stageManifestPath,'utf8'));
- stageManifest.upstream.path='pinned DKDS source archive (read-only)';
- if(stageManifest.updaterSafety)stageManifest.updaterSafety.source='pinned DKDS source archive (read-only)';
- stageManifest.upstream.commit=PIN;
+ stageManifest.upstream.path=localPreview?'edited Core for local offline verification only':'pinned DKDS source archive (read-only)';
+ if(stageManifest.updaterSafety)stageManifest.updaterSafety.source=stageManifest.upstream.path;
+ if(!localPreview&&stageManifest.upstream.commit!==PIN)throw Error('Unverified Core stage');
  stageManifest.previewArtifact='DKTS-Core-Same-Source-Preview';
  fs.writeFileSync(stageManifestPath,JSON.stringify(stageManifest,null,2)+'\n');
  // Generate the actual Core frontend and plugin catalog from this staged source.
@@ -118,7 +119,9 @@ function build(upstream,out){
  const previewManifest={schema:'dkts.core.same-source-preview.v1',
   dkts:{version:dktsPkg.version,buildId:staged.buildId,sourceTreeSha256:sourceHash,
    nativePluginId:manifest.id,nativePluginVersion:manifest.version},
-  dkds:{repository:'davidkane0526/DK-Data-Studio',commit:PIN,version:EXPECTED_DKDS_VERSION,
+  dkds:{repository:'davidkane0526/DK-Data-Studio',commit:staged.upstream.commit,version:EXPECTED_DKDS_VERSION,
+   verified:staged.upstream.verified,sourceTreeSha256:staged.upstream.sourceTreeSha256,
+   ...(localPreview?{baseCommit:PIN,sourceMode:'local-preview'}:{}),
    packageJsonSha256:staged.upstream.packageSha256},
   framework:{retainedPlugins:staged.counts.retained,excludedAnalysisPlugins:staged.counts.excluded,
    generatedCoreHtml:true,generatedCoreCss:true,generatedRuntimeBundles:true,
@@ -128,7 +131,7 @@ function build(upstream,out){
    automaticUpdates:false,realInstrumentConnection:false,realKxciMeasurement:false,
    windowsPortableCompiled:false,androidApkCompiled:false}};
  fs.writeFileSync(path.join(out,'PREVIEW-MANIFEST.json'),JSON.stringify(previewManifest,null,2)+'\n');
- fs.writeFileSync(path.join(out,'README.md'),`# DKTS Core Same-Source Preview\n\n**DKTS V${dktsPkg.version} ${staged.buildId} (provisional)**\n\nThis is a browser preview built from the actual DKDS Core source pinned by DKTS and the DKTS native 4200A plugin in this source snapshot. It is not the standalone FS-Pro imitation page.\n\n## Start on Windows\n\n1. Extract this ZIP to a writable folder.\n2. Install Node.js 20 or newer.\n3. Double-click \`Start-DKTS-Core-Same-Source-Preview.cmd\`.\n4. The script starts the prebuilt Core preview and opens the browser at \`http://127.0.0.1:4173\`.\n5. Keep the command window open. Press Ctrl+C to stop the local server.\n\nThe preview bundles the exact D3 7.9.0 runtime and needs no npm install, npm registry access, or first-launch build. It installs no Electron binary and compiles no Windows EXE or Android APK. It serves the generated \`host/src/index.html\`, the same DKDS Core CSS/runtime bundles, and the DKTS plugin catalog from this package. The DKDS web bridge supplies browser-safe fallbacks on desktop and mobile browsers.\n\n## Preview limitations\n\n- Electron IPC, native window chrome, native file dialogs, native update installation and platform-specific integration are not available. Browser file picker/download fallbacks may work where the Core provides them.\n- This preview does not connect to a Keithley 4200A, send KXCI output, execute measurements, acquire instrument raw data, or verify hardware safety.\n- It is a same-source UI preview, not proof of pixel-identical rendering in Electron/Android and not a native package acceptance test.\n\n## Provenance\n\nSee \`PREVIEW-MANIFEST.json\` and \`host/DKTS_FRAMEWORK_STAGING.json\`. DKTS source tree SHA-256: \`${sourceHash}\`. DKDS is read-only: \`${PIN}\`. The generated host retains ${staged.counts.retained} non-analysis plugins and excludes ${staged.counts.excluded} analysis plugins.\n`,'utf8');
+ fs.writeFileSync(path.join(out,'README.md'),`# DKTS Core Same-Source Preview\n\n**DKTS V${dktsPkg.version} ${staged.buildId} (provisional)**\n\nThis is a browser preview built from ${localPreview?'an edited local DKDS Core, not a release candidate':'the actual DKDS Core source pinned by DKTS'} and the DKTS native 4200A plugin in this source snapshot. It is not the standalone FS-Pro imitation page.\n\n## Start on Windows\n\n1. Extract this ZIP to a writable folder.\n2. Install Node.js 20 or newer.\n3. Double-click \`Start-DKTS-Core-Same-Source-Preview.cmd\`.\n4. The script starts the prebuilt Core preview and opens the browser at \`http://127.0.0.1:4173\`.\n5. Keep the command window open. Press Ctrl+C to stop the local server.\n\nThe preview bundles the exact D3 7.9.0 runtime and needs no npm install, npm registry access, or first-launch build. It installs no Electron binary and compiles no Windows EXE or Android APK. It serves the generated \`host/src/index.html\`, the same DKDS Core CSS/runtime bundles, and the DKTS plugin catalog from this package. The DKDS web bridge supplies browser-safe fallbacks on desktop and mobile browsers.\n\n## Preview limitations\n\n- Electron IPC, native window chrome, native file dialogs, native update installation and platform-specific integration are not available. Browser file picker/download fallbacks may work where the Core provides them.\n- This preview does not connect to a Keithley 4200A, send KXCI output, execute measurements, acquire instrument raw data, or verify hardware safety.\n- It is a same-source UI preview, not proof of pixel-identical rendering in Electron/Android and not a native package acceptance test.\n\n## Provenance\n\nSee \`PREVIEW-MANIFEST.json\` and \`host/DKTS_FRAMEWORK_STAGING.json\`. DKTS source tree SHA-256: \`${sourceHash}\`. DKDS source: ${localPreview?'modified, LOCAL PREVIEW ONLY; base '+PIN:PIN+'. Verified.'} The generated host retains ${staged.counts.retained} non-analysis plugins and excludes ${staged.counts.excluded} analysis plugins.\n`,'utf8');
  return {out,manifest:previewManifest};
 }
 if(require.main===module){

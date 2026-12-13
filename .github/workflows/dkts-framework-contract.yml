@@ -108,6 +108,19 @@ jobs:
         run: node tools/dkds-host-profile.cjs upstream/dkds dist/dkds-profile.json
       - name: Make disposable DKTS-derived full framework source staging
         run: node tools/stage-dkds-host.cjs upstream/dkds dist/dkts-framework-staging
+      - name: Verify offline DKTS tests, runtime database and native SDK package
+        shell: bash
+        env:
+          DKTS_DKDS_SOURCE: upstream/dkds
+        run: |
+          set -euo pipefail
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+          npm test
+          npm run hardware:export
+          node tools/export-hardware-capabilities.cjs --verify
+          node upstream/dkds/sdk/tools/dkds-plugin.js validate integrations/dkds-native
+          npm run plugin:native
+          node tools/verify-native-dkds-install.cjs upstream/dkds "dist/DKTS-4200A-native-v$(jq -r .version integrations/dkds-native/plugin.json).dkplugin"
       - name: Verify staged Windows/Android V+a update contracts
         run: node tests/test-staged-core-updater.cjs dist/dkts-framework-staging
       - name: Build the Core UI hot-update bundle as a validation artifact
@@ -135,6 +148,10 @@ jobs:
           const root='dist/dkts-framework-staging';
           const s=JSON.parse(fs.readFileSync(root+'/DKTS_FRAMEWORK_STAGING.json'));
           assert(s.noUpstreamWrites);
+          const pin=require('./tools/dkds-pin.json');
+          assert.equal(s.upstream.verified,true);
+          assert.equal(s.upstream.commit,pin.commit);
+          assert.equal(s.upstream.sourceTreeSha256,pin.sourceTreeSha256);
           assert(s.counts.retained>0&&s.counts.excluded>0);
           assert(s.included.every(p=>fs.existsSync(root+'/src/plugins/'+p.directory+'/plugin.json')));
           assert(s.excluded.every(p=>!fs.existsSync(root+'/src/plugins/'+p.directory)));

@@ -140,3 +140,26 @@ test('DKTS Android versionCode is monotonic within a V while full-package V can 
  assert(workflow.includes('100000+DKTS_BUILD_NUMBER'));
  assert.match(require('../package.json').version,/^\d+\.\d+\.\d+$/);
 });
+
+test('profile-capable Core stages the product without old identity anchors; unknown profiles fail closed',t=>{
+ const f=fixture(),out=path.join(f.top,'out'),opts={validateUpdater:()=>({testOnly:true}),patchUpdaters:false};
+ t.after(()=>fs.rmSync(f.top,{recursive:true,force:true}));
+ f.write('desktop/main.js','// identity from profile\n');
+ const top='src/core/plugins/kernel/modules/workspace/top.js';
+ f.write(top,'// workspace from profile\n');
+ f.write('tools/product-profile.cjs',[
+  "const fs=require('node:fs'),path=require('node:path');",
+  "exports.schema=1;exports.stage=(root,p)=>{fs.writeFileSync(path.join(root,'src/core/product-profile.js'),JSON.stringify(p));return {schema:1,...p};};"
+ ].join('\n'));
+ const result=stage(f.root,out,opts);
+ assert.equal(result.productProfileSchema,1);assert.equal(result.upstream.verified,false);
+ assert.equal(result.upstream.sourceMode,'test-fixture');assert.equal(result.upstream.commit,null);
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out,'src/core/product-profile.js'),'utf8')),require('../product.json'));
+ assert.equal(fs.readFileSync(path.join(out,top),'utf8'),'// workspace from profile\n');
+ assert.match(fs.readFileSync(path.join(out,'desktop/main.js'),'utf8'),/^\/\/ identity from profile/);
+ assert(!fs.existsSync(path.join(f.root,'src/core/product-profile.js')));
+ f.write('tools/product-profile.cjs','exports.schema=2;');
+ assert.throws(()=>stage(f.root,out,opts),/Unsupported DKDS product profile/);
+ assert(fs.existsSync(path.join(out,'src/core/product-profile.js')),'prior good stage survives an invalid update');
+ assert(!fs.readdirSync(f.top).some(name=>name.startsWith('out.staging-')));
+});

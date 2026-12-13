@@ -64,7 +64,7 @@
      ws.runPageId=page.id;
      started=measurementRuntime.start(page,true);
     }
-    ctx.status.set('4200A 测量已启动：'+(count>1?count+' × ':'')+prepared.pointCount.toLocaleString()+' 点');
+    ctx.status.set(tr('4200A 测量已启动 · 计划 ','4200A started · Planned ')+(count>1?count+' × ':'')+prepared.pointCount.toLocaleString()+tr(' 点',' points'));
    }catch(error){
     ws.runPageId=null;
     ctx.status.set(tr('测量启动失败：','Unable to start: ')+String(error.message||error));
@@ -82,11 +82,15 @@
    page=state().pages.find(row=>row.id===page.id);
    if(!page)return;
    const issue=pageParameterIssue(page);
-   if(issue){ctx.status.set(issue.message);return;}
+   if(issue){
+    ctx.status.set(issue.message);
+    if(issue.path&&ws.editorOpen&&ws.editorPageId===page.id&&app.parameterInput?.(issue.path))app.jumpToParameter?.(issue.path);
+    return;
+   }
    if(['dc','time','pulse','retention'].includes(page.kind)){
     const prepared=measurementRuntime.prepare(page);
     if(!prepared.canExecute){
-     await compactAlert({title:tr('执行前检查','Execution preflight'),message:prepared.reason||'执行前检查未通过'});
+     await compactAlert({title:tr('执行前检查','Execution preflight'),message:prepared.compiled?.blockedReason||prepared.reason||tr('执行前检查未通过','Execution preflight failed')});
      return;
     }
     if(ws.executionDialogOpen||ws.runConfirmationPending)return;

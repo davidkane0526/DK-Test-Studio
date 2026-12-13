@@ -6,7 +6,25 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {source}=require('../tools/dkds-source.cjs');
 const product=require('../tools/dkts-product.cjs');
 const root=path.resolve(__dirname,'..');
-const tracked=dir=>execFileSync('git',['ls-files'],{cwd:dir,encoding:'utf8'}).split(/\r?\n/).filter(Boolean);
+function tracked(dir){
+ if(fs.existsSync(path.join(dir,'.git')))return execFileSync('git',['ls-files','-z'],{cwd:dir,encoding:'utf8'}).split('\0').filter(Boolean);
+ // A clean git-archive ZIP has no Git index. source() verifies the Core
+ // inventory against the recorded digest. For DKTS check every source file,
+ // including unexpected extras, never assert that they are Git-tracked.
+ if(dir!==root)return require('../tools/core-source-integrity.cjs').inspect(dir).files;
+ const files=[];
+ function visit(base){
+  for(const entry of fs.readdirSync(base,{withFileTypes:true})){
+   if(['.git','node_modules','.dkts-cache','dist','compat','coverage'].includes(entry.name))continue;
+   const file=path.join(base,entry.name);
+   if(entry.isDirectory())visit(file);
+   else if(entry.isFile())files.push(path.relative(root,file).split(path.sep).join('/'));
+   else throw Error('Unsupported source archive entry '+entry.name);
+  }
+ }
+ visit(dir);
+ return files;
+}
 const ours=tracked(root).filter(file=>fs.existsSync(path.join(root,file)));
 
 // The old shell's copies of DKDS plot files were removed with the old shell (R-20261210-002).

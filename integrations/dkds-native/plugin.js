@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.194","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.195","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -143,10 +143,9 @@
     },500)||null;
    }else if(stopModuleTicker){stopModuleTicker();stopModuleTicker=null;}
   }
-  // R-20261211-008: crash recovery. While a run is going, committed raw KXCI rows are written in batches to a
-  // device-local IndexedDB journal. DKDS gives plugins no stable project ID (tab IDs change every launch), so the
-  // journal is per device; each run keeps its project name, and the startup check asks before importing.
-  const JOURNAL_SCOPE='dkts-device';
+  // Keep the original device bucket discoverable across upgrades. The owner's
+  // persistent project ID lives in the manifest; the title is display only.
+  const JOURNAL_SCOPE='dkts-device',sessionRuns=new Set();
   const acquisitionChunks=ctx.modules.require('acquisitionChunks');
   const journalOpening=globalThis.indexedDB&&typeof acquisitionChunks?.openChunkJournal==='function'?acquisitionChunks.openChunkJournal(globalThis.indexedDB):null;
   journalOpening?.catch(error=>console.warn('DKTS acquisition journal',error));
@@ -155,7 +154,12 @@
   const measurementRuntime=measurementRuntimeModule.createRuntime(ctx,{
    onPublished:entry=>recordPublication(entry),
    ...(journal?{durableProjectId:()=>JOURNAL_SCOPE,
-    createAcquisitionPump:(meta,read)=>acquisitionChunks.createBatchPump(journal,{...meta,projectName:ctx.project?.current?.()?.title||''},read)}:{}),
+    createAcquisitionPump:(meta,read)=>{
+     const project=ctx.project?.current?.();
+     sessionRuns.add(meta.runId);
+     return acquisitionChunks.createBatchPump(journal,{...meta,projectName:project?.title||'',
+      ownerProjectId:project?.projectId||'',requireReceipt:true},read);
+    }}:{}),
    getSmuIntegration:()=>state().smuIntegration,
    getInstrumentSettings:()=>({smuOv:{...instrumentProtection.get('smuOv')},pmuComp:{short:instrumentProtection.get('shortComp')===true,offset:instrumentProtection.get('offsetComp')===true}}),
    readSafetyMarker:()=>outputSafety.get('pending'),
@@ -636,7 +640,7 @@
    // An empty new project (fresh launch, "+" tab) must not replace the last
    // unsaved work in the snapshot.
    if(freshWorkspace())return;
-   recovery.saveSnapshot({state:state(),artifactIds:dktsArtifactIds()}).then(()=>recovery.prune()).catch(recoveryLog);
+   recovery.saveSnapshot(recoverySnapshot()).then(()=>recovery.prune()).catch(recoveryLog);
   }
   function scheduleRecoverySave(){
    if(!recovery||!recoveryReady)return;
@@ -644,20 +648,41 @@
    cancelRecoverySave=ctx.ui.dom?.timeout?.(()=>{cancelRecoverySave=null;saveRecoverySnapshot();},800)||null;
    if(!cancelRecoverySave)saveRecoverySnapshot();
   }
-  function recordPublication({result,published,kind}){
-   const artifactIds=(published?.artifacts||[published]).map(item=>item?.artifactId).filter(Boolean);
-   // R-20261211-008: a run that reached the project is archived in the journal, so it is never offered again.
-   if(journal&&result?.runId&&artifactIds.length&&!published?.errors?.length)
-    journal.markArchived(JOURNAL_SCOPE,String(result.runId),artifactIds).catch(error=>console.warn('DKTS acquisition journal',error));
-   if(!recovery)return;
-   recovery.savePublication({runId:String(result?.runId||''),kind,artifactIds,result}).then(saveRecoverySnapshot).catch(recoveryLog);
+  const owner=()=>recoveryModule.owner(ctx.project);
+  const isCurrent=origin=>recoveryModule.current(ctx.project,origin);
+  const recoverySnapshot=()=>({state:state(),artifactIds:dktsArtifactIds(),projectId:owner().projectId});
+  let startup=null;
+  async function persistPublication({result,published,kind},origin,interrupted=false){
+   if(!recoveryReady&&startup)await startup;
+   if(!recoveryReady)throw Error('Workspace recovery not ready; journal kept');
+   const proof=await recoveryModule.persist({ctx,recovery,journal,bucket:JOURNAL_SCOPE,origin,
+    result,kind,published,snapshot:recoverySnapshot,interrupted});
+   sessionRuns.delete(result.runId);
+   recovery.prune().catch(recoveryLog);
+   return proof;
+  }
+  function recordPublication(entry){
+   // The runtime does not wait for storage. Never treat publication in RAM
+   // as a durable receipt. A failed write leaves the raw journal pending.
+   if(!recovery&&!journal)return;
+   const origin=owner();
+   void persistPublication(entry,origin).catch(error=>{
+    recoveryLog(error);
+    if(isCurrent(origin)&&!measurementRuntime.status().shutdownUnknown)
+     ctx.status.set(tr('恢复副本未确认，请保存工程：','Recovery copy not confirmed. Save the project: ')+String(error?.message||error));
+   });
   }
   async function restoreWorkspace(){
    if(!recovery)return;
    try{
+    const original=owner();
     const fresh=freshWorkspace();
     const saved=fresh?await recovery.load():null;
     if(saved){
+     if(!isCurrent(original)||!freshWorkspace())throw Error('Project changed while loading recovery');
+     if(saved.projectId&&saved.projectId!==original.projectId&&
+        !ctx.project?.restoreIdentity?.(saved.projectId,original.tabId))throw Error('Recovery project identity not available');
+     const restoring=owner();
      // R-20261209-037: the tests show at once; the records load in the background, one per frame,
      // so the app stays usable while the history fills in.
      const restored=model.validate(saved.state);
@@ -678,7 +703,12 @@
       const stamp=run=>Date.parse(run.result?.startedAt||run.result?.finishedAt||'')||0;
       for(const run of saved.runs.slice().sort((a,b)=>stamp(b)-stamp(a))){
        if(Date.now()-slice>=8){await yieldFrame();slice=Date.now();}
-       try{(run.kind==='sequence'?measurementData.publishSequence:measurementData.publishRun)(ctx,{...run.result,capture:false});runs++;}
+       if(!isCurrent(restoring))throw Error('Project switched during history restore');
+       try{
+        const published=(run.kind==='sequence'?measurementData.publishSequence:measurementData.publishRun)(ctx,{...run.result,capture:false});
+        if(published?.errors?.length)throw Error(published.errors.join('；'));
+        runs++;
+       }
        catch(error){recoveryLog(error);}
        ws.historyLoading.done++;
        if(Date.now()-lastList>=1500){lastList=Date.now();if(ws.historyHost)renderHistory(state());ctx.status.set(loadingLabel());}
@@ -702,81 +732,85 @@
   listen('dkds:project-closed',event=>{
    if(!recovery||event?.detail?.saved)return;
    cancelRecoverySave?.();cancelRecoverySave=null;
-   const current=recoveryReady&&!freshWorkspace()?{state:state(),artifactIds:dktsArtifactIds()}:null;
+   const current=recoveryReady&&!freshWorkspace()?recoverySnapshot():null;
    recoveryModule.forgetProject(recovery,recoveryStorage,current).catch(recoveryLog);
   });
   render();refreshData();
-  // R-20261211-008: runs the journal holds that never reached a project (crash, power loss, app killed).
-  // Rows already in this project are not imported again; nothing is ever re-run.
-  async function settleJournalRun(run,artifactIds){
-   if(!run.final)await journal.finalize(JOURNAL_SCOPE,run.runId,{state:'interrupted',shutdown:'unknown',totalRows:run.cursor,finishedAt:''});
-   await journal.markArchived(JOURNAL_SCOPE,run.runId,artifactIds);
-  }
-  function recoveredResult(run){
-   const final=run.final,scope=run.scope||{};
-   let stageResults=final?.stageResults;
-   if(scope.routineSequence&&!Array.isArray(stageResults)){
-    // A routine cut short has no stage results; rebuild them from the rows' own provenance.
-    const pages=state().pages||[],stages=new Map();
-    for(const row of run.rows){
-     const key=row.routineCycle+':'+row.stageIndex;
-     if(stages.has(key))continue;
-     const page=pages.find(item=>item.id===row.pageId);
-     stages.set(key,{routineCycle:row.routineCycle,stageIndex:row.stageIndex,pageId:row.pageId,routineId:scope.routineId||page?.routineId,
-      pageName:page?.name||row.pageId,pageKind:page?.kind,state:'interrupted'});
-    }
-    stageResults=[...stages.values()];
-   }
-   return {runId:run.runId,rows:run.rows,serial:run.serial,startedAt:run.startedAt,finishedAt:final?.finishedAt||'',
-    runState:final?.state||'interrupted',scope,source:run.source,stageResults,recovered:true};
-  }
+  // Journal recovery is data-only: never resend a plan or touch an instrument.
+  const deferredRuns=new Set();
+  let offerQueue=Promise.resolve(),lastOffered=null;
+  const eligible=run=>recoveryModule.pendingHere(run,measurementRuntime.status(),sessionRuns);
   async function offerInterruptedRuns(){
-   if(!journal)return;
+   if(!journal||!recoveryReady)return;
+   const original=owner();
+   if(lastOffered&&isCurrent(lastOffered))return;
+   lastOffered=original;
    try{
-    const active=measurementRuntime.status().run?.runId;
-    const present=dktsArtifactIds(),fresh=[];
-    for(const run of await journal.listPending(JOURNAL_SCOPE)){
-     if(run.runId===active||run.cursor<1)continue;
-     const ids=present.filter(id=>id==='dkts:kxci:'+run.runId||id.startsWith('dkts:kxci:'+run.runId+'-'));
-     if(ids.length)await settleJournalRun(run,ids).catch(recoveryLog);
-     else fresh.push(run);
-    }
+    const pending=await journal.listPending(JOURNAL_SCOPE);
     await journal.pruneArchived(JOURNAL_SCOPE,Date.now()-7*864e5).catch(recoveryLog);
-    if(!fresh.length)return;
-    const points=fresh.reduce((sum,run)=>sum+run.cursor,0);
-    const names=[...new Set(fresh.map(run=>run.projectName||tr('未命名工程','Untitled project')))].join(tr('、',', '));
-    const earliest=fresh.map(run=>run.startedAt).filter(at=>Number.isFinite(Date.parse(at))).sort()[0];
-    const unfinished=fresh.some(run=>!run.final);
-    const confirmed=await ctx.ui.dialogs.confirm({title:tr('发现没写入工程的测量数据','Measurement data not saved to a project'),
-     message:tr('上次有 ','Last time ')+fresh.length+tr(' 次测量没有写入工程：共 ',' measurement(s) did not reach a project: ')+points+
-      tr(' 点原始数据，来自「',' raw points from "')+names+tr('」',' "')+(earliest?tr('，最早开始于 ',', earliest start ')+measurementData.localStamp(earliest):'')+
-      tr('。导入到当前工程吗？','. Import them into the current project?')+
-      // The shutdown warning stays in the message, not the folded detail, so it is always seen.
-      (unfinished?tr('有测量在采集中途中断，当时仪器输出是否已关闭未知，请先到仪器旁确认输出已关闭。',' A measurement stopped mid-acquisition; whether the outputs were turned off is unknown. Check the instrument first.'):''),
-     detail:tr('导入只写入已采集的数据，不会重新开始测量；选「以后再说」则下次启动再问。','Importing only saves the data already acquired; nothing is re-run. Choose Later to be asked at the next start.'),
-     confirmLabel:tr('导入','Import'),cancelLabel:tr('以后再说','Later')});
-    if(!confirmed)return;
-    let imported=0,rows=0;const failures=[];
-    for(const pending of fresh){
+    let imported=0,rows=0,waiting=0;const failures=[];
+    for(const entry of pending){
+     if(!isCurrent(original))break;
+     if(!eligible(entry)||deferredRuns.has(entry.runId))continue;
+     // The same name is never proof of project identity. Old journals without
+     // a persistent ID require an explicit, per-run destination confirmation.
+     const other=entry.ownerProjectId&&entry.ownerProjectId!==original.projectId;
+     const reclaim=other&&freshWorkspace()&&typeof ctx.project?.restoreIdentity==='function';
+     if(other&&!reclaim){waiting++;continue;}
      try{
-      const run=await journal.recover(JOURNAL_SCOPE,pending.runId);
-      const result=recoveredResult(run),kind=result.scope?.routineSequence?'sequence':'run';
-      const published=(kind==='sequence'?measurementData.publishSequence:measurementData.publishRun)(ctx,{...result,capture:false});
-      if(published?.errors?.length)failures.push(published.errors.join('；'));
-      if(!run.final)await journal.finalize(JOURNAL_SCOPE,run.runId,{state:'interrupted',shutdown:'unknown',totalRows:run.cursor,finishedAt:''});
-      recordPublication({result,published,kind});
-      imported++;rows+=run.rows.length;
-     }catch(error){failures.push(String(error?.message||error));}
+      const run=await journal.recover(JOURNAL_SCOPE,entry.runId);
+      if(!isCurrent(original)||!eligible(run))continue;
+      const result=recoveryModule.recoveredResult(run),kind=result.scope?.routineSequence?'sequence':'run';
+      const base='dkts:kxci:'+run.runId;
+      const present=dktsArtifactIds().some(id=>id===base||id.startsWith(base+'-'));
+      // A crash may occur between the durable snapshot and archive. Reconcile
+      // only after verifying ALL expected tables, including their numeric data.
+      let replay=present&&run.ownerProjectId&&!other?recoveryModule.restoreTables(ctx,measurementData,result):null;
+      if(!replay){
+       const name=run.projectName||tr('未命名工程','Untitled project');
+       const unknown=!run.final||['unconfirmed','unknown'].includes(run.final.shutdown);
+       const confirmed=await ctx.ui.dialogs.confirm({title:tr('待恢复的测量记录','Pending measurement recovery'),
+        message:name+' · '+measurementData.localStamp(run.startedAt)+' · '+run.cursor+tr(' 点原始数据。',' raw points. ')+
+         (reclaim?tr('在空白标签恢复原工程身份并导入缺失数据？','Restore the original project identity in this empty tab and import missing tables?'):
+          tr('只将缺失的数据表导入当前工程？','Import only missing tables into this project?'))+
+         (unknown?tr('仪器输出关断未确认，请先到仪器旁确认。',' Instrument shutdown was not confirmed. Check the instrument first.'):''),
+        detail:tr('仅导入已采集的原始数据，不重跑测量；选「以后再说」则下次启动再问。','Only acquired data is imported. Nothing is re-run. Later asks again at next startup.'),
+        confirmLabel:tr('导入','Import'),cancelLabel:tr('以后再说','Later')});
+       if(!isCurrent(original)||!eligible(run))continue;
+       if(!confirmed){deferredRuns.add(run.runId);continue;}
+       if(reclaim){
+        if(!freshWorkspace()||!ctx.project.restoreIdentity(run.ownerProjectId,original.tabId))throw Error('Open the originating project first');
+        original.projectId=run.ownerProjectId;
+        if(!isCurrent(original))throw Error('Project changed while restoring identity');
+       }
+       replay=recoveryModule.restoreTables(ctx,measurementData,result,{write:true});
+      }
+      if(replay.inserted){ctx.project.capture?.();refreshData();}
+      await persistPublication({result,kind,published:replay.published},original,!run.final);
+      if(replay.inserted){imported++;rows+=run.rows.length;}
+     }catch(error){failures.push(entry.runId+': '+String(error?.message||error));}
     }
-    ctx.project.capture?.();refreshData();
-    ctx.status.set(tr('已导入 ','Imported ')+imported+tr(' 次中断的测量，共 ',' interrupted measurement(s), ')+rows+tr(' 点原始数据',' raw points')+
-     (failures.length?tr('；未能导入：','; not imported: ')+failures.join('；'):''));
+    if((imported||failures.length||waiting)&&isCurrent(original)&&!measurementRuntime.status().shutdownUnknown){
+     ctx.status.set(tr('已恢复 ','Recovered ')+imported+tr(' 次测量，共 ',' runs covering ')+rows+tr(' 点',' points')+
+      (waiting?tr('；请打开原工程，待恢复记录数：','; open originating project for pending runs: ')+waiting:'')+
+      (failures.length?tr('；未完成，日志已保留：','; incomplete, journal retained: ')+failures.join('；'):''));
+    }
    }catch(error){
     recoveryLog(error);
     ctx.status.set(tr('断电恢复日志读取失败：','Crash-recovery journal unreadable: ')+String(error?.message||error));
    }
   }
-  void restoreWorkspace().then(offerInterruptedRuns);
+  const checkJournal=()=>{offerQueue=offerQueue.then(offerInterruptedRuns).catch(recoveryLog);};
+  // Core activates plugins before it creates and mounts the first tab. Wait
+  // for that tab before capturing the identity used across recovery.load().
+  // A plugin enabled later already has a tab and can start immediately.
+  function startRecovery(){
+   if(startup||!ctx.project?.current?.())return;
+   startup=restoreWorkspace();
+   void startup.then(checkJournal);
+  }
+  listen('dkds:project-changed',()=>{if(!startup)startRecovery();else if(recoveryReady)checkJournal();});
+  startRecovery();
   function showOfflineStatus(){ctx.status.set(tr('DK Test Studio · 4200A 离线','DK Test Studio · 4200A offline'));}
   const isInstrumentSession=(session,saved)=>session&&!session.owner&&
    (Number(session.settings.port)===1225||

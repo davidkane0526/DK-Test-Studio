@@ -117,6 +117,30 @@
   const headerName=column=>(column.name||column.key)+(column.unit?'('+column.unit+')':'');
   const uniqueHeaders=columns=>{const seen=new Map();return columns.map(column=>{const n=(seen.get(column.key)||0)+1;seen.set(column.key,n);
    return n>1?{...column,key:column.key+' #'+n}:column;});};
+  // Full raw CSV is an export-only projection. The DataTable, table preview and compact
+  // Outputs stay untouched. Never substitute a value from another channel or a nearby row.
+  function originalColumns(table){
+   const columns=table.columns.slice(),keys=new Set(columns.map(c=>c.key));
+   const packed=table.metadata?.dktsPmuRaw,samples=table.metadata?.dktsInstrumentSample;
+   const invalid=()=>Error(tr('原始数据与记录行不匹配：','Raw evidence does not match record rows: ')+(table.name||table.id));
+   const add=(key,name,values,unit='')=>{
+    if(keys.has(key))return;
+    if(!Array.isArray(values)||values.length!==table.rowCount)throw invalid();
+    columns.push({key,name,unit,values});keys.add(key);
+   };
+   if(packed!=null){
+    let raw=packed;
+    if(typeof packed==='string'){try{raw=JSON.parse(packed);}catch{throw invalid();}}
+    if(raw?.version!==1)throw invalid();
+    if(table.metadata.pulseResource)add('pulseResource','Pulse Channel',Array(table.rowCount).fill(table.metadata.pulseResource));
+    if(raw.pulseRunSequence!=null)add('pulseRunSequence','Task Index',raw.pulseRunSequence);
+    if(raw.pulseAutoLoadOhms!=null)add('pulseAutoLoadOhms','Auto Load',raw.pulseAutoLoadOhms,'Ohm');
+    add('pulseStatusRaw','Pulse Status Raw',raw.pulseStatusRaw);
+    add('rawKxciResponse','KXCI Raw',raw.rawKxciResponse);
+   }
+   if(samples!=null)add('instrumentSample','Instrument Sample',samples);
+   return columns;
+  }
   async function exportHistory(ids,withPlot,full=false){
    const names=new Map(),runNames=new Map();
    for(const group of historyRuns())for(const run of group.runs)for(const entry of run.entries){
@@ -132,6 +156,7 @@
    if(!picked.length)throw Error(tr('没有可导出的记录','No records to export'));
    const rowCount=picked.reduce((sum,row)=>sum+row.table.rowCount,0);
    if(rowCount>250000)throw Error(tr('数据超过 250000 行，请分批导出','More than 250000 rows; export in parts'));
+   if(full)for(const row of picked)row.table={...row.table,columns:originalColumns(row.table)};
    const compact=full?null:picked.map(row=>compactKeys(row.table));
    const keys=compact&&compact.every(Boolean)?[...new Set(compact.flat())]:
     [...new Set(picked.flatMap(row=>row.table.columns.map(column=>column.key)))];
@@ -272,7 +297,7 @@
     throw Error('原始数据过大或行数无效，请使用数据中心的完整导出功能');
    if(table.columns.some(column=>column.values?.length!==table.rowCount))
     throw Error('导出数据行数与 Data Center 原始记录不一致');
-   const columns=uniqueHeaders(table.columns.map(column=>({key:headerName(column),values:model.formatDataColumn(column.values)})));
+   const columns=uniqueHeaders(originalColumns(table).map(column=>({key:headerName(column),values:model.formatDataColumn(column.values)})));
    const csv=ctx.io.csv.table({columns,rowCount:table.rowCount});
    const name=ctx.io.names.safe(ref.name,'Measurement').slice(0,96);
    if(ctx.data.artifacts.artifactRevision(ref.artifactId)!==rev)

@@ -20,7 +20,8 @@ test('same-source preview is pinned to the genuine DKDS Core and current DKTS pl
  assert.match(build,/hp\.dependencies=\{\};hp\.devDependencies=\{\}/);
  assert.match(build,/package-lock\.json/);
  assert.doesNotMatch(build,/dktsDesktopPreview/);
- assert.equal(manifest.version,'0.8.194');
+ assert.match(manifest.version,/^\d+\.\d+\.\d+$/);
+ assert.deepEqual(require('../tools/native-plugin-source.cjs').readSource().manifest,manifest);
  assert.doesNotMatch(build,/electron-builder|assembleRelease|gradlew/,
   'preview packaging must not compile native EXE/APK packages');
 });

@@ -5,6 +5,8 @@
 // node tools/dkds-source.cjs update    move to the newest DKDS main (workflows read dkds-pin.json when they run)
 // node tools/dkds-source.cjs update <commit>    move to that DKDS commit (used to follow a DKDS release)
 const fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');
+const {committedDigest,checkSnapshot,ensureLocalOnly}=require('./core-source-integrity.cjs');
+const verifiedArchives=new Set();
 const ROOT=path.resolve(__dirname,'..'),PIN_FILE=path.join(__dirname,'dkds-pin.json');
 const pin=JSON.parse(fs.readFileSync(PIN_FILE,'utf8'));
 const URL='https://github.com/'+pin.repository+'.git';
@@ -28,6 +30,14 @@ function source(){
    if(!fs.existsSync(path.join(folder,'package.json')))throw error;
   }
  }
+ // Explicit local integration tests may use an edited Core. Never pass it
+ // off as a pinned release input; staging independently checks its own copy.
+ if(override&&process.env.DKTS_LOCAL_CORE_PREVIEW==='1'){ensureLocalOnly();return folder;}
+ if(!fs.existsSync(path.join(folder,'.git'))){
+  const key=pin.commit+'@'+folder;
+  if(!verifiedArchives.has(key)){checkSnapshot(folder,pin);verifiedArchives.add(key);}
+  return folder;
+ }
  const head=git(['rev-parse','HEAD'],folder);
  if(head!==pin.commit)throw Error('DKDS source must be at '+pin.commit+', received '+head+' in '+folder);
  return folder;
@@ -38,7 +48,9 @@ function update(commit){
  if(!/^[0-9a-f]{40}$/.test(next))throw Error('Cannot read '+pin.branch+' of '+pin.repository);
  if(next===pin.commit)return 'Already at '+next;
  const previous=pin.commit;pin.commit=next;
- pin.version=JSON.parse(fs.readFileSync(file('package.json'),'utf8')).version;
+ const folder=source();
+ pin.sourceTreeSha256=committedDigest(folder,next);
+ pin.version=JSON.parse(git(['show',next+':package.json'],folder)).version;
  fs.writeFileSync(PIN_FILE,JSON.stringify(pin,null,1)+'\n');
  return previous+' -> '+next+' (V'+pin.version+')';
 }

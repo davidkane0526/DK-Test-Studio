@@ -478,7 +478,7 @@ function stressStages(page,model,{prepare,scope,token}){
   // measurement loop never awaits disk I/O or depends on the visible page.
   let activePump=null;
   const runner=measurement.createRunner({controller,execution,wait,
-   onProgress:()=>{activePump?.kick();notify('measurement-progress');}});
+   onProgressSignal:()=>{activePump?.kick();notify('measurement-progress');}});
   const onChange=typeof options.onChange==='function'?options.onChange:()=>{};
   let monitorTask=null,monitorActive=false,disposed=false,closing=false,runSequence=0,runProject=null,runInfo=null,activeRunId=null,saving=false;
   let safetyMarker=options.readSafetyMarker?.()||null;
@@ -538,9 +538,18 @@ function stressStages(page,model,{prepare,scope,token}){
    settings:JSON.parse(JSON.stringify(page)),settingsSummary:settingsSummary(page),
    // R-20261209-006: compliance points are flagged only when the test asks for it.
    markCompliance:page.dc?.strategy?.markCompliance===true,
-   // R-20261211-010: PUND charges only when the waveform is still the generated one.
+   // Preserve the compiler's physical-channel to logical-terminal mapping, including the partner.
+   ...(()=>{
+    const pulse=prepared.compiled?.pulse;
+    if(!pulse)return {};
+    const letter={drain:'D',gate:'G',source:'S',body:'B'};
+    const entries=(pulse.channels||[pulse]).filter(c=>c.resource&&letter[c.role]).map(c=>[c.resource,letter[c.role]]);
+    return entries.length?{pulseTerminals:Object.fromEntries(entries)}:{};
+   })(),
+   // R-20261211-010: freeze the exact compiled SARB windows at acquisition, not after an edit.
    ...(page.kind==='pulse'&&model.pundMatches?.(page.timing)?{pund:{...page.timing.pund,
-    riseUs:model.pundParams(page.timing.pund).riseUs}}:{}),
+    riseUs:model.pundParams(page.timing.pund).riseUs,rateHz:Number(page.timing.rateHz),
+    windows:model.pundWindows(page.timing.pund,prepared.compiled?.pulse?.segments)}}:{}),
    // R-20261211-015: the endurance reads (cycle counts and charge windows) for the analysis.
    ...(page.kind==='pulse'&&model.enduranceMatches?.(page.timing)?{endurance:{...page.timing.endurance,rateHz:String(page.timing.rateHz),
     reads:JSON.parse(JSON.stringify(model.enduranceProgram(page.timing.endurance).reads))}}:{}),
@@ -656,7 +665,8 @@ function stressStages(page,model,{prepare,scope,token}){
     const userMode=protocolPolicy.smuUserModeManualVerified===true&&protocolPolicy.allowUserModeOutput===true;
     const protocolVerified=compiled.system?.retentionSmu?userMode:compiled.smuPulse?protocolPolicy.smuPulseKultManualVerified===true&&protocolPolicy.allowSmuPulseOutput===true:compiled.pulse?protocolPolicy.pmuModeManualVerified===true&&protocolPolicy.allowPulseModeOutput===true&&(!compiled.pulse.arb||protocolPolicy.segmentArbManualVerified===true&&protocolPolicy.allowSegmentArbOutput===true):compiled.system?protocolPolicy.smuSystemModeManualVerified===true&&protocolPolicy.allowSystemModeOutput===true&&(!(compiled.system.timeList?.multiChannel||compiled.system.dcList?.multiChannel)||protocolPolicy.allowMultiChannelListOutput===true):userMode;
     let reason='';
-    if(!protocolVerified)reason=compiled.smuPulse?'当前策略未开放 KULT SMU 脉冲输出':compiled.pulse?
+    if(compiled.blockedReason)reason=compiled.blockedReason;
+    else if(!protocolVerified)reason=compiled.smuPulse?'当前策略未开放 KULT SMU 脉冲输出':compiled.pulse?
      '当前策略未开放此 PMU 模式的实机输出':compiled.system?'当前策略未开放此仪器原生模式的实机输出':'逐点模式（KXCI 用户模式）尚未开放实机输出，请在 DC 策略中选择 Optimized（仪器原生）';
     else if(!executionAdapterAvailable)reason='当前 DKDS 宿主缺少生命周期管理的查询/停止调度器';
     else if(!compiled.physicalVerified)reason='实际模块型号、序列号或附件身份尚未完整核验';
@@ -690,7 +700,7 @@ function stressStages(page,model,{prepare,scope,token}){
   function collectRows(){
    const rows=[];let cursor=0;
    for(let page=0;page<100000;page++){
-    const batch=runner.status(cursor);
+    const batch=runner.status(cursor,{rowsOnly:true});
     if(!Array.isArray(batch.rows)||!batch.rows.length)break;
     rows.push(...batch.rows);
     if(batch.nextCursor<=cursor||batch.nextCursor>=batch.totalRows)break;
@@ -845,7 +855,11 @@ function stressStages(page,model,{prepare,scope,token}){
     try{
      const durableProjectId=options.durableProjectId?.();
      if(typeof durableProjectId!=='string'||!durableProjectId.trim())throw Error('Stable project identity unavailable');
-     activePump=options.createAcquisitionPump({projectId:durableProjectId,runId,serial,scope,startedAt:initial.startedAt,source:{name:'KI4200A '+serial,model:'KI4200A',serial,firmware:connection.identity?.version||'',transport:'KXCI TCP',route:connection.route}},cursor=>runner.status(cursor));
+     // Stage rows carry identifiers, not their full settings. Store one immutable snapshot per
+     // stage in the journal so a recovered run uses the original Outputs, axes and event grids.
+     const journalScope=scope.routineSequence&&Array.isArray(input.stages)?
+      {...scope,stageScopes:JSON.parse(JSON.stringify(input.stages.map(stage=>stage.scope)))}:scope;
+     activePump=options.createAcquisitionPump({projectId:durableProjectId,runId,serial,scope:journalScope,startedAt:initial.startedAt,source:{name:'KI4200A '+serial,model:'KI4200A',serial,firmware:connection.identity?.version||'',transport:'KXCI TCP',route:connection.route}},cursor=>runner.status(cursor,{rowsOnly:true}));
      if(!activePump||typeof activePump.kick!=='function'||typeof activePump.finish!=='function')throw Error('Invalid acquisition pump');
      activePump.kick();
     }catch(e){activePump=null;pumpError=String(e?.message||e);}

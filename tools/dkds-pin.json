@@ -1,6 +1,7 @@
 {
  "repository": "davidkane0526/DK-Data-Studio",
  "branch": "main",
- "commit": "6b3ee80802962c0e1bed38bec1b60a85975911af",
- "version": "3.72.39"
+ "commit": "da9902456adfa3716981fb8929c9f991a086bb0d",
+ "version": "3.72.39",
+ "sourceTreeSha256": "0f61b09d879d70cdc9857853afccd166fc6551c9ed0504a2ee877f1b9dc035ba"
 }

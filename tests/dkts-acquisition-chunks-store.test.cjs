@@ -58,3 +58,19 @@ test('prune never touches a run that is not archived',async()=>{
  assert.equal(await j.pruneArchived('dkts-device',Date.now()+1000),0);
  assert.equal((await j.recover('dkts-device',meta.runId)).rows.length,1);
 });
+
+test('a guarded device journal cannot archive without an exact owner/row/table receipt',async()=>{
+ const j=await openChunkJournal(fakeIndexedDb()),p=meta.projectId,r=meta.runId;
+ await j.begin({...meta,ownerProjectId:'projectA',requireReceipt:true});
+ await j.append(p,r,0,[row(1)]);
+ await j.finalize(p,r,{state:'completed',shutdown:'commands-sent',totalRows:1});
+ const ids=['dkts:kxci:'+r],proof={runId:r,projectId:'projectA',totalRows:1,tables:[{id:ids[0],rows:1}]};
+ await assert.rejects(j.markArchived(p,r,ids),/incomplete/i);
+ for(const delta of [{projectId:'projectB'},{totalRows:2},{runId:'other'},{tables:[]},{tables:[{id:'wrong',rows:1}]}])
+  await assert.rejects(j.markArchived(p,r,ids,{...proof,...delta}),/mismatched/);
+ assert.equal((await j.listPending(p)).length,1);
+ const first=await j.markArchived(p,r,ids,proof);
+ assert.deepEqual(await j.markArchived(p,r,ids,proof),first);
+ await assert.rejects(j.markArchived(p,r,ids,{...proof,tables:[{id:ids[0],rows:2}]}),/Conflicting/);
+ assert.equal((await j.listPending(p)).length,0);
+});

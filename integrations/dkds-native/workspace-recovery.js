@@ -10,9 +10,145 @@
  // Its runs become unreferenced; load() skips them and prune() expires them.
  async function forgetProject(recovery,storage,current){
   if(current){await recovery.saveSnapshot(current);await recovery.prune();}
+  else if(typeof recovery.forgetSnapshot==='function')await recovery.forgetSnapshot();
   else await storage.delete('snapshot');
  }
- const attach=host=>Object.freeze({SCHEMA,forgetProject,
+
+ // The user may reopen a saved project on another tab. Only projectId is durable;
+ // the tab/history check is a local guard against a switch while awaiting I/O.
+ function owner(project){
+  const p=project?.current?.();
+  return {projectId:typeof p?.projectId==='string'?p.projectId:'',tabId:p?.id,history:p?.history};
+ }
+ function current(project,expected){
+  const p=owner(project);
+  return p.projectId===expected.projectId&&p.tabId===expected.tabId&&(!expected.history||p.history===expected.history);
+ }
+ function pendingHere(run,status,sessionRuns){
+  // The internal runner ID (e.g. kxci-1) is NOT the journal's run ID.
+  return !run.archived&&run.cursor>0&&run.runId!==status?.runId&&!sessionRuns.has(run.runId);
+ }
+ function recoveredResult(run){
+  const final=run.final,{stageScopes,...scope}=run.scope||{};
+  let stageResults=final?.stageResults;
+  if(scope.routineSequence){
+   // Never reconstruct a lost stage from a currently edited or unrelated page.
+   const stages=new Map((stageResults||[]).map(s=>[s.routineCycle+':'+s.stageIndex,s]));
+   for(const row of run.rows){
+    const key=row.routineCycle+':'+row.stageIndex;
+    if(stages.has(key))continue;
+    const s=stageScopes?.[row.stageIndex-1];
+    if(s&&s.pageId!==row.pageId)throw Error('Journal stage belongs to a different page');
+    stages.set(key,{...s,routineCycle:row.routineCycle,stageIndex:row.stageIndex,pageId:row.pageId,
+     routineId:s?.routineId||scope.routineId,pageName:s?.pageName||row.pageId,state:'interrupted'});
+   }
+   stageResults=[...stages.values()];
+  }
+  return {runId:run.runId,rows:run.rows,serial:run.serial,startedAt:run.startedAt,finishedAt:final?.finishedAt||'',
+   runState:final?.state||'interrupted',scope,source:run.source,stageResults,recovered:true};
+ }
+ function receipt(ctx,result,published){
+  if(published?.errors?.length)throw Error(published.errors.join('；'));
+  const tables=published?.artifacts||[published],base='dkts:kxci:'+result.runId;
+  if(!tables.length||!validResult(result)||published?.rows!==result.rows.length)throw Error('Incomplete measurement publication');
+  const seen=new Set(),verified=[];
+  for(const table of tables){
+   const id=table?.artifactId;
+   if(typeof id!=='string'||(id!==base&&!id.startsWith(base+'-'))||seen.has(id)||!Number.isSafeInteger(table.rows)||table.rows<1)throw Error('Invalid measurement table receipt');
+   const meta=ctx.data.artifacts.listMetadata({id}).find(m=>m.id===id);
+   if(meta?.kind!=='data.table'||meta.rowCount!==table.rows||meta.metadata?.instrumentSerial!==result.serial||
+     meta.metadata?.acquisition?.runId!==id.slice('dkts:kxci:'.length)||
+     meta.metadata?.acquisition?.timestamp!==result.startedAt)throw Error('Missing or conflicting measurement table: '+id);
+   verified.push({id,rows:table.rows});seen.add(id);
+  }
+  // A time-event table can cover the entire grid even when another child is
+  // missing. Verify each populated event against the recorded grid instead
+  // of treating the sum of overlapping event rows as the raw sample count.
+  const remaining=new Map(verified.map(t=>[t.id,t.rows]));
+  let expected=result.rows.length;
+  const multiple=s=>Array.isArray(s?.timeEvents)&&s.timeEvents.length>1;
+  function checkEvents(scope,prefix,n){
+   const grid=scope.timeEventGrid;
+   if(!Number.isSafeInteger(grid)||grid<1)throw Error('Invalid time event grid');
+   expected-=n;
+   for(const [i,{offset,stride,points}] of scope.timeEvents.entries()){
+    if(![offset,stride,points].every(Number.isSafeInteger)||offset<0||stride<1||points<1)throw Error('Invalid time event');
+    const count=size=>Math.min(points,Math.max(0,Math.ceil((size-offset)/stride)));
+    const rows=Math.floor(n/grid)*count(grid)+count(n%grid);
+    if(!rows)continue; // stopped before the first sample for this event
+    const id=prefix+'-e'+(i+1);
+    if(remaining.get(id)!==rows)throw Error('Incomplete measurement table set: '+id);
+    remaining.delete(id);
+   }
+  }
+  if(multiple(result.scope))checkEvents(result.scope,base,expected);
+  else if(result.scope?.routineSequence&&result.stageResults?.some(multiple)){
+   const counts=new Map();
+   for(const row of result.rows){
+    const key=row.routineCycle+':'+row.stageIndex;
+    counts.set(key,(counts.get(key)||0)+1);
+   }
+   for(const s of result.stageResults)if(multiple(s))checkEvents(s,base+'-c'+s.routineCycle+'-s'+s.stageIndex,
+    counts.get(s.routineCycle+':'+s.stageIndex)||0);
+  }
+  if([...remaining.values()].reduce((n,rows)=>n+rows,0)!==expected)throw Error('Incomplete measurement table set');
+  return {artifactIds:[...seen],tables:verified};
+ }
+ // Assemble all tables with the real publisher before touching Data Center. A
+ // stage error, same-ID conflict, partial table or cancellation cannot replace
+ // an existing measurement. A retry writes only missing child tables.
+ function restoreTables(ctx,data,result,{write=false}={}){
+  const tables=new Map(),missing=[];
+  const stage={data:{model:ctx.data.model,artifacts:{publish(table){
+   if(tables.has(table.id))throw Error('Duplicate recovery table: '+table.id);
+   tables.set(table.id,table);return {changed:false};
+  }}}};
+  const published=(result.scope?.routineSequence?data.publishSequence:data.publishRun)(stage,{...result,capture:false});
+  if(published?.errors?.length)throw Error(published.errors.join('；'));
+  const children=published?.artifacts||[published];
+  if(!tables.size||tables.size!==children.length||children.some(a=>tables.get(a.artifactId)?.rowCount!==a.rows))throw Error('Incomplete recovery table set');
+  for(const [id,table] of tables){
+   const existing=ctx.data.artifacts.get(id);
+   if(!existing){missing.push(table);continue;}
+   const same=existing.rowCount===table.rowCount&&existing.metadata?.instrumentSerial===result.serial&&
+    existing.metadata?.acquisition?.timestamp===result.startedAt&&existing.metadata?.acquisition?.runId===table.metadata?.acquisition?.runId&&
+    existing.metadata?.dktsPmuRaw===table.metadata?.dktsPmuRaw&&
+    table.columns.every(col=>{
+     const found=existing.columns?.find(c=>c.key===col.key);
+     return found&&found.unit===col.unit&&found.dtype===col.dtype&&found.values.length===col.values.length&&
+      col.values.every((v,i)=>Object.is(v,found.values[i]));
+    });
+   if(!same)throw Error('Conflicting existing measurement; kept journal: '+id);
+  }
+  if(missing.length&&!write)return null;
+  for(const table of missing)ctx.data.artifacts.publish(table);
+  receipt(ctx,result,published);
+  return {published,inserted:missing.length};
+ }
+ // Completion is ordered: durable raw publication -> durable referencing
+ // snapshot -> journal receipt. Neither a tab switch nor a storage exception
+ // can turn a partial publication into a complete one.
+ async function persist({ctx,recovery,journal,bucket,origin,result,kind,published,snapshot,interrupted=false}){
+  const check=()=>{if(!current(ctx.project,origin))throw Error('Project switched; journal kept');};
+  check();
+  const proof=receipt(ctx,result,published);
+  const {artifactIds}=proof,runId=result.runId,projectId=origin.projectId;
+  if(!recovery)throw Error('Workspace recovery unavailable; journal kept');
+  await recovery.savePublication({runId,kind,artifactIds,result,projectId});
+  check();
+  const saved=snapshot();
+  if(!saved||saved.projectId!==projectId||!artifactIds.every(id=>saved.artifactIds.includes(id)))throw Error('Incomplete project snapshot; journal kept');
+  await recovery.saveSnapshot(saved);
+  check();
+  if(journal){
+   if(interrupted)await journal.finalize(bucket,runId,{state:'interrupted',shutdown:'unknown',totalRows:result.rows.length,finishedAt:'',stageResults:result.stageResults});
+   check();
+   await journal.markArchived(bucket,runId,artifactIds,{projectId,runId,totalRows:result.rows.length,tables:proof.tables});
+  }
+  return proof;
+ }
+
+ const attach=host=>Object.freeze({SCHEMA,forgetProject,owner,current,pendingHere,recoveredResult,restoreTables,persist,
   create:(storage,options={})=>host.create(storage,{...options,schema:SCHEMA,validResult}),
   memoryStorage:()=>host.memoryStorage(),
   indexedDbStorage:(factory,name='dkts-workspace-recovery-v1')=>host.indexedDbStorage(factory,name)});

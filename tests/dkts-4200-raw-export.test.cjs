@@ -1,0 +1,80 @@
+'use strict';
+// Exercise real DKDS storage + CSV escaping and both DKTS UI export paths, without downloading
+// a file or contacting an instrument. The history list uses the same public grouped-list hooks.
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const dkds=require('../tools/dkds-source.cjs'),dir=path.join(__dirname,'../integrations/dkds-native/');
+const modules=new Map(),window={DKDSPluginModules:{define:(o,n,v)=>modules.set(n,v),require:(o,n)=>modules.get(n)}};
+const sandbox=vm.createContext({window,console,structuredClone});
+for(const file of [dkds.file('src/core/data/model.js'),dkds.file('src/core/host/io-runtime.js'),
+ ...['model.js','measurement-data.js','panel-history.js'].map(name=>dir+name)])
+ vm.runInContext(fs.readFileSync(file,'utf8'),sandbox,{filename:file});
+const model=window.DKDSData,io=window.DKDSIO;
+const raw=['+0.123456789,+1.000000042E-09,0,007','+0.200000000,-2.000000042E-09,1.0E-6,0'];
+function stored(){
+ const artifacts=model.createStore(),ctx={data:{model,artifacts}};
+ const rows=raw.map((record,i)=>({sequence:i+1,timeS:i*1e-6,source:'4200A-KXCI-PMU',measurementCompleteness:'complete',
+  rawKxciResponse:record,pulseStatusRaw:i?'0':'007',pulseMode:'waveform',pulseResource:'PMU1-2',
+  pulseVoltageV:i?0.2:0.123456789,pulseCurrentA:i?-2.000000042e-9:1.000000042e-9,pulseAutoLoadOhms:1000}));
+ modules.get('measurementData').publishRun(ctx,{runId:'raw-test',serial:'fixture',runState:'completed',rows,scope:{
+  pageId:'page',routineId:'routine',pageKind:'pulse',pulseTerminals:{'PMU1-2':'G'},savedColumns:['pulseCurrentA']}});
+ return model.restoreStore(JSON.parse(JSON.stringify(model.serializeStore(artifacts)))).list()[0];
+}
+function exportsFor(tables){
+ const ids=tables.map(t=>t.id),saved=[],status=[],empty=()=>{};
+ let openMenu,items;
+ const body={addEventListener:(type,fn)=>{if(type==='contextmenu')openMenu=fn;}};
+ const grouped={columns:()=>({}),column:empty,records:()=>({contains:()=>true}),list:()=>({}),record:empty};
+ const units={panel:{create:()=>({body,header:{actionHost:{}}})},layout:{create:empty},action:{create:empty}};
+ const ctx={workspace:{},status:{set:s=>status.push(s)},
+  ui:{parts:{createGroupedList:()=>grouped,part:n=>n,attachBandSelect:empty},contextMenus:{open:menu=>{items=menu.items;}}},
+  data:{artifacts:{get:id=>tables.find(t=>t.id===id),artifactRevision:()=>1}},
+  io:{names:io.names,csv:io.csv,saveCsv:async csv=>{saved.push(csv);return true;}}};
+ const app={units,model:modules.get('model'),historyChoices:new Map(),historyFilters:new Map()};
+ const entries=tables.map(t=>({ref:{artifactId:t.id},run:{},meta:t}));
+ const late={tr:(zh,en)=>en,scopeId:()=> 'page',state:()=>({}),sources:()=>[],selectedIds:()=>ids,
+  scopedSource:i=>({artifactId:ids[i],name:'fixture'}),historyRuns:()=>[{name:'PMU',runs:[{name:'Test',cycles:1,entries}]}]};
+ modules.get('historyPanel').attach({ctx,app,late,ws:{historyHost:{replaceChildren:empty},frameLayout:1,frameKinds:['iv']}});
+ app.renderHistory({});
+ openMenu({target:{closest:()=>({getAttribute:()=>ids.join('\n')})},preventDefault:empty,stopPropagation:empty});
+ return {saved,status,plot:i=>app.exportOriginalCsv(i),history:mode=>items.find(item=>item.id==='history-export-'+mode).onInvoke()};
+}
+test('PMU evidence survives a DKDS store roundtrip and both full exports, not compact Outputs',async()=>{
+ const table=stored(),before=JSON.stringify(table),job=exportsFor([table]);
+ await job.history('data');await job.history('raw');await job.plot(0);
+ assert.equal(job.saved.length,3,job.status.join(';'));
+ const [compact,history,plot]=job.saved;
+ assert.equal(compact.split('\n')[0],'Record,Ig(A)');assert.ok(!compact.includes('KXCI Raw'));
+ for(const csv of [history,plot]){
+  const [header,...lines]=csv.split('\n');
+  assert.match(header,/Pulse Channel,Auto Load\(Ohm\),Pulse Status Raw,KXCI Raw$/);
+  assert.equal(lines.length,2);
+  for(const [i,line] of lines.entries())assert.ok(line.endsWith('PMU1-2,1000,'+(i?'0':'007')+',"'+raw[i]+'"'),line);
+ }
+ assert.equal(JSON.stringify(table),before,'export must not augment the actual DataTable');
+});
+test('mixed full export pads missing evidence and never duplicates existing raw fields',async()=>{
+ const first=stored(),second={...first,id:'second',columns:first.columns.slice(),metadata:{dktsInstrumentSample:[3,5]}};
+ first.columns.push({key:'pulseStatusRaw',name:'Pulse Status Raw',values:['007','0']});
+ // Also read a sidecar materialized by an older host, without duplicating a visible field.
+ first.metadata.dktsPmuRaw={...JSON.parse(first.metadata.dktsPmuRaw),pulseRunSequence:[2,4]};
+ const job=exportsFor([first,second]);await job.history('raw');
+ const [header,...lines]=job.saved[0].split('\n');
+ assert.equal(header.split(',').filter(x=>x==='Pulse Status Raw').length,1);
+ assert.match(header,/Pulse Channel,Task Index,Auto Load\(Ohm\),KXCI Raw,Instrument Sample$/);
+ assert.equal(lines.length,4);
+ assert.ok(lines[0].includes('PMU1-2,2,1000,"'+raw[0]+'",'));
+ assert.ok(lines[1].includes('PMU1-2,4,1000,"'+raw[1]+'",'));
+ assert.ok(lines[2].startsWith('2,')&&lines[2].endsWith(',,,,,,3'));assert.ok(lines[3].endsWith(',,,,,,5'));
+});
+test('damaged evidence fails closed for full CSV only, before saving any partial file',async()=>{
+ for(const corrupt of [raw=>raw.pulseStatusRaw.pop(),raw=>{raw.version=99;},raw=>{raw.rawKxciResponse=null;}]){
+  const table=stored(),evidence=JSON.parse(table.metadata.dktsPmuRaw);corrupt(evidence);
+  table.metadata.dktsPmuRaw=JSON.stringify(evidence);const job=exportsFor([table]);
+  await job.history('raw');assert.match(job.status.at(-1),/Raw evidence does not match/);
+  await assert.rejects(job.plot(0),/Raw evidence does not match/);assert.equal(job.saved.length,0);
+  await job.history('data');assert.equal(job.saved.length,1);
+ }
+ const broken=stored();broken.metadata.dktsPmuRaw='{';
+ await assert.rejects(exportsFor([broken]).plot(0),/Raw evidence does not match/);
+});

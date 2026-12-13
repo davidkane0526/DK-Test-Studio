@@ -133,10 +133,21 @@
   }
   // Show the tab that holds the field, scroll to it, put the cursor there and flash it.
   function editableParameter(path){
-   const input=parameterInput(path);
+   // Port mapping belongs to the project toolbar, not to an editor tab. If it
+   // is folded, focus the existing mapping button without opening a dialog.
+   const terminal=/^port\.([DGSB])$/.exec(path)?.[1];
+   if(terminal){
+    const select=ws.terminalRegion?.querySelector?.('select[aria-label*="('+terminal+')"]');
+    if(select&&!select.disabled&&select.getClientRects?.().length!==0)return select;
+    return ws.terminalRegion?.querySelector?.('[data-dkts-port-mobile="true"]')||null;
+   }
+   const input=path==='autoLoad'?[...(ws.editorRegion?.querySelectorAll?.('[data-dkts-dc-field^="pmu-load-"]')||[])]
+    .find(control=>control.value==='auto'):parameterInput(path);
    return input&&!input.disabled&&!input.readOnly?input:null;
   }
   function parameterSection(path){
+   if(/^stress\./.test(path))return 'stress';
+   if(path==='autoLoad'||/^[DGSB]\.(?:segments\.|mode$|role$|ref$|method$|limit[IV]$)/.test(path))return 'sweep';
    if(path==='pmu.rateHz')return 'sweep';
    if(/^(?:pmu\.)?(?:rateHz$|events\.|.*window(?:Start|Time)Us$)/.test(path))return 'target';
    if(/^(?:pmu\.)?(?:arb\.|biasSteps\.|pund\.|endurance\.|peLoop\.|edgePercent$|sequenceDrainBias\.|biasRelations\.|segments\.|(?:arbPartner\.|biasPartner\.)?currentRangeA$)/.test(path))return 'sweep';
@@ -273,6 +284,8 @@
    return result;
   }
   function pageParameterIssue(page){
+   const numeric=app.numericDraftIssue?.(page);
+   if(numeric)return numeric;
    const field=[...(fieldIssues.get(page.id)?.values()||[])].find(row=>row.path!=='pRepeats'||page.sweep.pEnabled);
    if(field)return field;
    // R-20261212-010: the stress settings and the wiring they need.
@@ -297,7 +310,7 @@
      }
      return {path:error.field||draft?.issuePath||'',message:planMessage(error),label};
     }
-    if(pulse?.needsPort)return {path:'',message:tr('请为漏极分配 SMU 或 PMU 端口。','Assign the drain to an SMU or PMU port.')};
+    if(pulse?.needsPort)return {path:'port.D',message:tr('请为漏极分配 SMU 或 PMU 端口。','Assign the drain to an SMU or PMU port.')};
     if(pulse?.requiresPmu){
      const reason={
       terminal:tr('当前 Xsweep 端子','the current Xsweep terminal'),
@@ -311,12 +324,12 @@
     }
     if(pulse&&settings.testMode==='smu-sweep'){
      const {invalid}=measurementRuntime.smuPulseRouting(page,{gate:settings.smu.gateRole==='condition'});
-     if(invalid.length)return {path:'',message:tr(
+     if(invalid.length)return {path:'port.'+invalid[0],message:tr(
       'SMU 脉冲端口待修正：','Check SMU pulse terminals: ')+invalid.join(', ')+tr(
       '。活动漏极和栅极使用独立 SMU，源极使用 GNDU。','. Active drain/gate require separate SMUs and source requires GNDU.')};
     }else if(page.kind==='pulse'||page.kind==='time'&&settings.mode===model.TIME_PMU_MODE){
      const {issues}=measurementRuntime.pulseRouting(page,page.kind==='pulse'?settings:settings.pmu);
-     if(issues.length)return {path:'',message:measurementRuntimeModule.pulseRouteMessage(issues,ws.language)};
+     if(issues.length)return {path:'port.'+issues[0].logical,message:measurementRuntimeModule.pulseRouteMessage(issues,ws.language)};
      if(pulse&&settings.testMode==='sweep'){
       if(settings.loadOhms==='')return {path:'loadOhms',message:tr('请填写 PMU 脉冲端子的负载。','Enter the PMU sweep terminal load.')};
       if(settings.secondary?.loadOhms==='')return {path:'secondary.loadOhms',message:tr('请填写伴随 PMU 通道的负载。','Enter the companion PMU channel load.')};
@@ -353,19 +366,142 @@
    }
    return null;
   }
+  // Read only the plan the runtime actually compiled. Outputs are not that plan:
+  // a target plot may request extra signals, and a bias alone is not a reading.
+  const terminalCode={drain:'D',gate:'G',source:'S',body:'B'};
+  function planReadback(compiled){
+   if(!compiled||compiled.stages)return [];
+   const read=[],unread=[],probes=new Map(),parts=[];
+   const {pulse,active=[],channels={},system,smuPulse}=compiled;
+   if(pulse){
+    const visit=p=>{
+     if(p.retentionBursts){for(const burst of p.retentionBursts)visit(burst.pulse);return;}
+     if(p.programs){for(const program of p.programs)visit(program);return;}
+     for(const chan of p.channels||[p]){
+      const label=[terminalCode[chan.role],chan.resource].filter(Boolean).join('/');
+      const into=chan.skipRead?unread:read;
+      if(label&&!into.includes(label))into.push(label);
+      for(const probe of chan.autoLoads||[])probes.set(probe.resource,probe);
+     }
+     for(const probe of p.autoLoads||[])probes.set(probe.resource,probe);
+    };
+    visit(pulse);
+    for(const bias of pulse.smuBias||[])unread.push(bias.logical+'/SMU'+bias.channel);
+    if(read.length)parts.push(tr('计划采集 V/I：','Planned V/I: ')+read.join(', '));
+    for(const probe of probes.values()){
+     const details=[probe.resource];
+     if(Number.isFinite(probe.probeV))details.push(probe.probeV+' V');
+     if(Number.isSafeInteger(probe.probe?.bursts))details.push('× '+probe.probe.bursts);
+     parts.push(tr('计划额外负载探测：','Planned extra load probe: ')+details.join(' '));
+    }
+   }else if(system?.retentionSmu){
+    parts.push(tr('计划采集：','Planned reads: ')+'D/SMU'+system.retentionSmu.channel+' I/V');
+   }else{
+    const signals=smuPulse?.timed?.signals||system?.signals;
+    for(const role of active){
+     const code=terminalCode[role];if(!code||!channels[role])continue;
+     const label=code+'/SMU'+channels[role];
+     const flags=compiled.userReads?.find(row=>row.role===role);
+     // Untargeted User-mode runs read every active SMU. Smupulse returns D only.
+     const reads=signals?signals.filter(row=>row.role===role).map(row=>row.quantity==='Current'?'I':row.quantity==='Voltage'?'V':row.quantity):
+      smuPulse?(role==='drain'?['V','I']:[]):compiled.userReads?
+       [flags?.current?'I':'',flags?.voltage?'V':''].filter(Boolean):['I','V'];
+     if(reads.length)read.push(label+' '+reads.join('/'));
+     else unread.push(label);
+    }
+    if(read.length)parts.push(tr('计划采集：','Planned reads: ')+read.join(', '));
+   }
+   if(unread.length)parts.push(tr('未逐点回读（仍可能施加偏置）：','No per-point readback (bias may still apply): ')+unread.join(', '));
+   return parts;
+  }
+  function pulseTimingNote(page){
+   if(page.kind!=='pulse')return '';
+   const timing=measurementRuntime.pulseSweepPlan(page,page.timing).settings;
+   const fmt=n=>Number(n.toPrecision(10));
+   let rise,flat,fall,windows='';
+   if(timing.pund){
+    if(!model.pundMatches(timing))return tr('PUND：仅采集原始波形，不计算差分电荷','PUND: raw waveform only; no differential charge');
+    const p=model.pundParams(timing.pund);
+    rise=fall=p.riseUs;flat=p.widthUs;
+    windows=tr(' · 计划积分窗 (µs)：',' · Planned windows (µs): ')+model.pundWindows(timing.pund)
+     .map(w=>w.name+' '+fmt(w.startUs)+'–'+fmt(w.stopUs)).join(', ');
+   }else if(timing.testMode==='sweep'){
+    rise=Number(timing.riseUs);flat=Number(timing.widthUs);fall=Number(timing.fallUs);
+   }else return '';
+   if(![rise,flat,fall].every(n=>Number.isFinite(n)&&n>=0))return '';
+   return tr('计划上升/平台/下降：','Planned rise/flat/fall: ')+[rise,flat,fall].map(fmt).join('/')+
+    tr(' µs，合计 ',' µs, total ')+fmt(rise+flat+fall)+' µs'+windows;
+  }
+  function runBlock(status){
+   if(status.shutdownUnknown)return tr('关断未确认，请先在仪器现场核对输出。','Shutdown unconfirmed. Check outputs at the instrument.');
+   if(status.run.running)return tr('已有测试正在运行','A test is running');
+   if(status.saving||status.closing)return tr('正在保存或关闭测量','Saving or closing a run');
+   const c=status.connection;
+   if(c?.phase!=='connected')return tr('离线，执行前请连接 4200A','Offline. Connect the 4200A before running.');
+   if(c.verificationPending||c.inventoryPending)return tr('正在核验连接与模块','Verifying connection and modules');
+   if(c.inventoryError||!c.inventory)return c.inventoryError||tr('请先扫描仪器模块','Scan installed modules first');
+   return '';
+  }
+  // The pulse editors replace their own counters synchronously after edits. Add
+  // one note to the existing card afterwards, debouncing compilation on typing.
+  let cancelBrief=null,briefNote=null,briefRevision=0;
+  function refreshPlanBrief(page,issue){
+   const revision=++briefRevision;
+   if(typeof cancelBrief==='function')cancelBrief();
+   cancelBrief=null;
+   briefNote?.remove?.();briefNote=null;
+   const host=ws.planSummary;
+   if(!host||issue||ws.editorOpen===false||ws.editorPageId!==page.id)return;
+   const show=()=>{
+    if(revision!==briefRevision)return;
+    cancelBrief=null;
+    if(ws.planSummary!==host||host.isConnected===false||ws.editorPageId!==page.id||ws.editorOpen===false)return;
+    const latest=state().pages.find(row=>row.id===page.id);
+    if(!latest)return;
+    const status=measurementRuntime.status(),block=runBlock(status),parts=[];
+    if(status.run.running)return;
+    let warning=block,path='';
+    try{
+     // prepareStress allocates run tokens; leave that to the explicit Run action.
+     if(!block&&!latest.stress){
+      const prepared=measurementRuntime.prepare(latest);
+      if(!prepared.canExecute)warning=prepared.compiled?.blockedReason||prepared.reason||tr('执行前检查未通过','Execution preflight failed');
+      if(prepared.compiled?.blockedReason&&prepared.compiled.pulse)path='autoLoad';
+      parts.push(...planReadback(prepared.compiled));
+     }
+     const timing=pulseTimingNote(latest);
+     if(timing)parts.push(timing);
+    }catch(error){warning=warning||planMessage(error);}
+    if(warning)setPlanIssue(latest,{path,message:warning});
+    if(parts.length){
+     briefNote=units.note.create(host,{variant:'meta',text:parts.join(' · ')});
+     briefNote?.setAttribute?.('data-dkts-run-brief','true');
+    }
+    const text=[warning,...parts].filter(Boolean).join(' · ');
+    if(!text)return;
+    const button=runButtons.get(page.id);
+    if(button){
+     if(status.connection?.phase==='connected')button.title=tr('执行测试','Run test')+' · '+text;
+     button.setAttribute?.('aria-description',text);
+    }
+   };
+   if(ctx.ui.dom?.timeout)cancelBrief=ctx.ui.dom.timeout(show,100);
+   else show();
+  }
   function syncRunButton(page,issue=pageParameterIssue(page)){
    const button=runButtons.get(page.id);
-   const {run:{running},activeProjectRun}=measurementRuntime.status();
+   const status=measurementRuntime.status(),{run:{running},activeProjectRun}=status;
    const stopping=running&&activeProjectRun&&ws.runPageId===page.id;
    if(!button)return;
    const label=stopping?tr('停止测试','Stop test'):tr('执行测试','Run test');
    button.disabled=!stopping&&(running||Boolean(issue));
-   const field=issue&&planFieldLabel(issue.path);
-   button.title=!stopping&&issue?[field,issue.message].filter(Boolean).join(' · '):label;
+   const field=issue&&(issue.label||planFieldLabel(issue.path||''));
+   const detail=stopping?'':issue?[field,issue.message].filter(Boolean).join(' · '):runBlock(status);
+   button.title=issue&&detail?label+' · '+detail:label;
+   if(detail)button.setAttribute?.('aria-description',detail);
+   else button.removeAttribute?.('aria-description');
   }
-  function refreshParameterIssue(page){
-   const issue=pageParameterIssue(page);
-   syncRunButton(page,issue);
+  function setPlanIssue(page,issue){
    const path=issue?.path||'';
    let fieldLabel=issue?.label||planFieldLabel(path);
    for(const field of ws.editorRegion?.querySelectorAll?.('[data-dkts-parameter-path]')||[]){
@@ -387,6 +523,13 @@
     if(ws.parameterIssueBox)ws.parameterIssueBox.hidden=!issue;
     if(ws.parameterJump)ws.parameterJump.hidden=!issue||!path||(!editableParameter(path)&&!parameterSection(path));
    }
+  }
+  function refreshParameterIssue(page){
+   const issue=pageParameterIssue(page);
+   syncRunButton(page,issue);
+   if(ws.editorPageId!==page.id)return;
+   setPlanIssue(page,issue);
+   refreshPlanBrief(page,issue);
    // R-20261209-012: never overwrite what the user is typing into Outputs.
    if(ws.parameterOutputs?.control&&ws.parameterOutputs.control.ownerDocument?.activeElement!==ws.parameterOutputs.control){
     if(page.kind==='time'){
