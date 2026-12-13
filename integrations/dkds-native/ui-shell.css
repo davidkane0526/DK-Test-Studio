@@ -607,6 +607,9 @@
 /* R-20261213-001 item 4: the −/+ box is the compact field height (28 px). On touch screens Core raises
    --dkds-field-control-min-height to 44 px, but the compact fields stay 28 px, so the buttons sat 8 px low. */
 #dktsKeithley4200Page .dkts-row-actions{align-self:end;justify-content:end;min-block-size:28px}
+/* R-20261213-001 item 3: a − or + that cannot be used stays in place, dimmed. */
+#dktsKeithley4200Page .dkts-row-action-cell{display:flex;align-items:center}
+#dktsKeithley4200Page .dkts-row-action-cell:has(>button:disabled){opacity:.4}
 #dktsKeithley4200Page :is(.dkts-dc-segment-actions,.dkts-dc-spec-row){
  display:flex;gap:5px;align-items:center;min-width:0
 }

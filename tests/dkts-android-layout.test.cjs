@@ -19,3 +19,11 @@ test('Android tablet layout keeps panels on one row (R-20261213-001)',()=>{
  // The bias-step table keeps its column header until its own 330 px breakpoint.
  assert.match(css,/\.dkts-time-column-head:not\(\.dkts-bias-step-header\)\{display:none\}/);
 });
+test('cycle timing rows show disabled − / + and disabled buttons are dimmed (R-20261213-002)',()=>{
+ const read=f=>fs.readFileSync(path.join(__dirname,'..','integrations','dkds-native',f),'utf8');
+ const waveform=read('panel-waveform.js'),controls=read('panel-controls.js');
+ assert.doesNotMatch(waveform,/if\(cycleSeries\)return;/);
+ assert.equal((waveform.match(/canRemove:false,canAdd:false/g)||[]).length,2);
+ assert.match(controls,/late\.dcLayout\(actions,'dkts-row-action-cell'\)/);
+ assert.match(css,/\.dkts-row-action-cell:has\(>button:disabled\)\{opacity:\.4\}/);
+});

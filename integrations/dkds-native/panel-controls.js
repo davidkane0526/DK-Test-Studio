@@ -48,8 +48,11 @@
   // − removes this row, + inserts a row after it. Tables have no "add" button under them.
   function rowActions(row,{id,removeTitle,addTitle,canRemove=true,canAdd=true,onRemove,onAdd}){
    const actions=late.dcLayout(row,'dkts-dc-segment-actions dkts-row-actions');
+   // R-20261213-001 item 3: each button sits in its own cell, so a disabled one can be dimmed: Core draws the
+   // row buttons at full opacity even when disabled.
    const button=(kind,title,enabled,onInvoke)=>{
-    const element=app.units.action.create(actions,{id:id+'-'+kind,label:'',title,variant:'secondary',direct:true,
+    const cell=late.dcLayout(actions,'dkts-row-action-cell');
+    const element=app.units.action.create(cell,{id:id+'-'+kind,label:'',title,variant:'secondary',direct:true,
      enabled:Boolean(enabled&&onInvoke),onInvoke}).element;
     ctx.ui.parts.markRowButton(element,kind);
     element?.setAttribute?.('data-dkts-segment-icon',kind==='add'?'plus':'minus');

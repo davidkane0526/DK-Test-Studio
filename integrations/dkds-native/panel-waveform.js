@@ -52,6 +52,7 @@
    const scanTemplate=['transfer','output','dualgate-sync'].includes(p.template)||Boolean(values.sequenceDrainBias);
    const isTriangle=scanTemplate||Boolean(values.peLoop&&values.peLoop.method!=='pulse-read');
    const cycleSeries=preset==='endurance';
+   const cycleRowsTitle=tr('循环的行由上方参数生成，在上方修改','A cycle\'s rows come from the settings above');
    const phaseSettings=values.endurance?.extraStages||[];
    const firstCustom=blocks.length-phaseSettings.length;
    const cycleKeys=new Set();
@@ -709,7 +710,11 @@
        ...(r.ramp&&r.hold?[{value:'all',label:tr('边沿+平顶','Edge + top')}]:[]),
        ...(value==='custom'?[{value:'custom',label:tr('自定义窗口','Custom window')}]:[])];
       dcSelect(row,tr('测量','Measure'),value,options,v=>commit(withRow(i,{measure:v})),{key:'level-measure-'+i,ariaLabel:labelFor(tr('测量','Measure')),disabled:cycleSeries});
-      if(cycleSeries)return;
+      // R-20261213-001 item 3: a cycle's rows come from the settings above, so its − / + show but stay disabled.
+      if(cycleSeries){
+       app.controls4200.rowActions(row,{id:'dkts-level-'+i,removeTitle:cycleRowsTitle,addTitle:cycleRowsTitle,canRemove:false,canAdd:false});
+       return;
+      }
       const without=rows.filter((_,j)=>j!==i);
       const remaining=model.arbFromLevelRows(without,startLevel,startPartner).length;
       // R-20261212-008: the row ends with the DC − / +; + inserts a row holding this level after it.
@@ -825,7 +830,8 @@
      if(!byBias){
       // R-20261212-012 item 1: segment rows end with the DC − / + too; + inserts a 10 µs hold at this
       // segment's end level (every terminal), − removes the segment and the levels re-link.
-      if(!cycleSeries)app.controls4200.rowActions(row,{id:'dkts-arb-segment-'+i,
+      if(cycleSeries)app.controls4200.rowActions(row,{id:'dkts-arb-segment-'+i,removeTitle:cycleRowsTitle,addTitle:cycleRowsTitle,canRemove:false,canAdd:false});
+      else app.controls4200.rowActions(row,{id:'dkts-arb-segment-'+i,
        removeTitle:tr('删除段 ','Remove segment ')+(i+1),addTitle:tr('在段 ','Insert a segment after segment ')+(i+1)+tr(' 后插入一段',''),
        canRemove:count>1,canAdd:blocks.reduce((n,b)=>n+b.segments.length,0)<2048,
        onRemove:()=>{
