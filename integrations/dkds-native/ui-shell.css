@@ -1260,10 +1260,14 @@
 }
 /* R-20261210-029: a time sweep's 类型 names its method, so it gets the room the method needs. */
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference{grid-template-columns:minmax(210px,1fr) minmax(0,2.6fr)}
-/* R-20261213-003: on a narrow editor the reference fields never squeeze Outputs to "O…": each keeps its own
-   width, and a field that does not fit beside the others moves to a second line of the bar. */
+/* R-20261213-003: on a narrow editor the reference fields never squeeze Outputs to "O…". Ref Node and Ref (V)
+   keep the width of what they show; Outputs keeps 10.5em (its whole label and a box for "Id, Vd") and otherwise
+   narrows as before (R-20261213-005: it used to keep its full width too, which pushed it to a second line on tablets that
+   had room for one: a wrapping row places an item by its starting width, so Outputs starts at those 10.5em and grows). Only when
+   even its label and box do not fit does Outputs move to a second line of the bar. */
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields{flex-wrap:wrap;row-gap:4px}
-#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields>.dkts-native-field{min-inline-size:max-content}
+#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields>.dkts-native-field:not(:last-child){min-inline-size:max-content}
+#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields>.dkts-native-field:last-child{min-inline-size:10.5em;flex-basis:10.5em}
 /* R-20261210-030: port-row and bias-table controls fill their columns; the +/− is the DC segment row button. */
 #dktsKeithley4200Page :is(.dkts-pmu-port-row,.dkts-bias-step-row) .dkts-native-field :is(input,select){inline-size:100%;max-inline-size:none;min-inline-size:0}
 /* Older hosts only (no Core display field): R-20261211-001 measured numbers, 17.4px label row and 28px block.

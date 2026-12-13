@@ -50,7 +50,10 @@ test('Overall review fixes (R-20261213-003)',()=>{
  assert.match(read('panel-time.js'),/setAttribute\?\.\('data-dkts-time-wide',''\)/);
  // Reference fields wrap instead of squeezing Outputs.
  assert.match(css,/\.dkts-page-reference>\.dkts-dc-reference-fields\{flex-wrap:wrap;row-gap:4px\}/);
- assert.match(css,/\.dkts-dc-reference-fields>\.dkts-native-field\{min-inline-size:max-content\}/);
+ assert.match(css,/\.dkts-dc-reference-fields>\.dkts-native-field:not\(:last-child\)\{min-inline-size:max-content\}/);
+ // R-20261213-005: Outputs is placed by its 10.5em minimum, not its full width, so a bar with room stays one row.
+ assert.match(css,/\.dkts-dc-reference-fields>\.dkts-native-field:last-child\{min-inline-size:10\.5em;flex-basis:10\.5em\}/);
+ assert.doesNotMatch(css,/\.dkts-dc-reference-fields>\.dkts-native-field\{min-inline-size:max-content\}/);
  // Stored 1e-6 shows as 1E-6 in number fields and the limit table.
  for(const name of ['panel-fields.js','panel-dc.js'])assert.match(read(name),/value=String\(value\)\.replace\('e','E'\)/,name);
  // An empty erase / − width shows the + width it uses.
