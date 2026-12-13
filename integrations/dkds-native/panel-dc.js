@@ -9,6 +9,8 @@
   const {model,units,timingDrafts,dcDrafts,stressDrafts,hardware,measurementRuntime,touchNumeric}=app;
   Object.assign(app,{dcInput,dcSelect,dcDraft,redrawDc,renderParameterControls,renderDcLimitTable,renderDc});
   function dcInput(host,label,value,change,{key,terminal,path,disabled=false,kind='input',readOnly=false,help,placeholder,size}={}){
+   // R-20261213-003: a stored 1e-6 reads 1E-6, as everywhere else.
+   if(kind==='input'&&/^\s*[-+]?(?:\d+\.?\d*|\.\d+)e[-+]?\d+\s*$/.test(String(value??'')))value=String(value).replace('e','E');
    const attributes={...(key?{'data-dkts-dc-field':key}:{}),...(placeholder?{placeholder}:{}),...(terminal?{'aria-label':terminal+(label?' '+label:'')}:{}),
     ...(path?{'data-dkts-parameter-path':path}:{}),...(help?{'data-dkds-tooltip':help}:{})};
    const commit=change?(next,input)=>{

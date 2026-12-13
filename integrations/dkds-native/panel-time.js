@@ -96,6 +96,7 @@
    const pageIndex=Math.max(0,Math.min(Math.ceil(settings.segments.length/32)-1,draft.timeSegmentPage||0));
    const displayCells=[];
    surface?.style?.setProperty?.('--dkts-time-segment-fields',String(2+smus.length+(detailed?1:0)));
+   if((2+smus.length+(detailed?1:0))>4)surface?.setAttribute?.('data-dkts-time-wide','');else surface?.removeAttribute?.('data-dkts-time-wide');
    let plot=null,plotData=emptyPlanPlot(),displayTerminals=[],status=null,segmentCount=null,samplePoints=null;
    const timeValue=value=>Number.isFinite(value)?String(Number(value.toPrecision(12))):'—';
    function refreshPlan(){

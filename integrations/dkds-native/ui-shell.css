@@ -702,7 +702,18 @@
 #dktsKeithley4200Page .dkts-plan-plot-card{min-width:0}
 #dktsKeithley4200Page .dkts-plan-plot{min-width:0;min-height:240px}
 #dktsKeithley4200Page .dkts-plan-plot-card .dkts-frame-actions{flex-wrap:wrap}
+/* R-20261213-003: up to 4 fields a row (start, duration, two SMUs) stays a table down to 300 px, so the
+   tablet's ~350 px table keeps its column header like the other timing tables; wider rows fold at 420 px. */
 @container (max-width:420px){
+ #dktsKeithley4200Page [data-dkts-time-wide] .dkts-time-segment{grid-template-columns:repeat(2,minmax(0,1fr))}
+ /* R-20261213-001: the bias-step table hides its own header only below 330 px, together with its rows. */
+ #dktsKeithley4200Page [data-dkts-time-wide] .dkts-time-column-head:not(.dkts-bias-step-header){display:none}
+ #dktsKeithley4200Page [data-dkts-time-wide] .dkts-time-segment:not(.dkts-time-column-head)>:first-child{grid-column:1/-1}
+ #dktsKeithley4200Page [data-dkts-time-wide] .dkts-time-segment :dkds(field-label-row){
+  position:static;inline-size:auto;block-size:auto;overflow:visible;clip-path:none
+ }
+}
+@container (max-width:300px){
  #dktsKeithley4200Page .dkts-time-segment{grid-template-columns:repeat(2,minmax(0,1fr))}
  /* R-20261213-001: the bias-step table hides its own header only below 330 px, together with its rows. */
  #dktsKeithley4200Page .dkts-time-column-head:not(.dkts-bias-step-header){display:none}
@@ -1249,6 +1260,10 @@
 }
 /* R-20261210-029: a time sweep's 类型 names its method, so it gets the room the method needs. */
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference{grid-template-columns:minmax(210px,1fr) minmax(0,2.6fr)}
+/* R-20261213-003: on a narrow editor the reference fields never squeeze Outputs to "O…": each keeps its own
+   width, and a field that does not fit beside the others moves to a second line of the bar. */
+#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields{flex-wrap:wrap;row-gap:4px}
+#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields>.dkts-native-field{min-inline-size:max-content}
 /* R-20261210-030: port-row and bias-table controls fill their columns; the +/− is the DC segment row button. */
 #dktsKeithley4200Page :is(.dkts-pmu-port-row,.dkts-bias-step-row) .dkts-native-field :is(input,select){inline-size:100%;max-inline-size:none;min-inline-size:0}
 /* Older hosts only (no Core display field): R-20261211-001 measured numbers, 17.4px label row and 28px block.

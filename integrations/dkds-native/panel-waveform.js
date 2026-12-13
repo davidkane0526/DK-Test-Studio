@@ -395,8 +395,8 @@
       const f=dcSelect(target,label,String(e[key]??''),options,v=>apply(key,v),{key:'endurance-'+key,path:'endurance.'+key});
       if(help)timeHelp(f.label,label,help);
      };
-     const endField=(target,key,label,help)=>{
-      const f=scalarField(target,label,String(e[key]??''),v=>apply(key,v),false,{'data-dkts-parameter-path':'endurance.'+key});
+     const endField=(target,key,label,help,placeholder)=>{
+      const f=scalarField(target,label,String(e[key]??''),v=>apply(key,v),false,{'data-dkts-parameter-path':'endurance.'+key,...(placeholder?{placeholder}:{})});
       if(help)timeHelp(f.label,label,help);
      };
      const count=panel('重复','Repeat',setup);
@@ -435,7 +435,7 @@
      timing?.classList?.add('dkts-endurance-fields');
      endField(timing,'widthUs',progErase?tr('编程脉宽 (µs)','Program width (µs)'):tr('正脉冲脉宽 (µs)','+ pulse width (µs)'));
      endField(timing,'widthMinusUs',progErase?tr('擦除脉宽 (µs)','Erase width (µs)'):tr('负脉冲脉宽 (µs)','− pulse width (µs)'),
-      tr('留空则与正脉冲相同。','Empty uses the + width.'));
+      tr('留空则与正脉冲相同。','Empty uses the + width.'),String(e.widthUs??''));
      endField(timing,'gapUs',tr('脉冲间隔 (µs)','Gap (µs)'));
      if(resistance)endField(timing,'readWidthUs',tr('读取时长 (µs)','Read time (µs)'));
      if(!progErase){

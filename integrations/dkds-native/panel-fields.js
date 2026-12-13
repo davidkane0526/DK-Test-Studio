@@ -10,6 +10,8 @@
    terminalChoice,renderSweepAxis,renderTerminalBadge,renderTerminalCaption,sweepSegmentActions,
    segmentStepFor,nextSweepSegment,insertSweepSegment,editSweepSegment,focusParameter,parameterInput,orientStepInput});
   function scalarField(host,label,value,commit,disabled=false,attributes={},readOnly=false,live=false){
+   // R-20261213-003: a number in E form always reads with a capital E (1E-6), wherever it was typed or stored.
+   if(/^\s*[-+]?(?:\d+\.?\d*|\.\d+)e[-+]?\d+\s*$/.test(String(value??'')))value=String(value).replace('e','E');
    if(readOnly)return fsproField(host,{kind:'input',label,value,attributes,readOnly});
    let committed=String(value??'').trim();
    const save=value=>{committed=String(value??'').trim();commit(value);};

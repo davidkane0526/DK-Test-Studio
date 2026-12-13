@@ -5,7 +5,8 @@
  function attach({ctx,app,late,ws}){
   const {tr,t,scalarField,dcLayout,dcSelect,showPageGraphs,render}=late;
   const {units,ICON_SPACER}=app;
-  Object.assign(app,{createPlanPlot,arbSegmentColor,closeTimeTimingTip,timeHelp,formatSi,pmuLoadChooser,
+  const PLOT_MARGIN_BOTTOM=50,TICK_GAP=8; // R-20261213-003, see spacedXTicks
+  Object.assign(app,{createPlanPlot,spacedXTicks,PLOT_MARGIN_BOTTOM,arbSegmentColor,closeTimeTimingTip,timeHelp,formatSi,pmuLoadChooser,
    timeWaitHelp,reciprocal,renderSamplingField,timingTableHeader,timingTablePager,formatSampleRate});
   // R-20261212-008 item 7: a two-way text switch in the table header (no icon, no hover tip); the active view is
   // the pressed one, and pressing the other view toggles.
@@ -79,8 +80,9 @@
     const digits=step>0?Math.min(12,Math.max(3,Math.floor(Math.log10(Math.abs(x)))-Math.floor(Math.log10(step))+2)):4;
     return String(Number(x.toPrecision(digits)));
    };
-   const plot=units.scientificPlot.create(plotHost,{variant:'curve',source:'dkts-plan-'+page.id,xTitle,yTitle,xTickFormat:timeUnit?timeTick:axisSiFormat,yTickFormat:yAxisSiFormat,
-    getCurves:()=>{const curves=getData().curves;if(timeUnit)timeAxis(curves);return curves;},getMarkers:()=>getData().markers,
+   const margin={bottom:PLOT_MARGIN_BOTTOM};
+   const plot=units.scientificPlot.create(plotHost,{variant:'curve',source:'dkts-plan-'+page.id,xTitle,yTitle,xTickFormat:spacedXTicks(timeUnit?timeTick:axisSiFormat),yTickFormat:yAxisSiFormat,margin,
+    getCurves:()=>{const curves=getData().curves;if(timeUnit)timeAxis(curves);margin.left=yLabelRoom(curves);return curves;},getMarkers:()=>getData().markers,
     ...(renderControls?{legend:{interaction:'none'}}:{}),
     emptyText:()=>tr('无有效方案','No valid plan')});
    planPlot=plot;
@@ -137,6 +139,51 @@
    const icon=timeIcon(host,'?',tr('说明 · ','Help · ')+label,'dkts-time-help');
    bindTimeTip(icon,label,text);
    return icon;
+  }
+  // R-20261213-003: Core places the X title at a fixed 10 px from the bottom and keeps d3's ~10 ticks at any
+  // width, so on a narrow (tablet) plot the title sits on the tick numbers and the numbers touch. Until Core
+  // lays this out itself, keep a taller bottom band (title clear of the ticks, like the Y side) and label only
+  // every 2nd / 5th / 10th tick when the numbers would come closer than 8 px. 0 stays labelled.
+  function tickLabelWidth(text,fontSize){
+   // Generous per-glyph widths (em): a slightly wide guess only costs a little room.
+   let em=0;for(const ch of String(text))em+=ch==='.'||ch===','||ch===' '?0.34:ch==='-'||ch==='−'?0.5:/[0-9]/.test(ch)?0.64:0.72;
+   return em*fontSize;
+  }
+  // The Y title sits at a fixed spot left of the axis; widen the left band so the widest Y number
+  // (from the same ~10 nice ticks d3 picks, after Core's 6 % padding) keeps 8 px from the title.
+  function yLabelRoom(curves){
+   const ys=(curves||[]).flatMap(curve=>(curve.points||[]).map(p=>Number(p.y))).filter(Number.isFinite);
+   if(!ys.length)return 58;
+   let lo=Math.min(...ys),hi=Math.max(...ys);const pad=((hi-lo)||1)*0.06;lo-=pad;hi+=pad;
+   const raw=(hi-lo)/10,power=Math.floor(Math.log10(raw)),err=raw/Math.pow(10,power);
+   const step=(err>=7.07?10:err>=3.16?5:err>=1.41?2:1)*Math.pow(10,power);
+   const ticks=[];for(let v=Math.floor(lo/step)*step,n=0;v<=Math.ceil(hi/step)*step+step/2&&n<40;v+=step,n++)ticks.push(Math.abs(v)<step/1e6?0:Number(v.toPrecision(12)));
+   const nodes=ticks.map(v=>({__data__:v}));
+   const widest=Math.max(0,...ticks.map((v,i)=>tickLabelWidth(yAxisSiFormat(v,i,nodes),11)));
+   return Math.max(58,Math.ceil(26+TICK_GAP+9+widest));
+  }
+  function spacedXTicks(format){
+   let key='',keep=null;
+   return function(value,index,nodes){
+    if(!Array.isArray(nodes)||nodes.length<3||!Number.isInteger(index))return format(value,index,nodes);
+    const xs=nodes.map(node=>Number(/translate\(\s*([-\d.e]+)/.exec(node?.parentNode?.getAttribute?.('transform')||'')?.[1]));
+    const values=nodes.map(node=>Number(node?.__data__));
+    const next=values.join(',')+'|'+xs.join(',');
+    if(next!==key){
+     key=next;keep=null;
+     if(xs.every(Number.isFinite)){
+      const size=parseFloat(window.getComputedStyle?.(nodes[0])?.fontSize)||11;
+      const widths=values.map((v,i)=>tickLabelWidth(format(v,i,nodes),size));
+      const zero=values.findIndex(v=>v===0),anchor=zero>=0?zero:0;
+      for(const stride of [1,2,5,10,20]){
+       const shown=values.map((v,i)=>i).filter(i=>Math.abs(i-anchor)%stride===0);
+       let ok=true;for(let n=1;n<shown.length&&ok;n++){const a=shown[n-1],b=shown[n];ok=Math.abs(xs[b]-xs[a])-(widths[a]+widths[b])/2>=TICK_GAP;}
+       if(ok||stride===20){keep=new Set(shown);break;}
+      }
+     }
+    }
+    return !keep||keep.has(index)?format(value,index,nodes):'';
+   };
   }
   // Axis ticks: one SI prefix per axis, chosen from the largest tick, so a
   // current axis reads 0, 200n, 400n … instead of 0.0000002, 0.0000004 ….
