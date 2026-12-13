@@ -498,7 +498,7 @@
       if(windowed)fields(schedule,[['windowS','单次采样时长 (s)','Acquisition window (s)']]);
      }
      if(windowed){
-      const rateKey=pmu?'pmuRateHz':'rateHz',label=tr('采样率 (采样点/秒)','Sample rate (samples/s)');
+      const rateKey=pmu?'pmuRateHz':'rateHz',label=tr('采样率 (点/秒)','Sample rate (samples/s)');
       const number=scalarField(schedule,label,formatSampleRate(values[rateKey]),value=>{put(rateKey,value);refreshTimingSummary();},
        false,{'data-dkts-parameter-path':rateKey});
       number.control?.addEventListener?.('blur',()=>number.setValue(formatSampleRate(number.control.value)));
