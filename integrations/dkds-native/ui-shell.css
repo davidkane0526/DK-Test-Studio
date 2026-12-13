@@ -394,8 +394,9 @@
 
 #dktsKeithley4200Page .dkts-history-empty{display:block;text-align:center;padding:10px 8px}
 #dktsKeithley4200Page .dkts-history-panel>:dkds(panel-body){padding:0;overflow:auto}
+/* R-20261213-001: a panel's fields stay on one row down to about 96 px each (Android tablet width). */
 #dktsKeithley4200Page .dkts-timing-fields{
- display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px 12px;padding:8px 10px
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,96px),1fr));gap:8px 12px;padding:8px 10px
 }
 #dktsKeithley4200Page .dkts-bias-step-layout{
  display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:8px
@@ -603,7 +604,9 @@
 /* R-20261212-008: every timing table ends each row with the DC − / + pair (DKDS row buttons). */
 #dktsKeithley4200Page{--dkts-row-actions-width:66px}
 #dktsKeithley4200Page :is(.dkts-bias-step-table,.dkts-time-panel,.dkts-time-inputs):has(.dkts-row-actions){--dkts-row-action-column:var(--dkts-row-actions-width)}
-#dktsKeithley4200Page .dkts-row-actions{align-self:end;justify-content:end;min-block-size:var(--dkds-field-control-min-height,28px)}
+/* R-20261213-001 item 4: the −/+ box is the compact field height (28 px). On touch screens Core raises
+   --dkds-field-control-min-height to 44 px, but the compact fields stay 28 px, so the buttons sat 8 px low. */
+#dktsKeithley4200Page .dkts-row-actions{align-self:end;justify-content:end;min-block-size:28px}
 #dktsKeithley4200Page :is(.dkts-dc-segment-actions,.dkts-dc-spec-row){
  display:flex;gap:5px;align-items:center;min-width:0
 }
@@ -698,7 +701,8 @@
 #dktsKeithley4200Page .dkts-plan-plot-card .dkts-frame-actions{flex-wrap:wrap}
 @container (max-width:420px){
  #dktsKeithley4200Page .dkts-time-segment{grid-template-columns:repeat(2,minmax(0,1fr))}
- #dktsKeithley4200Page .dkts-time-column-head{display:none}
+ /* R-20261213-001: the bias-step table hides its own header only below 330 px, together with its rows. */
+ #dktsKeithley4200Page .dkts-time-column-head:not(.dkts-bias-step-header){display:none}
  #dktsKeithley4200Page .dkts-time-segment:not(.dkts-time-column-head)>:first-child{grid-column:1/-1}
  #dktsKeithley4200Page .dkts-time-segment :dkds(field-label-row){
   position:static;inline-size:auto;block-size:auto;overflow:visible;clip-path:none
@@ -796,8 +800,9 @@
  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,103px),1fr));
  gap:6px 9px;align-items:end;min-width:0
 }
+/* R-20261213-001: five PMU channel settings share one row at Android tablet width. */
 #dktsKeithley4200Page .dkts-pulse-channel-panel .dkts-pulse-channel-fields{
- grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr))
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,92px),1fr))
 }
 #dktsKeithley4200Page :is(.dkts-dc-terminal,.dkts-pulse-channel,.dkts-bias-step-row,.dkts-arb-sequence-controls) .dkts-native-field{min-width:0}
 @container dkts-pulse-page (max-width:465px){
@@ -980,7 +985,7 @@
  #dktsKeithley4200Page .dkts-pmu-setup :dkds(select-shell-control){--dkds-look:pad-end-18}
  #dktsKeithley4200Page .dkts-pmu-setup :dkds(select-caret){right:7px}
 }
-@container dkts-dc-page (min-width:780px){
+@container dkts-dc-page (min-width:600px){
  #dktsKeithley4200Page .dkts-bias-step-layout[data-dkts-bias-timing=true]{
   grid-template-columns:minmax(0,1.65fr) minmax(0,1fr)
  }
@@ -1029,10 +1034,10 @@
 }
 /* Tables and their previews sit side by side once the workspace allows it. */
 #dktsKeithley4200Page .dkts-time-workspace{grid-template-columns:minmax(0,1fr)}
-@container dkts-dc-page (min-width:780px){
+@container dkts-dc-page (min-width:600px){
  #dktsKeithley4200Page .dkts-time-workspace{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:stretch}
 }
-@container dkts-pulse-page (min-width:760px){
+@container dkts-pulse-page (min-width:600px){
  #dktsKeithley4200Page .dkts-arb-workspace{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:stretch}
  #dktsKeithley4200Page .dkts-arb-step-table :is(.dkts-bias-step-row){gap:6px}
 }
@@ -1057,7 +1062,7 @@
  }
 }
 @container dkts-dc-page (min-width:670px) and (max-width:889px){
- #dktsKeithley4200Page .dkts-pmu-setup .dkts-pmu-time-settings{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #dktsKeithley4200Page .dkts-pmu-setup .dkts-pmu-time-settings:has(> :nth-child(7)){grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 
 /* R-20261202-009 */
@@ -1156,7 +1161,8 @@
    instead of one field stretching across the page; labels sit clear of their controls. */
 /* R-20261209-006: auto-fill with 1fr tracks: a short row keeps compact fields, a long row stays on one line while it fits
    (the 220px cap of R-004 made the grid count 220px columns and wrapped six fields that fit). */
-#dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-timing-fields:not(.dkts-arb-sequence-controls,.dkts-waveform-edge-controls,.dkts-segment-duration-controls){grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr))}
+/* R-20261213-001: 96 px per field, so a card keeps its fields on one row at Android tablet width. */
+#dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-timing-fields:not(.dkts-arb-sequence-controls,.dkts-waveform-edge-controls,.dkts-segment-duration-controls,.dkts-endurance-fields){grid-template-columns:repeat(auto-fit,minmax(min(100%,96px),1fr))}
 /* R-20261212-006: one gap between a label and its control on every editor card. */
 #dktsKeithley4200Page .dkts-page-editor .dkts-native-field>:dkds(field-label-row){margin-bottom:3px}
 /* R-20261209-006: 「双向扫描」 sits beside the Xsweep / Psweep select, on its row and at its height. */
@@ -1235,8 +1241,8 @@
  gap:6px 9px;align-items:end;min-width:0
 }
 #dktsKeithley4200Page .dkts-pmu-port-row .dkts-native-field{min-width:0}
-@container dkts-dc-page (max-width:760px){
- #dktsKeithley4200Page .dkts-timing-fields>.dkts-pmu-port-row{grid-template-columns:repeat(auto-fill,minmax(128px,1fr))}
+@container dkts-dc-page (max-width:520px){
+ #dktsKeithley4200Page .dkts-timing-fields>.dkts-pmu-port-row{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
 }
 /* R-20261210-029: a time sweep's 类型 names its method, so it gets the room the method needs. */
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference{grid-template-columns:minmax(210px,1fr) minmax(0,2.6fr)}
@@ -1370,14 +1376,16 @@
    R-20261212-012 item 2: every switch sits on a panel header, so its ground is the header colour half-mixed with
    white: it reads as white at half opacity over the header and looks the same in every panel. */
 #dktsKeithley4200Page .dkts-view-switch{
- display:inline-flex;align-items:stretch;gap:0;padding:1px;--dkds-look:line radius-field header-half
+ display:inline-flex;align-items:stretch;gap:0;padding:1px;--dkds-look:line radius-field header-half;
+ --dkds-field-control-min-height:22px
 }
+/* R-20261213-001 item 8: the switch is 26 px tall in the 34 px header, so it has 4 px above and below. */
 #dktsKeithley4200Page .dkts-view-switch>.dkts-view-switch-option{
- padding-block:0;--dkds-look:no-border radius-5 clear flat text-muted size-12 h-26 min-h-24 pad-x-10
+ padding-block:0;--dkds-look:no-border radius-5 clear flat text-muted size-12 pad-x-10
 }
-#dktsKeithley4200Page .dkts-view-switch>.dkts-view-switch-option:is(:hover,:focus-visible){--dkds-look:no-border radius-5 hover flat text-accent size-12 h-26 min-h-24 pad-x-10}
+#dktsKeithley4200Page .dkts-view-switch>.dkts-view-switch-option:is(:hover,:focus-visible){--dkds-look:no-border radius-5 hover flat text-accent size-12 pad-x-10}
 #dktsKeithley4200Page .dkts-view-switch>.dkts-view-switch-option[aria-pressed=true]{
- --dkds-look:no-border radius-5 accent-select flat text-accent weight-600 size-12 h-26 min-h-24 pad-x-10
+ --dkds-look:no-border radius-5 accent-select flat text-accent weight-600 size-12 pad-x-10
 }
 #dktsKeithley4200Page .dkts-bias-details .dkts-bias-step-row{grid-template-columns:22px repeat(4,minmax(0,1fr))}
 #dktsKeithley4200Page .dkts-bias-details.dkts-bias-pair-table .dkts-bias-step-row{grid-template-columns:22px repeat(5,minmax(0,1fr))}
@@ -1451,8 +1459,9 @@
  display:grid;grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(min(100%,318px),1fr));
  gap:8px;align-items:stretch;min-width:0
 }
+/* R-20261213-001: a program / erase card is half the page wide, so its fields go down to 88 px to stay on one row. */
 #dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-endurance-fields{
- grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr));align-content:start
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,88px),1fr));align-content:start
 }
 @container dkts-pulse-page (min-width:850px){
  #dktsKeithley4200Page .dkts-timing-panel>:dkds(panel-body)>.dkts-endurance-fields:has(>:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}

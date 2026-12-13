@@ -2991,3 +2991,11 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 
 - 按用户明确发版指令，在 `main` 已合入 `R-20261212-007` 至 `R-20261212-013`（插件 `0.8.189`，锁定只读 DKDS `V3.72.38` `228d0541566e09d6ac42a897c9c67937f6cafb12`）基础上，将应用版本由 `V0.3.96` 递增至 `V0.3.97`（`package.json`、`README.md`、`BUILD-INFO.md`）。
 - 验证：本地全量回归 `npm test` 383/383 通过，插件与宿主契约校验通过；推送带 `[DKTS-FINAL-BUILD]` 标记的 `main` 提交，由 GitHub Actions `dkts-framework-contract.yml` 构建签名 Windows Portable、Windows Setup、固定签名 Android APK、原生插件包及源码归档并发布 GitHub Release（仅代表 CI 打包与契约校验通过，真实 4200A 实机测量与 Windows/Android 设备覆盖升级仍以现场验收为准）。
+
+## R-20261213-001 · 插件 0.8.190 · 安卓端界面 8 处
+
+- 输入设置、双通道脉冲设置、脉冲设置、编程与擦除脉冲、共用时序：字段最小宽从 155 px 降到 96 px（编程/擦除卡 88 px，PMU 通道设置 92 px），原 155 px 规则选择器权重更高，压住了其他放宽规则，一并改掉。端子行窄屏断点 760→520 px。
+- −/+ 不对齐原因：触屏（coarse pointer）下 Core 把 `--dkds-field-control-min-height` 提到 44 px，`.dkts-row-actions` 用了这个值，而紧凑输入框仍是 28 px，行内底对齐后按钮下沉约 8 px；桌面回退 28 px，所以桌面正常。改为固定 28 px。
+- 时序表与时序预览从编辑区 600 px 起并排（原 760/780 px）。时序表在窄宽度下不再因通用 420 px 规则丢失列标题，只按自身 330 px 断点与行一起切换。
+- 切换器：容器内设 `--dkds-field-control-min-height:22px`，高 26 px，在 34 px 标题栏中上下各 4 px；文字改为「偏置｜段落」。
+- 验证：`npm test` 384/384（新增 `tests/dkts-android-layout.test.cjs`），插件与宿主专项 PASS；Electron 模拟触屏（Android UA、coarse pointer）896 宽截图复查时间扫描分段脉冲、Pulse I–V、耐久、编程/擦除、PUND、任意波形，1440 桌面截图回归。仅为预览核对，需在安卓平板实机确认。

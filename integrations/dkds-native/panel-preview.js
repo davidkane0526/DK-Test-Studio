@@ -12,7 +12,7 @@
   function timingTableHeader(host,{showDetails,onToggle,labels}){
    if(!host)return;
    host.classList?.add('dkts-segment-header-actions');
-   const names=labels||[tr('按偏置','By level'),tr('按段','By segment')];
+   const names=labels||[tr('偏置','Level'),tr('段落','Segment')];
    const group=dcLayout(host,'dkts-view-switch');
    group?.setAttribute?.('role','group');
    group?.setAttribute?.('aria-label',tr('时序表显示方式','Timing table view'));
