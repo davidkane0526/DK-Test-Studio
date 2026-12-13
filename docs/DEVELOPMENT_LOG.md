@@ -3014,3 +3014,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 根本修复应在 Core：标题按刻度实际高度放置、刻度数随宽度调整。需另发 DKDS 版本。
 - 整体复查（触屏 896 宽 16 类）顺带修正：限值表等数值框里存的 1e-6 显示为 1E-6；擦除脉宽/负脉冲脉宽留空时以灰字显示实际沿用的值；时间偏置·SMU 时序表每行不超过 4 个字段时到 300 px 才折叠，平板上保留表头；顶栏 Ref Node/Ref (V)/Outputs 不再被压成「O…」，放不下时 Outputs 换到第二行。
 - 验证：`npm test` 389/389（新增 `tests/dkts-plot-axis.test.cjs`），插件与宿主专项 PASS。仅为预览核对，需在安卓平板实机确认。
+
+## R-20261213-003（续）· DKDS V3.72.39 在 Core 中根治坐标轴重叠，DKTS 改用
+
+- 用户：「修 DKDS 并发版」，看过前后对比图后回复「发版」。
+- DKDS：新增 `src/core/ui/modules/scientific-curve/axis-layout.js`（`fitPlotAxes`）。刻度文字在 SVG 中实测；左、下边距按「刻度 + 8 px + 标题」增长；x、y 标题放在刻度外 8 px；x 轴（及线性 y 轴）刻度数逐步减少，直到相邻刻度至少相距 8 px；无法测量时保持原固定位置。测试 `tests/test-v37239-axis-spacing.js`，DKDS 全量 558/558。发布提交 `6b3ee808`「DKDS V3.72.39: axis labels never overlap」，main 与 dev 已推送，dev 触发 Windows、安卓与界面热更新构建；发布标签由 CI 创建。
+- DKTS：`tools/dkds-pin.json` 与 BUILD-INFO 改到 `6b3ee808`（V3.72.39），全量测试 389/389，插件与宿主测试 PASS。
+- 插件 0.8.192 的坐标轴补偿暂时保留：用户平板上的 DKTS 应用 V0.3.97 仍内置 DKDS 3.72.38，去掉补偿会让旧应用重新重叠。在新 Core 下补偿与 Core 布局叠加后实测仍为标题间距 8 px、刻度间距 ≥ 12 px。等 DKTS 应用换用 3.72.39 发版后再删除 `spacedXTicks`、`yLabelRoom`、`PLOT_MARGIN_BOTTOM`。
+- 预览实测（触屏 896 / 600、桌面 1440，带补偿与不带补偿两种）：标题与刻度、y 标题与数字均为 8 px。旧 Core 不带补偿时标题间距 −6.8 px、刻度最小间距 −4.7 px。
+- 未覆盖：右侧第二 y 轴标题仍为固定位置（DKTS 当前不用）。
