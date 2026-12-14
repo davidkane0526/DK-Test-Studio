@@ -24,8 +24,13 @@ assert.deepEqual(manifest.styles,['ui-shell.css','ui-page.css']);
 assert.doesNotMatch(css,/\.dkds-(?:plugin-workspace|analysis-|scientific-)/);
 assert.doesNotMatch(shell,/\bdocument\.(?:createElement|querySelector|getElementById)/);
 assert.deepEqual(manifest.scripts,['hardware-capabilities.js','kxci-protocol.js','identity-core.js','measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','measurement-runtime.js','ai-workflow.js','workspace-recovery.js','acquisition-chunks.js','language-en.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-controls.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js']);
+// workbenchSource() includes Core's own package reader. Check the shipped plugin scripts instead.
+const hostBypass=/\biframe\b|createElement\(\s*['"]iframe|\belectronAPI/i;
+for(const forbidden of ['window.electronAPI','window.electronAPINative',"window['electronAPI']","document.createElement('iframe')",'<IFRAME>'])
+ assert.match(forbidden,hostBypass);
 for(const file of manifest.scripts){
  const source=fs.readFileSync(root+'/'+file,'utf8');
+ assert.doesNotMatch(source,hostBypass,file+' must not embed an iframe or access the Electron bridge directly');
  assert.doesNotMatch(source,/\b(?:requestAnimationFrame|cancelAnimationFrame|setInterval|clearInterval|setTimeout|clearTimeout|queueMicrotask)\s*\(/,
   file+' must use a supported Core/native scheduling contract, not raw browser timers');
 }
@@ -78,7 +83,6 @@ assert.ok(!/ctx\.data\.artifacts\.get\(/.test(plotReadSection));
 assert.match(js,/ctx\.data\.artifacts\.get\(ref\.artifactId\)/);
 assert.match(js,/ctx\.io\.saveCsv\(csv,/);
 assert.ok(manifest.requiresCore.includes('io')&&manifest.requiresCore.includes('data.model'));
-assert.ok(!/\biframe\b|createElement\(\s*['"]iframe|window\.electronAPI/.test(js));
 // Network access is limited to the fixed GitHub Pages plugin update channel.
 {const all=js.match(/\bfetch\s*\(/g)||[],channel=js.match(/\bfetch\s*\(PLUGIN_CHANNEL\+/g)||[];assert.ok(all.length>0&&all.length===channel.length);}
 assert.match(js,/const PLUGIN_CHANNEL='https:\/\/davidkane0526\.github\.io\/DK-Test-Studio\/plugin-2\/'/);
