@@ -414,3 +414,42 @@ test('page_rename refuses invalid cursors, unsupported fields, empty/no-op/dupli
  assert.equal(call('page_rename',{...basis(),pageId,name:before.pages[0].name}).pageId,pageId);
  assert.equal(memory.state.pages.length,128);assert.equal(writes.length,2);assert.deepEqual(effects,[]);
 });
+test('numbered test/routine copies retain the longest complete Unicode prefix at 1/2/3 digit boundaries',()=>{
+ const {m}=fixture(),failures=[];
+ const prefix=(name,limit)=>{
+  let text='';
+  for(const codePoint of name){
+   if(text.length+codePoint.length>limit)break;
+   text+=codePoint;
+  }
+  return text;
+ };
+ for(const kind of ['test','routine']){
+  for(const n of [2,10,100]){
+   const end=64-(' ('+n+')').length,name='样'.repeat(end-1)+'🧪A';
+   const s=m.remove(m.initial(),'page-2');
+   const row=(kind==='test'?s.pages:s.routines)[0];
+   row.name=name;
+   const out=m.duplicateSetup(s,kind,row.id,n-1),items=kind==='test'?out.pages:out.routines;
+   assert.equal(row.name,name);assert.equal(items.length,n);
+   assert.equal(new Set(items.map(p=>p.name)).size,n);assert.equal(items[0].name,name);
+   for(let i=1;i<n;i++){
+    const suffix=' ('+(i+1)+')',expected=prefix(name,64-suffix.length)+suffix;
+    if(items[i].name!==expected)failures.push(kind+':'+n+':'+(i+1));
+    assert.ok(items[i].name.length<=64);
+   }
+   assert.deepEqual(plain(m.validate(plain(out))),plain(out));
+  }
+ }
+ assert.deepEqual(failures,[]);
+});
+test('AI copies skip occupied shortened names without corrupting the stored original',()=>{
+ const {call,memory,basis,writes,effects}=fixture(),name='X'.repeat(59)+'🧪';
+ const source=call('page_create',{...basis(),routineId:'routine-1',templateId:'dc',name});
+ const occupied=call('page_create',{...basis(),routineId:'routine-1',templateId:'time',name:'X'.repeat(59)+' (2)'});
+ const copy=call('page_clone',{...basis(),pageId:source.pageId});
+ const get=id=>memory.state.pages.find(p=>p.id===id).name;
+ assert.equal(get(source.pageId),name);assert.equal(get(occupied.pageId),'X'.repeat(59)+' (2)');
+ assert.equal(get(copy.pageId),'X'.repeat(59)+' (3)');
+ assert.equal(writes.length,3);assert.deepEqual(effects,[]);
+});

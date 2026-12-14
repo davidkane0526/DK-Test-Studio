@@ -2461,7 +2461,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  }
  function numberedCopy(name,n){
   const suffix=' ('+n+')';
-  return name.slice(0,64-suffix.length)+suffix;
+  // The name limit counts UTF-16 units. Never cut a supplementary character in two.
+  const limit=64-suffix.length;
+  return name.slice(0,name.codePointAt(limit-1)>0xffff?limit-1:limit)+suffix;
  }
  function insertSetup(state,setup,{after=null,count='1',copy=false}={}){
   const s=validate(state),n=positiveInt(count,128,'复制次数');
