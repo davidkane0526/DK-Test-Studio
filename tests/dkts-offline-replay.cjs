@@ -135,8 +135,21 @@ async function browserProof(browser,host,source){
    const d=await ask('dkts.device_create',{...cursor(initial),name:'Fixture A',templateId:'transfer'});
    const r=await ask('dkts.routine_create',{...cursor(d),deviceId:d.deviceId,name:'Fixture B',templateId:'dc'});
    const p=await ask('dkts.page_create',{...cursor(r),routineId:r.routineId,templateId:'output'});
-   const previews=[];
-   for(const receipt of [d,r,p])previews.push({receipt,preview:await ask('dkts.preview',{pageId:receipt.pageId})});
+   const previews=[],saved=()=>window.DKDSPlugins.project.serialize()[owner].settings;
+   const snapshot=JSON.stringify(saved()),tool=kernel.get('dkts.offline_compile');
+   if(!tool?.readOnly||tool.destructive||tool.mcpName!=='dkts_offline_compile'||
+    kernel.list({readOnly:true,id:tool.id}).length!==1)throw Error('bad offline tool metadata');
+   for(const receipt of [d,r,p]){
+    const pageId=receipt.pageId,preview=await ask('dkts.preview',{pageId});
+    const compiled=await ask('dkts.offline_compile',{...cursor(p),pageId});
+    previews.push({receipt,preview,compiled});
+   }
+   for(const args of [{...cursor(r),pageId:r.pageId},{...cursor(p),pageId:p.pageId,inventory:{slots:[]}}]){
+    let rejected=false;
+    try{await ask('dkts.offline_compile',args);}catch{rejected=true;}
+    if(!rejected)throw Error('accepted a stale cursor or injected inventory');
+   }
+   if(snapshot!==JSON.stringify(saved()))throw Error('offline compiler mutated the project');
    const current=await ask('dkts.device_list'),format=window.DKDSProjectFormat;
    const serialized=format.serializeProject({format:format.FORMAT,schemaVersion:format.SCHEMA_VERSION,
     plugins:{[owner]:{settings:window.DKDSPlugins.project.serialize()[owner].settings}}});
@@ -149,21 +162,33 @@ async function browserProof(browser,host,source){
    return {state,previews,cursor:cursor(current)};
   },{owner,source});
   const lab=bench(),out=[];
-  for(const {receipt,preview} of packet.previews){
+  for(const {receipt,preview,compiled} of packet.previews){
    assert.equal(preview.mode,'offline-model');assert.equal(preview.source,'saved-page');
    assert.equal(preview.hardwareVerified,false);assert.equal(preview.canExecute,false);
    assert.equal(preview.modelValid,true);assert.equal(preview.templateId,receipt.templateId);noTickets(preview);
    assert.equal(preview.estimatedRunTimeS,null);
    const proof=lab.handoff(packet.state,receipt);
    assert.deepEqual(proof.shape.plan,preview.plan);
+   noTickets(compiled);
+   assert.equal(compiled.mode,'offline-compile');assert.equal(compiled.compiled,true);
+   assert.equal(compiled.syntheticTopology,true);assert.equal(compiled.canExecute,false);assert.equal(compiled.hardwareVerified,false);
+   assert.deepEqual(compiled.basis,{...packet.cursor,savedPageId:receipt.pageId});
+   assert.equal(compiled.points,proof.shape.expected);assert.equal(compiled.templateId,receipt.templateId);
+   assert.deepEqual([compiled.x.points,compiled.p?.points??0],[proof.shape.x,proof.shape.p]);
+   assert.deepEqual([compiled.x.terminal,compiled.p?.terminal??null,compiled.outputs],
+    [preview.plan.x,preview.plan.p,preview.plan.outputs]);
    const full=proof.replay(frame(proof.shape.expected)),prefix=proof.replay(frame(3));
    assert.equal(full.missing,0);assert.equal(prefix.received,3);assert.ok(prefix.missing>0);
    lab.rejectPublication(full);lab.rejectPublication(prefix);
-   out.push({...proof.shape,full:full.received,prefix:prefix.received,missing:prefix.missing,publicationRejected:true});
+   out.push({...proof.shape,offlineCompile:{mode:compiled.mode,points:compiled.points,x:compiled.x,p:compiled.p,fixed:compiled.fixed},
+    full:full.received,prefix:prefix.received,missing:prefix.missing,publicationRejected:true});
   }
   const after=await page.evaluate(async({cursor,source})=>{
    const ask=(id,args={})=>window.DKDSKernel.call(id,args,{source});
    const s=await ask('dkts.status'),layout=await ask('dkts.device_list'),history=await ask('commands.history',{limit:128});
+   const reads=history.filter(r=>r.command.id==='dkts.offline_compile');
+   if(reads.filter(r=>r.status==='completed').length!==3||
+    reads.some(r=>r.replayable||r.destructive||r.outputs.length||r.arguments.inventory))throw Error('unexpected compile history');
    return {offline:s.connection==='disconnected',idle:!s.run,grant:!!s.authorization.active,
     sameCursor:cursor.tabId===layout.tabId&&cursor.revision===layout.revision,
     artifacts:(await ask('data.artifacts.list')).length,
