@@ -289,7 +289,7 @@
    started:(page,runId,routine)=>{ws.runPageId=page.id;app.openRunResults(page,runId,routine);},
    // An AI edit replaces what the open editor shows: drop that page's unsaved drafts first.
    save:(value,message,pageId,creation)=>{
-    if(creation?.separate)return saveCreation(value,message,creation);
+    if(creation?.separate)return saveOfflineEdit(value,message,creation);
     for(const drafts of [dcDrafts,timeDrafts,timingDrafts])drafts.delete(pageId);
     stressDrafts.delete(pageId);persist(value);ctx.status.set(message);
    },
@@ -343,9 +343,9 @@
    patchStore(value);recordEdit(before,store.get(),!!creation);ctx.project.capture?.();
   };
   const persist=value=>{saveProject(model.validate(value));render();};
-  function saveCreation(value,message,{tabId,revision}){
+  function saveOfflineEdit(value,message,{tabId,revision,renamePageId}){
    if(creating||!ctx.ui.edit?.register||!ctx.project.capture||!store.snapshot||recovery&&!recoveryReady||ws.portScanPending||ws.routineSettings)
-    throw Error('工程尚未就绪，暂不能创建测试');
+    throw Error('工程尚未就绪，暂不能编辑测试');
    // A field may hold an incomplete literal that never reached the store.
    // Do not replace the focused editor or discard its unsaved draft.
    const field=ws.editorRegion?.ownerDocument?.activeElement,current=state();
@@ -354,26 +354,36 @@
       (field.tagName==='INPUT'||field.tagName==='TEXTAREA'||field.isContentEditable))||
       app.numericDraftIssue?.(page)||fieldIssues.get(page.id)?.size||segmentDrafts.get(page.id)?.size)
     throw Error('编辑器有未完成的输入，请先完成或取消当前编辑');
-   // Removing a routine, or undoing the creation of a measured page, can
-   // leave its tables behind. The history panel scopes by these same IDs.
-   const tables=ctx.data.artifacts.listMetadata?.({kind:'data.table'});
-   if(!Array.isArray(tables))throw Error('无法核对现有测量记录的归属');
-   const newRoutine=!current.routines.some(r=>r.id===value.activeRoutineId);
-   if(tables.some(meta=>{
-    if(!meta.metadata?.dktsScope&&!String(meta.id).startsWith('dkts:kxci:'))return false;
-    const scope=acquisition(meta);
-    return scope.pageId===value.activeId||newRoutine&&scope.routineId===value.activeRoutineId;
-   }))throw Error('新测试或流程的 ID 与已有记录冲突，请先核对工程历史');
+   const draft=model.validate(value);
+   if(renamePageId!==undefined){
+    // Existing tables belong to this ID. Allow an exact rename, not a general
+    // bypass of the new-ID guard, a selection change or an artifact rewrite.
+    const old=current.pages.find(p=>p.id===renamePageId),renamed=draft.pages.find(p=>p.id===renamePageId);
+    if(!old||!renamed||old.name===renamed.name)throw Error('无法确认已保存测试的名称变更');
+    const expected={...current,pages:current.pages.map(p=>p===old?{...p,name:renamed.name}:p)};
+    if(JSON.stringify(draft)!==JSON.stringify(expected))throw Error('重命名不能改变选择、配置或测试归属');
+   }else{
+    // Removing a routine, or undoing the creation of a measured page, can
+    // leave its tables behind. The history panel scopes by these same IDs.
+    const tables=ctx.data.artifacts.listMetadata?.({kind:'data.table'});
+    if(!Array.isArray(tables))throw Error('无法核对现有测量记录的归属');
+    const newRoutine=!current.routines.some(r=>r.id===value.activeRoutineId);
+    if(tables.some(meta=>{
+     if(!meta.metadata?.dktsScope&&!String(meta.id).startsWith('dkts:kxci:'))return false;
+     const scope=acquisition(meta);
+     return scope.pageId===value.activeId||newRoutine&&scope.routineId===value.activeRoutineId;
+    }))throw Error('新测试或流程的 ID 与已有记录冲突，请先核对工程历史');
+   }
    // Recheck at commit, not before an asynchronous host/presence handoff.
    // One synchronous edit, one undo entry, no parallel project store.
-   const draft=model.validate(value),before=store.snapshot(),origin=owner();
+   const before=store.snapshot(),origin=owner();
    const past=editHistory.past.slice(),future=editHistory.future.slice();
    if(origin.tabId!==tabId||editRevision!==revision)throw Error('tabId / revision：请重新读取 dkts_device_list');
    creating=true;
    try{
     saveProject(draft,{before});
     render();ctx.status.set(message);
-    if(!isCurrent(origin)||editRevision!==revision+1)throw Error('创建期间工程发生变化');
+    if(!isCurrent(origin)||editRevision!==revision+1)throw Error('编辑期间工程发生变化');
    }catch(error){
     // Never overwrite a different tab or an intervening editor change.
     if(!isCurrent(origin)||editRevision>revision+1)throw Error('工程已变更，请重读 dkts_device_list 核对，勿重复提交');
@@ -381,7 +391,7 @@
     try{
      store.set(before,{reason:'create-rollback'});ctx.project.capture();render();
      ctx.ui.edit.changed?.({reason:'create-rollback'});
-    }catch{throw Error('无法确认创建已完整回滚，请核对工程，勿重复提交');}
+    }catch{throw Error('无法确认编辑已完整回滚，请核对工程，勿重复提交');}
     throw error;
    }finally{creating=false;}
    scheduleRecoverySave();

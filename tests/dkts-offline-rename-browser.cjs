@@ -1,0 +1,168 @@
+'use strict';
+// Exercise the staged UI, project format, Web adapter and Kernel. Only the OS
+// file handle is replaced by a single in-memory file; all network requests are isolated.
+const assert=require('node:assert/strict'),path=require('node:path');
+const {chromium}=require('playwright'),{isolate}=require('../tools/verify-4200-layout.cjs');
+const {verifyHost}=require('./dkts-offline-create-browser.cjs');
+const root='#dktsKeithley4200Page';
+async function check(browser,host,touch){
+ const width=touch?940:1591,height=touch?627:900,source=touch?'ai-agent':'mcp';
+ const ctx=await browser.newContext({viewport:{width,height},hasTouch:touch,isMobile:touch,deviceScaleFactor:1,
+  locale:touch?'zh-CN':'en',serviceWorkers:'block',acceptDownloads:false});
+ const blocked=[],errors=[];
+ try{
+  await isolate(ctx,host,blocked);
+  const page=await ctx.newPage();page.setDefaultTimeout(5000);
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.clock.setFixedTime(new Date('2026-12-15T01:00:00.000Z'));
+  await page.exposeFunction('tickFixture',()=>page.clock.setFixedTime(new Date('2026-12-15T01:00:00.001Z')));
+  await page.goto('http://127.0.0.1:4200/src/index.html'+(touch?'?reactNative=1':''),{waitUntil:'load'});
+  await page.locator(root+' [data-dkts-template-tree]').first().waitFor({state:'attached'});
+  const result=await page.evaluate(async({root,touch,source})=>{
+   const kernel=window.DKDSKernel,owner='com.dkts.keithley-4200';
+   let serial=0;
+   const ask=async(id,args={})=>{
+    if(touch||!id.startsWith('dkts.'))return kernel.call(id,args,{source});
+    const {result,error}=await window.DKDSMcpRuntime.handle(JSON.stringify({jsonrpc:'2.0',id:++serial,method:'tools/call',
+     params:{name:kernel.get(id).mcpName,arguments:args}}));
+    if(error||result.isError)throw Error(error?.message||result.content[0].text);
+    return result.structuredContent;
+   };
+   const verify=(ok,note)=>{if(!ok)throw Error(note);};
+   const deny=async fn=>{try{await fn();}catch(err){return err.message;}throw Error('unexpected acceptance');};
+   const key=({tabId,revision})=>({tabId,revision}),list=()=>ask('dkts.device_list');
+   const settings=()=>window.DKDSPlugins.project.serialize()[owner].settings;
+   const contract=kernel.get('dkts.page_rename');
+   verify(contract?.mcpName==='dkts_page_rename'&&contract.destructive&&!contract.readOnly,'wrong tool boundary');
+   await ask('project.new',{title:'Rename fixture'});
+   const d=await ask('dkts.device_create',{...key(await list()),name:'Offline',templateId:'transfer'});
+   await ask('dkts.page_create',{...key(d),routineId:d.routineId,templateId:'retention',name:'Other'});
+   const id='dkts:kxci:synthetic-rename';
+   const meta={deviceId:d.deviceId,routineId:d.routineId,pageId:d.pageId};
+   const artifact=window.DKDSData.createTable({id,name:'Original, untouched',columns:[{key:'n',name:'n',values:[0,3,7,11]}],
+    metadata:{rawInstrumentResponse:true,dktsScope:meta,dktsRun:{...meta,runId:'synthetic-rename',pageName:'Captured name'}}});
+   await ask('data.artifacts.upsert',{artifact});
+   const read=async()=>JSON.stringify(await ask('data.artifacts.get',{id}));
+   const original=await read(),before=await list(),saved=JSON.stringify(settings()),target=before.pages.find(p=>p.id===d.pageId);
+   verify(JSON.parse(original).metadata.dktsRun.pageId===target.id,'missing original');
+   const request={...key(before),pageId:d.pageId,name:'转移 A 🧪'};
+   await deny(()=>kernel.call('dkts.page_rename',request,{source:'mcp-resource'}));
+   for(const extra of [{revision:d.revision},{name:' Other '},{name:target.name},{name:'  '},{name:'X\nY'},
+    {tabId:'other'},{pageId:'gone'},{grant:true},{run:true},{routineId:d.routineId}])
+    await deny(()=>ask('dkts.page_rename',{...request,...extra}));
+   verify(saved===JSON.stringify(settings())&&original===await read()&&(await list()).revision===before.revision,'rejection mutated data');
+   // Avoid a tie with the earlier independent project-history artifact event.
+   await window.tickFixture();
+   const h=await ask('history.state');
+   // Force one render failure after the synchronous store commit and capture.
+   // Recovery must preserve both histories and the table, and invalidate the cursor.
+   const old=Element.prototype.replaceChildren;
+   let tripped=false;
+   Element.prototype.replaceChildren=function(...args){
+    if(!tripped&&this.closest(root)&&this.querySelector('[data-dkts-device]')){
+     tripped=true;throw Error('fixture: post-capture rename render failed');
+    }
+    return old.apply(this,args);
+   };
+   try{
+    const failure=await deny(()=>ask('dkts.page_rename',{...request,name:'Roll back'}));
+    verify(tripped&&failure.includes('post-capture'),'render failure not reached');
+   }finally{Element.prototype.replaceChildren=old;}
+   const rolledBack=await list();
+   verify(rolledBack.revision>before.revision&&saved===JSON.stringify(settings())&&original===await read()&&
+    JSON.stringify(h.workspace)===JSON.stringify((await ask('history.state')).workspace),'rollback lost state or history');
+   await deny(()=>ask('dkts.page_rename',request));
+   request.revision=rolledBack.revision;
+   const race=await Promise.allSettled(['转移 A 🧪','转移 B 🧪'].map(name=>ask('dkts.page_rename',{...request,name})));
+   const successes=race.filter(r=>r.status==='fulfilled').map(r=>r.value);
+   verify(successes.length===1&&race.some(r=>r.reason?.message.includes('revision')),'CAS');
+   const [receipt]=successes,after=await list(),name=receipt.name;
+   verify(receipt.renamed===true&&receipt.pageId===d.pageId&&receipt.routineId===d.routineId&&receipt.deviceId===d.deviceId&&
+    receipt.templateId==='transfer'&&!receipt.hardwareVerified&&!receipt.canExecute&&after.revision===request.revision+1,'rename receipt');
+   const expected=JSON.parse(saved);
+   verify(expected.activeId!==d.pageId,'expected an inactive source');
+   expected.pages.find(p=>p.id===d.pageId).name=name;
+   const changed=JSON.stringify(expected);
+   const checkLabel=()=>{
+    const node=document.querySelector(root+' [data-dkts-page-select="'+d.pageId+'"] [data-dkts-page-item]');
+    verify(node?.title!==target.name,'stale previous title');
+    verify(node?.querySelector('.dkds-list-item-title')?.textContent===name,'stale tree label '+JSON.stringify({
+     title:node?.title,text:node?.textContent,expected:name}));
+   };
+   verify(changed===JSON.stringify(settings())&&original===await read(),'settings or table mutated');checkLabel();
+   const history=await ask('history.state');
+   verify(history.undoSource==='workspace'&&history.workspace.past.length===h.workspace.past.length+1,'split rename edit');
+   const record=(await ask('commands.history',{limit:128})).find(entry=>entry.executionId===receipt.executionId);
+   verify(record?.status==='completed'&&record.source==='studio-'+source&&record.destructive&&!record.replayable&&
+    record.parameters.pageId===d.pageId&&record.parameters.revision===request.revision,'rename audit');
+   await deny(()=>ask('commands.replay',{executionId:receipt.executionId}));
+   verify(await ask('history.undo')&&saved===JSON.stringify(settings())&&original===await read(),'undo changed source');
+   verify(await ask('history.redo')&&changed===JSON.stringify(settings())&&original===await read(),'redo changed source');checkLabel();
+   // Persist the whole project through the existing web adapter. Every byte
+   // stays in this one disposable browser context, never an OS file or grant.
+   let file=null,writes=0,reads=0;
+   const handle={name:'rename-fixture.dkds.json',async createWritable(){
+    return {async write(bytes){file=new File([bytes],handle.name,{type:'application/json'});writes++;},async close(){}};
+   },async getFile(){reads++;return file;}};
+   window.showSaveFilePicker=async()=>handle;window.showOpenFilePicker=async()=>[handle];
+   verify(window.isSecureContext&&window.electronAPI.isWebClient,'no isolated Web file adapter');
+   const saving=ask('project.save');
+   for(let i=0;i<15&&document.querySelector('#projectSaveChoiceDialog').classList.contains('hidden');i++)
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+   const btn=document.querySelector('#projectSaveCurrentBtn');
+   verify(btn.getClientRects().length!==0,'save mode not shown');btn.click();
+   await saving;
+   verify(file?.size>0&&writes===1,'no complete project produced');
+   verify(await ask('project.open'),'reopen failed');
+   const current=await list();
+   verify(reads===1&&current.tabId!==before.tabId&&changed===JSON.stringify(settings()),'rename did not reopen');checkLabel();
+   verify((await ask('data.artifacts.list')).length===1&&original===await read(),'table or association changed on reopen');
+   await deny(()=>ask('dkts.page_rename',{...request,revision:current.revision,name:'Wrong tab'}));
+   const status=await ask('dkts.status');
+   verify(status.connection==='disconnected'&&!status.run&&!status.authorization.active,'unexpected operation');
+   return {pageId:d.pageId,name,workspaceEdits:1,concurrentAccepted:successes.length,originalTableOnly:true,undoRedo:true,
+    rollback:true,selectionUnchanged:true,fullProjectBytes:file.size,writes,reads,grant:status.authorization.active};
+  },{root,touch,source});
+  // A second fresh project exercises the unchanged menu, including Cancel.
+  await page.reload({waitUntil:'load'});
+  await page.locator(root+' [data-dkts-template-tree]').first().waitFor({state:'attached'});
+  const call=(id,args={})=>page.evaluate(({id,args,source})=>window.DKDSKernel.call(id,args,{source}),{id,args,source});
+  await call('project.new',{title:'Manual rename fixture'});
+  const initial=await call('dkts.device_list'),dc=initial.pages.find(p=>p.kind==='dc');
+  const row=page.locator(root+' [data-dkts-page-select="'+dc.id+'"] [data-dkts-page-item]');
+  if(!await row.isVisible())await page.locator('[data-action-id="dkts-project-toggle"]:visible').first().click();
+  await row.scrollIntoViewIfNeeded();
+  await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+  await page.waitForTimeout(350);
+  for(const confirm of [false,true]){
+   await row.dispatchEvent('contextmenu',{button:2,clientX:120,clientY:190});
+   await page.locator('.dkds-context-menu button[data-value="rename"]').click();
+   const dialog=page.locator('.dkds-dialog-overlay .dkds-dialog:visible');
+   const field=dialog.locator('input[type=text]');
+   assert.equal(await field.inputValue(),dc.name);
+   await field.fill('Manual rename');
+   await dialog.locator('button.dkds-dialog-action.'+(confirm?'primary':'secondary')).click();
+   const current=await call('dkts.device_list');
+   if(!confirm)assert.deepEqual(current,initial);
+   else{
+    assert.equal(current.pages.find(p=>p.id===dc.id).name,'Manual rename');
+    assert.equal(await call('history.undo'),true);assert.deepEqual((await call('dkts.device_list')).pages,initial.pages);
+    assert.equal(await call('history.redo'),true);assert.deepEqual((await call('dkts.device_list')).pages,current.pages);
+   }
+  }
+  result.manual={cancelNoChange:true,confirmed:true,undoRedo:true};
+  assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);
+  return {width,height,source,...result,errors,blocked};
+ }finally{await ctx.close();}
+}
+async function main(){
+ if(process.argv.length!==3)throw Error('Usage: node tests/dkts-offline-rename-browser.cjs PREVIEW_DIR');
+ const host=verifyHost(path.resolve(process.argv[2]));
+ const browser=await chromium.launch({headless:true,executablePath:process.env.DKTS_CHROMIUM||undefined,
+  args:['--disable-background-networking','--disable-features=Translation','--disable-sync','--disable-breakpad','--no-first-run']});
+ try{
+  const cases=[];for(const touch of [false,true])cases.push(await check(browser,host,touch));
+  console.log(JSON.stringify({chromium:browser.version(),cases},null,2));
+ }finally{await browser.close();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

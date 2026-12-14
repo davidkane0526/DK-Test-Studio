@@ -285,6 +285,8 @@ async function check(browser,host,touch){
    catch(err){error=err.message;}
    try{await ask('page_clone',{tabId:before.tabId,revision:before.revision,pageId:before.pages[0].id});return false;}
    catch(err){if(!err.message.includes('未完成的输入'))return false;}
+   try{await ask('page_rename',{tabId:before.tabId,revision:before.revision,pageId:before.pages[0].id,name:'Blocked'});return false;}
+   catch(err){if(!err.message.includes('未完成的输入'))return false;}
    const after=await ask('device_list');
    return !!error?.includes('未完成的输入')&&control.isConnected&&control.value==='1E-'&&JSON.stringify(after)===JSON.stringify(before);
   },result.source);
@@ -303,4 +305,5 @@ async function main(){
   console.log(JSON.stringify({chromium:browser.version(),cases},null,2));
  }finally{await browser.close();}
 }
-main().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={verifyHost};
+if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});

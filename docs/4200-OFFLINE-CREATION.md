@@ -9,6 +9,7 @@ R-20261214-003 §11.2。使用现有 `studio.workflow` 和 Domain Command。MCP 
 | `dkts.routine_create` | 写，公共参数 + `deviceId`、`name`，可选整数 `loops`（1–10000，默认 1） | 在指定器件下追加含一项指定测试的流程。 |
 | `dkts.page_create` | 写，公共参数 + `routineId`，可选 `name` | 在指定流程下追加一项测试。 |
 | `dkts.page_clone` | 写，仅 `tabId`、`revision`、已保存的 `pageId` | 在相同器件与流程中、紧随来源复制一项测试。自动命名，返回 `sourcePageId` 及新 `pageId`。 |
+| `dkts.page_rename` | 写，仅 `tabId`、`revision`、`pageId`、`name` | 改已保存测试的显示名，返回 `renamed:true`、原 ID、实际名称和新版本。不会选中该测试或改写已有测量。 |
 
 三个 `*_create` 的公共参数：当前 `tabId`、`revision`（非负整数）和 [`dkts.test_types` 列出的模板](4200-OFFLINE-DISCOVERY.md)的 `templateId`。名称单行、非空、最多 64 个 UTF-16 代码单元，同层不得重名。创建结果包含 `executionId`、更新后的版本、实际 `deviceId/routineId/pageId`、模板和保存类型；`canExecute:false`、`hardwareVerified:false`。它不是运行票据。
 
@@ -21,28 +22,31 @@ const d = await call('dkts.device_create', { ...cursor(initial), name: '样品 A
 const r = await call('dkts.routine_create', { ...cursor(d), deviceId: d.deviceId, name: '流程 B', templateId: 'pund', loops: 3 });
 const p = await call('dkts.page_create', { ...cursor(r), routineId: r.routineId, name: '保持测试', templateId: 'retention' });
 const copy = await call('dkts.page_clone', { ...cursor(p), pageId: p.pageId });
-const preview = await call('dkts.preview', { pageId: copy.pageId });
+const renamed = await call('dkts.page_rename', { ...cursor(copy), pageId: copy.pageId, name: '保持测试 B' });
+const preview = await call('dkts.preview', { pageId: renamed.pageId });
 ```
 
-每次操作在当前工作区独立占一条撤销记录。例中可依序撤销副本、测试、第二个流程、器件（包括随其创建的首流程和首测试）；对应重做顺序相反。切换或重载工程会按原宿主规则重置工作区撤销栈。结果不明时**先重读核对，不盲重试**；普通撤销也会改变版本。此游标不是权限、跨会话标识或持久锁。
+每次操作在当前工作区独立占一条撤销记录。例中可依序撤销改名、副本、测试、第二个流程、器件（包括随其创建的首流程和首测试）；对应重做顺序相反。切换或重载工程会按原宿主规则重置工作区撤销栈。结果不明时**先重读核对，不盲重试**；普通撤销也会改变版本。此游标不是权限、跨会话标识或持久锁。
 
 ### 边界与复核
 
-- 只接受原生 Studio 的 Agent/MCP 写调度；四条写操作均非只读、不可重放。只读 Agent 由 Core 拦截，MCP 沿用既有全内核认证模型，无新角色或权限。资源读取不是写入口。Domain Command 在调用前捕获参数与编辑版本并分配执行 ID，完成或失败后才写入命令历史；不是预写磁盘日志。
+- 只接受原生 Studio 的 Agent/MCP 写调度；五条写操作均非只读、不可重放。只读 Agent 由 Core 拦截，MCP 沿用既有全内核认证模型，无新角色或权限。资源读取不是写入口。Domain Command 在调用前捕获参数与编辑版本并分配执行 ID，完成或失败后才写入命令历史；不是预写磁盘日志。
 - 当前工作区必须离线、空闲、恢复就绪且不存在待确认关断。新入口不连接、扫描、预备执行、申请测量授权或启动；也不允许将运行、循环接力、修改共享端口等参数夹带进创建。若双栅模板会自动改动共享 B 端口，先由用户明确配置。复制仅处理单项测试，不受理外部配置、替换目标、批量、删除、重排、仿真执行或真实设备运行。
 - 与菜单复制共用配置白名单，保留已保存的测试模板及其应力设置。副本及来源互不共享可变对象，历史测量仍属于原测试；运行状态、任务句柄和授权都不会复制。流程的菜单复制也保留测试预设，原模板导入语义不变。
-- 单次复制只记一条工作区编辑。固定 Core `9d5e3c7c` 的全局撤销按毫秒排序：若另一项独立的数据工程编辑与本次工作区编辑时间完全相同，宿主优先撤销前者。混合编辑时先核对 `history.state` 的 `undoSource` 和标签；此处不修改宿主排序。
+- 改名前必须已有该页。同流程去首尾空白后不得重名，大小写有别；空名、未变化、超过 64 个 UTF-16 代码单元、控制字符、换行或不完整的 Unicode 均拒写。不同流程允许重名。提交时除指定页名称外，工程配置、端口、顺序及当前选择必须完全相同。采集时的名称和原始表归属不回填、不复制。
+- 单次复制或改名只记一条工作区编辑。固定 Core `9d5e3c7c` 的全局撤销按毫秒排序：若另一项独立的数据工程编辑与本次工作区编辑时间完全相同，宿主优先撤销前者。混合编辑时先核对 `history.state` 的 `undoSource` 和标签；此处不修改宿主排序。
 - 主机异步交接后，在写入前重查工程与版本。同步调用现有保存路径；在同一工程且无插入更新时，捕获或渲染异常恢复原状态与撤销/重做栈。工程已换或无法确定结果则要求复核，不覆写其他工程。恢复副本仍沿用原有异步机制，工作区提交不代表工程文件已写盘。
-- 已有草稿或可见旧测量的测试/流程 ID 冲突时拒写，不重标数据。该护栏只覆盖上述四个自动化写入口，不是旧数据修复或全局 ID 迁移。
+- 有未完成的输入时拒写。新建和复制还要检查新 ID 与可见旧测量是否冲突，重命名则不产生新 ID。这些护栏只覆盖上述五个自动化写入口，不是旧数据修复或全局 ID 迁移。
 - 在装好仓库既有开发依赖、`DKTS_DKDS_SOURCE` 指向固定 Core 后运行：
 
 ```sh
 node --test tests/dkts-offline-create.test.cjs tests/dkts-offline-discovery.test.cjs
 node tools/build-same-source-preview.cjs "$DKTS_DKDS_SOURCE" /path/to/new-preview
 node tests/dkts-offline-create-browser.cjs /path/to/new-preview
+node tests/dkts-offline-rename-browser.cjs /path/to/new-preview
 ```
 
-最后一项使用隔离 Chromium，可通过 `DKTS_CHROMIUM` 指定程序。仅回放内存中的 Agent 对话、同源浏览器 Kernel 和本地 MCP 消息分派，不接通远端服务、账户、仪器或真实文件选择器。
+最后两项使用隔离 Chromium，可通过 `DKTS_CHROMIUM` 指定程序。仅回放内存中的 Agent 对话、同源浏览器 Kernel 和本地 MCP 消息分派，不接通远端服务、账户、仪器或真实文件选择器。重命名用仅存在于浏览器内存的文件句柄走原 Web 工程保存与打开流程，同时复核合成历史表、撤销/重做、渲染异常回滚及菜单取消。
 
 ### 从离线预览到编译和解析（仅测试）
 

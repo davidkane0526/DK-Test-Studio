@@ -22,7 +22,7 @@ function fixture(){
  const runtime=new Proxy({status:()=>memory.status},{get:(obj,key)=>key in obj?obj[key]:forbidden('runtime.'+String(key))});
  const options={model:m,runtime,state:()=>memory.state,newTestKinds:m.KINDS.filter(t=>t.id!=='iv'),planOnlyKinds:new Set(['cv']),
   busy:()=>memory.busy,editRevision:()=>memory.revision,
-  save:(value,message,pageId,flags)=>{assert.equal(flags?.separate,true);assert.equal(pageId,value.activeId);
+  save:(value,message,pageId,flags)=>{assert.equal(flags?.separate,true);assert.equal(pageId,flags.renamePageId??value.activeId);
    assert.equal(flags.tabId,memory.tab.id);assert.equal(flags.revision,memory.revision);
    writes.push({message,pageId});memory.state=m.validate(value);memory.revision++;}};
  const flow=modules.get('aiWorkflow').create(ctx,options);
@@ -176,6 +176,13 @@ test('pinned Agent filters write tools and rejects forged calls in read-only mod
  assert.deepEqual(Array.from(deniedClones.audit,x=>x.ok),[false,false]);
  for(const answer of answers)assert.match(answer.error,/只读/);
  assert.equal(runtime.history({commandId:'dkts.page_clone'}).length,0);
+ const renamePayload={...begin,name:'Gate 1'};
+ calls=[['dkts_page_rename',renamePayload],[command,{id:'dkts.page_rename',payload:renamePayload}]];
+ const deniedNames=await run('read-only');
+ for(const [name] of calls)assert.ok(!offered.includes(name),name);
+ assert.deepEqual(Array.from(deniedNames.audit,x=>x.ok),[false,false]);
+ for(const answer of answers)assert.match(answer.error,/只读/);
+ assert.equal(runtime.history({commandId:'dkts.page_rename'}).length,0);
  assert.deepEqual(writes,[]);assert.deepEqual(effects,[]);
  calls=[['dkts_offline_simulation_begin',begin],['dkts_offline_simulation_cancel',cancel],
   [command,{id:'dkts.offline_simulation_begin',payload:begin}],[command,{id:'dkts.offline_simulation_cancel',payload:cancel}]];
@@ -205,6 +212,16 @@ test('pinned Agent filters write tools and rejects forged calls in read-only mod
  assert.equal(cloned.executionId,answers[0].executionId);assert.equal(cloned.source,'studio-ai-agent');
  assert.deepEqual(plain(cloned.parameters),{...selected,operation:'page_clone',offline:true});
  assert.equal(cloned.destructive,true);assert.equal(cloned.replayable,false);
+ const rename={...basis(),pageId:selected.pageId,name:'Gate A'};
+ calls=[['dkts_page_rename',rename]];
+ const renamed=await run('full');
+ assert.ok(offered.includes('dkts_page_rename'));
+ assert.deepEqual(Array.from(renamed.audit,x=>x.ok),[true]);assert.equal(writes.length,3);
+ assert.equal(answers[0].pageId,selected.pageId);assert.equal(answers[0].name,rename.name);
+ const changed=runtime.history({commandId:'dkts.page_rename'})[0];
+ assert.equal(changed.executionId,answers[0].executionId);assert.equal(changed.source,'studio-ai-agent');
+ assert.deepEqual(plain(changed.parameters),{tabId:rename.tabId,revision:rename.revision,pageId:rename.pageId,operation:'page_rename',offline:true});
+ assert.equal(changed.destructive,true);assert.equal(changed.replayable,false);
  assert.deepEqual(effects,[]);
 });
 test('domain audit parameters are captured before the first save; a capture failure cannot mutate state',async()=>{
@@ -347,4 +364,53 @@ test('page_clone is a bounded, non-replayable Studio write, never an unconstrain
  assert.equal(memory.state.pages.length,128);
  assert.throws(()=>call('page_clone',{...basis(),pageId:req.pageId}),/128/);
  assert.equal(writes.length,2);assert.deepEqual(effects,[]);
+});
+test('page_rename preserves selection and every saved non-name field for all 17 templates',()=>{
+ const {call,m,memory,basis,writes,effects}=fixture(),all=call('test_types').templates;
+ for(const {id} of all){
+  const original=m.addDevice(m.initial(),id),pageId=original.activeId;
+  memory.state=m.validate(m.select(original,'page-2'));
+  const expected=plain(memory.state),p=expected.pages.find(row=>row.id===pageId);
+  const prev=p.name,name='应力 '+id+' 🧪',cursor=basis();
+  const out=call('page_rename',{...cursor,pageId,name:' '+name+' '});
+  assert.equal(out.renamed,true);assert.equal(out.name,name);assert.equal(out.pageId,pageId);
+  assert.equal(out.revision,cursor.revision+1);assert.equal(out.tabId,cursor.tabId);
+  assert.equal(out.routineId,p.routineId);assert.equal(out.deviceId,original.activeDeviceId);
+  assert.equal(out.templateId,id);assert.equal(out.hardwareVerified,false);assert.equal(out.canExecute,false);
+  assert.equal(out.created,undefined);assert.ok(!JSON.stringify(out).includes('PRIVATE-'));
+  p.name=name;assert.deepEqual(plain(memory.state),expected);
+  assert.equal(call('preview',{pageId}).templateId,id);
+  assert.throws(()=>call('page_rename',{...cursor,pageId,name:prev}),/revision/);
+ }
+ assert.equal(all.length,17);assert.equal(writes.length,17);assert.deepEqual(effects,[]);
+});
+test('page_rename refuses invalid cursors, unsupported fields, empty/no-op/duplicate names, busy and untrusted calls',()=>{
+ const {m,memory,basis,call,commands,methods,writes,effects}=fixture(),op=commands.get('dkts.page_rename');
+ const spec=methods.tools().find(t=>t.id==='dkts.page_rename');
+ assert.equal(spec?.readOnly,false);assert.equal(spec.inputSchema.additionalProperties,false);
+ assert.deepEqual(plain(spec.inputSchema.required),['tabId','revision','pageId','name']);
+ assert.equal(op.meta.domainCommand.destructive,true);assert.equal(op.meta.domainCommand.replayable,false);
+ const req={...basis(),pageId:'page-1',name:'Gate A'},before=plain(memory.state);
+ for(const name of ['',null,{},false,1,'   ','A\nB','A\u0000','A\u2028B','A\u2029B','\ud800','x'.repeat(65),
+  before.pages[0].name,' '+before.pages[1].name+' '])assert.throws(()=>call('page_rename',{...req,name}));
+ for(const args of [null,[],{},...Object.keys(req).map(k=>Object.fromEntries(Object.entries(req).filter(([p])=>p!==k))),
+  ...[{revision:'0'},{revision:1},{tabId:'other'},{pageId:'gone'},{pageId:1},{deviceId:'device-1'},
+   {routineId:'routine-1'},{templateId:'dc'},{page:{}},{note:'x'},{run:true},{grant:true},{renamePageId:'page-2'}].map(extra=>({...req,...extra}))])
+  assert.throws(()=>call('page_rename',args));
+ for(const execution of [undefined,{source:'studio-mcp'},{source:'studio-mcp-resource',executionId:'id'},{source:'script',executionId:'id'}])
+  assert.throws(()=>op.handler(req,execution));
+ const normal=memory.status;
+ for(const patch of [{shutdownUnknown:true},{run:{running:true}},{connection:{phase:'connected'}},{saving:true},{closing:true},{connection:{}}]){
+  memory.status={...normal,...patch};assert.throws(()=>call('page_rename',req));
+ }
+ memory.status=normal;memory.busy=true;assert.throws(()=>call('page_rename',req));memory.busy=false;
+ assert.deepEqual(plain(memory.state),before);assert.deepEqual(writes,[]);assert.deepEqual(effects,[]);
+ // Same name in a different routine is allowed, including when no slot remains.
+ memory.state=m.addDevice(memory.state,'dc');const pageId=memory.state.activeId;
+ memory.state=m.duplicateSetup(memory.state,'test','page-1',125);
+ assert.equal(memory.state.pages.length,128);
+ const long='X'.repeat(64);
+ assert.equal(call('page_rename',{...basis(),pageId,name:long}).name,long);
+ assert.equal(call('page_rename',{...basis(),pageId,name:before.pages[0].name}).pageId,pageId);
+ assert.equal(memory.state.pages.length,128);assert.equal(writes.length,2);assert.deepEqual(effects,[]);
 });
