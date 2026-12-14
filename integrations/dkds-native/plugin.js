@@ -280,7 +280,7 @@
    return uiParts.createCompactField(units,host,{...spec,variant,className});
   }
   const state=()=>model.validate(store.get());
-  aiWorkflow=aiModule.create(ctx,{model,runtime:measurementRuntime,state,
+  aiWorkflow=aiModule.create(ctx,{model,runtime:measurementRuntime,state,newTestKinds,planOnlyKinds,
    installPlugin:(args,source)=>installPluginForAutomation(args,source),
    busy:()=>ws.instrumentBusy||ws.runConfirmationPending||ws.executionDialogOpen||ws.connectionDialogOpen,
    refresh:()=>render(),

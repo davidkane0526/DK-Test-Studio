@@ -376,7 +376,138 @@
    if(!entry)fail('当前工程没有源码修改提案');
    return ctx.io.saveText({defaultName:'DKTS-'+entry.id+'.json',content:JSON.stringify(entry,null,2)});
   }
+  // R-20261214-003: model-only discovery. Never call prepare/prepareRoutine here:
+  // they are session-dependent and some programs allocate live sequence tokens.
+  const offlineTarget={pageId:str,templateId:str};
+  const discoveryKinds=()=>options.newTestKinds||[];
+  function noParameters(args){
+   if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length)fail('此命令不接受参数');
+  }
+  function testTypes(args={}){
+   noParameters(args);
+   return {source:'built-in-editor',hardwareVerified:false,templates:discoveryKinds().map(({id,label,testType})=>({
+    id,label,testType,groupId:model.TEST_CATEGORIES.find(g=>g.parent===id||g.kinds.includes(id))?.id||'other',
+    planOnly:options.planOnlyKinds?.has(id)??null
+   }))};
+  }
+  function offlinePage(input,keys){
+   if(!input||typeof input!=='object'||Array.isArray(input))fail('请选择一个现有测试或内置模板');
+   limitKeys(input,keys);
+   const selected=['pageId','templateId'].filter(key=>Object.hasOwn(input,key));
+   if(selected.length!==1||typeof input[selected[0]]!=='string'||!input[selected[0]].trim())fail('请选择一个现有测试或内置模板');
+   if(selected[0]==='pageId'){
+    ensureProject();
+    const page=clone(pageRow(input.pageId));
+    return {page,source:'saved-page',templateId:model.templateOf(page)};
+   }
+   const {templateId}=input;
+   if(!discoveryKinds().some(row=>row.id===templateId))fail('未知内置模板');
+   // Use the same defaults and preset transitions as the editor, in a disposable model.
+   const sample=model.add(model.initial(),templateId);
+   const page=sample.pages.find(p=>p.id===sample.activeId);
+   if(!page||model.templateOf(page)!==templateId)fail('无法识别该模板的默认参数');
+   return {page,source:'template-default',templateId};
+  }
+  // Only explicitly dimensioned model fields. A mode-dependent "value", "start",
+  // "step", etc. has no safe unit without its active mode and mapping.
+  const dimensions=new Map();
+  for(const [unit,fields] of Object.entries({
+   s:'firstS lastS durationS sampleStepS switchStepS listDelayS integrationS startS intervalS averageS averageStartS averageEndS readSettleS conditionS windowS',
+   ms:'delayMs onMs offMs',µs:'edgeTimeUs widthUs riseUs fallUs periodUs holdUs delayUs durationUs gapUs readWidthUs sampleStepUs measureStartUs measureStopUs',
+   V:'referenceV rangeV readV holdV conditionV fixedV stepV startV stopV complianceV',A:'currentRangeA smuRangeA complianceA readA',
+   Hz:'rateHz freqHz pmuRateHz',Ω:'loadOhms','µm²':'areaUm2'
+  }))for(const key of fields.split(' '))dimensions.set(key,unit);
+  function pageSchema(input){
+   const {page,source,templateId}=offlinePage(input,['pageId','templateId','offset','limit']);
+   const {offset=0,limit=48}=input;
+   if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>128)fail('offset 应为非负整数；limit 范围为 1–128');
+   const fields=[];let total=0;
+   function visit(node,keys){
+    if(node&&typeof node==='object'&&Object.keys(node).length){
+     for(const key of Object.keys(node))visit(node[key],keys.concat(key));
+     return;
+    }
+    if(total++<offset||fields.length===limit)return;
+    const path=keys.join('.'),storageType=node===null?'null':Array.isArray(node)?'array':typeof node;
+    fields.push({path,label:editLabel(page,path),storageType,unit:dimensions.get(keys.at(-1))||null,
+     ...(source==='template-default'&&!['id','routineId','name','note'].includes(path)?{default:node}:{})});
+   }
+   visit(page,[]);
+   return {schema:'dkts.page-shape.v1',source,templateId,kind:page.kind,completeValidationSchema:false,
+    scope:'Stored shape, including inactive fields. Not an edit allowlist. No inferred limits, enums, dependencies or hardware availability.',
+    fields,total,offset,nextOffset:offset+fields.length<total?offset+fields.length:null};
+  }
+  function offlinePreview(input){
+   const {page,templateId,source}=offlinePage(input,['pageId','templateId']);
+   const base={source,templateId,kind:page.kind,mode:'offline-model',canExecute:false,hardwareVerified:false,estimatedRunTimeS:null};
+   const problem=(code,path,reason,suggestion)=>({...base,modelValid:false,issue:{code,path,reason,suggestion}});
+   const ok=plan=>({...base,modelValid:true,plan});
+   let scope='';
+   try{
+    if(options.planOnlyKinds?.has(templateId))return problem('PLAN_ONLY',null,'仅支持方案编辑，未接入仪器指令','仅编辑和保存方案');
+    if(page.kind==='dc'){
+     scope='dc';const {x,p,outputs,preset}=model.dcSummary(page);
+     const plan={x,p,outputs,preset};
+     if(page.stress){
+      scope='stress';const schedule=model.stressCheck(page);
+      plan.stress={steps:schedule.steps.length,stressTimeS:schedule.totalS};
+     }
+     return ok(plan);
+    }
+    if(page.kind==='iv'){
+     scope='sweep';const summary=model.summary(page);
+     return summary.ready?ok({sweepPoints:summary.total}):problem('MODEL_NOT_READY',null,summary.reason,'核对当前测试的端口和扫描设置');
+    }
+    if(page.timing){
+     scope='timing';
+     const t=model.timedSummary(page.kind,page.timing,page.kind==='time'?model.smuTimedContext(page):undefined);
+     if(t){
+      // Do not collapse programmed steps, acquisition windows and raw records into "points".
+      const plan={};
+      for(const key of ['durationS','durationTicksExact','totalMeasureDurationS','totalSweepPoints','samplePoints','pulseCount','rateHz','estimatedRecords']){
+       if(typeof t[key]==='string'||Number.isFinite(t[key]))plan[key]=t[key];
+      }
+      if(page.kind==='retention'){plan.readWindows=t.windows.length;plan.scheduledSamples=t.totalPoints;}
+      if(t.arb&&Array.isArray(t.segments))plan.segments=t.segments.length;
+      return ok(plan);
+     }
+    }
+    return problem('UNSUPPORTED',null,'此类型无可用离线摘要','在测试编辑器中核对方案');
+   }catch(error){
+    const path=error?.field?[scope,error.field].filter(Boolean).join('.'):null;
+    return problem('MODEL_CHECK',path,text(error?.message||error,512),'核对该测试的输入和端口映射，再重新预览');
+   }
+  }
+  function cachedHardware(input={}){
+   noParameters(input);ensureProject();
+   const current=runtime.status(),c=current.connection||{},inv=c.inventory;
+   const base={source:'session-cache',canExecute:false,wiringVerified:null,deviceLimits:null,
+    shutdownUnknown:typeof current.shutdownUnknown==='boolean'?current.shutdownUnknown:null,connection:c.phase||'unknown'};
+   const unavailable=reason=>({...base,available:false,reason,modules:[],ports:[]});
+   if(c.phase!=='connected'||!c.identity?.serial)return unavailable('NO_VERIFIED_SESSION');
+   if(c.inventoryPending||c.verificationPending)return unavailable('REFRESH_PENDING');
+   if(c.inventoryError||inv?.schema!=='dkts.4200.modules.v3'||!Array.isArray(inv.slots))return unavailable('NO_CURRENT_INVENTORY');
+   // Project only named fields. Never include raw replies, addresses, serials, session
+   // tokens or measurement rows. Card identity is not permission to drive a port.
+   const inventoryChecked=inv.instrumentInfoStatus==='verified'&&inv.remoteModuleInfoStatus==='verified';
+   const modules=[...inv.slots,...(inv.attachedModules||[])].filter(s=>s.family!=='empty').map(s=>({
+    slot:s.slot??s.slotNo,family:s.family,model:text(s.physicalModel||s.model,64)||null,
+    firmware:text(s.firmwareVersion,64)||null,identityVerified:inventoryChecked&&s.physicalIdentityVerified===true,
+    ratingClassVerified:s.ratingsVerified===true,status:s.capabilityStatus||'unknown'
+   }));
+   const ports=ctx.modules.require('dkts-kxci').portCatalog(inv).map(p=>({
+    id:p.id,slot:p.slot,family:p.family,hasRpm:p.hasRpm??null,moduleVerified:inventoryChecked&&p.verified===true
+   }));
+   return {...base,available:true,firmware:text(c.identity.version,64)||null,inventoryChecked,
+    unknownCount:inv.unknownModules?.length??null,modules,ports};
+  }
   const actions={
+   hardware_capabilities:[true,'Read cached slot/port metadata only. No scan or connection. Ratings and identity do not verify wiring, device limits or permission to run.',object(),cachedHardware],
+   test_types:[true,'List built-in editor templates, not connected hardware capabilities.',object(),testTypes],
+   page_schema:[true,'Page stored shape and template defaults. Select pageId OR templateId. Not an edit allowlist or a complete validation schema.',
+    object({...offlineTarget,offset:{...int,minimum:0},limit:{...int,minimum:1,maximum:128}}),pageSchema],
+   preview:[true,'Read an offline model summary for pageId OR templateId. No save, grant, instrument calls, runtime estimate or execution permission.',
+    object(offlineTarget),offlinePreview],
    list:[true,'List DKTS test pages, routines and the current AI grant',object(),()=>{
     ensureProject();
     const p=state();
@@ -476,7 +607,7 @@
    return null;
   }
   ctx.capabilities.register(WORKFLOW,{kind:'measurement.workflow',title:'DKTS AI measurement workflow',
-   methods:{tools,guide:()=>GUIDE,history,context:()=>journal(),conversation,appendTurn,scopeMatches,
+   methods:{tools,guide:()=>GUIDE+'\n只读探索：dkts_test_types 列出内置模板。dkts_page_schema 和 dkts_preview 只接受 pageId 或 templateId 二选一；前者按 offset/limit 读取存储结构（不是可编辑白名单），后者只检查离线模型。dkts_hardware_capabilities 仅汇总当前缓存，不扫描。以上均不能代替接线、器件限制、授权、关断状态或实际运行前检查。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,
     authorization,authorize:authorizeSelected,revokeAuthorization:()=>{revoke();return true;},presenceTarget,presenceStep,presenceArrived}});
   return Object.freeze({authorize,revoke,grantStatus,recordFinish,recordRestore,flush,history,journal,projectKey,exportPatch,
    inherit,lastPatch:()=>snapshot().patches.at(-1),countPatches:()=>snapshot().patches.length});
