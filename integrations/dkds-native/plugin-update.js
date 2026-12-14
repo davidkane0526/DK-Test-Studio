@@ -106,9 +106,11 @@
     requiresRestart:result?.requiresRestart!==false,installationKind:result?.installationKind||null};
   }
   async function installPluginUpdate(info){
-   const install=assertPluginInstallAllowed();
+   assertPluginInstallAllowed();
    const pkg=await fetchChannelPackage(info);
-   await install(pkg,{enable:true});
+   // The measurement, shutdown status or host installer may have changed
+   // during download/verification. Recheck at handoff; this is not a host lease.
+   await assertPluginInstallAllowed()(pkg,{enable:true});
    ws.pluginUpdate=null;rememberInstalled(info.version);
    ctx.status.set(tr('DKTS 插件 v','DKTS plugin v')+info.version+tr(' 已安装，重启 DKTS 后生效',' installed; restart DKTS to use it'));
    await ctx.ui.dialogs.alert({title:tr('插件更新已安装','Plugin update installed'),
