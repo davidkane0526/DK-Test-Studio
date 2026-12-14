@@ -354,6 +354,25 @@
     retentionMeanResistanceOhm:acc.current===0?null:Math.abs(acc.voltage/acc.current)}:row;
   });
  }
+ // System Mode RD can return a measured current OR voltage without both drain
+ // fields. Accept that single-signal prefix only with matching original replies.
+ function validSingleRd(row,scope){
+  const signal=row.measurementOrder[0],raw=row.rawKxciResponses;
+  if(typeof signal!=='string'||!/^[IV][1-8]$/.test(signal)||typeof raw?.timestamp!=='string'||typeof raw[signal]!=='string'||
+   raw[signal]!==row.rawKxciResponse||Object.keys(raw).length!==2)return false;
+  const fields=[...TIMED_SIGNALS,'bodyCurrentA','bodyVoltageV'].filter(key=>Number.isFinite(row[key]));
+  const key=fields[0];
+  const selected=scope?.savedColumns;
+  if(fields.length!==1||!key.endsWith(signal[0]==='I'?'CurrentA':'VoltageV')||!Array.isArray(selected)||
+    !selected.includes(key)||selected.some(k=>MEASURED_KEY.test(k)&&k!==key))return false;
+  const role=MEASURED_KEY.exec(key)[1],ports=scope?.settings?.terminals;
+  if(!Array.isArray(ports)||ports.find(t=>t.logical===ROLE_LETTER[role])?.resource!=='SMU'+signal[1])return false;
+  const parse=window.DKDSPluginModules.require(OWNER,'dkts-kxci-measurement').parseSystemValues;
+  const times=parse(raw.timestamp),values=parse(raw[signal]);
+  return times.length===1&&times[0].literal===raw.timestamp&&times[0].value>0&&times[0].value===row.timeS&&
+   values.length===1&&values[0].literal===raw[signal]&&values[0].value===row[key]&&
+   values[0].status===row.measurementStatus&&values[0].status===row.measurementStatusByRole?.[role];
+ }
  function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope,capture,recovered}={}){
   if(!ctx?.data?.model?.createTable||!ctx?.data?.artifacts?.publish)
    throw Error('DKDS Data Center model/Artifact publication is unavailable');
@@ -365,14 +384,22 @@
    throw Error('Verified KXCI run ID and instrument serial are required');
   if(!Array.isArray(rows)||rows.length<1)
    throw Error('No actual KXCI samples to publish');
+  let rdPrefix=null;
   for(let i=0;i<rows.length;i++){
    const row=rows[i];
    const pulse=row?.source==='4200A-KXCI-PMU',smuPulse=row?.source==='4200A-KXCI-SMU-PULSE',timed=row?.source==='4200A-KXCI-SMU-TIMED';
    const partial=row?.measurementCompleteness==='partial';
+   const singleRd=row?.source==='4200A-KXCI-RD'&&Array.isArray(row.measurementOrder)&&row.measurementOrder.length===1;
+   if(singleRd){
+    if(!partial||runState==='completed'||!validSingleRd(row,scope)||rdPrefix&&rdPrefix.signal!==row.measurementOrder[0])
+     throw Error('Invalid partial RD evidence at '+(i+1));
+    rdPrefix??={source:row.source,measurementCompleteness:'partial',firstRow:i+1,rows:0,signal:row.measurementOrder[0]};
+    rdPrefix.rows++;
+   }else if(rdPrefix)throw Error('Unexpected record after partial RD prefix');
    // Time bias rows carry only the selected signals; a skipped reading stays empty.
    // R-20261209-004: Point By Point rows hold only the Outputs read (e.g. Ig without Id).
    const pointByPoint=row?.source==='4200A-KXCI-TI';
-   const hasSmuValues=timed||pointByPoint||row?.source==='4200A-KXCI-DO'?(partial||TIMED_SIGNALS.some(key=>Number.isFinite(row?.[key]))||Number.isFinite(row?.bodyCurrentA)):(Number.isFinite(row?.drainCurrentA)||smuPulse&&partial&&row?.drainCurrentA===null)&&
+   const hasSmuValues=singleRd||timed||pointByPoint||row?.source==='4200A-KXCI-DO'?(partial||TIMED_SIGNALS.some(key=>Number.isFinite(row?.[key]))||Number.isFinite(row?.bodyCurrentA)):(Number.isFinite(row?.drainCurrentA)||smuPulse&&partial&&row?.drainCurrentA===null)&&
     (Number.isFinite(row?.drainVoltageV)||partial&&['4200A-KXCI-TI','4200A-KXCI-SMU-PULSE'].includes(row?.source));
    if(!['4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD','4200A-KXCI-PMU','4200A-KXCI-SMU-PULSE','4200A-KXCI-SMU-TIMED'].includes(row?.source)||row.sequence!==i+1||
       !Number.isFinite(row.timeS)||!(pulse?Number.isFinite(row.pulseVoltageV)&&Number.isFinite(row.pulseCurrentA):hasSmuValues)||!row.rawKxciResponse||
@@ -456,7 +483,7 @@
     rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),...(pund?{pund:pundMetadata(pund)}:{}),...(endurance?{endurance:enduranceMetadata(endurance)}:{}),...(peLoop?{peLoop:peLoopMetadata(peLoop)}:{}),timeOrigin:retention?(rows[0].timeOrigin||'host-receipt'):rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
      pulseRun&&rows[0].xSegment!=null?'instrument-per-segment':pulseRun||rows[0].source!=='4200A-KXCI-TI'?'instrument':'host-elapsed',...(pulseRun?{pulseResource:rows[0].pulseResource,pulseMode:rows[0].pulseMode,pulseProgram:rows[0].pulseProgram||'pulse-sweep'}:{}),...(scope?.pageId&&scope?.routineId?{dktsScope:Object.fromEntries(Object.entries(scope).filter(([key])=>key!=='settings'))}:{}),...(scope?.settings?{dktsSettings:scope.settings}:{}),
     acquisition:{runId:id,timestamp:String(startedAt||''),sequenceIndex:0,provenance:'source'},
-    dktsRun:{finishedAt:String(finishedAt||''),runState,provenance:'kxci-native-acquisition',...(recovered===true?{recovered:true}:{})},
+    dktsRun:{finishedAt:String(finishedAt||''),runState,provenance:'kxci-native-acquisition',...(rdPrefix?{rdPrefix}:{}),...(recovered===true?{recovered:true}:{})},
     dataAssignments:[OWNER]},
    columns
   });

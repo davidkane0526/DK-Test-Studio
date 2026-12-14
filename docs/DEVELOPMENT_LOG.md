@@ -3082,3 +3082,10 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 统一发布、版本序号、跟随和批准保留包等入口限定 DKTS main；保留包还须同时验证同仓成功的 main 手动工作流、源提交在 main 历史中、该版 DKDS pin 在上游 main 历史中。普通源码提交不会申请发版。
 - 仍然从 tools/dkds-pin.json 指定的提交生成单一宿主，不自动改为移动的最新 HEAD。旧应用继续读取 app/releases.json；plugin/latest.json 为旧宿主保留兼容版，plugin-2/latest.json 为新版宿主服务。未更换渠道、签名、版本或包名。
 - 验证入口：node --test tests/mainline-release-policy.test.cjs，node tests/test-staged-core-updater.cjs <已生成的宿主目录>。合成 Git 分叉、标签、身份与本地清单选择不等于安装或设备实测。
+
+## 2026-12-14 · R-20261214-003 阶段 6：系统模式中断后的单信号 RD 记录
+
+- 基线 DKTS `beded2d6`、DKDS 固定 `da990245`。原先中断时，执行器已收齐并标记为 partial 的 RD 点仍因缺少一对漏极电压、电流而被数据中心和恢复重放共同拒绝；并非仪器没返回数据。
+- 仅改 `integrations/dkds-native/measurement-data.js` 的单信号 RD 接收条件：复用原始解析器核对实际响应、时标、选列与状态；完整 DO 数据不变。工程的 `dktsRun.rdPrefix` 标示源、信号、起始行、行数和部分状态，原始字符串仍在采集及恢复记录中。未给普通工程增加原始列，未改变绘图规则、测量或关断指令、输出许可及重试行为。
+- `node --test tests/dkts-system-rd-prefix.test.cjs` 原版 10 失败、3 通过，候选 13/13。对照包括先完整后中断、选列或端口缺失、错误时标、原始串或状态不符、未采集点及多信号完整 DO。额外离线运行时回放覆盖优化 DC 默认 Id、原生定时单选 Id / Ig / Vg 的取消、超时和断连；独立 Chromium 158 临时 IndexedDB 复开 15/15，含未取得终态的 interrupted/unknown。模拟传输不证明实机采集、物理关断或移动端表现。
+- 此项可独立反向应用；回退后单信号 RD 可能再次无法重放，故保留原始恢复记录。未接实物、未改固定提交、未生成正式包或发布。
