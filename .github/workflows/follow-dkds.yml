@@ -15,6 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   follow:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -42,7 +43,7 @@ jobs:
       - name: Move to the DKDS release and raise the DKTS version
         id: apply
         if: steps.check.outputs.newer == 'true' && steps.open.outputs.count == '0'
-        run: node tools/follow-dkds.cjs apply "${{ steps.check.outputs.commit }}"
+        run: node tools/follow-dkds.cjs apply "${{ steps.check.outputs.commit }}" "${{ steps.check.outputs.version }}"
       - name: Install and test
         if: steps.apply.outcome == 'success'
         run: |

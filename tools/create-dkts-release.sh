@@ -5,6 +5,9 @@
 # Needs GH_TOKEN and GITHUB_REPOSITORY. The app version comes from package.json of the checked-out commit.
 set -euo pipefail
 out="$1" CORE_SHA="$2" UI_REV="$3" SIGNING_STATUS="$4"
+[[ "${GITHUB_REF:-}" == refs/heads/main && "$CORE_SHA" == "$(git rev-parse HEAD)" ]] || {
+  echo "Release requires the exact checked-out DKTS source on main." >&2; exit 1;
+}
 app_version="$(node -p "require('./package.json').version")"
 tag="dkts-v${app_version}-$UI_REV"
 title="DK Test Studio V${app_version} $UI_REV"

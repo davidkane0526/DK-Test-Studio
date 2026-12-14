@@ -8,6 +8,7 @@ permissions:
   contents: read
 jobs:
   source-zip:
+    if: github.ref == 'refs/heads/main'
     name: Export clean DKTS and pinned DKDS source ZIPs
     runs-on: ubuntu-24.04
     steps:

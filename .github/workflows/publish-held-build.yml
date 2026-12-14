@@ -13,6 +13,7 @@ permissions:
   issues: write
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -24,20 +25,31 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::The build number must be digits"; exit 1; }
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
-            --jq '"sha=\(.head_sha)\nworkflow=\(.path)\nevent=\(.event)\nconclusion=\(.conclusion)"' | tee -a "$GITHUB_OUTPUT"
-      - name: Check it is a finished held build
-        run: |
-          [ "${{ steps.run.outputs.workflow }}" = ".github/workflows/dkts-framework-contract.yml" ] || { echo "::error::Not a lab edition build"; exit 1; }
-          [ "${{ steps.run.outputs.event }}" = "workflow_dispatch" ] || { echo "::error::Not a held build"; exit 1; }
-          [ "${{ steps.run.outputs.conclusion }}" = "success" ] || { echo "::error::The build did not succeed"; exit 1; }
+          # Treat metadata as data. Never check out an unverified held ref.
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          sha=$(jq -er --arg repo "$GITHUB_REPOSITORY" '
+            select(.event == "workflow_dispatch" and .conclusion == "success"
+              and .path == ".github/workflows/dkts-framework-contract.yml"
+              and .head_branch == "main" and .head_repository.full_name == $repo)
+            | .head_sha | select(test("^[0-9a-f]{40}$"))' <<<"$run")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.run.outputs.sha }}
+          ref: main
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify the held source and its upstream before using its release script
+        env:
+          SOURCE: ${{ steps.run.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test -n "$SOURCE"
+          node tools/dkds-mainline.cjs "$SOURCE"
+          git checkout --detach "$SOURCE"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
       - name: Download the verified packages of that build
         id: packages
         env:

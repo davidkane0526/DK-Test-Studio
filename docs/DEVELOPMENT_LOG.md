@@ -3075,3 +3075,10 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - `tools/{verify-4200-layout,compare-4200-evidence,check-4200-reachability,audit-4200-mounted,inventory-4200-units}.cjs`：11 种视口，合成工程断网采证，保留独立 A/A 与原始参考。正式 APK 中的插件文件逐一匹配；未在原生宿主运行。固定时间 A/A2 严格图像 6/60 帧不同；最终本地 Core 树 `d649c44c` + 旧插件和只读增量分别 10/60 和 8/60 不同，所采 60 份几何与控件元数据均一致。390px 展开导航后的 Outputs 可达但文字空间不足。41 状态独立所有权追踪 332 次双写触发（10 种取值签名）。精确图像、所有权及真实宿主验收不放行。
 - `tests/dkts-offline-discovery.test.cjs`（5）与 `tests/dkts-4200-unit-inventory.test.cjs`（3）和规范所列七组专项共 32/32。固定 Core 的离线全套 `node --require <loopback-only.cjs> --test --test-concurrency=2 --test-reporter=spec tests/*.test.cjs` 为 444/444；此前未加夹具的中间轮 440/441，唯一失败是云环境禁止 `uv_interface_addresses`。夹具仅在本地 TCP 分帧用例的系统枚举失败时提供 127.0.0.1 的接口记录；保留真实回环 socket 和断言，未模拟仪器外部连线。
 - 回退：两组增量文件不交叉，均可在隔离工作树独立撤回。未改用户工程或设置，未连接或操作仪器、扫描端口或外发数据；未用 Actions，未推送、生成正式包、安装、更新或发布。真实 Electron / Android、用户认可像素、全插件和共振、云端 AI、真机仪器仍各需独立验收。
+
+## 2026-12-14 · 主线来源与旧版升级兼容（R-20261214-004）
+
+- 修复逻辑：原分支字段已为 main，但正式标签和显式更新 SHA 原先可指向未合入 main 的提交。现在读取 DKDS main 的完整提交图，不只检查文字；按版本由高到低检查符合双平台资产要求的轻标签或附注标签，仅接受 main 可达的实际提交。写入前复核，无法确认就停止。
+- 统一发布、版本序号、跟随和批准保留包等入口限定 DKTS main；保留包还须同时验证同仓成功的 main 手动工作流、源提交在 main 历史中、该版 DKDS pin 在上游 main 历史中。普通源码提交不会申请发版。
+- 仍然从 tools/dkds-pin.json 指定的提交生成单一宿主，不自动改为移动的最新 HEAD。旧应用继续读取 app/releases.json；plugin/latest.json 为旧宿主保留兼容版，plugin-2/latest.json 为新版宿主服务。未更换渠道、签名、版本或包名。
+- 验证入口：node --test tests/mainline-release-policy.test.cjs，node tests/test-staged-core-updater.cjs <已生成的宿主目录>。合成 Git 分叉、标签、身份与本地清单选择不等于安装或设备实测。
