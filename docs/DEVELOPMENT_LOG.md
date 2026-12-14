@@ -3067,3 +3067,11 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 在旧 Core 6b3ee808 与新 Core da990245 上，离线套件各 436 项通过；运行环境禁止枚举网络接口，回环测试使用专用本地夹具。两版宿主 SDK、插件包读取、37 个插件文件一致性验证通过；新固定源包含 1,381 个文件，校验摘要已写入 tools/dkds-pin.json。
 - 浏览器离线模拟：旧宿主无持久工程 ID 时手动确认导入、中断的两张子表重启后无重复；新宿主另核对持久工程 ID。旧安装版单独升级插件不会替换 Core 数字输入或工程持久化逻辑。未连接仪器，不代表实机精度、输出状态或系统更新验收。
 - 本条只记录发布前检查。正式安装包、签名、标签和网页更新结果以本次 main 对应的统一发布工作流与实际资产为准。
+
+## 2026-12-14 · R-20261214-003 · 4200 视觉冻结、所有权与只读发现检查点
+
+- 按协同规范单独留存阶段 0 / 2 证据与阶段 6 只读增量，未修改生产 CSS、测量、停止、审批、恢复或版本 pin。main/tag `59e00a81`、Core pin `da990245`、原 V0.3.101 a481 / 插件 0.8.195，未提交。新增命令、修改文件和回退见 `docs/4200-OFFLINE-DISCOVERY.md`；覆盖矩阵、完整摘要、差异坐标和复现入口见 `docs/unit-coverage-report.md`。
+- `integrations/dkds-native/{ai-workflow,plugin}.js`：沿用内置模板、既有模型和端口目录，新增 test_types、page_schema、preview、hardware_capabilities，只读模型或既有会话缓存，不请求设备会话，不重复运行前授权。现有页描述不携带保存值，硬件摘要不返回序列号、会话、地址或回执。非完整可编辑 schema，不包含创建、修改、自动实验或云端联调。
+- `tools/{verify-4200-layout,compare-4200-evidence,check-4200-reachability,audit-4200-mounted,inventory-4200-units}.cjs`：11 种视口，合成工程断网采证，保留独立 A/A 与原始参考。正式 APK 中的插件文件逐一匹配；未在原生宿主运行。固定时间 A/A2 严格图像 6/60 帧不同；最终本地 Core 树 `d649c44c` + 旧插件和只读增量分别 10/60 和 8/60 不同，所采 60 份几何与控件元数据均一致。390px 展开导航后的 Outputs 可达但文字空间不足。41 状态独立所有权追踪 332 次双写触发（10 种取值签名）。精确图像、所有权及真实宿主验收不放行。
+- `tests/dkts-offline-discovery.test.cjs`（5）与 `tests/dkts-4200-unit-inventory.test.cjs`（3）和规范所列七组专项共 32/32。固定 Core 的离线全套 `node --require <loopback-only.cjs> --test --test-concurrency=2 --test-reporter=spec tests/*.test.cjs` 为 444/444；此前未加夹具的中间轮 440/441，唯一失败是云环境禁止 `uv_interface_addresses`。夹具仅在本地 TCP 分帧用例的系统枚举失败时提供 127.0.0.1 的接口记录；保留真实回环 socket 和断言，未模拟仪器外部连线。
+- 回退：两组增量文件不交叉，均可在隔离工作树独立撤回。未改用户工程或设置，未连接或操作仪器、扫描端口或外发数据；未用 Actions，未推送、生成正式包、安装、更新或发布。真实 Electron / Android、用户认可像素、全插件和共振、云端 AI、真机仪器仍各需独立验收。
