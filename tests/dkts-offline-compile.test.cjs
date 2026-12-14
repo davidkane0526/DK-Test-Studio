@@ -2,11 +2,11 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const plain=x=>JSON.parse(JSON.stringify(x)),dir=path.resolve(__dirname,'../integrations/dkds-native');
-function fixture(template='transfer'){
+function fixture(template='transfer',{dom,clock}={}){
  const modules=new Map(),commands=new Map(),effects=[];
  const window={DKDSPluginModules:{define:(id,k,v)=>modules.set(k,v),require:(id,k)=>modules.get(k)}};
  for(const key of ['hardware-capabilities','measurement-plan','kxci-protocol','model','measurement-runtime','kxci-measurement','ai-workflow'])
-  vm.runInNewContext(fs.readFileSync(path.join(dir,key+'.js'),'utf8'),{window},{filename:key});
+  vm.runInNewContext(fs.readFileSync(path.join(dir,key+'.js'),'utf8'),{window,...(clock?{Date:{now:()=>clock.now}}:{})},{filename:key});
  const model=modules.get('model'),caps=modules.get('dkts-capabilities'),compiler=modules.get('dkts-kxci-measurement');
  const state=model.addDevice(model.initial(),template),page=state.pages.at(-1);
  page.name='PRIVATE_NAME';page.note='PRIVATE_NOTE';
@@ -25,10 +25,10 @@ function fixture(template='transfer'){
    assert.equal(compiled.canExecute,false);
    return memory.afterCompile(compiled);
   }}};
- const ctx={modules:{require:key=>available[key]||forbidden('module:'+key)()},
+ const ctx={ui:{dom},modules:{require:key=>available[key]||forbidden('module:'+key)()},
   commands:{register:(id,handler,meta)=>commands.set(id,{handler,meta})},
   state:{create:()=>({get:()=>({}),patch:forbidden('journal')})},
-  project:{current:()=>memory.tab?{id:memory.tab}:null,capture:forbidden('capture')},
+  project:{current:()=>memory.tab?{id:memory.tab,history:memory.history}:null,capture:forbidden('capture')},
   capabilities:{register:(id,spec)=>{methods=spec.methods;},invoke:forbidden('provider')},
   io:deny('io.'),data:deny('data.'),events:deny('events.')};
  const flow=modules.get('aiWorkflow').create(ctx,{runtime:deny('runtime.'),model,
@@ -272,5 +272,160 @@ test('offline_simulate rejects unsupported, invalid, executable, or oversized gr
    assert.equal(o.simulated,false);assert.equal(o.issue.code,code);assert.ok(!('samples' in o));
    assert.ok(o.issue.reason&&o.issue.suggestion);assert.ok(!('outcome' in o));
   }
+ }
+});
+
+// Deterministic delivery, with explicit late and duplicate callbacks. The browser
+// replay also uses the real pinned SDK clock and both channels.
+function timeline(template='output'){
+ const clock={now:1000,pending:[],disarms:0},dom={timeout(fn,ms){
+  assert.equal(ms,250);assert.equal(clock.pending.length,0);
+  if(clock.broken==='throw')throw Error('PRIVATE_SCHEDULER');
+  if(clock.broken==='inline')fn();
+  if(clock.broken==='invalid')return null;
+  clock.pending.push(fn);
+  return ()=>{clock.disarms++;clock.pending=clock.pending.filter(f=>f!==fn);};
+ }};
+ const tick=()=>{assert.equal(clock.pending.length,1);clock.now+=250;const fn=clock.pending.shift();fn();return fn;};
+ const f=fixture(template,{dom,clock}),base='dkts.offline_simulation_';
+ let serial=0;
+ function call(action,args,source='studio-mcp'){
+  const c=f.commands.get(base+action);assert.ok(c,'missing '+action);
+  const result=plain(c.handler(args,{source,executionId:'cmd-fixture-'+(++serial)}));
+  assert.equal(result.schema,'dkts.offline-simulation-task.v1');assert.equal(result.source,'offline-fixture');
+  assert.equal(result.synthetic,true);assert.equal(result.canExecute,false);assert.equal(result.hardwareVerified,false);
+  assert.equal(result.estimatedRunTimeS,null);assert.equal(result.includesDrafts,false);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE|4200A-KXCI|rawKxci|serial|session|token|runId|planId|grant|lease|setup|cleanup|drainCurrentA|"(timeS|sequence|rows|pageId|routineId|artifactId|complete|shutdown)"/i);
+  assert.deepEqual(f.effects,[]);
+  return result;
+ }
+ const sync=()=>plain(f.commands.get('dkts.offline_simulate').handler({...f.input,scenario:'full'}));
+ const ref=o=>({tabId:o.basis.tabId,revision:o.basis.revision,simulationId:o.simulationId});
+ return {...f,clock,tick,call,base,sync,ref,begin:()=>call('begin',f.input),status:r=>call('status',r),cancel:r=>call('cancel',r)};
+}
+test('async fixture exposes write begin/cancel, read-only status and no UI, measurement or replay route',()=>{
+ const {base,commands,methods,input,clock,memory,call,effects}=timeline();
+ for(const name of ['begin','status','cancel']){
+  const id=base+name,cmd=commands.get(id),spec=methods.tools().find(t=>t.id===id);
+  assert.ok(cmd,'missing '+name);
+  const domain=cmd.meta.domainCommand,keys=['revision',name==='begin'?'pageId':'simulationId','tabId'].sort();
+  assert.equal(domain.destructive,name!=='status');assert.equal(spec.readOnly,name==='status');assert.equal(domain.replayable,false);
+  assert.equal(spec.inputSchema.additionalProperties,false);assert.deepEqual(plain(spec.inputSchema),plain(domain.inputSchema));
+  assert.deepEqual(plain(spec.inputSchema.required).sort(),keys);assert.deepEqual(Object.keys(spec.inputSchema.properties).sort(),keys);
+  assert.equal(methods.presenceTarget(id,input),null);assert.ok(methods.guide().includes(id.replace('.','_')));
+  for(const execution of [undefined,{},...['plugin','script','studio-mcp-resource'].map(source=>({source,executionId:'not-studio'})),
+   {source:'studio-mcp',executionId:' '}])assert.throws(()=>cmd.handler(input,execution));
+ }
+ for(const field of ['inventory','grant','device','samples','start','token','planId','cancelAfter','scenario','continueOnFinish'])
+  assert.throws(()=>call('begin',{...input,[field]:true}));
+ assert.throws(()=>call('begin',{...input,revision:0}),/revision/);
+ assert.equal(memory.compiles,0);assert.equal(clock.pending.length,0);assert.deepEqual(effects,[]);
+});
+test('async fixture begins empty, takes one callback per point, retains the actual prefix and cancels exactly once',()=>{
+ const {begin,ref,tick,status,cancel,clock,sync,state,flow,memory}=timeline(),old=JSON.stringify(state),grant=plain(flow.grantStatus());
+ const job=begin(),id=ref(job);assert.deepEqual([job.state,job.received,job.expected,job.samples],['running',0,33,[]]);
+ assert.throws(begin);assert.equal(memory.compiles,1);
+ const stale=tick();stale();assert.equal(status(id).received,1);
+ for(let i=1;i<13;i++)tick();
+ const copy=status(id),expected=sync().samples.slice(0,13);assert.deepEqual(copy.samples,expected);
+ copy.samples[0].fixtureIdA=1;copy.fixtureStatusCounts.N=0;copy.x.points=0;
+ const late=clock.pending[0],halt=cancel(id);late();
+ assert.deepEqual([halt.state,halt.received,halt.missing,halt.x.points],['cancelled',13,20,11]);
+ assert.deepEqual(halt.samples,expected);assert.deepEqual(halt.fixtureStatusCounts,{N:11,C:1,unknown:1});
+ assert.deepEqual(cancel(id),halt);assert.deepEqual(status(id),halt);
+ assert.equal(clock.disarms,1);assert.equal(clock.pending.length,0);assert.equal(memory.compiles,2);
+ const next=ref(begin());assert.notEqual(next.simulationId,id.simulationId);
+ assert.throws(()=>status(id));assert.throws(()=>cancel(id));late();assert.equal(status(next).received,0);
+ assert.deepEqual(cancel(next).samples,[]);assert.equal(clock.pending.length,0);
+ assert.equal(JSON.stringify(state),old);assert.deepEqual(plain(flow.grantStatus()),grant);
+});
+test('async fixture completes once, is byte-stable against the synchronous fixture and does not resurrect on late cancel',()=>{
+ for(const template of ['dc','transfer','output']){
+  const {begin,ref,status,cancel,tick,clock,sync}=timeline(template),job=begin(),id=ref(job),oracle=sync();
+  let last;
+  for(let n=0;n<oracle.expected;n++){assert.equal(status(id).state,'running');last=tick();}
+  const completed=status(id);last();assert.deepEqual(cancel(id),completed);
+  assert.deepEqual([completed.state,completed.received,completed.missing],['completed',oracle.expected,0]);
+  for(const key of ['basis','x','p','fixed','samples','fixtureStatusCounts'])
+   assert.equal(JSON.stringify(completed[key]),JSON.stringify(oracle[key]));
+  assert.equal(clock.pending.length,0);assert.equal(clock.disarms,0);
+ }
+});
+test('async fixture rejects wrong owner, version, task, injected arguments and cross-channel control',()=>{
+ const {begin,ref,call,status,cancel,clock,flow,commands,input}=timeline(),id=ref(begin());
+ for(const name of ['status','cancel']){
+  for(const bad of [{},null,[],{...id,tabId:'tab-X'},{...id,revision:'7'},{...id,simulationId:'wrong'},{...id,token:'x'}])
+   assert.throws(()=>call(name,bad));
+  assert.throws(()=>call(name,id,'studio-ai-agent'));
+ }
+ assert.equal(status(id).state,'running');assert.equal(clock.pending.length,1);cancel(id);
+ // No stale reference can resolve a replacement, even with a duplicate caller-side ID.
+ const duplicate=()=>ref(commands.get('dkts.offline_simulation_begin').handler(input,{source:'studio-mcp',executionId:'cmd-dup'}));
+ const first=duplicate();cancel(first);const second=duplicate();
+ assert.notEqual(first.simulationId,second.simulationId);assert.throws(()=>cancel(first));cancel(second);
+ assert.equal(flow.grantStatus().active,false);
+});
+test('async fixture invalidates on switch, edit, reset and disposal including late callbacks and same-ID reuse',()=>{
+ for(const mode of ['switch','history','edit','reset','unload']){
+  const {begin,ref,tick,status,cancel,clock,memory,flow}=timeline(),owner={};memory.history=owner;
+  const id=ref(begin());tick();const queued=clock.pending[0];
+  if(mode==='switch')memory.tab='tab-B';
+  if(mode==='history')memory.history={};
+  if(mode==='edit')memory.revision++;
+  if(mode==='reset')flow.invalidateSimulation();
+  if(mode==='unload')flow.disposeSimulation();
+  assert.throws(()=>status(id));assert.throws(()=>cancel(id));queued();
+  assert.equal(clock.pending.length,0);memory.tab='tab-A';memory.history=owner;memory.revision=7;
+  assert.throws(()=>status(id));assert.throws(()=>cancel(id));
+  if(mode==='unload')assert.throws(begin);
+  else{const next=ref(begin());queued();assert.equal(status(next).received,0);cancel(next);}
+ }
+});
+test('async fixture does not fabricate data on scheduler refusal, timeout, unsupported template or compiler denial',()=>{
+ for(const mode of ['throw','invalid','inline','timeout','reversed','delayed-control']){
+  const {begin,ref,tick,status,cancel,clock,sync}=timeline(),id=ref(begin());
+  tick();const stalled=clock.pending[0],timer=['throw','invalid','inline'].includes(mode);
+  if(timer)clock.broken=mode;else clock.now=mode==='reversed'?0:16000;
+  if(mode!=='delayed-control')tick();
+  const result=status(id);assert.equal(result.state,'failed');
+  assert.equal(result.issue.code,timer?'FIXTURE_TIMER':'FIXTURE_TIMEOUT');
+  assert.deepEqual(result.samples,sync().samples.slice(0,timer?2:1));
+  stalled();assert.deepEqual(cancel(id),result);assert.equal(clock.pending.length,0);
+ }
+ for(const [template,change,code] of [['time',()=>{},'UNSUPPORTED'],
+  ['dc',f=>{f.memory.afterCompile=c=>({...c,canExecute:true});},'COMPILER_CONTRACT'],
+  ['output',f=>Object.assign(f.page.dc.terminals.D.segments[0],{method:'points',points:'12'}),'FIXTURE_LIMIT']]){
+  const f=timeline(template);change(f);const failure=f.begin();
+  assert.equal(failure.state,'rejected');assert.equal(failure.issue.code,code);
+  assert.ok(!('simulationId' in failure||'samples' in failure));assert.equal(f.clock.pending.length,0);
+ }
+});
+test('async fixture cancels at every 33-point prefix; it cannot be used as the input of a real run or stop',()=>{
+ const {file}=require('../tools/dkds-source.cjs');
+ const {validate}=require(file('src/core/plugins/kernel/modules/commands/domain.js'));
+ const {begin,ref,tick,cancel,clock,sync,commands,effects}=timeline(),oracle=sync();
+ for(let count=0;count<33;count++){
+  const id=ref(begin());
+  for(let i=0;i<count;i++)tick();
+  const late=clock.pending[0],done=cancel(id);
+  late();assert.deepEqual(cancel(id),done);
+  assert.equal(done.state,'cancelled');assert.equal(done.missing,33-count);
+  assert.deepEqual(done.samples,oracle.samples.slice(0,count));assert.equal(clock.pending.length,0);
+  // Only parse schemas. No execution of any instrument-facing handler.
+  for(const command of ['dkts.plan','dkts.start','dkts.stop']){
+   const schema=commands.get(command).meta.domainCommand.inputSchema;
+   for(const request of [id,done,{simulationId:id.simulationId}])assert.throws(()=>validate(schema,request));
+  }
+ }
+ assert.deepEqual(effects,[]);
+});
+test('async fixture rejects a broken first clock without generating a sample or silently starting over',()=>{
+ for(const mode of ['throw','invalid','inline']){
+  const {begin,ref,status,cancel,clock,memory,effects}=timeline();
+  clock.broken=mode;const failure=begin(),id=ref(failure);
+  assert.equal(failure.state,'failed');assert.equal(failure.issue.code,'FIXTURE_TIMER');
+  assert.deepEqual(failure.samples,[]);assert.equal(failure.missing,33);
+  assert.deepEqual(status(id),failure);assert.deepEqual(cancel(id),failure);
+  assert.equal(memory.compiles,1);assert.equal(clock.pending.length,0);assert.deepEqual(effects,[]);
  }
 });

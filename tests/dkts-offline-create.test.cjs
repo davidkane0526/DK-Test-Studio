@@ -169,6 +169,16 @@ test('pinned Agent filters write tools and rejects forged calls in read-only mod
  assert.equal(answers[0].devices.length,1);
  for(const denied of answers.slice(1))assert.match(denied.error,/只读/);
  assert.deepEqual(writes,[]);
+ const begin={...basis(),pageId:'page-1'},cancel={...basis(),simulationId:'fixture-not-a-task'};
+ calls=[['dkts_offline_simulation_begin',begin],['dkts_offline_simulation_cancel',cancel],
+  [command,{id:'dkts.offline_simulation_begin',payload:begin}],[command,{id:'dkts.offline_simulation_cancel',payload:cancel}]];
+ const blocked=await run('read-only');
+ assert.ok(offered.includes('dkts_offline_simulation_status'));
+ for(const [name] of calls)assert.ok(!offered.includes(name),name);
+ assert.deepEqual(Array.from(blocked.audit,x=>x.ok),[false,false,false,false]);
+ for(const answer of answers)assert.match(answer.error,/只读/);
+ for(const action of ['begin','cancel'])assert.equal(runtime.history({commandId:'dkts.offline_simulation_'+action}).length,0);
+ assert.deepEqual(writes,[]);assert.deepEqual(effects,[]);
  calls=[['dkts_device_create',payload],['dkts_preview',{pageId:'page-3'}]];
  const write=await run('full');
  assert.ok(offered.includes('dkts_device_create'));

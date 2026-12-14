@@ -69,15 +69,111 @@
  // A deterministic, bounded fixture, not a DUT model. Only the public offline
  // projection reaches here: no host, instrument, grant, I/O or publisher.
  const FIXTURE_MAX=33;
+ function fixtureIssue(plan){
+  if(!plan.compiled)return plan.issue;
+  return plan.points>FIXTURE_MAX?{code:'FIXTURE_LIMIT',path:'dc.terminals',reason:'合成夹具最多覆盖 33 个计划点',
+   suggestion:'保留原设置，使用 dkts_offline_compile 核对完整计划'}:null;
+ }
+ function fixturePoint({x,p},index){
+  return {source:'offline-fixture',synthetic:true,index,xIndex:(index-1)%x.points+1,pIndex:p?Math.ceil(index/x.points):null,
+   fixtureTimeS:index/100,fixtureIdA:Number(index+'e-8'),fixtureStatus:index===2?'C':index===3?'unknown':'N'};
+ }
+ // One short-lived, in-memory timeline. This is timer pacing, not a CPU
+ // worker or an instrument runner. No runtime, journal, I/O or publisher.
+ function fixtureTimeline({compile,cursor,project,timeout}){
+  const reference=object({tabId:str,revision:{...int,minimum:0},simulationId:str},['tabId','revision','simulationId']);
+  const base={schema:'dkts.offline-simulation-task.v1',source:'offline-fixture',synthetic:true,syntheticTopology:true,
+   hardwareVerified:false,canExecute:false,estimatedRunTimeS:null,includesDrafts:false};
+  let latest=null,disposed=false,serial=0;
+  function authorizeSource(execution){
+   if(disposed||!['studio-ai-agent','studio-mcp'].includes(execution?.source)||
+      typeof execution.executionId!=='string'||!execution.executionId.trim())fail('请从当前工程的 AI Agent 或 MCP 工具操作离线回放');
+  }
+  function matches(job){
+   if(!job||disposed)return false;
+   try{
+    const now=cursor(),b=job.plan.basis;
+    return now.tabId===b.tabId&&now.revision===b.revision&&project()===job.owner;
+   }catch{return false;}
+  }
+  function disarm(job){
+   const timer=job.timer;job.timer=null;
+   // Invalidate first. Even a late or duplicate delivery cannot emit a point.
+   try{timer?.off?.();}catch{/* already disarmed; never re-arm */}
+  }
+  function invalidate(){
+   const old=latest;latest=null;if(old)disarm(old);
+  }
+  function finish(job,state,code){
+   if(job.state!=='running')return;
+   job.state=state;disarm(job);
+   if(code)job.issue={code,path:null,reason:code==='FIXTURE_TIMEOUT'?'离线回放超过时间窗口':'宿主计时器不可用',
+    suggestion:'保留已生成的合成前缀，不自动重试'};
+  }
+  function expire(job){
+   if(job?.state!=='running')return;
+   const elapsed=Date.now()-job.started;
+   if(!Number.isFinite(elapsed)||elapsed<0||elapsed>=15000)finish(job,'failed','FIXTURE_TIMEOUT');
+  }
+  function schedule(job){
+   const ticket={};job.timer=ticket;
+   const failed=()=>finish(job,'failed','FIXTURE_TIMER');
+   const tick=()=>{
+    if(latest!==job||job.state!=='running'||job.timer!==ticket)return;
+    job.timer=null;
+    if(!matches(job))return invalidate();
+    if(!ticket.off)return failed();
+    expire(job);if(job.state!=='running')return;
+    const point=fixturePoint(job.plan,job.samples.length+1);
+    job.samples.push(point);job.counts[point.fixtureStatus]++;
+    if(job.samples.length===job.plan.points)finish(job,'completed');else schedule(job);
+   };
+   try{
+    const off=timeout(tick,250);
+    if(typeof off!=='function')return failed();
+    if(job.timer!==ticket)off();else ticket.off=off;
+   }catch{failed();}
+  }
+  function view(job){
+   const {basis,templateId,x,p,fixed,points:expected}=job.plan,received=job.samples.length;
+   return clone({...base,simulationId:job.id,state:job.state,basis,templateId,x,p,fixed,expected,received,
+    missing:expected-received,fixtureStatusCounts:job.counts,samples:job.samples,...(job.issue?{issue:job.issue}:{})});
+  }
+  function begin(args,execution){
+   authorizeSource(execution);
+   if(latest&&!matches(latest))invalidate();
+   expire(latest);
+   if(latest?.state==='running')fail('已有离线回放；请先查询或取消，不要重复提交');
+   const owner=project(),plan=compile(args),issue=fixtureIssue(plan);
+   if(issue)return {...base,state:'rejected',issue};
+   const job={id:'fixture-'+execution.executionId+'-'+(++serial),origin:execution.source,owner,plan,state:'running',
+    started:Date.now(),timer:null,samples:[],counts:{N:0,C:0,unknown:0}};
+   if(!matches(job))fail('工程已变化，请重读 dkts_device_list');
+   latest=job;schedule(job);
+   return view(job);
+  }
+  function control(args,execution,cancel){
+   authorizeSource(execution);
+   if(!args||typeof args!=='object'||Array.isArray(args)||reference.required.some(k=>!Object.hasOwn(args,k))||
+      Object.keys(args).some(k=>!Object.hasOwn(reference.properties,k)))fail('请指定 tabId、revision 和 simulationId');
+   const job=latest;
+   if(job&&!matches(job))invalidate();
+   if(!latest||job.id!==args.simulationId||job.origin!==execution.source||
+      job.plan.basis.tabId!==args.tabId||job.plan.basis.revision!==args.revision)fail('此回放不属于当前工程、版本或调用通道，或已经失效');
+   expire(job);
+   if(cancel)finish(job,'cancelled');
+   return view(job);
+  }
+  return {reference,begin,status:(a,e)=>control(a,e,false),cancel:(a,e)=>control(a,e,true),
+   invalidate,dispose:()=>{disposed=true;invalidate();}};
+ }
  function simulateFixture(plan,scenario,cancelAfter){
   const {basis,templateId,x,p,fixed,points:expected}=plan;
   const base={schema:'dkts.offline-simulation.v1',mode:'offline-simulation',source:'offline-fixture',synthetic:true,
    syntheticTopology:true,hardwareVerified:false,canExecute:false,estimatedRunTimeS:null,includesDrafts:false,
    scenario,basis,templateId};
   const reject=issue=>({...base,simulated:false,issue});
-  if(!plan.compiled)return reject(plan.issue);
-  if(expected>FIXTURE_MAX)return reject({code:'FIXTURE_LIMIT',path:'dc.terminals',reason:'合成夹具最多覆盖 33 个计划点',
-   suggestion:'保留原设置，使用 dkts_offline_compile 核对完整计划'});
+  const issue=fixtureIssue(plan);if(issue)return reject(issue);
   if(scenario==='cancel'&&cancelAfter>=expected)return reject({code:'CANCEL_RANGE',path:'cancelAfter',
    reason:'取消点必须早于最后一个合成点',suggestion:'使用 0 到计划点数减 1 的整数'});
   // No native measurement rows, timestamps or readbacks. Keep the fixture
@@ -85,10 +181,8 @@
   const samples=[],fixtureStatusCounts={N:0,C:0,unknown:0};
   const count=scenario==='cancel'?cancelAfter:scenario==='short-read'?Math.min(3,expected-1):expected;
   for(let i=0;i<count;i++){
-   const index=i+1,fixtureStatus=index===2?'C':index===3?'unknown':'N';
-   fixtureStatusCounts[fixtureStatus]++;
-   samples.push({source:'offline-fixture',synthetic:true,index,xIndex:i%x.points+1,pIndex:p?Math.floor(i/x.points)+1:null,
-    fixtureTimeS:index/100,fixtureIdA:Number(index+'e-8'),fixtureStatus});
+   const point=fixturePoint(plan,i+1);
+   fixtureStatusCounts[point.fixtureStatus]++;samples.push(point);
   }
   const outcome=scenario==='cancel'?'fixture-cancelled':count<expected?'fixture-partial':'fixture-full';
   return {...base,simulated:true,outcome,x,p,fixed,expected,received:count,missing:expected-count,fixtureStatusCounts,samples};
@@ -709,6 +803,8 @@
    return {...updated,executionId:execution.executionId,created:true,deviceId:next.activeDeviceId,routineId:next.activeRoutineId,pageId:page.id,
     templateId,kind:page.kind,planOnly:options.planOnlyKinds?.has(templateId)??null,hardwareVerified:false,canExecute:false};
   }
+  const simulation=fixtureTimeline({compile:offlineCompile,cursor:editBasis,project:projectKey,
+   timeout:(callback,ms)=>ctx.ui.dom.timeout(callback,ms)});
   const actions={
    device_list:[true,'Read the current project layout, shared software port mapping and tabId/revision for creation. Not physical wiring or authorization.',object(),deviceList],
    device_create:[false,'Offline write. Add a named device, one new routine and exactly one test of templateId. Pass current tabId/revision from dkts_device_list. Never runs.',creation.device,(input,execution)=>createInProject('device',input,execution)],
@@ -724,6 +820,12 @@
     compileSchema,offlineCompile],
    offline_simulate:[true,'Synthetic fixture only, not DUT data or a run. Recompile a saved DC page (up to 33 points) with the latest tabId/revision. Choose full, short-read, or cancel with cancelAfter (0 to expected-1). No instrument, artifact, authorization or real stop.',
     simulationSchema,offlineSimulate],
+   offline_simulation_begin:[false,'Begin one in-memory, asynchronous synthetic fixture (1–33 points). Requires current tabId/revision/pageId. No device, measurement, grant or archive. Do not automatically retry.',
+    compileSchema,simulation.begin],
+   offline_simulation_status:[true,'Read synthetic progress and prefix by tabId, revision and simulationId from the same tool channel. Not instrument state.',
+    simulation.reference,simulation.status],
+   offline_simulation_cancel:[false,'Cancel only this synthetic timeline and keep its generated prefix. No hardware stop or shutdown. A terminal result is unchanged.',
+    simulation.reference,simulation.cancel],
    list:[true,'List DKTS test pages, routines and the current AI grant',object(),()=>{
     ensureProject();
     const p=state();
@@ -830,9 +932,11 @@
    methods:{tools,guide:()=>GUIDE+'\n只读探索：dkts_test_types 列出内置模板。dkts_page_schema 和 dkts_preview 只接受 pageId 或 templateId 二选一；前者按 offset/limit 读取存储结构（不是可编辑白名单），后者只检查离线模型。dkts_hardware_capabilities 仅汇总当前缓存，不扫描。以上均不能代替接线、器件限制、授权、关断状态或实际运行前检查。'+
     '\n离线创建：从 dkts_device_list 取得 tabId、revision。dkts_device_create 同时新建一个流程及指定的首项测试。dkts_routine_create 在指定器件下新增含一项测试的流程，dkts_page_create 在指定流程中追加测试。只传 dkts_test_types 中的 templateId。每次使用最新 tabId、revision；创建后用返回的 pageId 调 dkts_preview。若版本过期、结果不明或已撤销，先重读核对，不要盲目重试。以上不运行、不更改共享端口。'+
     '\n离线预编译：dkts_offline_compile 仅收最新 tabId、revision、pageId，用未核验的合成双 SMU 拓扑计算已保存的单页计划点数。不是实测、模拟运行、硬件校验或运行票据；失败时不要改为上机尝试。'+
-    '\n合成回放：dkts_offline_simulate 用相同游标和 pageId 重编译，最多 33 点。scenario 选 full、short-read 或 cancel；仅 cancel 指定 cancelAfter（0 至计划点数减 1）。数值按序号生成，不代表器件或仪器，不写实测表；模拟取消不能停止真实测试。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,
+    '\n合成回放：dkts_offline_simulate 用相同游标和 pageId 重编译，最多 33 点。scenario 选 full、short-read 或 cancel；仅 cancel 指定 cancelAfter（0 至计划点数减 1）。数值按序号生成，不代表器件或仪器，不写实测表；模拟取消不能停止真实测试。'+
+    '\n异步合成：dkts_offline_simulation_begin 只收 tabId、revision、pageId。用同一通道、tabId、revision、simulationId 调 dkts_offline_simulation_status 查进度或 dkts_offline_simulation_cancel 取消。仅会话内有效，编辑或换工程后失效；不自动续跑，不代表仪器状态或关断。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,
     authorization,authorize:authorizeSelected,revokeAuthorization:()=>{revoke();return true;},presenceTarget,presenceStep,presenceArrived}});
   return Object.freeze({authorize,revoke,grantStatus,recordFinish,recordRestore,flush,history,journal,projectKey,exportPatch,
+   invalidateSimulation:simulation.invalidate,disposeSimulation:simulation.dispose,
    inherit,lastPatch:()=>snapshot().patches.at(-1),countPatches:()=>snapshot().patches.length});
  }
  window.DKDSPluginModules.define(OWN,'aiWorkflow',Object.freeze({create}),{replace:true});

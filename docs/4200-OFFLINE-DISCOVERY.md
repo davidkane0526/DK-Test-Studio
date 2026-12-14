@@ -1,6 +1,6 @@
-# 4200 只读发现命令（R-20261214-003，阶段 6 的独立离线增量）
+# 4200 离线发现与合成回放（R-20261214-003，阶段 6 的独立离线增量）
 
-本次只增加查询。沿用 `studio.workflow` 和 DKTS 的领域命令注册；不新增 Core 服务、权限、事件重试或执行入口。每条命令都声明 `readOnly:true`、`destructive:false`、`replayable:false`，不扣运行次数、不写入工程、不会授权、创建计划或连接仪器。现有 `dkts.plan` 会写日志，不能当作只读接口。`dkts.start` 不接受这里的返回值作为运行凭证。
+下表均为只读查询；异步回放的开始和取消另见后文，需可写工具通道。沿用 `studio.workflow` 和 DKTS 的领域命令注册；不新增 Core 服务、权限、事件重试或设备执行入口。表内命令都声明 `readOnly:true`、`destructive:false`、`replayable:false`，不扣运行次数、不写入工程、不会授权、创建计划或连接仪器。现有 `dkts.plan` 会写日志，不能当作只读接口。`dkts.start` 不接受这里的返回值作为运行凭证。
 
 | 命令 | 请求例 | 实际范围 |
 |---|---|---|
@@ -17,7 +17,7 @@
 - `preview` 始终 `canExecute:false`、`hardwareVerified:false`、`estimatedRunTimeS:null`。模型摘要通过不表示端口、接线、实装档位、补偿、硬件许可、器件限制或现场状态通过。由模型抛出的错误返回字段路径（未知为 `null`）、原因和建议；C–V 返回 `PLAN_ONLY`。未知目标或互斥参数错误拒绝请求。
 - 计划时长不是实测机时。保持特性默认模板有 **10** 个读窗、**20** 个计划样本；PUND 的分段数、精确时钟、预计记录数也是不同量。`preview` 对 DC 仅返回模型已核对的轴、预设和 Outputs；不从扫描段数倒推实际采集点数。未提供的量保持未知。
 - `hardware_capabilities` 只报告此前已解析的槽位类别、型号、固件、端口和核验标记，不获取新数据。逻辑档位识别与实物核验分开；`wiringVerified:null`、`deviceLimits:null`，不承诺实际连接可达。缓存缺少关断确认时不能解释为已关断。
-- 当前不包括写操作、撤销及流程编排、自动运行、质量结论、云端传输或提供商兼容性验收。不能把本页标成 I1–I5 或真机通过，也不从电流突变推断击穿。既有授权、运行、停止和恢复路径未调整。
+- 表内命令不包括写操作、撤销及流程编排、自动运行、质量结论、云端传输或提供商兼容性验收。不能把本页标成 I1–I5 或真机通过，也不从电流突变推断击穿。既有授权、运行、停止和恢复路径未调整。
 
 ### 单页离线预编译
 
@@ -39,6 +39,21 @@ MCP 名 `dkts_offline_simulate`。使用与预编译相同的三个必填字段�
 结果和每个样本都标明 `source:offline-fixture`、`synthetic:true`。样本序号从 1 起，X 先变，无 P 轴时 `pIndex:null`。夹具时间为序号除以 100 秒，夹具电流为序号乘以 10⁻⁸ 安；第二点为 C、第三点为 unknown、其余为 N。**这些量与器件、电压响应和真实采样时间无关。** `fixtureStatusCounts` 仅统计上述标签。`expected/received/missing` 分别表示计划、合成、缺失点数。
 
 不生成仪器原始行，不经仪器准备、启动或停止，不创建运行或归档。插件不保存样本，可按同一工程版本和场景重算。宿主原有命令历史可记录请求及调用成功与否，不等于实测完成。独立的[协议解析对照](4200-OFFLINE-CREATION.md)仍只在测试中。单独核验：`node --test --test-name-pattern=offline_simulate tests/dkts-offline-compile.test.cjs`。
+
+### 异步回放（只占用当前插件会话）
+
+适用于先看到合成进度、再决定是否取消。不传场景或取消点，不调用仪器。工具名如下，MCP 将点替换为下划线。
+
+| 命令 | 权限与必填字段 | 结果 |
+|---|---|---|
+| `dkts.offline_simulation_begin` | 写；`tabId, revision, pageId` | 按当前已提交页重新执行上述离线预编译。仅接受 1–33 点。正常返回 `running`、`received:0`、`simulationId`；编译或点数不满足时返回 `rejected` 和 `issue`，不分配 ID。 |
+| `dkts.offline_simulation_status` | 只读；`tabId, revision, simulationId` | 查询当前状态、点数和已生成前缀的副本，不触发新样本。 |
+| `dkts.offline_simulation_cancel` | 写；`tabId, revision, simulationId` | 仅取消这个合成回放，保留收到请求时已经生成的样本。对终态再次取消原样返回。不能停止测量或确认关断。 |
+
+- 三条命令都不可重放。使用与开始时相同的工程、版本和调用通道。沿用现有 Agent / MCP 权限，**不**新增仪器许可。当前宿主只传工具来源和命令执行 ID，不区分同一通道的多个已认证客户端；`simulationId` 是关联标识，不是密码、授权或运行票据。
+- 同时只保留一个回放。已有任务进行时拒绝重复开始。完成、取消或失败后可显式新开；旧 ID 随之失效。编辑、撤销、重做、工程重载或切换、插件停用均使当前回放失效，切回也不恢复。不会保存到工程、生成测量表、后台续跑或自动重试。宿主现有命令历史仍可包含请求字段和执行记录。
+- 返回 `dkts.offline-simulation-task.v1`，样本、计数及来源同上。回调每次最多生成一个样本，按宿主时钟申请 250 ms 间隔，不是采集时间。全部生成则为 `completed`，未完成而取消为 `cancelled`。宿主计时器拒绝调度、时间回退到起点之前、或开始后达到 15 秒仍未完成，返回 `failed`、`issue` 及已生成前缀。超时在下一次回调或有效查询、控制时判定；页面挂起期间不保证准时回调。完成仅表示合成点齐全。
+- 复核：`node --test tests/dkts-offline-compile.test.cjs tests/dkts-offline-create.test.cjs`；按[离线创建说明](4200-OFFLINE-CREATION.md)生成同源预览，再用 `node tests/dkts-offline-async-browser.cjs <预览目录>` 验证本地 JSON-RPC 与 Agent 来源 Kernel。仅回退此增量时恢复 `ai-workflow.js`、`plugin.js` 及配套测试、说明，保留原同步夹具。
 
 ### 验证和回退
 

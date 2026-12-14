@@ -211,5 +211,5 @@ async function main(){
   console.log(JSON.stringify({chromium:browser.version(),evidence},null,2));
  }finally{await browser.close();}
 }
-module.exports={bench,frame};
+module.exports={bench,frame,verify};
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});

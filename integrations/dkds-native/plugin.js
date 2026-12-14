@@ -662,6 +662,7 @@
   const offProjectRestore=store.subscribe?.((_,meta)=>{
    // A tab-local optimistic edit guard only. Undo/redo also invalidate old requests.
    editRevision++;
+   aiWorkflow.invalidateSimulation?.();
    if(!['project-restore','project-reset','undo','redo'].includes(meta?.reason))return;
    // Another project is open now: its edits start a new history.
    if(meta.reason!=='undo'&&meta.reason!=='redo'){editHistory.past.length=0;editHistory.future.length=0;ctx.ui.edit?.changed?.({reason:meta.reason});}
@@ -909,6 +910,7 @@
   if(measurementRuntime.status().shutdownUnknown)ctx.status.set(shutdownWarning());
   else void restoreInstrument();
   return {async deactivate(){
+   aiWorkflow.disposeSimulation?.();
    aiWorkflow.revoke();
    const safe=await measurementRuntime.dispose().catch(()=>false);
    if(!safe)ctx.status.set(shutdownWarning());
