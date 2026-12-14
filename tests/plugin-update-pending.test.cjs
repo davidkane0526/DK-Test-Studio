@@ -14,7 +14,7 @@ function load({running,channel,installError}){
  const window={DKDSPluginModules:{define:(id,name,api)=>{attach=api.attach;}}};
  const body=new TextEncoder().encode(JSON.stringify({manifest:{id:'com.dkts.keithley-4200',version:channel}}));
  const info={schema:'dkts-plugin-channel-v1',id:'com.dkts.keithley-4200',version:channel,file:'DKTS-4200A-native-v'+channel+'.dkplugin',bytes:body.length,sha256:'a'.repeat(64)};
- const fetch=async url=>({ok:true,json:async()=>info,arrayBuffer:async()=>body.buffer,url});
+ const fetch=async url=>new Response(url.includes('latest.json?')?JSON.stringify(info):body);
  vm.runInNewContext(source,{window,fetch,TextEncoder,TextDecoder,console});
  const app={measurementRuntime:{status:()=>({shutdownUnknown:false})},manifest:{id:'com.dkts.keithley-4200',version:running}};
  const ctx={

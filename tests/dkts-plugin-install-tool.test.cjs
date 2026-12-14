@@ -17,8 +17,8 @@ function harness({idle=true,shutdownUnknown=false,version='0.8.61',channel=null,
   pluginUpdatePrefs:{set(){}},rememberInstalled:()=>{},
   fetch:async url=>{
    if(!channel)throw Error('offline');
-   if(url.includes('latest.json'))return {ok:true,json:async()=>channel.info};
-   return {ok:true,arrayBuffer:async()=>channel.bytes.buffer.slice(channel.bytes.byteOffset,channel.bytes.byteOffset+channel.bytes.length)};
+   if(url.includes('latest.json'))return new Response(JSON.stringify(channel.info));
+   return new Response(channel.bytes);
   }
  };
  const names=Object.keys(env);

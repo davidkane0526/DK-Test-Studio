@@ -65,29 +65,69 @@
    if(typeof install!=='function')throw Error(tr('当前宿主不支持安装插件','This host cannot install plugins'));
    return install;
   }
-  async function verifiedPluginPackage(bytes,{sha256,version}){
+  // Both transports stage into the same host installer. A format-2 failure is
+  // never retried as JSON; old hosts do not request the companion at all.
+  async function verifiedPluginPackage(bytes,{sha256,id,version,apiVersion,packageFormat}){
    if(!/^[0-9a-f]{64}$/.test(String(sha256||'')))throw Error(tr('缺少插件包 SHA-256','Package SHA-256 is required'));
    if(await sha256Hex(bytes)!==sha256)throw Error(tr('插件包 SHA-256 校验失败','Package SHA-256 mismatch'));
-   const pkg=JSON.parse(new TextDecoder().decode(bytes));
+   let pkg;
+   if(packageFormat===2||(packageFormat===1&&typeof ctx.packages?.readPackage==='function')){
+    if(typeof ctx.packages?.readPackage!=='function')throw Error(tr('宿主不再支持读取该插件包','Package reader is no longer available'));
+    pkg=await ctx.packages.readPackage(bytes,{bytes:bytes.length,sha256,id,version,apiVersion,packageFormat});
+    if(pkg?.schema!==1)throw Error(tr('插件包结构无效','Invalid plugin package structure'));
+   }else{
+    pkg=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+   }
    if(pkg?.manifest?.id!==manifest.id)throw Error(tr('只能安装 DKTS 插件 ','Only the DKTS plugin can be installed: ')+manifest.id);
-   if(version&&pkg.manifest.version!==version)throw Error(tr('插件包与更新通道不一致','Package does not match the channel'));
+   if((version&&pkg.manifest.version!==version)||(apiVersion&&pkg.manifest.apiVersion!==apiVersion))
+    throw Error(tr('插件包与更新通道不一致','Package does not match the channel'));
    return pkg;
+  }
+  // Bound decoded bytes, not just Content-Length (which may be compressed).
+  async function channelBytes(file,limit){
+   const response=await fetch(PLUGIN_CHANNEL+file,{cache:'no-store',redirect:'error',credentials:'omit'});
+   if(!response.ok)throw Error('HTTP '+response.status);
+   const reader=response.body?.getReader?.();
+   if(!reader)throw Error(tr('无法安全读取更新内容','Cannot safely read the update'));
+   const bytes=new Uint8Array(limit);
+   let size=0;
+   try{
+    for(;;){
+     const {done,value}=await reader.read();
+     if(done)return bytes.subarray(0,size);
+     if(value.byteLength>limit-size){
+      await reader.cancel().catch(()=>{});
+      throw Error(tr('更新内容大小超过限制','Update size exceeds the limit'));
+     }
+     bytes.set(value,size);size+=value.byteLength;
+    }
+   }finally{reader.releaseLock();}
   }
   async function fetchChannelPackage(info){
    ctx.status.set(tr('正在下载 DKTS 插件 v','Downloading DKTS plugin v')+info.version);
-   const response=await fetch(PLUGIN_CHANNEL+encodeURIComponent(info.file),{cache:'no-store'});
-   if(!response.ok)throw Error('HTTP '+response.status);
-   const bytes=new Uint8Array(await response.arrayBuffer());
-   if(bytes.length!==Number(info.bytes))throw Error(tr('插件包大小与更新通道不一致','Package size does not match the channel'));
+   const bytes=await channelBytes(encodeURIComponent(info.file),info.bytes);
+   if(bytes.length!==info.bytes)throw Error(tr('插件包大小与更新通道不一致','Package size does not match the channel'));
    return verifiedPluginPackage(bytes,info);
   }
   async function readChannelInfo(){
-   const response=await fetch(PLUGIN_CHANNEL+'latest.json?t='+Date.now(),{cache:'no-store'});
-   if(!response.ok)throw Error('HTTP '+response.status);
-   const info=await response.json();
-   if(info?.schema!=='dkts-plugin-channel-v1'||info.id!==manifest.id||!/^[\w.-]+\.dkplugin$/.test(String(info.file||''))||!/^[0-9a-f]{64}$/.test(String(info.sha256||'')))
-    throw Error(tr('更新通道信息无效','Invalid update channel data'));
-   return info;
+   const body=await channelBytes('latest.json?t='+Date.now(),16384);
+   const info=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body));
+   const semver=value=>typeof value==='string'&&/^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(value);
+   const valid=row=>typeof row?.file==='string'&&/^[\w-][\w.-]{0,127}\.dkplugin$/.test(row.file)&&
+    Number.isSafeInteger(row.bytes)&&row.bytes>0&&row.bytes<=10*1024*1024&&
+    typeof row.sha256==='string'&&/^[0-9a-f]{64}$/.test(row.sha256);
+   const invalid=()=>Error(tr('更新通道信息无效','Invalid update channel data'));
+   if(info?.schema!=='dkts-plugin-channel-v1'||info.id!==manifest.id||!semver(info.version)||!valid(info)||
+      (info.packageFormat!==undefined&&info.packageFormat!==1)||(info.apiVersion!==undefined&&!semver(info.apiVersion)))throw invalid();
+   const {id,version,apiVersion,commit}=info;
+   const capable=typeof ctx.packages?.readPackage==='function';
+   if(capable&&!apiVersion)throw invalid();
+   const paired=info.format2!==undefined&&capable;
+   const row=paired?info.format2:info;
+   if(paired&&(!valid(row)||row.packageFormat!==2||row.id!==id||row.version!==version||!apiVersion||row.apiVersion!==apiVersion||
+      row.file.toLowerCase()===info.file.toLowerCase()||row.sha256===info.sha256))throw invalid();
+   return Object.freeze({id,version,apiVersion,commit:typeof commit==='string'?commit.slice(0,40):'',
+    file:row.file,bytes:row.bytes,sha256:row.sha256,packageFormat:paired?2:1});
   }
   // MCP / AI entry (R-20261201-002): same checks as the in-app channel, no dialog.
   async function installPluginForAutomation({packageText,sha256,channel,allowDowngrade},source){

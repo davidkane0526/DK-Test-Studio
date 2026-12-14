@@ -28,10 +28,9 @@ function fixture({pause='download',initial='idle',decision='install'}={}){
  const window={DKDSPluginModules:{define:(_id,name,api)=>{assert.equal(name,'updatePanel');attach=api.attach;}},
   DKDSPlugins:{external}};
  const fetch=async url=>{
-  if(url.includes('latest.json?'))return {ok:true,json:async()=>info};
-  assert.ok(url.endsWith('/synthetic.dkplugin'));return {ok:true,arrayBuffer:async()=>{
-   await delay('download');return bytes.buffer;
-  }};
+  if(url.includes('latest.json?'))return new Response(JSON.stringify(info));
+  assert.ok(url.endsWith('/synthetic.dkplugin'));
+  await delay('download');return new Response(bytes);
  };
  const subtle={digest:async(algorithm,input)=>{
   await delay('digest');
