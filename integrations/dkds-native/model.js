@@ -2500,7 +2500,10 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     const page=copy?clone(original):templatePage(original);
     const {kind,testType,note,terminals,sweep,dc,timing,ivAlternate,dcAlternate,pulseAlternate,target:measurementTarget,targets,variables,associateSpecId}=page;
     const pageId='page-'+(++s.sequence);
-    newPages.push({id:pageId,routineId:target,name:routineMode?page.name:name,kind,testType,note,terminals,sweep,dc,timing,ivAlternate,...(dcAlternate?{dcAlternate}:{}),...(pulseAlternate?{pulseAlternate}:{}),
+    // A copied test keeps its saved preset; kind alone collapses transfer, dual-gate
+    // and stress tests to plain DC. Keep the setup allowlist, not run/history fields.
+    const preset=copy?{template:page.template,...(STRESS_TEMPLATES.includes(page.template)?{stress:page.stress}:{})}:{};
+    newPages.push({id:pageId,routineId:target,name:routineMode?page.name:name,kind,testType,...preset,note,terminals,sweep,dc,timing,ivAlternate,...(dcAlternate?{dcAlternate}:{}),...(pulseAlternate?{pulseAlternate}:{}),
      target:measurementTarget,targets,variables,associateSpecId:copy?associateSpecId:null});
    }
   }

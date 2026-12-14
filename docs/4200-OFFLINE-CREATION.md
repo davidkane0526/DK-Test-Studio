@@ -8,8 +8,9 @@ R-20261214-003 §11.2。使用现有 `studio.workflow` 和 Domain Command。MCP 
 | `dkts.device_create` | 写，公共参数 + `name` | 新器件、其中一个新流程、一项指定测试。 |
 | `dkts.routine_create` | 写，公共参数 + `deviceId`、`name`，可选整数 `loops`（1–10000，默认 1） | 在指定器件下追加含一项指定测试的流程。 |
 | `dkts.page_create` | 写，公共参数 + `routineId`，可选 `name` | 在指定流程下追加一项测试。 |
+| `dkts.page_clone` | 写，仅 `tabId`、`revision`、已保存的 `pageId` | 在相同器件与流程中、紧随来源复制一项测试。自动命名，返回 `sourcePageId` 及新 `pageId`。 |
 
-公共参数：当前 `tabId`、`revision`（非负整数）和 [`dkts.test_types` 列出的模板](4200-OFFLINE-DISCOVERY.md)的 `templateId`。名称单行、非空、最多 64 个 UTF-16 代码单元，同层不得重名。创建结果包含 `executionId`、更新后的版本、实际 `deviceId/routineId/pageId`、模板和保存类型；`canExecute:false`、`hardwareVerified:false`。它不是运行票据。
+三个 `*_create` 的公共参数：当前 `tabId`、`revision`（非负整数）和 [`dkts.test_types` 列出的模板](4200-OFFLINE-DISCOVERY.md)的 `templateId`。名称单行、非空、最多 64 个 UTF-16 代码单元，同层不得重名。创建结果包含 `executionId`、更新后的版本、实际 `deviceId/routineId/pageId`、模板和保存类型；`canExecute:false`、`hardwareVerified:false`。它不是运行票据。
 
 ### 调用顺序（伪代码，仅需既有可写工具通道）
 
@@ -19,17 +20,20 @@ const initial = await call('dkts.device_list', {});
 const d = await call('dkts.device_create', { ...cursor(initial), name: '样品 A', templateId: 'transfer' });
 const r = await call('dkts.routine_create', { ...cursor(d), deviceId: d.deviceId, name: '流程 B', templateId: 'pund', loops: 3 });
 const p = await call('dkts.page_create', { ...cursor(r), routineId: r.routineId, name: '保持测试', templateId: 'retention' });
-const preview = await call('dkts.preview', { pageId: p.pageId });
+const copy = await call('dkts.page_clone', { ...cursor(p), pageId: p.pageId });
+const preview = await call('dkts.preview', { pageId: copy.pageId });
 ```
 
-每次操作在当前工作区独立占一条撤销记录。例中可依序撤销测试、第二个流程、器件（包括随其创建的首流程和首测试）；对应重做顺序相反。切换或重载工程会按原宿主规则重置工作区撤销栈。结果不明时**先重读核对，不盲重试**；普通撤销也会改变版本。此游标不是权限、跨会话标识或持久锁。
+每次操作在当前工作区独立占一条撤销记录。例中可依序撤销副本、测试、第二个流程、器件（包括随其创建的首流程和首测试）；对应重做顺序相反。切换或重载工程会按原宿主规则重置工作区撤销栈。结果不明时**先重读核对，不盲重试**；普通撤销也会改变版本。此游标不是权限、跨会话标识或持久锁。
 
 ### 边界与复核
 
-- 只接受原生 Studio 的 Agent/MCP 写调度；三条写操作均非只读、不可重放。只读 Agent 由 Core 拦截，MCP 沿用既有全内核认证模型，无新角色或权限。资源读取不是写入口。Domain Command 在调用前捕获参数与编辑版本并分配执行 ID，完成或失败后才写入命令历史；不是预写磁盘日志。
-- 当前工作区必须离线、空闲、恢复就绪且不存在待确认关断。新入口不连接、扫描、预备执行、申请测量授权或启动；也不允许将运行、循环接力、修改共享端口等参数夹带进创建。若双栅模板会自动改动共享 B 端口，先由用户明确配置。暂不处理复制、删除、重排、仿真执行或真实设备运行。
+- 只接受原生 Studio 的 Agent/MCP 写调度；四条写操作均非只读、不可重放。只读 Agent 由 Core 拦截，MCP 沿用既有全内核认证模型，无新角色或权限。资源读取不是写入口。Domain Command 在调用前捕获参数与编辑版本并分配执行 ID，完成或失败后才写入命令历史；不是预写磁盘日志。
+- 当前工作区必须离线、空闲、恢复就绪且不存在待确认关断。新入口不连接、扫描、预备执行、申请测量授权或启动；也不允许将运行、循环接力、修改共享端口等参数夹带进创建。若双栅模板会自动改动共享 B 端口，先由用户明确配置。复制仅处理单项测试，不受理外部配置、替换目标、批量、删除、重排、仿真执行或真实设备运行。
+- 与菜单复制共用配置白名单，保留已保存的测试模板及其应力设置。副本及来源互不共享可变对象，历史测量仍属于原测试；运行状态、任务句柄和授权都不会复制。流程的菜单复制也保留测试预设，原模板导入语义不变。
+- 单次复制只记一条工作区编辑。固定 Core `9d5e3c7c` 的全局撤销按毫秒排序：若另一项独立的数据工程编辑与本次工作区编辑时间完全相同，宿主优先撤销前者。混合编辑时先核对 `history.state` 的 `undoSource` 和标签；此处不修改宿主排序。
 - 主机异步交接后，在写入前重查工程与版本。同步调用现有保存路径；在同一工程且无插入更新时，捕获或渲染异常恢复原状态与撤销/重做栈。工程已换或无法确定结果则要求复核，不覆写其他工程。恢复副本仍沿用原有异步机制，工作区提交不代表工程文件已写盘。
-- 已有草稿或可见旧测量的测试/流程 ID 冲突时拒写，不重标数据。该护栏只覆盖新增创建入口，不是旧数据修复或全局 ID 迁移。
+- 已有草稿或可见旧测量的测试/流程 ID 冲突时拒写，不重标数据。该护栏只覆盖上述四个自动化写入口，不是旧数据修复或全局 ID 迁移。
 - 在装好仓库既有开发依赖、`DKTS_DKDS_SOURCE` 指向固定 Core 后运行：
 
 ```sh

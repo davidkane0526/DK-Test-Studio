@@ -170,6 +170,13 @@ test('pinned Agent filters write tools and rejects forged calls in read-only mod
  for(const denied of answers.slice(1))assert.match(denied.error,/只读/);
  assert.deepEqual(writes,[]);
  const begin={...basis(),pageId:'page-1'},cancel={...basis(),simulationId:'fixture-not-a-task'};
+ calls=[['dkts_page_clone',begin],[command,{id:'dkts.page_clone',payload:begin}]];
+ const deniedClones=await run('read-only');
+ for(const [name] of calls)assert.ok(!offered.includes(name),name);
+ assert.deepEqual(Array.from(deniedClones.audit,x=>x.ok),[false,false]);
+ for(const answer of answers)assert.match(answer.error,/只读/);
+ assert.equal(runtime.history({commandId:'dkts.page_clone'}).length,0);
+ assert.deepEqual(writes,[]);assert.deepEqual(effects,[]);
  calls=[['dkts_offline_simulation_begin',begin],['dkts_offline_simulation_cancel',cancel],
   [command,{id:'dkts.offline_simulation_begin',payload:begin}],[command,{id:'dkts.offline_simulation_cancel',payload:cancel}]];
  const blocked=await run('read-only');
@@ -188,6 +195,16 @@ test('pinned Agent filters write tools and rejects forged calls in read-only mod
  assert.equal(receipt.executionId,answers[0].executionId);assert.equal(receipt.source,'studio-ai-agent');
  assert.deepEqual(plain(receipt.parameters),{tabId:'tab-A',revision:0,templateId:'dc',operation:'device_create',offline:true});
  assert.equal(receipt.destructive,true);assert.equal(receipt.replayable,false);
+ const selected={...basis(),pageId:answers[0].pageId};
+ calls=[['dkts_page_clone',selected]];
+ const clone=await run('full');
+ assert.ok(offered.includes('dkts_page_clone'));
+ assert.deepEqual(Array.from(clone.audit,x=>x.ok),[true]);
+ assert.equal(writes.length,2);assert.equal(answers[0].pageId,'page-4');assert.equal(answers[0].sourcePageId,'page-3');
+ const cloned=runtime.history({commandId:'dkts.page_clone'})[0];
+ assert.equal(cloned.executionId,answers[0].executionId);assert.equal(cloned.source,'studio-ai-agent');
+ assert.deepEqual(plain(cloned.parameters),{...selected,operation:'page_clone',offline:true});
+ assert.equal(cloned.destructive,true);assert.equal(cloned.replayable,false);
  assert.deepEqual(effects,[]);
 });
 test('domain audit parameters are captured before the first save; a capture failure cannot mutate state',async()=>{
@@ -254,4 +271,80 @@ test('unchanged editor calls still seed both DC and time on new devices and rout
   assert.deepEqual(Array.from(state.pages,p=>p.kind),['dc','time','dc','time']);
   assert.equal(state.activeId,'page-3');assert.equal(state.activeRoutineId,'routine-2');
  }
+});
+
+test('Copy test and Copy routine retain each stored template and only canonical stress inputs',()=>{
+ const {m}=fixture(),templates=m.KINDS.filter(k=>k.id!=='iv'),lost=[];
+ for(const {id} of templates){
+  let s=m.addDevice(m.initial(),id),page=s.pages.find(p=>p.id===s.activeId);
+  if(page.stress)s=m.editStress(s,page.id,{...page.stress,bias:{G:'-1.7',S:'0',D:'0.25'},limitA:'1.5E-4',
+   firstS:'1.25',lastS:'65',points:'5',spacing:'linear',initial:'off',monitor:'D',monitorPoints:'9'});
+  page=s.pages.find(p=>p.id===s.activeId);
+  const stored=plain(page),before=plain(s);
+  for(const kind of ['test','routine']){
+   const out=m.duplicateSetup(s,kind,kind==='test'?page.id:page.routineId,'1');
+   const copy=out.pages.find(p=>p.id===out.activeId);
+   assert.notEqual(copy.id,stored.id);assert.equal(out.pages.length,before.pages.length+1);
+   assert.equal(copy.routineId===stored.routineId,kind==='test');
+   if(m.templateOf(copy)!==id||JSON.stringify(copy.stress)!==JSON.stringify(stored.stress)){lost.push(kind+':'+id);continue;}
+   const expected={...stored,id:copy.id,name:kind==='test'?stored.name+' (2)':stored.name,routineId:copy.routineId};
+   assert.deepEqual(plain(copy),expected);
+   if(copy.stress)copy.stress.bias.G='0';
+   assert.deepEqual(plain(s),before);
+  }
+ }
+ assert.equal(templates.length,17);assert.deepEqual(lost,[]);
+});
+test('page_clone adds one same-routine configuration after the saved source, without carrying runtime state',()=>{
+ const {call,basis,m,memory,effects,writes}=fixture(),all=call('test_types').templates;
+ for(const {id,planOnly} of all){
+  const s=m.addDevice(m.initial(),id);
+  const original=s.pages.find(p=>p.id===s.activeId),source=plain(original);
+  // An inactive page in another device; the only argument is its saved ID and the current cursor.
+  Object.assign(original,{runId:'private-run',grant:'private-grant',sessionId:'private-session',data:[123],handle:'private-handle'});
+  memory.state=m.select(s,'page-1');
+  const before=plain(memory.state),cursor=basis(),pageId=source.id;
+  const copy=call('page_clone',{...cursor,pageId});
+  assert.equal(copy.created,true);assert.equal(copy.sourcePageId,pageId);assert.notEqual(copy.pageId,pageId);
+  assert.equal(copy.revision,cursor.revision+1);assert.equal(copy.tabId,cursor.tabId);
+  assert.equal(copy.templateId,id);assert.equal(copy.planOnly,planOnly);assert.equal(copy.kind,source.kind);
+  assert.equal(copy.canExecute,false);assert.equal(copy.hardwareVerified,false);
+  assert.equal(copy.deviceId,s.activeDeviceId);assert.equal(copy.routineId,source.routineId);
+  const p=memory.state.pages.at(-1);
+  assert.deepEqual(plain(p),{...source,name:source.name+' (2)',id:copy.pageId});
+  assert.deepEqual(plain(memory.state.pages.slice(0,-1)),before.pages);
+  assert.deepEqual(plain(memory.state.portMapping),before.portMapping);
+  assert.equal(JSON.stringify(copy).includes('private-'),false);
+  assert.equal(call('preview',{pageId:copy.pageId}).templateId,id);
+ }
+ assert.equal(all.length,17);assert.equal(writes.length,all.length);assert.deepEqual(effects,[]);
+});
+test('page_clone is a bounded, non-replayable Studio write, never an unconstrained page import',()=>{
+ const {call,basis,memory,methods,commands,writes,effects,m}=fixture();
+ const spec=methods.tools().find(t=>t.id==='dkts.page_clone'),cmd=commands.get('dkts.page_clone');
+ assert.equal(spec?.readOnly,false);assert.deepEqual(plain(spec.inputSchema.required),['tabId','revision','pageId']);
+ assert.equal(spec.inputSchema.additionalProperties,false);
+ assert.equal(cmd.meta.domainCommand.replayable,false);assert.equal(cmd.meta.domainCommand.destructive,true);
+ const req={...basis(),pageId:'page-1'},before=plain(memory.state);
+ for(const args of [null,[],{},...['tabId','revision','pageId'].map(k=>Object.fromEntries(Object.entries(req).filter(([key])=>key!==k))),
+   ...[{revision:'0'},{tabId:'different'},{pageId:'missing'},{pageId:1},{count:2},{name:'rename'},{templateId:'pulse'},
+    {routineId:'routine-1'},{grant:true},{run:true},{ticket:'id'},{page:before.pages[0]}].map(extra=>({...req,...extra}))])
+   assert.throws(()=>call('page_clone',args));
+ for(const execution of [undefined,{source:'studio-mcp'},{source:'studio-mcp-resource',executionId:'id'},{source:'script',executionId:'id'}])
+  assert.throws(()=>cmd.handler(req,execution));
+ const normal=memory.status;
+ for(const patch of [{shutdownUnknown:true},{run:{running:true}},{connection:{phase:'connected'}},{saving:true},{closing:true},{connection:{}}]){
+  memory.status={...normal,...patch};assert.throws(()=>call('page_clone',req));
+ }
+ memory.status=normal;memory.busy=true;assert.throws(()=>call('page_clone',req));memory.busy=false;
+ assert.deepEqual(plain(memory.state),before);assert.deepEqual(writes,[]);
+ const a=call('page_clone',req);
+ assert.throws(()=>call('page_clone',req),/revision/);
+ const b=call('page_clone',{...basis(),pageId:req.pageId});
+ assert.deepEqual(memory.state.pages.map(p=>p.id).join(','),['page-1',b.pageId,a.pageId,'page-2'].join(','));
+ assert.equal(memory.state.pages[1].name,before.pages[0].name+' (3)');
+ memory.state=m.duplicateSetup(memory.state,'test','page-1',124);
+ assert.equal(memory.state.pages.length,128);
+ assert.throws(()=>call('page_clone',{...basis(),pageId:req.pageId}),/128/);
+ assert.equal(writes.length,2);assert.deepEqual(effects,[]);
 });

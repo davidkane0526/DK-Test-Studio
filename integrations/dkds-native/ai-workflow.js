@@ -745,7 +745,8 @@
   const creation={
    device:creationSchema({name:label},['name']),
    routine:creationSchema({deviceId:str,name:label,loops:{...int,minimum:1,maximum:10000}},['deviceId','name']),
-   page:creationSchema({routineId:str,name:label},['routineId'])
+   page:creationSchema({routineId:str,name:label},['routineId']),
+   clone:compileSchema
   };
   function createInProject(kind,input,execution){
    // Only the existing, audited Studio write dispatch. The host enforces
@@ -756,7 +757,7 @@
    const schema=creation[kind];
    if(!input||typeof input!=='object'||Array.isArray(input)||schema.required.some(k=>!Object.hasOwn(input,k))||
       Object.keys(input).some(k=>!Object.hasOwn(schema.properties,k)))fail('创建参数不完整或含未支持字段');
-   const {tabId,revision,templateId,deviceId,routineId}=input;
+   const {tabId,revision,deviceId,routineId}=input;
    const checkBasis=()=>{
     const now=editBasis();
     if(tabId!==now.tabId||revision!==now.revision)fail('tabId / revision：工程已切换或修改，请重新读取 dkts_device_list');
@@ -766,14 +767,21 @@
    const status=runtime.status();
    if(status?.connection?.phase!=='disconnected'||status.run?.running!==false||status.saving!==false||
       status.closing!==false||status.shutdownUnknown!==false||options.busy?.())fail('请在离线、空闲且无待确认关断时创建测试');
+   const before=state(),source=kind==='clone'?before.pages.find(p=>p.id===input.pageId):null;
+   if(kind==='clone'&&!source)fail('pageId：请选择当前工程已保存的测试');
+   const templateId=source?model.templateOf(source):input.templateId;
    if(!discoveryKinds().some(k=>k.id===templateId))fail('templateId：请选择 dkts_test_types 中的内置模板');
    if(Object.hasOwn(input,'name')&&(typeof input.name!=='string'||!input.name.trim()||input.name.length>64||/[\u0000-\u001f\u007f]/.test(input.name)))
     fail('name：请输入 1–64 个字符的单行名称');
    if(Object.hasOwn(input,'loops')&&(!Number.isSafeInteger(input.loops)||input.loops<1||input.loops>10000))
     fail('loops：请输入 1–10000 的整数');
-   const name=input.name?.trim(),before=state();
+   const name=input.name?.trim();
    let next;
-   if(kind==='device'){
+   if(source){
+    // As in Copy test: one sibling immediately after the source. No caller-supplied
+    // configuration, alternate destination, history, authorization or run state.
+    next=model.duplicateSetup(before,'test',source.id,1);
+   }else if(kind==='device'){
     if(before.devices.some(d=>d.name.trim()===name))fail('name：已有同名器件');
     next=model.addDevice(before,templateId);
     next=model.editDevice(next,{name},next.activeDeviceId);
@@ -796,12 +804,14 @@
    const page=next.pages.find(p=>p.id===next.activeId);
    if(!page||model.templateOf(page)!==templateId||next.pages.length!==before.pages.length+1)
     fail('无法按指定模板创建单个测试');
+   if(source&&(page.routineId!==source.routineId||page.kind!==source.kind||page.id===source.id))
+    fail('复制结果与原测试不一致');
    checkBasis();
-   options.save(next,'AI 新增测试：'+page.name,page.id,{separate:true,tabId,revision});
+   options.save(next,(source?'AI 复制测试：':'AI 新增测试：')+page.name,page.id,{separate:true,tabId,revision});
    const updated=editBasis();
    if(updated.tabId!==tabId||updated.revision!==revision+1)fail('无法确认保存结果，请重读 dkts_device_list 核对');
    return {...updated,executionId:execution.executionId,created:true,deviceId:next.activeDeviceId,routineId:next.activeRoutineId,pageId:page.id,
-    templateId,kind:page.kind,planOnly:options.planOnlyKinds?.has(templateId)??null,hardwareVerified:false,canExecute:false};
+    ...(source?{sourcePageId:source.id}:{}),templateId,kind:page.kind,planOnly:options.planOnlyKinds?.has(templateId)??null,hardwareVerified:false,canExecute:false};
   }
   const simulation=fixtureTimeline({compile:offlineCompile,cursor:editBasis,project:projectKey,
    timeout:(callback,ms)=>ctx.ui.dom.timeout(callback,ms)});
@@ -810,6 +820,7 @@
    device_create:[false,'Offline write. Add a named device, one new routine and exactly one test of templateId. Pass current tabId/revision from dkts_device_list. Never runs.',creation.device,(input,execution)=>createInProject('device',input,execution)],
    routine_create:[false,'Offline write. Add a named routine under deviceId, with exactly one test of templateId. Use current tabId/revision, optional loops (default 1). Never runs.',creation.routine,(input,execution)=>createInProject('routine',input,execution)],
    page_create:[false,'Offline write. Append one test of templateId to routineId. Use current tabId/revision. Optional name. Never runs or changes shared ports.',creation.page,(input,execution)=>createInProject('page',input,execution)],
+   page_clone:[false,'Offline write. Copy one saved test immediately after pageId in the same routine. Use the current tabId/revision. No measurements, grants or execution.',creation.clone,(input,execution)=>createInProject('clone',input,execution)],
    hardware_capabilities:[true,'Read cached slot/port metadata only. No scan or connection. Ratings and identity do not verify wiring, device limits or permission to run.',object(),cachedHardware],
    test_types:[true,'List built-in editor templates, not connected hardware capabilities.',object(),testTypes],
    page_schema:[true,'Page stored shape and template defaults. Select pageId OR templateId. Not an edit allowlist or a complete validation schema.',
@@ -866,6 +877,8 @@
    // The public Domain Command API snapshots this before invoking the edit.
    if(['device_create','routine_create','page_create'].includes(name))
     domainCommand.parameters=({tabId,revision,templateId})=>({tabId,revision,templateId,operation:name,offline:true});
+   if(name==='page_clone')
+    domainCommand.parameters=({tabId,revision,pageId})=>({tabId,revision,pageId,operation:name,offline:true});
    ctx.commands.register('dkts.'+name,handler,{domainCommand});
   }
   // --- Grant from the DKDS "AI Agent / MCP" window (R-20261207-004, simplified by R-20261208-012) ---
@@ -931,6 +944,7 @@
   ctx.capabilities.register(WORKFLOW,{kind:'measurement.workflow',title:'DKTS AI measurement workflow',
    methods:{tools,guide:()=>GUIDE+'\n只读探索：dkts_test_types 列出内置模板。dkts_page_schema 和 dkts_preview 只接受 pageId 或 templateId 二选一；前者按 offset/limit 读取存储结构（不是可编辑白名单），后者只检查离线模型。dkts_hardware_capabilities 仅汇总当前缓存，不扫描。以上均不能代替接线、器件限制、授权、关断状态或实际运行前检查。'+
     '\n离线创建：从 dkts_device_list 取得 tabId、revision。dkts_device_create 同时新建一个流程及指定的首项测试。dkts_routine_create 在指定器件下新增含一项测试的流程，dkts_page_create 在指定流程中追加测试。只传 dkts_test_types 中的 templateId。每次使用最新 tabId、revision；创建后用返回的 pageId 调 dkts_preview。若版本过期、结果不明或已撤销，先重读核对，不要盲目重试。以上不运行、不更改共享端口。'+
+    '\n离线复制：dkts_page_clone 仅收最新 tabId、revision、pageId，在原流程中紧随来源复制一项已保存测试。返回的是新 pageId，不复制测量记录或运行授权。'+
     '\n离线预编译：dkts_offline_compile 仅收最新 tabId、revision、pageId，用未核验的合成双 SMU 拓扑计算已保存的单页计划点数。不是实测、模拟运行、硬件校验或运行票据；失败时不要改为上机尝试。'+
     '\n合成回放：dkts_offline_simulate 用相同游标和 pageId 重编译，最多 33 点。scenario 选 full、short-read 或 cancel；仅 cancel 指定 cancelAfter（0 至计划点数减 1）。数值按序号生成，不代表器件或仪器，不写实测表；模拟取消不能停止真实测试。'+
     '\n异步合成：dkts_offline_simulation_begin 只收 tabId、revision、pageId。用同一通道、tabId、revision、simulationId 调 dkts_offline_simulation_status 查进度或 dkts_offline_simulation_cancel 取消。仅会话内有效，编辑或换工程后失效；不自动续跑，不代表仪器状态或关断。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,

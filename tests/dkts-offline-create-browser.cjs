@@ -29,6 +29,9 @@ async function check(browser,host,touch){
   page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);
   // Freeze Date.now only: three edits occur inside the normal typing merge interval.
   await page.clock.setFixedTime(new Date('2026-12-14T04:00:00.000Z'));
+  // Project history wins equal timestamps over workspace history in the pinned
+  // host. Keep the table write and subsequent clone one millisecond apart.
+  await page.exposeFunction('nextFixtureTick',()=>page.clock.setFixedTime(new Date('2026-12-14T04:00:00.001Z')));
   await page.goto('http://127.0.0.1:4200/src/index.html'+(touch?'?reactNative=1':''),{waitUntil:'load'});
   await page.locator(root+' [data-dkts-template-tree]').first().waitFor({state:'attached'});
   const result=await page.evaluate(async({root,touch})=>{
@@ -55,7 +58,7 @@ async function check(browser,host,touch){
     }
    };
    const commands=kernel.list({domain:'studio'});
-   for(const suffix of ['device_list','device_create','routine_create','page_create']){
+   for(const suffix of ['device_list','device_create','routine_create','page_create','page_clone']){
     const tool=commands.find(t=>t.id==='dkts.'+suffix);
     const read=suffix==='device_list';
     verify(tool?.mcpName==='dkts_'+suffix&&tool.readOnly===read&&tool.destructive===!read,'missing '+suffix);
@@ -176,6 +179,11 @@ async function check(browser,host,touch){
     catch(error){denial=error.message;}
     verify(denial.includes('已有记录'),action+' claimed an archived scope '+JSON.stringify({pageId,routineId,receipt,denial}));
     verify(bytesBefore===await read()&&JSON.stringify(before)===JSON.stringify(await snapshot()),'archive or layout changed');
+    if(action==='page_create'){
+     const denied=await reject(()=>ask('dkts.page_clone',{...key(before),pageId:'page-1'}));
+     verify(denied.includes('已有记录')&&bytesBefore===await read()&&JSON.stringify(before)===JSON.stringify(await snapshot()),
+      'clone claimed a detached page id');
+    }
     if(action==='routine_create'){
      const added=await ask('dkts.page_create',{...key(before),routineId:'routine-1',templateId:'dc'});
      verify(added.pageId==='page-3'&&bytesBefore===await read(),'unrelated page or table affected');
@@ -183,10 +191,88 @@ async function check(browser,host,touch){
     collisions.push(action);
    }
    await ask('project.switch',{id:now.tabId});
-   return {source,dispatch:touch?'kernel.call':'MCP tools/call',steps:all.map(counts),out,restore,history:created.length,stale:true,replayDenied:true,
+   // Copy an inactive, non-default preset. A real table remains bound only to its source page.
+   const tableId='dkts:kxci:synthetic-source';
+   await ask('data.artifacts.upsert',{artifact:window.DKDSData.createTable({id:tableId,name:'Synthetic original',
+    columns:[{key:'n',name:'n',values:[7,11]}],metadata:{dktsScope:{pageId:d.pageId,routineId:d.routineId}}})});
+   const table=async()=>JSON.stringify(await ask('data.artifacts.get',{id:tableId}));
+   const original=await table(),parent=await snapshot(),copyArgs={...key(parent),pageId:d.pageId};
+   verify(JSON.parse(original).metadata.dktsScope.pageId===d.pageId,'source scope missing');
+   await reject(()=>kernel.call('dkts.page_clone',copyArgs,{source:'mcp-resource'}));
+   for(const extra of [{tabId:other.tabId},{revision:parent.revision-1},{count:2},{run:true},{templateId:'dc'}])
+    await reject(()=>ask('dkts.page_clone',{...copyArgs,...extra}));
+   const past=(await ask('history.state')).workspace.past.length;
+   await window.nextFixtureTick();
+   const cloneRace=await Promise.allSettled([1,2].map(()=>ask('dkts.page_clone',copyArgs)));
+   const copies=cloneRace.filter(x=>x.status==='fulfilled').map(x=>x.value);
+   verify(copies.length===1&&cloneRace.some(x=>x.reason?.message.includes('revision')),'clone CAS failed');
+   const [cloned]=copies,after=await snapshot(),src=parent.pages.findIndex(q=>q.id===d.pageId);
+   verify(cloned.sourcePageId===d.pageId&&cloned.pageId===after.pages[src+1].id&&cloned.routineId===d.routineId&&
+    cloned.deviceId===d.deviceId&&cloned.templateId==='transfer'&&!cloned.canExecute&&!cloned.hardwareVerified&&
+    cloned.revision===parent.revision+1&&cloned.revision===after.revision,'wrong clone identity or ownership');
+   verify(shape({...after,pages:after.pages.filter(q=>q.id!==cloned.pageId)})===shape(parent),'clone changed existing setup');
+   checkDom(after);
+   const preview=await ask('dkts.preview',{pageId:cloned.pageId});
+   verify(preview.modelValid&&preview.templateId==='transfer'&&!preview.canExecute,'copy preview');
+   const audit=(await ask('commands.history',{limit:128})).find(x=>x.executionId===cloned.executionId);
+   verify(audit?.status==='completed'&&audit.source==='studio-'+source&&!audit.replayable&&audit.destructive&&
+    audit.parameters.pageId===d.pageId&&audit.parameters.revision===parent.revision,'missing clone audit');
+   await reject(()=>ask('commands.replay',{executionId:cloned.executionId}));
+   const cloneHistory=await ask('history.state');
+   verify(cloneHistory.undoSource==='workspace'&&cloneHistory.workspace.past.length===past+1,'missing or split workspace edit');
+   verify(await ask('history.undo')&&shape(await snapshot())===shape(parent)&&original===await table(),'clone undo');
+   verify(await ask('history.redo')&&shape(await snapshot())===shape(after)&&original===await table(),'clone redo');
+   const encoded=new TextEncoder().encode(format.serializeProject({format:format.FORMAT,schemaVersion:format.SCHEMA_VERSION,plugins:project.serialize()}));
+   await ask('project.new',{title:'Copied test round trip'});
+   project.restore(format.parseProjectBytes(encoded).project.plugins);
+   const loaded=await snapshot();checkDom(loaded);
+   verify(loaded.tabId!==parent.tabId&&shape(loaded)===shape(after),'reopen copied test');
+   await reject(()=>ask('dkts.page_clone',copyArgs));
+   await ask('project.switch',{id:parent.tabId});
+   verify((await ask('data.artifacts.list')).length===1&&original===await table(),'clone duplicated or changed table');
+   const end=await ask('dkts.status');
+   verify(!end.run&&end.connection==='disconnected'&&!end.authorization.active,'unexpected copy side effect');
+   const clone={workspaceEdits:cloneHistory.workspace.past.length-past,pageId:cloned.pageId,sourcePageId:d.pageId,templateId:cloned.templateId,undoRedo:true,
+    concurrentAccepted:copies.length,originalTableOnly:true,reopenedBytes:encoded.length};
+   return {clone,source,dispatch:touch?'kernel.call':'MCP tools/call',steps:all.map(counts),out,restore,history:created.length,stale:true,replayDenied:true,
     rollback:true,concurrentAccepted:1,resourceDenied:true,serializedBytes:bytes.length,restored:true,collisions,
     crossTab:true,remapDenied:true,artifacts:artifacts.length,connection:statusAfter.connection,grant:statusAfter.authorization.active};
   },{root,touch});
+  // Exercise the actual project-tree menu and confirmation dialog (no Run action).
+  await page.reload({waitUntil:'load'});
+  await page.locator(root+' [data-dkts-template-tree]').first().waitFor({state:'attached'});
+  const manual=await page.evaluate(async source=>{
+   await window.DKDSKernel.call('project.new',{title:'Manual copy fixture'},{source});
+   const ask=(id,args={})=>window.DKDSKernel.call('dkts.'+id,args,{source});
+   const {tabId,revision}=await ask('device_list');
+   const target=await ask('device_create',{tabId,revision,templateId:'bti',name:'Manual fixture'});
+   return {pageId:target.pageId,before:await ask('device_list')};
+  },result.source);
+  const item=page.locator(root+' [data-dkts-page-select="'+manual.pageId+'"] [data-dkts-page-item="true"]');
+  if(!await item.isVisible())await page.locator('[data-action-id="dkts-project-toggle"]:visible').first().click();
+  await item.waitFor({state:'visible',timeout:2500});
+  await item.scrollIntoViewIfNeeded();
+  // Scroll dismisses the native menu; finish the real list scroll before opening it.
+  await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+  await page.waitForTimeout(350);
+  await item.dispatchEvent('contextmenu',{button:2,clientX:120,clientY:190});
+  await page.locator('.dkds-context-menu button[data-value="test-copy"]').click({timeout:2000});
+  const dialog=page.locator('.dkds-dialog-overlay .dkds-dialog:visible');
+  assert.equal(await dialog.locator('input[type=number]').inputValue(),'1');
+  await dialog.locator('button.dkds-dialog-action.primary').click();
+  await page.waitForFunction(({root,n})=>document.querySelectorAll(root+' [data-dkts-page-select]').length===n,
+   {root,n:manual.before.pages.length+1});
+  result.manual=await page.evaluate(async({source,before,pageId})=>{
+   const ask=(id,args={})=>window.DKDSKernel.call(id,args,{source});
+   const after=await ask('dkts.device_list'),origin=before.pages.find(p=>p.id===pageId);
+   const copy=after.pages[before.pages.findIndex(p=>p.id===pageId)+1],status=await ask('dkts.status');
+   if(copy.id===pageId||copy.templateId!=='bti'||copy.routineId!==origin.routineId||
+    status.run||status.connection!=='disconnected'||status.authorization.active)throw Error('manual clone failed');
+   const samePages=async target=>JSON.stringify((await ask('dkts.device_list')).pages)===JSON.stringify(target.pages);
+   if(!(await ask('history.undo'))||!(await samePages(before))||!(await ask('history.redo'))||!(await samePages(after)))
+    throw Error('manual clone identity or undo lost');
+   return {sourcePageId:pageId,pageId:copy.id,templateId:copy.templateId,menu:'test-copy',undoRedo:true};
+  },{source:result.source,...manual});
   await openTest(page,'time');
   const field=page.locator(root+' [data-dkts-editor] .dkts-time-grid-fields input:not(:disabled)').first();
   result.draftPreserved=await field.evaluate(async(control,source)=>{
@@ -197,6 +283,8 @@ async function check(browser,host,touch){
    let error;
    try{await ask('device_create',{name:'Do not overwrite',tabId:before.tabId,revision:before.revision,templateId:'time'});}
    catch(err){error=err.message;}
+   try{await ask('page_clone',{tabId:before.tabId,revision:before.revision,pageId:before.pages[0].id});return false;}
+   catch(err){if(!err.message.includes('未完成的输入'))return false;}
    const after=await ask('device_list');
    return !!error?.includes('未完成的输入')&&control.isConnected&&control.value==='1E-'&&JSON.stringify(after)===JSON.stringify(before);
   },result.source);
