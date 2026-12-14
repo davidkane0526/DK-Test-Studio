@@ -2528,15 +2528,19 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  function editSmuIntegration(s,preset){
   return validate({...s,smuIntegration:preset});
  }
- function addRoutineDefaults(s,routineId){
+ function addRoutineDefaults(s,routineId,kinds=ROUTINE_DEFAULTS){
   let next=s;
   const firstId='page-'+(s.sequence+1);
-  for(const kind of ROUTINE_DEFAULTS)next=add(next,kind,routineId);
+  for(const kind of kinds)next=add(next,kind,routineId);
   return select(next,firstId);
  }
- function addRoutine(s,deviceId){
+ // No argument preserves the editor's DC + time pair. Explicit creation seeds
+ // only the requested test, never an extra step in a future routine.
+ function addRoutine(s,deviceId,firstTemplate){
   s=validate(s);
-  if(s.routines.length>=100||s.pages.length+ROUTINE_DEFAULTS.length>128)
+  if(firstTemplate!==undefined&&!KINDS.some(k=>k.id===firstTemplate&&k.id!=='iv'))throw Error('Unknown test template');
+  const kinds=firstTemplate===undefined?ROUTINE_DEFAULTS:[firstTemplate];
+  if(s.routines.length>=100||s.pages.length+kinds.length>128)
    throw Error('Maximum Routines or Pages reached');
   const owner=deviceId||s.activeDeviceId;
   if(!s.devices.some(d=>d.id===owner))throw Error('Unknown Device');
@@ -2545,15 +2549,15 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   while(s.routines.some(r=>r.id==='routine-'+n||r.name==='测试流程 '+n))n++;
   const routineId='routine-'+n;
   s.routines.push({id:routineId,deviceId:owner,name:'测试流程 '+n});
-  return addRoutineDefaults(s,routineId);
+  return addRoutineDefaults(s,routineId,kinds);
  }
- function addDevice(s){
+ function addDevice(s,firstTemplate){
   s=validate(s);
   if(s.devices.length>=100)throw Error('Maximum 100 Devices');
   const deviceId='device-'+(s.devices.length+1);
   if(s.devices.some(d=>d.id===deviceId))throw Error('Duplicate Device ID');
   s.devices.push({id:deviceId,name:'器件 '+(s.devices.length+1)});
-  return addRoutine(s,deviceId);
+  return addRoutine(s,deviceId,firstTemplate);
  }
  function selectDevice(s,deviceId){
   s=validate(s);

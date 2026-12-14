@@ -280,13 +280,19 @@
    return uiParts.createCompactField(units,host,{...spec,variant,className});
   }
   const state=()=>model.validate(store.get());
+  let editRevision=0,creating=false;
   aiWorkflow=aiModule.create(ctx,{model,runtime:measurementRuntime,state,newTestKinds,planOnlyKinds,
+   editRevision:()=>typeof store.subscribe==='function'?editRevision:null,
    installPlugin:(args,source)=>installPluginForAutomation(args,source),
    busy:()=>ws.instrumentBusy||ws.runConfirmationPending||ws.executionDialogOpen||ws.connectionDialogOpen,
    refresh:()=>render(),
    started:(page,runId,routine)=>{ws.runPageId=page.id;app.openRunResults(page,runId,routine);},
    // An AI edit replaces what the open editor shows: drop that page's unsaved drafts first.
-   save:(value,message,pageId)=>{for(const drafts of [dcDrafts,timeDrafts,timingDrafts])drafts.delete(pageId);stressDrafts.delete(pageId);persist(value);ctx.status.set(message);},
+   save:(value,message,pageId,creation)=>{
+    if(creation?.separate)return saveCreation(value,message,creation);
+    for(const drafts of [dcDrafts,timeDrafts,timingDrafts])drafts.delete(pageId);
+    stressDrafts.delete(pageId);persist(value);ctx.status.set(message);
+   },
    presence:{step:(...args)=>app.presenceStep?.(...args),arrived:(...args)=>app.presenceArrived?.(...args)}});
   const active=()=>{const s=state();return s.pages.find(x=>x.id===s.activeId);};
   // R-20261211-019: undo/redo of project edits (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y through the DKDS edit
@@ -304,12 +310,12 @@
    return tr('参数修改','Parameter change');
   };
   const historyRow=row=>({label:row.label,createdAt:row.createdAt,updatedAt:row.updatedAt});
-  function recordEdit(before,after){
+  function recordEdit(before,after,separate=false){
    if(editContent(before)===editContent(after))return;
    const now=Date.now(),label=editLabel(before,after),last=editHistory.past.at(-1);
-   if(last&&!editHistory.future.length&&last.label===label&&now-last.updatedAt<EDIT_MERGE_MS)last.updatedAt=now;
+   if(!separate&&last&&!last.separate&&!editHistory.future.length&&last.label===label&&now-last.updatedAt<EDIT_MERGE_MS)last.updatedAt=now;
    else{
-    editHistory.past.push({state:before,label,createdAt:now,updatedAt:now});
+    editHistory.past.push({state:before,label,separate,createdAt:now,updatedAt:now});
     if(editHistory.past.length>EDIT_HISTORY_LIMIT)editHistory.past.splice(0,editHistory.past.length-EDIT_HISTORY_LIMIT);
    }
    editHistory.future.length=0;
@@ -320,7 +326,7 @@
    const row=from.pop();
    if(!row)return false;
    const now=Date.now();
-   to.push({state:store.snapshot?.()||JSON.parse(JSON.stringify(store.get())),label:row.label,createdAt:row.createdAt,updatedAt:now});
+   to.push({state:store.snapshot?.()||JSON.parse(JSON.stringify(store.get())),label:row.label,separate:row.separate,createdAt:row.createdAt,updatedAt:now});
    store.set({...row.state,ui:store.get()?.ui??row.state.ui},{reason:direction});
    scheduleRecoverySave();ctx.project.capture?.();
    ctx.status.set((direction==='undo'?tr('已撤销：','Undone: '):tr('已重做：','Redone: '))+row.label);
@@ -332,11 +338,54 @@
    undo:()=>stepEditHistory('undo'),redo:()=>stepEditHistory('redo'),
    historyState:()=>({canUndo:editHistory.past.length>0,canRedo:editHistory.future.length>0,
     past:editHistory.past.map(historyRow),future:editHistory.future.map(historyRow)})});
-  const saveProject=value=>{
-   const before=store.snapshot?.()||JSON.parse(JSON.stringify(store.get()));
-   patchStore(value);recordEdit(before,store.get());ctx.project.capture?.();
+  const saveProject=(value,creation=null)=>{
+   const before=creation?.before||store.snapshot?.()||JSON.parse(JSON.stringify(store.get()));
+   patchStore(value);recordEdit(before,store.get(),!!creation);ctx.project.capture?.();
   };
   const persist=value=>{saveProject(model.validate(value));render();};
+  function saveCreation(value,message,{tabId,revision}){
+   if(creating||!ctx.ui.edit?.register||!ctx.project.capture||!store.snapshot||recovery&&!recoveryReady||ws.portScanPending||ws.routineSettings)
+    throw Error('工程尚未就绪，暂不能创建测试');
+   // A field may hold an incomplete literal that never reached the store.
+   // Do not replace the focused editor or discard its unsaved draft.
+   const field=ws.editorRegion?.ownerDocument?.activeElement,current=state();
+   const page=current.pages.find(p=>p.id===current.activeId);
+   if((field&&ws.editorRegion?.contains(field)&&!field.readOnly&&
+      (field.tagName==='INPUT'||field.tagName==='TEXTAREA'||field.isContentEditable))||
+      app.numericDraftIssue?.(page)||fieldIssues.get(page.id)?.size||segmentDrafts.get(page.id)?.size)
+    throw Error('编辑器有未完成的输入，请先完成或取消当前编辑');
+   // Removing a routine, or undoing the creation of a measured page, can
+   // leave its tables behind. The history panel scopes by these same IDs.
+   const tables=ctx.data.artifacts.listMetadata?.({kind:'data.table'});
+   if(!Array.isArray(tables))throw Error('无法核对现有测量记录的归属');
+   const newRoutine=!current.routines.some(r=>r.id===value.activeRoutineId);
+   if(tables.some(meta=>{
+    if(!meta.metadata?.dktsScope&&!String(meta.id).startsWith('dkts:kxci:'))return false;
+    const scope=acquisition(meta);
+    return scope.pageId===value.activeId||newRoutine&&scope.routineId===value.activeRoutineId;
+   }))throw Error('新测试或流程的 ID 与已有记录冲突，请先核对工程历史');
+   // Recheck at commit, not before an asynchronous host/presence handoff.
+   // One synchronous edit, one undo entry, no parallel project store.
+   const draft=model.validate(value),before=store.snapshot(),origin=owner();
+   const past=editHistory.past.slice(),future=editHistory.future.slice();
+   if(origin.tabId!==tabId||editRevision!==revision)throw Error('tabId / revision：请重新读取 dkts_device_list');
+   creating=true;
+   try{
+    saveProject(draft,{before});
+    render();ctx.status.set(message);
+    if(!isCurrent(origin)||editRevision!==revision+1)throw Error('创建期间工程发生变化');
+   }catch(error){
+    // Never overwrite a different tab or an intervening editor change.
+    if(!isCurrent(origin)||editRevision>revision+1)throw Error('工程已变更，请重读 dkts_device_list 核对，勿重复提交');
+    editHistory.past=past;editHistory.future=future;
+    try{
+     store.set(before,{reason:'create-rollback'});ctx.project.capture();render();
+     ctx.ui.edit.changed?.({reason:'create-rollback'});
+    }catch{throw Error('无法确认创建已完整回滚，请核对工程，勿重复提交');}
+    throw error;
+   }finally{creating=false;}
+   scheduleRecoverySave();
+  }
   const artifactMetadata=id=>ctx.data.artifacts.listMetadata?.({id})?.[0]||null;
   const acquisition=meta=>({...meta?.acquisition,...meta?.metadata?.acquisition,...meta?.metadata?.dktsRun,...meta?.metadata?.dktsScope});
   const scopeId=s=>ws.plotScope==='page'?s.activeId:ws.plotScope==='routine'?s.activeRoutineId:null;
@@ -611,6 +660,8 @@
    ws.editorPlan=null;
   }
   const offProjectRestore=store.subscribe?.((_,meta)=>{
+   // A tab-local optimistic edit guard only. Undo/redo also invalidate old requests.
+   editRevision++;
    if(!['project-restore','project-reset','undo','redo'].includes(meta?.reason))return;
    // Another project is open now: its edits start a new history.
    if(meta.reason!=='undo'&&meta.reason!=='redo'){editHistory.past.length=0;editHistory.future.length=0;ctx.ui.edit?.changed?.({reason:meta.reason});}
@@ -643,7 +694,8 @@
    recovery.saveSnapshot(recoverySnapshot()).then(()=>recovery.prune()).catch(recoveryLog);
   }
   function scheduleRecoverySave(){
-   if(!recovery||!recoveryReady)return;
+   // Defer snapshot scheduling until a synchronous create either commits or rolls back.
+   if(creating||!recovery||!recoveryReady)return;
    cancelRecoverySave?.();
    cancelRecoverySave=ctx.ui.dom?.timeout?.(()=>{cancelRecoverySave=null;saveRecoverySnapshot();},800)||null;
    if(!cancelRecoverySave)saveRecoverySnapshot();

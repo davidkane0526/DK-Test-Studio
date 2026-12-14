@@ -1,0 +1,41 @@
+# 4200 离线创建：从新工程到可撤销的测试
+
+R-20261214-003 §11.2。使用现有 `studio.workflow` 和 Domain Command。MCP 工具名将点换为下划线，例如 `dkts_device_list`。不需要手动预建目标，**不表示新工程是零对象**：默认有一个器件、一个流程、DC 与时间两项测试。手动新建器件或流程仍使用原默认组合。
+
+| 命令 | 权限与参数 | 结果 |
+| --- | --- | --- |
+| `dkts.device_list` | 只读，`{}` | 返回当前 `tabId`、`revision`、器件、流程、测试的 ID/名称/从属关系、流程循环次数字符串和共享软件端口。不会探测接线。 |
+| `dkts.device_create` | 写，公共参数 + `name` | 新器件、其中一个新流程、一项指定测试。 |
+| `dkts.routine_create` | 写，公共参数 + `deviceId`、`name`，可选整数 `loops`（1–10000，默认 1） | 在指定器件下追加含一项指定测试的流程。 |
+| `dkts.page_create` | 写，公共参数 + `routineId`，可选 `name` | 在指定流程下追加一项测试。 |
+
+公共参数：当前 `tabId`、`revision`（非负整数）和 [`dkts.test_types` 列出的模板](4200-OFFLINE-DISCOVERY.md)的 `templateId`。名称单行、非空、最多 64 个 UTF-16 代码单元，同层不得重名。创建结果包含 `executionId`、更新后的版本、实际 `deviceId/routineId/pageId`、模板和保存类型；`canExecute:false`、`hardwareVerified:false`。它不是运行票据。
+
+### 调用顺序（伪代码，仅需既有可写工具通道）
+
+```js
+const cursor = ({ tabId, revision }) => ({ tabId, revision });
+const initial = await call('dkts.device_list', {});
+const d = await call('dkts.device_create', { ...cursor(initial), name: '样品 A', templateId: 'transfer' });
+const r = await call('dkts.routine_create', { ...cursor(d), deviceId: d.deviceId, name: '流程 B', templateId: 'pund', loops: 3 });
+const p = await call('dkts.page_create', { ...cursor(r), routineId: r.routineId, name: '保持测试', templateId: 'retention' });
+const preview = await call('dkts.preview', { pageId: p.pageId });
+```
+
+每次操作在当前工作区独立占一条撤销记录。例中可依序撤销测试、第二个流程、器件（包括随其创建的首流程和首测试）；对应重做顺序相反。切换或重载工程会按原宿主规则重置工作区撤销栈。结果不明时**先重读核对，不盲重试**；普通撤销也会改变版本。此游标不是权限、跨会话标识或持久锁。
+
+### 边界与复核
+
+- 只接受原生 Studio 的 Agent/MCP 写调度；三条写操作均非只读、不可重放。只读 Agent 由 Core 拦截，MCP 沿用既有全内核认证模型，无新角色或权限。资源读取不是写入口。Domain Command 在调用前捕获参数与编辑版本并分配执行 ID，完成或失败后才写入命令历史；不是预写磁盘日志。
+- 当前工作区必须离线、空闲、恢复就绪且不存在待确认关断。新入口不连接、扫描、预备执行、申请测量授权或启动；也不允许将运行、循环接力、修改共享端口等参数夹带进创建。若双栅模板会自动改动共享 B 端口，先由用户明确配置。暂不处理复制、删除、重排、仿真执行或真实设备运行。
+- 主机异步交接后，在写入前重查工程与版本。同步调用现有保存路径；在同一工程且无插入更新时，捕获或渲染异常恢复原状态与撤销/重做栈。工程已换或无法确定结果则要求复核，不覆写其他工程。恢复副本仍沿用原有异步机制，工作区提交不代表工程文件已写盘。
+- 已有草稿或可见旧测量的测试/流程 ID 冲突时拒写，不重标数据。该护栏只覆盖新增创建入口，不是旧数据修复或全局 ID 迁移。
+- 在装好仓库既有开发依赖、`DKTS_DKDS_SOURCE` 指向固定 Core 后运行：
+
+```sh
+node --test tests/dkts-offline-create.test.cjs tests/dkts-offline-discovery.test.cjs
+node tools/build-same-source-preview.cjs "$DKTS_DKDS_SOURCE" /path/to/new-preview
+node tests/dkts-offline-create-browser.cjs /path/to/new-preview
+```
+
+最后一项使用隔离 Chromium，可通过 `DKTS_CHROMIUM` 指定程序。仅回放内存中的 Agent 对话、同源浏览器 Kernel 和本地 MCP 消息分派，不接通远端服务、账户、仪器或真实文件选择器。

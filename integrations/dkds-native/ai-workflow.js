@@ -501,7 +501,91 @@
    return {...base,available:true,firmware:text(c.identity.version,64)||null,inventoryChecked,
     unknownCount:inv.unknownModules?.length??null,modules,ports};
   }
+  // R-20261214-003: this transient project cursor is neither an authorization
+  // nor a measurement plan. A project switch or an edit invalidates it.
+  function editBasis(){
+   const tabId=ctx.project.current?.()?.id,revision=options.editRevision?.();
+   if(typeof tabId!=='string'||!tabId||!Number.isSafeInteger(revision)||revision<0)
+    fail('未打开工程或宿主不支持工程编辑版本');
+   return {tabId,revision};
+  }
+  function deviceList(input={}){
+   noParameters(input);
+   const basis=editBasis(),p=state();
+   return {...basis,source:'project-layout',hardwareVerified:false,canExecute:false,ports:{...p.portMapping},
+    devices:p.devices.map(({id,name})=>({id,name})),
+    routines:p.routines.map(({id,deviceId,name,loops})=>({id,deviceId,name,loops})),
+    pages:p.pages.map(page=>({id:page.id,routineId:page.routineId,name:page.name,kind:page.kind,templateId:model.templateOf(page)}))};
+  }
+  const fields={tabId:str,revision:{...int,minimum:0},templateId:{...str,enum:discoveryKinds().map(k=>k.id)}};
+  const label={...str,minLength:1,maxLength:64};
+  const creationSchema=(props,required)=>object({...fields,...props},[...Object.keys(fields),...required]);
+  const creation={
+   device:creationSchema({name:label},['name']),
+   routine:creationSchema({deviceId:str,name:label,loops:{...int,minimum:1,maximum:10000}},['deviceId','name']),
+   page:creationSchema({routineId:str,name:label},['routineId'])
+  };
+  function createInProject(kind,input,execution){
+   // Only the existing, audited Studio write dispatch. The host enforces
+   // Agent access mode/MCP authentication; the cursor does not grant access.
+   if(!['studio-ai-agent','studio-mcp'].includes(execution?.source)||
+      typeof execution.executionId!=='string'||!execution.executionId.trim())
+    fail('请从支持工程写入的 AI Agent 或 MCP 工具创建测试');
+   const schema=creation[kind];
+   if(!input||typeof input!=='object'||Array.isArray(input)||schema.required.some(k=>!Object.hasOwn(input,k))||
+      Object.keys(input).some(k=>!Object.hasOwn(schema.properties,k)))fail('创建参数不完整或含未支持字段');
+   const {tabId,revision,templateId,deviceId,routineId}=input;
+   const checkBasis=()=>{
+    const now=editBasis();
+    if(tabId!==now.tabId||revision!==now.revision)fail('tabId / revision：工程已切换或修改，请重新读取 dkts_device_list');
+   };
+   checkBasis();
+   if(typeof options.save!=='function')fail('当前宿主不能保存测试');
+   const status=runtime.status();
+   if(status?.connection?.phase!=='disconnected'||status.run?.running!==false||status.saving!==false||
+      status.closing!==false||status.shutdownUnknown!==false||options.busy?.())fail('请在离线、空闲且无待确认关断时创建测试');
+   if(!discoveryKinds().some(k=>k.id===templateId))fail('templateId：请选择 dkts_test_types 中的内置模板');
+   if(Object.hasOwn(input,'name')&&(typeof input.name!=='string'||!input.name.trim()||input.name.length>64||/[\u0000-\u001f\u007f]/.test(input.name)))
+    fail('name：请输入 1–64 个字符的单行名称');
+   if(Object.hasOwn(input,'loops')&&(!Number.isSafeInteger(input.loops)||input.loops<1||input.loops>10000))
+    fail('loops：请输入 1–10000 的整数');
+   const name=input.name?.trim(),before=state();
+   let next;
+   if(kind==='device'){
+    if(before.devices.some(d=>d.name.trim()===name))fail('name：已有同名器件');
+    next=model.addDevice(before,templateId);
+    next=model.editDevice(next,{name},next.activeDeviceId);
+   }else if(kind==='routine'){
+    if(!before.devices.some(d=>d.id===deviceId))fail('deviceId：请指定当前工程的器件');
+    if(before.routines.some(r=>r.deviceId===deviceId&&r.name.trim()===name))fail('name：器件下已有同名流程');
+    next=model.addRoutine(before,deviceId,templateId);
+    next.routines.find(r=>r.id===next.activeRoutineId).name=name;
+    next=model.setRoutineLoops(next,next.activeRoutineId,input.loops??1);
+   }else{
+    if(!before.routines.some(r=>r.id===routineId))fail('routineId：请指定当前工程的流程');
+    if(name&&before.pages.some(p=>p.routineId===routineId&&p.name.trim()===name))fail('name：流程下已有同名测试');
+    next=model.add(before,templateId,routineId);
+    if(name)next=model.editPage(next,{name});
+   }
+   // Dual-gate defaults can assign a free body SMU across *all* pages. This
+   // contract may add a test but must never rewire a project on the user's behalf.
+   if(Object.keys(before.portMapping).some(k=>next.portMapping[k]!==before.portMapping[k]))
+    fail('portMapping：模板会更改共享端口，请先在工程中明确分配体端 B');
+   const page=next.pages.find(p=>p.id===next.activeId);
+   if(!page||model.templateOf(page)!==templateId||next.pages.length!==before.pages.length+1)
+    fail('无法按指定模板创建单个测试');
+   checkBasis();
+   options.save(next,'AI 新增测试：'+page.name,page.id,{separate:true,tabId,revision});
+   const updated=editBasis();
+   if(updated.tabId!==tabId||updated.revision!==revision+1)fail('无法确认保存结果，请重读 dkts_device_list 核对');
+   return {...updated,executionId:execution.executionId,created:true,deviceId:next.activeDeviceId,routineId:next.activeRoutineId,pageId:page.id,
+    templateId,kind:page.kind,planOnly:options.planOnlyKinds?.has(templateId)??null,hardwareVerified:false,canExecute:false};
+  }
   const actions={
+   device_list:[true,'Read the current project layout, shared software port mapping and tabId/revision for creation. Not physical wiring or authorization.',object(),deviceList],
+   device_create:[false,'Offline write. Add a named device, one new routine and exactly one test of templateId. Pass current tabId/revision from dkts_device_list. Never runs.',creation.device,(input,execution)=>createInProject('device',input,execution)],
+   routine_create:[false,'Offline write. Add a named routine under deviceId, with exactly one test of templateId. Use current tabId/revision, optional loops (default 1). Never runs.',creation.routine,(input,execution)=>createInProject('routine',input,execution)],
+   page_create:[false,'Offline write. Append one test of templateId to routineId. Use current tabId/revision. Optional name. Never runs or changes shared ports.',creation.page,(input,execution)=>createInProject('page',input,execution)],
    hardware_capabilities:[true,'Read cached slot/port metadata only. No scan or connection. Ratings and identity do not verify wiring, device limits or permission to run.',object(),cachedHardware],
    test_types:[true,'List built-in editor templates, not connected hardware capabilities.',object(),testTypes],
    page_schema:[true,'Page stored shape and template defaults. Select pageId OR templateId. Not an edit allowlist or a complete validation schema.',
@@ -544,7 +628,11 @@
    id:'dkts.'+name,readOnly,description,inputSchema
   }));
   for(const [name,[readOnly,description,inputSchema,handler]] of Object.entries(actions)){
-   ctx.commands.register('dkts.'+name,handler,{domainCommand:{domain:'dkts',description,inputSchema,replayable:false,destructive:!readOnly}});
+   const domainCommand={domain:'dkts',description,inputSchema,replayable:false,destructive:!readOnly};
+   // The public Domain Command API snapshots this before invoking the edit.
+   if(['device_create','routine_create','page_create'].includes(name))
+    domainCommand.parameters=({tabId,revision,templateId})=>({tabId,revision,templateId,operation:name,offline:true});
+   ctx.commands.register('dkts.'+name,handler,{domainCommand});
   }
   // --- Grant from the DKDS "AI Agent / MCP" window (R-20261207-004, simplified by R-20261208-012) ---
   const CHOICES=Object.freeze({runs:[1,5,10,20,50,null],minutes:[10,30,60,120,240,null]});
@@ -607,7 +695,8 @@
    return null;
   }
   ctx.capabilities.register(WORKFLOW,{kind:'measurement.workflow',title:'DKTS AI measurement workflow',
-   methods:{tools,guide:()=>GUIDE+'\n只读探索：dkts_test_types 列出内置模板。dkts_page_schema 和 dkts_preview 只接受 pageId 或 templateId 二选一；前者按 offset/limit 读取存储结构（不是可编辑白名单），后者只检查离线模型。dkts_hardware_capabilities 仅汇总当前缓存，不扫描。以上均不能代替接线、器件限制、授权、关断状态或实际运行前检查。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,
+   methods:{tools,guide:()=>GUIDE+'\n只读探索：dkts_test_types 列出内置模板。dkts_page_schema 和 dkts_preview 只接受 pageId 或 templateId 二选一；前者按 offset/limit 读取存储结构（不是可编辑白名单），后者只检查离线模型。dkts_hardware_capabilities 仅汇总当前缓存，不扫描。以上均不能代替接线、器件限制、授权、关断状态或实际运行前检查。'+
+    '\n离线创建：从 dkts_device_list 取得 tabId、revision。dkts_device_create 同时新建一个流程及指定的首项测试。dkts_routine_create 在指定器件下新增含一项测试的流程，dkts_page_create 在指定流程中追加测试。只传 dkts_test_types 中的 templateId。每次使用最新 tabId、revision；创建后用返回的 pageId 调 dkts_preview。若版本过期、结果不明或已撤销，先重读核对，不要盲目重试。以上不运行、不更改共享端口。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,
     authorization,authorize:authorizeSelected,revokeAuthorization:()=>{revoke();return true;},presenceTarget,presenceStep,presenceArrived}});
   return Object.freeze({authorize,revoke,grantStatus,recordFinish,recordRestore,flush,history,journal,projectKey,exportPatch,
    inherit,lastPatch:()=>snapshot().patches.at(-1),countPatches:()=>snapshot().patches.length});
