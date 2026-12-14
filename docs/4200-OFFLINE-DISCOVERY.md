@@ -8,6 +8,7 @@
 | `dkts.page_schema` | `{"templateId":"time","offset":0,"limit":48}` | 或用 `pageId` 替代 `templateId`。当前存储结构（含休眠分支）及已知量纲，默认 48 条，单次 1–128 条。按 `nextOffset` 翻页；更改测试后从头读取。模板默认值来自临时 `model.add(model.initial(),...)`；现有页不返回保存的数值、名称或备注。 |
 | `dkts.preview` | `{"templateId":"retention"}` | 或 `{"pageId":"page-1"}`。仅检查模板默认值或本工程保存值，不读取编辑器未提交草稿。复用 `dcSummary`、`stressCheck`、`timedSummary`、旧 `summary`。不调用持有会话、可能分配真实运行 token 的 `prepare` 或 `prepareRoutine`。 |
 | `dkts.offline_compile` | `{"tabId":"<当前标签>","revision":3,"pageId":"page-3"}` | 使用 `dkts.device_list` 的最新游标和目标页 ID。在未核验的合成拓扑上，只读编译单页计划并返回点数和电压轴。不能提交任意程序、仪器信息、采样或票据。 |
+| `dkts.offline_simulate` | `{"tabId":"<当前标签>","revision":3,"pageId":"page-3","scenario":"cancel","cancelAfter":2}` | 重做相同的只读编译，在内存中生成带来源的合成样本。只检验点位、缺样和取消场景，不模拟器件物理或操作仪器。 |
 | `dkts.hardware_capabilities` | `{}` | 仅汇总当前会话缓存，复用既有 4200 槽位类型与 `portCatalog`。不触发扫描或连接。断连、核验中、库存更新中或读取失败时不返回旧模块。剔除序列号、会话令牌、地址、原始报文及测量行。 |
 
 ### 必须遵守的边界
@@ -23,7 +24,21 @@
 - MCP 名 `dkts_offline_compile`。仅接受当前工程的 `tabId`、整数 `revision`、`pageId`，编译前后都核对游标。用的是已提交的工程模型，不含编辑草稿，也不表示工程已写盘。配置更新、撤销、切换标签后重新读取目录。缺字段、多余字段、过期版本或页不存在均拒绝请求。
 - 首版限 DC、转移特性和输出特性的 Optimized 模式。单页、单周期、所在流程循环一次；单段单向线性电压扫描（步长或点数）或常量，Outputs 只选 Id，无自定义目标。D/G 对应 SMU1、SMU2，可对调；S 为 GNDU，B 为 None。仅提供两个合成通道号，未读取实际设备、接线、额定能力或授权状态。
 - 成功：`schema:dkts.offline-compile.v1`、`compiled:true`，`points` 为该单页的计划点数，`x`、可选 `p` 给出端子、软件端口、单位、起止、步长和点数。另一端固定时 `fixed` 给出其设定值。默认转移、DC、输出页分别为 11、11、33 点。这些是规划值，**不是测量值或硬件保证**。
-- 不支持的范围、模型错误、编译拒绝或编译结果不一致，返回 `compiled:false` 和 `issue:{code,path,reason,suggestion}`，不捏造点数。两种结果均为 `syntheticTopology:true`、`canExecute:false`、`hardwareVerified:false`、`estimatedRunTimeS:null`。不返回原始指令或运行票据，不入实测表，不降级为上机尝试；[合成数据回放](4200-OFFLINE-CREATION.md)仍只在测试中。
+- 不支持的范围、模型错误、编译拒绝或编译结果不一致，返回 `compiled:false` 和 `issue:{code,path,reason,suggestion}`，不捏造点数。两种结果均为 `syntheticTopology:true`、`canExecute:false`、`hardwareVerified:false`、`estimatedRunTimeS:null`。不返回原始指令或运行票据，不入实测表，不降级为上机尝试。
+
+### 合成样本回放（不是测量）
+
+MCP 名 `dkts_offline_simulate`。使用与预编译相同的三个必填字段，另选一个明确的 `scenario`。每次重编译，不接受调用方提交的计划、记录、仪器状态或身份。单页计划最多 33 点，超出时拒绝整个场景，不截断。编译或范围不符合时返回 `simulated:false` 和 `issue`，没有样本；无效请求或过期版本直接拒绝。
+
+| 场景 | 合成结果 |
+|---|---|
+| `full` | `fixture-full`：覆盖全部计划点，不表示实验完成。 |
+| `short-read` | `fixture-partial`：只生成最前面的 `min(3, 计划点数−1)` 点，其余计为缺失，不补零。 |
+| `cancel` | `fixture-cancelled`：仅此场景必须传整数 `cancelAfter`，范围从 0 到计划点数减 1，生成指定点数后不再生成后续样本。这是预设的取消边界，不是异步任务、真实停机或关断确认。 |
+
+结果和每个样本都标明 `source:offline-fixture`、`synthetic:true`。样本序号从 1 起，X 先变，无 P 轴时 `pIndex:null`。夹具时间为序号除以 100 秒，夹具电流为序号乘以 10⁻⁸ 安；第二点为 C、第三点为 unknown、其余为 N。**这些量与器件、电压响应和真实采样时间无关。** `fixtureStatusCounts` 仅统计上述标签。`expected/received/missing` 分别表示计划、合成、缺失点数。
+
+不生成仪器原始行，不经仪器准备、启动或停止，不创建运行或归档。插件不保存样本，可按同一工程版本和场景重算。宿主原有命令历史可记录请求及调用成功与否，不等于实测完成。独立的[协议解析对照](4200-OFFLINE-CREATION.md)仍只在测试中。单独核验：`node --test --test-name-pattern=offline_simulate tests/dkts-offline-compile.test.cjs`。
 
 ### 验证和回退
 

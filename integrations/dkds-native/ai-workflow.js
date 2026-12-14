@@ -66,6 +66,33 @@
    recent:turns.slice(-10).map(row=>({...row,content:text(row.content,1600)}))
   };
  }
+ // A deterministic, bounded fixture, not a DUT model. Only the public offline
+ // projection reaches here: no host, instrument, grant, I/O or publisher.
+ const FIXTURE_MAX=33;
+ function simulateFixture(plan,scenario,cancelAfter){
+  const {basis,templateId,x,p,fixed,points:expected}=plan;
+  const base={schema:'dkts.offline-simulation.v1',mode:'offline-simulation',source:'offline-fixture',synthetic:true,
+   syntheticTopology:true,hardwareVerified:false,canExecute:false,estimatedRunTimeS:null,includesDrafts:false,
+   scenario,basis,templateId};
+  const reject=issue=>({...base,simulated:false,issue});
+  if(!plan.compiled)return reject(plan.issue);
+  if(expected>FIXTURE_MAX)return reject({code:'FIXTURE_LIMIT',path:'dc.terminals',reason:'合成夹具最多覆盖 33 个计划点',
+   suggestion:'保留原设置，使用 dkts_offline_compile 核对完整计划'});
+  if(scenario==='cancel'&&cancelAfter>=expected)return reject({code:'CANCEL_RANGE',path:'cancelAfter',
+   reason:'取消点必须早于最后一个合成点',suggestion:'使用 0 到计划点数减 1 的整数'});
+  // No native measurement rows, timestamps or readbacks. Keep the fixture
+  // label even if a sample is detached from its envelope.
+  const samples=[],fixtureStatusCounts={N:0,C:0,unknown:0};
+  const count=scenario==='cancel'?cancelAfter:scenario==='short-read'?Math.min(3,expected-1):expected;
+  for(let i=0;i<count;i++){
+   const index=i+1,fixtureStatus=index===2?'C':index===3?'unknown':'N';
+   fixtureStatusCounts[fixtureStatus]++;
+   samples.push({source:'offline-fixture',synthetic:true,index,xIndex:i%x.points+1,pIndex:p?Math.floor(i/x.points)+1:null,
+    fixtureTimeS:index/100,fixtureIdA:Number(index+'e-8'),fixtureStatus});
+  }
+  const outcome=scenario==='cancel'?'fixture-cancelled':count<expected?'fixture-partial':'fixture-full';
+  return {...base,simulated:true,outcome,x,p,fixed,expected,received:count,missing:expected-count,fixtureStatusCounts,samples};
+ }
  function create(ctx,options){
   const {model,runtime,state}=options;
   const store=ctx.state.create(empty(),{projectSlice:'ai-workflow'});
@@ -522,6 +549,18 @@
   const fields={tabId:str,revision:{...int,minimum:0},templateId:{...str,enum:discoveryKinds().map(k=>k.id)}};
   // A saved page only. No supplied program, transport, hardware, grant or samples.
   const compileSchema=object({tabId:str,revision:fields.revision,pageId:str},['tabId','revision','pageId']);
+  const simulationSchema=object({...compileSchema.properties,scenario:{...str,enum:['full','short-read','cancel']},
+   cancelAfter:{...int,minimum:0,maximum:FIXTURE_MAX-1}},[...compileSchema.required,'scenario']);
+  function offlineSimulate(input){
+   if(!input||typeof input!=='object'||Array.isArray(input)||simulationSchema.required.some(k=>!Object.hasOwn(input,k))||
+      Object.keys(input).some(k=>!Object.hasOwn(simulationSchema.properties,k)))fail('请只指定当前测试、工程游标和内置模拟场景');
+   const {tabId,revision,pageId,scenario,cancelAfter}=input;
+   if(!simulationSchema.properties.scenario.enum.includes(scenario)||
+      (scenario==='cancel')!==Object.hasOwn(input,'cancelAfter')||
+      scenario==='cancel'&&(!Number.isSafeInteger(cancelAfter)||cancelAfter<0||cancelAfter>=FIXTURE_MAX))
+    fail('场景仅限 full、short-read 或 cancel；仅 cancel 必须指定 cancelAfter（0–32）');
+   return simulateFixture(offlineCompile({tabId,revision,pageId}),scenario,cancelAfter);
+  }
   function offlineCompile(input){
    if(!input||typeof input!=='object'||Array.isArray(input)||compileSchema.required.some(k=>!Object.hasOwn(input,k))||
       Object.keys(input).some(k=>!Object.hasOwn(compileSchema.properties,k))||typeof input.pageId!=='string'||!input.pageId.trim())
@@ -683,6 +722,8 @@
     object(offlineTarget),offlinePreview],
    offline_compile:[true,'Read planned points and voltage axes of one saved optimized DC page, Id only. Use the current tabId and revision from dkts_device_list. Synthetic unverified SMU1/2 only; no drafts, measurements, execution permission or runtime estimate.',
     compileSchema,offlineCompile],
+   offline_simulate:[true,'Synthetic fixture only, not DUT data or a run. Recompile a saved DC page (up to 33 points) with the latest tabId/revision. Choose full, short-read, or cancel with cancelAfter (0 to expected-1). No instrument, artifact, authorization or real stop.',
+    simulationSchema,offlineSimulate],
    list:[true,'List DKTS test pages, routines and the current AI grant',object(),()=>{
     ensureProject();
     const p=state();
@@ -788,7 +829,8 @@
   ctx.capabilities.register(WORKFLOW,{kind:'measurement.workflow',title:'DKTS AI measurement workflow',
    methods:{tools,guide:()=>GUIDE+'\n只读探索：dkts_test_types 列出内置模板。dkts_page_schema 和 dkts_preview 只接受 pageId 或 templateId 二选一；前者按 offset/limit 读取存储结构（不是可编辑白名单），后者只检查离线模型。dkts_hardware_capabilities 仅汇总当前缓存，不扫描。以上均不能代替接线、器件限制、授权、关断状态或实际运行前检查。'+
     '\n离线创建：从 dkts_device_list 取得 tabId、revision。dkts_device_create 同时新建一个流程及指定的首项测试。dkts_routine_create 在指定器件下新增含一项测试的流程，dkts_page_create 在指定流程中追加测试。只传 dkts_test_types 中的 templateId。每次使用最新 tabId、revision；创建后用返回的 pageId 调 dkts_preview。若版本过期、结果不明或已撤销，先重读核对，不要盲目重试。以上不运行、不更改共享端口。'+
-    '\n离线预编译：dkts_offline_compile 仅收最新 tabId、revision、pageId，用未核验的合成双 SMU 拓扑计算已保存的单页计划点数。不是实测、模拟运行、硬件校验或运行票据；失败时不要改为上机尝试。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,
+    '\n离线预编译：dkts_offline_compile 仅收最新 tabId、revision、pageId，用未核验的合成双 SMU 拓扑计算已保存的单页计划点数。不是实测、模拟运行、硬件校验或运行票据；失败时不要改为上机尝试。'+
+    '\n合成回放：dkts_offline_simulate 用相同游标和 pageId 重编译，最多 33 点。scenario 选 full、short-read 或 cancel；仅 cancel 指定 cancelAfter（0 至计划点数减 1）。数值按序号生成，不代表器件或仪器，不写实测表；模拟取消不能停止真实测试。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,
     authorization,authorize:authorizeSelected,revokeAuthorization:()=>{revoke();return true;},presenceTarget,presenceStep,presenceArrived}});
   return Object.freeze({authorize,revoke,grantStatus,recordFinish,recordRestore,flush,history,journal,projectKey,exportPatch,
    inherit,lastPatch:()=>snapshot().patches.at(-1),countPatches:()=>snapshot().patches.length});

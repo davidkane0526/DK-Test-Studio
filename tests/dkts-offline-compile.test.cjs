@@ -163,3 +163,114 @@ test('a project switch or edit during compilation revokes the response including
   assert.throws(()=>call(),/revision/);assert.equal(memory.compiles,1);assert.deepEqual(effects,[]);
  }
 });
+
+// The product fixture must agree with an independently executed parser, but
+// never hand out its native-source rows, device status or instrument timing.
+function simulation(template){
+ const f=fixture(template),id='dkts.offline_simulate',cmd=f.commands.get(id);
+ assert.ok(cmd,'missing offline_simulate');
+ const simulate=(args,source='studio-ai-agent')=>{
+  const result=plain(cmd.handler(args,{source}));
+  assert.equal(result.schema,'dkts.offline-simulation.v1');assert.equal(result.mode,'offline-simulation');
+  assert.equal(result.source,'offline-fixture');assert.equal(result.synthetic,true);
+  assert.equal(result.hardwareVerified,false);assert.equal(result.canExecute,false);
+  assert.equal(result.estimatedRunTimeS,null);assert.equal(result.includesDrafts,false);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE|4200A-KXCI|rawKxci|serial|session|token|runId|planId|grant|lease|setup|cleanup|measurementCompleteness|drainCurrentA|"(timeS|sequence|rows|pageId|routineId|artifactId|complete|shutdown)"/i);
+  assert.deepEqual(f.effects,[]);
+  return result;
+ };
+ return {...f,cmd,simulate};
+}
+test('offline_simulate is a separate read-only command, never an execution or UI target',()=>{
+ const {cmd,methods,input,effects}=simulation('dc'),id='dkts.offline_simulate';
+ const spec=methods.tools().find(t=>t.id===id),d=cmd.meta.domainCommand;
+ assert.equal(spec.readOnly,true);assert.equal(d.destructive,false);assert.equal(d.replayable,false);
+ assert.deepEqual(plain(spec.inputSchema),plain(d.inputSchema));assert.equal(d.inputSchema.additionalProperties,false);
+ assert.deepEqual(plain(d.inputSchema.required).sort(),['pageId','revision','scenario','tabId']);
+ assert.deepEqual(Object.keys(d.inputSchema.properties).sort(),['cancelAfter','pageId','revision','scenario','tabId']);
+ assert.deepEqual(plain(d.inputSchema.properties.scenario.enum),['full','short-read','cancel']);
+ assert.equal(methods.presenceTarget(id,input),null);assert.match(methods.guide(),/dkts_offline_simulate/);
+ assert.deepEqual(effects,[]);
+});
+for(const [template,expected] of [['dc',11],['transfer',11],['output',33]]){
+ test('offline_simulate '+template+': full and partial samples match the independent parser and cannot enter real tables',()=>{
+  const {bench,frame}=require('./dkts-offline-replay.cjs'),lab=bench();
+  const {input,state,call,simulate,flow,memory}=simulation(template);
+  const planned=call(),old=JSON.stringify(state),grant=plain(flow.grantStatus());
+  const independent=lab.compile(state,input.pageId,template);
+  const unused=()=>assert.fail('synthetic data reached Data Center');
+  const modules=new Map(),window={DKDSPluginModules:{define:(id,k,v)=>modules.set(k,v)}};
+  vm.runInNewContext(fs.readFileSync(path.join(dir,'measurement-data.js'),'utf8'),{window});
+  const publish=rows=>modules.get('measurementData').publishRun({data:{model:{createTable:unused},artifacts:{publish:unused}}},
+   {serial:'fixture-only',runId:'fixture-only',runState:'completed',rows});
+  for(const source of ['studio-ai-agent','studio-mcp']){
+   for(const [scenario,count] of [['full',expected],['short-read',3],['cancel',2],['cancel',0]]){
+    const o=simulate({...input,scenario,...(scenario==='cancel'?{cancelAfter:count}:{})},source);
+    assert.equal(o.simulated,true);assert.equal(o.scenario,scenario);
+    assert.deepEqual(o.basis,planned.basis);assert.equal(o.templateId,template);
+    assert.deepEqual([o.x,o.p,o.fixed],[planned.x,planned.p,planned.fixed]);
+    assert.deepEqual([o.expected,o.received,o.missing,o.samples.length],[expected,count,expected-count,count]);
+    assert.equal(o.outcome,scenario==='full'?'fixture-full':scenario==='cancel'?'fixture-cancelled':'fixture-partial');
+    const oracle=count?independent.replay(frame(count)).samples:[];
+    assert.deepEqual(o.samples,oracle.map(({index,timeS,fixtureIdA,status})=>({
+     source:'offline-fixture',synthetic:true,index,xIndex:(index-1)%11+1,pIndex:template==='output'?Math.ceil(index/11):null,
+     fixtureTimeS:timeS,fixtureIdA,fixtureStatus:status
+    })));
+    assert.deepEqual(o.fixtureStatusCounts,{N:oracle.filter(p=>p.status==='N').length,
+     C:oracle.filter(p=>p.status==='C').length,unknown:oracle.filter(p=>p.status==='unknown').length});
+    assert.throws(()=>publish(o.samples),count?/synthetic/:/No actual/);
+    assert.throws(()=>publish(o.samples.map(row=>({...row,source:'4200A-KXCI-DO'}))),count?/synthetic/:/No actual/);
+   }
+  }
+  assert.equal(memory.compiles,9);assert.equal(JSON.stringify(state),old);assert.deepEqual(plain(flow.grantStatus()),grant);
+ });
+}
+test('offline_simulate cancellation is a deterministic cut, never a stop command; repeat calls share no result',()=>{
+ const {simulate,input,state,memory}=simulation('output'),old=JSON.stringify(state);
+ const full=()=>simulate({...input,scenario:'full'}),reference=full(),copy=full();
+ copy.samples[1].fixtureIdA=0;copy.x.points=1;
+ for(let n=0;n<33;n++){
+  const cancelled=simulate({...input,scenario:'cancel',cancelAfter:n});
+  assert.equal(cancelled.outcome,'fixture-cancelled');assert.equal(cancelled.missing,33-n);
+  assert.deepEqual(cancelled.samples,reference.samples.slice(0,n));
+ }
+ assert.deepEqual(full(),reference);assert.equal(memory.compiles,36);assert.equal(JSON.stringify(state),old);
+});
+test('offline_simulate rejects payloads, fake plans, extra fields and contradictory or out-of-range cancellation',()=>{
+ const {input,simulate,effects,memory}=simulation('dc'),valid={...input,scenario:'full'};
+ for(const bad of [null,[],{},input,{...valid,scenario:'start'},{...valid,cancelAfter:0},{...valid,scenario:'short-read',cancelAfter:1},
+   {...valid,scenario:'cancel'},...[-1,0.5,null,'1',33,Infinity].map(cancelAfter=>({...valid,scenario:'cancel',cancelAfter})),
+   ...['hardware','inventory','signals','fixture','samples','raw','plan','planId','runId','token','canExecute','start','continueOnFinish',
+   'sessionId','provider','repeat','authorization','rows','constructor','__proto__'].map(key=>({...valid,[key]:true}))])
+  assert.throws(()=>simulate(bad));
+ assert.equal(memory.reads,0);assert.equal(memory.compiles,0);assert.deepEqual(effects,[]);
+ for(const n of [11,12,32]){
+  const o=simulate({...input,scenario:'cancel',cancelAfter:n});
+  assert.equal(o.simulated,false);assert.equal(o.issue.path,'cancelAfter');assert.ok(!('samples' in o));
+ }
+});
+test('offline_simulate recompiles on every call, handles a shorter page and fails closed on missing or stale targets',()=>{
+ const {input,simulate,memory,page,effects}=simulation('dc'),args={...input,scenario:'short-read'};
+ assert.equal(simulate(args).missing,8);
+ page.dc.terminals.D.segments[0].stop='0.2';memory.revision++;
+ assert.throws(()=>simulate(args),/revision/);args.revision++;
+ const short=simulate(args);assert.deepEqual([short.expected,short.received,short.missing],[3,2,1]);
+ assert.equal(short.outcome,'fixture-partial');assert.deepEqual(short.fixtureStatusCounts,{N:1,C:1,unknown:0});
+ assert.throws(()=>simulate({...args,pageId:'missing'}),/pageId/);
+ assert.throws(()=>simulate({...args,tabId:'other'}),/revision/);
+ memory.afterCompile=value=>{memory.revision++;return value;};
+ assert.throws(()=>simulate(args),/revision/);assert.deepEqual(effects,[]);
+});
+test('offline_simulate rejects unsupported, invalid, executable, or oversized grids instead of inventing or clipping samples',()=>{
+ for(const [template,change,code] of [['time',()=>{},'UNSUPPORTED'],
+   ['dc',f=>{f.page.dc.terminals.D.segments[0].step='0.3';},'COMPILE_REJECTED'],
+   ['dc',f=>{f.memory.afterCompile=o=>({...o,canExecute:true});},'COMPILER_CONTRACT'],
+   ['dc',f=>{Object.assign(f.page.dc.terminals.D.segments[0],{method:'points',points:'34'});},'FIXTURE_LIMIT']]){
+  const f=simulation(template);change(f);
+  for(const scenario of ['full','short-read','cancel']){
+   const o=f.simulate({...f.input,scenario,...(scenario==='cancel'?{cancelAfter:0}:{})});
+   assert.equal(o.simulated,false);assert.equal(o.issue.code,code);assert.ok(!('samples' in o));
+   assert.ok(o.issue.reason&&o.issue.suggestion);assert.ok(!('outcome' in o));
+  }
+ }
+});
