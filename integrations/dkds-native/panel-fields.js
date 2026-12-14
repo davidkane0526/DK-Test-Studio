@@ -4,7 +4,7 @@
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
   const {tr,t,fsproField,state,active,saveProject,commitTransaction,changeSegment,removeSweepSegment,
-   openNumericPad,numberField,dcLayout,planMessage,refreshParameterIssue}=late;
+   openNumericPad,numberField,planMessage,refreshParameterIssue}=late;
   const {model,units,segmentDrafts,fieldIssues,measurementRuntime,touchNumeric}=app;
   Object.assign(app,{scalarField,numericField,validatedField,terminalPeaks,currentRanges,rangeChoices,
    terminalChoice,renderSweepAxis,renderTerminalBadge,renderTerminalCaption,sweepSegmentActions,
@@ -368,18 +368,14 @@
    else go();
   }
   function sweepSegmentActions(line,{removeId,addId,index,rows,allowAdd=true,editable=true,blockedTitle,remove,add}){
-   const actions=dcLayout(line,'dkts-dc-segment-actions');
-   const button=(id,icon,label,title,enabled,onInvoke)=>{
-    const control=units.action.create(actions,{id,label:'',title,variant:'secondary',direct:true,enabled,onInvoke}).element;
-    ctx.ui.parts.markRowButton(control,icon==='minus'?'remove':'add');
-    control?.setAttribute?.('data-dkts-segment-icon',icon);
-    control?.setAttribute?.('aria-label',label);
-   };
    const removeLabel=tr('删除扫描段','Remove sweep segment');
    const addLabel=tr('新增扫描段','Add sweep segment');
-   button(removeId,'minus',removeLabel,removeLabel,editable&&rows>1,remove);
-   // R-20261209-040: every segment has its own + to insert a segment right after it.
-   button(index===rows-1?addId:addId+'-after-'+index,'plus',addLabel,allowAdd?addLabel:blockedTitle,editable&&allowAdd&&rows<16,add);
+   app.controls4200.segmentPair(line,{
+    remove:{id:removeId,title:removeLabel,enabled:editable&&rows>1,onInvoke:remove},
+    // R-20261209-040: every segment has its own + to insert a segment right after it.
+    add:{id:index===rows-1?addId:addId+'-after-'+index,title:allowAdd?addLabel:blockedTitle,
+     ariaLabel:addLabel,enabled:editable&&allowAdd&&rows<16,onInvoke:add}
+   });
   }
   Object.assign(app,{logicalNames,speedOptions,isSmu});
  }

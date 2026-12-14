@@ -21,9 +21,93 @@ test('Android tablet layout keeps panels on one row (R-20261213-001)',()=>{
 });
 test('cycle timing rows show disabled − / + and disabled buttons are dimmed (R-20261213-002)',()=>{
  const read=f=>fs.readFileSync(path.join(__dirname,'..','integrations','dkds-native',f),'utf8');
- const waveform=read('panel-waveform.js'),controls=read('panel-controls.js');
+ const waveform=read('panel-waveform.js');
  assert.doesNotMatch(waveform,/if\(cycleSeries\)return;/);
  assert.equal((waveform.match(/canRemove:false,canAdd:false/g)||[]).length,2);
- assert.match(controls,/late\.dcLayout\(actions,'dkts-row-action-cell'\)/);
  assert.match(css,/\.dkts-row-action-cell:has\(>button:disabled\)\{opacity:\.4\}/);
+});
+
+function segmentControls(){
+ const modules=new Map(),app={units:{
+  layout:{create(parent,spec){const element={spec,children:[]};parent.children.push(element);return element;}},
+  action:{create(parent,spec){
+   const element={spec,attrs:{},setAttribute(k,v){this.attrs[k]=v;}};
+   parent.children.push(element);return {element};
+  }}
+ }};
+ const ctx={ui:{parts:{markRowButton(element,kind){element.kind=kind;}}}};
+ const late={tr:(_,en)=>en,dcLayout:(parent,className)=>app.units.layout.create(parent,{variant:'identity',className})};
+ const window={DKDSPluginModules:{define(_id,key,module){modules.set(key,module);}}};
+ for(const key of ['fields','controls']){
+  const file=path.join(__dirname,'..','integrations','dkds-native','panel-'+key+'.js');
+  require('node:vm').runInNewContext(fs.readFileSync(file,'utf8'),{window},{filename:file});
+  modules.get(key+'Panel').attach({app,ctx,late,ws:{}});
+ }
+ return app;
+}
+function buttonContract(row,cells){
+ assert.equal(row.children.length,1);
+ const group=row.children[0];
+ assert.equal(group.spec.variant,'identity');
+ assert.equal(group.spec.className,cells?'dkts-dc-segment-actions dkts-row-actions':'dkts-dc-segment-actions');
+ const base={display:'flex'};
+ assert.deepEqual({...group.spec.geometry},{...base,minWidth:'0',...(cells?{}:{justifyContent:'center'})});
+ assert.equal(group.children.length,2);
+ return group.children.map((child,index)=>{
+  if(cells){
+   assert.equal(child.spec.className,'dkts-row-action-cell');
+   assert.equal(child.spec.variant,'identity');
+   assert.deepEqual({...child.spec.geometry},base);
+   assert.equal(child.children.length,1);
+  }
+  const button=cells?child.children[0]:child;
+  assert.equal(button.kind,index?'add':'remove');
+  assert.equal(button.attrs['data-dkts-segment-icon'],index?'plus':'minus');
+  assert.equal(button.spec.variant,'secondary');
+  assert.equal(button.spec.direct,true);
+  assert.equal(button.spec.label,'');
+  return button;
+ });
+}
+test('sweep −/+ delegates geometry to Layout without changing insertion target, limits or accessible labels',()=>{
+ const app=segmentControls(),remove=()=>{},add=()=>{};
+ for(const [rows,index,allowAdd,editable] of [[1,0,true,true],[3,0,true,true],[3,2,true,true],[3,0,false,true],[4,2,true,false],[16,14,true,true]]){
+  const row={children:[]};
+  app.sweepSegmentActions(row,{removeId:'remove-'+index,addId:'add',index,rows,allowAdd,editable,blockedTitle:'blocked',remove,add});
+  const [minus,plus]=buttonContract(row,false);
+  assert.equal(minus.spec.id,'remove-'+index);
+  assert.equal(plus.spec.id,index===rows-1?'add':'add-after-'+index);
+  assert.equal(minus.spec.onInvoke,remove);assert.equal(plus.spec.onInvoke,add);
+  assert.equal(minus.spec.enabled,editable&&rows>1);
+  assert.equal(plus.spec.enabled,editable&&allowAdd&&rows<16);
+  assert.equal(minus.attrs['aria-label'],'Remove sweep segment');
+  assert.equal(minus.spec.title,minus.attrs['aria-label']);
+  assert.equal(plus.attrs['aria-label'],'Add sweep segment');
+  assert.equal(plus.spec.title,allowAdd?'Add sweep segment':'blocked');
+ }
+});
+test('timing −/+ preserves the two disabled-capable cells and only enables permitted callbacks',()=>{
+ const app=segmentControls(),remove=()=>{},add=()=>{};
+ for(const [canRemove,canAdd,callbacks] of [[false,false,true],[false,true,true],[true,true,true],[true,true,false]]){
+  const row={children:[]};
+  const group=app.controls4200.rowActions(row,{id:'event-1',removeTitle:'− event',addTitle:'+ event',canRemove,canAdd,...(callbacks?{onRemove:remove,onAdd:add}:{})});
+  assert.equal(group,row.children[0]);
+  const [minus,plus]=buttonContract(row,true);
+  assert.equal(minus.spec.id,'event-1-remove');assert.equal(plus.spec.id,'event-1-add');
+  assert.equal(minus.spec.onInvoke,callbacks?remove:undefined);
+  assert.equal(plus.spec.onInvoke,callbacks?add:undefined);
+  assert.equal(minus.spec.enabled,canRemove&&callbacks);assert.equal(plus.spec.enabled,canAdd&&callbacks);
+  assert.equal(minus.attrs['aria-label'],'− event');assert.equal(plus.attrs['aria-label'],'+ event');
+ }
+});
+test('the pair has no second layout writer; retain both container gaps and the independent spec row',()=>{
+ for(const rule of css.matchAll(/([^{}]+)\{([^{}]+)\}/g)){
+  if(/\.dkts-(?:dc-segment-actions|row-action-cell)(?=[,:)\s]|$)/.test(rule[1].trim())&&!/\.dkts-dc-segment-actions\s+(?:button|:dkds)/.test(rule[1])){
+   assert.doesNotMatch(rule[2],/(?:^|;)\s*(?:display|min-width|justify-content)\s*:/);
+  }
+ }
+ assert.match(css,/\.dkts-dc-segment-actions\{gap:5px;align-items:center\}/);
+ assert.match(css,/\.dkts-row-action-cell\{align-items:center\}/);
+ assert.match(css,/@container dkts-dc-page \(max-width:560px\)\{[^@]*?\.dkts-dc-segment-actions\{gap:3px\}/);
+ assert.match(css,/\.dkts-dc-spec-row\{[^}]*display:flex;gap:5px;align-items:center;min-width:0;justify-content:space-between/);
 });

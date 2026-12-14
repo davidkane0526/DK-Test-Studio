@@ -44,31 +44,38 @@
    if(value===''||value==null||!Number.isFinite(number))return String(value??'');
    return String(Number(number.toPrecision(4)));
   }
-  // R-20261212-008: the − and + at the end of a table row are the DC segment's pair (Core row buttons):
-  // − removes this row, + inserts a row after it. Tables have no "add" button under them.
-  function rowActions(row,{id,removeTitle,addTitle,canRemove=true,canAdd=true,onRemove,onAdd}){
-   const actions=late.dcLayout(row,'dkts-dc-segment-actions dkts-row-actions');
-   // R-20261213-001 item 3: each button sits in its own cell, so a disabled one can be dimmed: Core draws the
-   // row buttons at full opacity even when disabled.
-   const button=(kind,title,enabled,onInvoke)=>{
-    const cell=late.dcLayout(actions,'dkts-row-action-cell');
-    const element=app.units.action.create(cell,{id:id+'-'+kind,label:'',title,variant:'secondary',direct:true,
-     enabled:Boolean(enabled&&onInvoke),onInvoke}).element;
+  // Shared −/+ geometry belongs to the Layout Unit. Keep identity rather than row: the latter
+  // writes a fixed gap that would override the 4200 editor's 560 px container breakpoint.
+  function segmentPair(row,{remove,add,cells=false}){
+   // Layout 2.5.38 clears align-items with place-items; retain vertical centring in the stylesheet.
+   const actions=app.units.layout.create(row,{variant:'identity',
+    className:cells?'dkts-dc-segment-actions dkts-row-actions':'dkts-dc-segment-actions',
+    geometry:{display:'flex',minWidth:'0',...(cells?{}:{justifyContent:'center'})}});
+   const button=(kind,{id,title,ariaLabel=title,enabled,onInvoke})=>{
+    // R-20261213-001: timing rows dim each disabled button via its cell; sweeps have no cells.
+    const host=cells?app.units.layout.create(actions,{variant:'identity',className:'dkts-row-action-cell',
+     geometry:{display:'flex'}}):actions;
+    const element=app.units.action.create(host,{id,label:'',title,variant:'secondary',direct:true,enabled,onInvoke}).element;
     ctx.ui.parts.markRowButton(element,kind);
     element?.setAttribute?.('data-dkts-segment-icon',kind==='add'?'plus':'minus');
-    element?.setAttribute?.('aria-label',title);
-    return element;
+    element?.setAttribute?.('aria-label',ariaLabel);
    };
-   button('remove',removeTitle,canRemove,onRemove);
-   button('add',addTitle,canAdd,onAdd);
+   button('remove',remove);
+   button('add',add);
    return actions;
+  }
+  // R-20261212-008: − removes this row, + inserts one immediately after it.
+  function rowActions(row,{id,removeTitle,addTitle,canRemove=true,canAdd=true,onRemove,onAdd}){
+   return segmentPair(row,{cells:true,
+    remove:{id:id+'-remove',title:removeTitle,enabled:Boolean(canRemove&&onRemove),onInvoke:onRemove},
+    add:{id:id+'-add',title:addTitle,enabled:Boolean(canAdd&&onAdd),onInvoke:onAdd}});
   }
   // R-20261212-008: scientific notation is shown with a capital E (1E+7); input still accepts 1e7.
   function scientificText(value){
    return String(value??'').replace(/(\d)e([+-]?\d)/g,'$1E$2');
   }
   Object.assign(app,{controls4200:Object.freeze({LABELS,label,pmuVoltageRangeOptions,
-   pmuCurrentRangeOptions,pmuLoad,percentText,rowActions,scientificText})});
+   pmuCurrentRangeOptions,pmuLoad,percentText,segmentPair,rowActions,scientificText})});
  }
  window.DKDSPluginModules.define('com.dkts.keithley-4200','controlsPanel',Object.freeze({attach}),{replace:true});
 })();

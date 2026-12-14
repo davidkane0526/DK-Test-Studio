@@ -23,6 +23,12 @@ assert.equal(definitions.length,1);
 const record={actions:[],fields:[],panels:[],plots:[],plotViews:[],headers:[],layoutSpecs:[],dividers:[],summaries:[],metrics:[],
  listItems:[],popovers:[],plotGroups:[],tables:[],closedPads:0,top:null,activity:null,composed:null,disposals:0,captures:0,status:[],pageHeaders:0,fullReads:0,exports:[]};
 const el=()=>({children:[],textContent:'',dataset:{},attributes:{},hidden:false,classList:{add(){},remove(){},toggle(){}},setAttribute(k,v){this.attributes[k]=String(v);},getAttribute(k){return this.attributes[k]??null;},appendChild(node){this.children.push(node);return node;},prepend(node){this.children.unshift(node);},querySelector(){return null;},querySelectorAll(){return[];},replaceChildren(...nodes){this.children=nodes;}});
+// Only these exact ownership transfers. Inline gaps or align-items would suppress the existing CSS.
+const segmentLayouts=new Map([
+ ['dkts-dc-segment-actions',{display:'flex',minWidth:'0',justifyContent:'center'}],
+ ['dkts-dc-segment-actions dkts-row-actions',{display:'flex',minWidth:'0'}],
+ ['dkts-row-action-cell',{display:'flex'}]
+]);
 const units={
  pageHeader:{create:()=>{record.pageHeaders++;return {actions:el()}}},page:{create:()=>({element:el()})},
  header:{create:(host,spec)=>{record.headers.push(spec);return{element:el(),title:el(),actions:el()}}},
@@ -72,6 +78,11 @@ const units={
     assert.equal(spec.variant,'row');
     assert.equal(spec.geometry,undefined);
     assert.equal(spec.responsiveGeometry,undefined);
+   }else if(segmentLayouts.has(spec.className)){
+    assert.equal(spec.variant,'identity');
+    assert.deepEqual({...spec.geometry},segmentLayouts.get(spec.className));
+    assert.equal(spec.responsiveGeometry,undefined);
+    assert.equal(spec.responsiveTarget,undefined);
    }else if(spec.className==='dkts-project-plot-area'){
     assert.equal(spec.geometry.display,'flex');
     assert.equal(spec.geometry.flexDirection,'column');

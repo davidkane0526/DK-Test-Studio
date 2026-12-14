@@ -99,3 +99,23 @@ DKTS_LAYOUT_SETTLED=0 node tools/verify-4200-layout.cjs "$APK_ASSETS_DKDS" "$APK
 ```
 
 像素不符、样式双写、证据不全、保护弹窗不可用或代表性输出文字放不下时，相应工具返回非零；仍保存已有报告。没有为变绿重写原参考、去掉失败或降低门槛。撤销阶段 0/2 增量仅移除本轮审计工具、对应测试和记录。阶段 6 的只读补丁可独立撤回，参见 [4200 只读发现命令](4200-OFFLINE-DISCOVERY.md)。未改正式 pin、版本、主线、发布资产、用户安装或真实工程。
+
+## 6. 2026-12-15 局部迁移：扫描段与时序行的 −/+（R-20261214-003）
+
+上面第 1–5 节仍是原始基线。本节只比较 DKTS `baad420e` 与本次插件改动，均固定 DKDS `9d5e3c7c`，不代表全部 Unit 已迁移。
+
+| 控件 | 原 owner → 当前 owner | 仍由 4200 保留 |
+|---|---|---|
+| DC / 脉冲扫描段组 | B：插件 CSS → Layout `identity.geometry`：`display:flex`、`minWidth:'0'`、`justifyContent:center` | 段上限、插入位置、禁用原因、操作 ID、焦点转交 |
+| 时序组及两颗按钮各自的格子 | B：插件 CSS → 同一 Layout：组 `display:flex`、`minWidth:'0'`，格子 `display:flex` | 28 px 行高、末端对齐、禁用格子透明度 .4、生成行不许增删 |
+| 两类行的按钮 | A：保留 Core Action 和 `markRowButton`；`panel-controls.js` 共用 `segmentPair` | D：默认间距 5 px，DC 容器 ≤560 px 时 3 px；独立规格行、Header 和图形不变 |
+
+**保留垂直居中的依据。** 第一版也委托了 `alignItems:'center'`。60 个快照中有 42 个、合计 146 组的计算值从 center 变成 normal。Layout 2.5.38 的 `applyActiveStyle` 写入 align-items 后清除未配置的 place-items，CSSOM 也会清除前者。不要改用 place-items:center 顺带改变 justify-items。本次继续由原 CSS 单独负责 align-items；不改 Core，也不把这项算作已迁移。
+
+**同源对照。** Linux Chromium 158.0.8127.0，DPR 1，固定时间，合成工程，外网和 WebSocket 拦截，未接设备。
+
+- 第 5 节采集器的 11 个视口、60 个场景：两轮新旧 DOM、布局、文本、字段及图轴快照各 60/60 相同。首轮整图 52/60 字节相同，第二轮 55/60；原版自比 51/60，候选自比 53/60。整图比较仍按严格差异返回非零，未改参考图或加阈值。
+- 首轮行按钮范围内只有 744×600 时间页的 (651,444)、(651,445)、(682,445) 三个圆角像素相差 1/255。两轮都不同且各自稳定的一个点在 940×627 任意波形页 (741,305)，为“边沿时长”输入框下沿而非按钮。独立同进程重查这四点，实际元素、边界、计算样式和像素均相同。
+- 940×627 浅色中文触控、1591×900 深色英文鼠标、390×844 深色中文触控：DC 与时间行从禁用删除到点按新增、Enter 中间插入、删除中间行及恢复单行；桌面再检查焦点、无效草稿及恢复，另取脉冲、P–E、任意波形初态。35/35 组交互快照及对应首组按钮裁图相同。旧 `da990245` 同摘要源码的独立兼容预览：35/35 语义相同，34/35 裁图相同；唯一差异在 1591 时间页草稿裁图 (2,25)，每个色道差 1/255。不是已安装旧程序的升级实测。
+- 独立 local-preview 打开 SDK trace，9 个页面状态、21 个按钮组、55 个布局节点实录 80 个 `core.unit-template.layout` 属性写入。两张插件样式表逐组检查，无双写，仍有自定义几何复核提示。此结论不扩大到第 4 节列出的其他区域。
+- 回归：`node --test tests/dkts-android-layout.test.cjs tests/dkts-row-actions.test.cjs`；`node tests/test-dkds-native-host.cjs` 只登记上述三种精确布局，不开放任意几何参数。退回本次插件三文件可恢复原两个入口与 CSS，测试与本次改动一起回退。
