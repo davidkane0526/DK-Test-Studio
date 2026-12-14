@@ -39,3 +39,15 @@ node tests/dkts-offline-create-browser.cjs /path/to/new-preview
 ```
 
 最后一项使用隔离 Chromium，可通过 `DKTS_CHROMIUM` 指定程序。仅回放内存中的 Agent 对话、同源浏览器 Kernel 和本地 MCP 消息分派，不接通远端服务、账户、仪器或真实文件选择器。
+
+### 从离线预览到编译和解析（仅测试）
+
+```sh
+node --test tests/dkts-offline-replay.test.cjs
+node tests/dkts-offline-replay.cjs /path/to/new-preview
+```
+
+- 第二条命令复用上面生成的预览目录。新建工程、追加 transfer / DC / output 三页、逐页调用 `dkts.preview`，再用宿主工程格式序列化并解析 4200 设置切片。校验编辑版本、器件、流程、测试和模板归属，**不是**重开完整工程或读取现有实验记录。
+- `dkts.preview` 仍只返回保存模型的摘要。测试单独使用生产 `pageToSweepProgram`、`compileSweep` 和只含两个 SMU 槽位的合成拓扑编译，核对 X、P、Outputs。只覆盖优化模式、单页单周期、仅 Id；缺少槽位会拒绝，拓扑不含设备身份、额定值或验证标志，编译结果不可执行。
+- 生产解析器处理任意构造的时间和电流测试向量。测试只保留带 `offline-fixture`、`synthetic:true` 的投影，输出点数、缺口和保护检查，不提供指令、实测来源标签、运行票据或仪器原始记录。全长只指测试向量覆盖预期点数，不表示实验完成；3 点前缀不是中断恢复。合成投影不能作为测量行归档。
+- 这不是产品里的模拟按钮、可调用的模拟命令、物理器件模型、耗时估算或真机验证。不会调用测量准备或启动；未覆盖整段流程、时序测量、PMU 或重试。
