@@ -126,6 +126,24 @@ test('stage DKDS Core into DKTS directory without touching upstream or shipping 
  }
 });
 
+test('SDK export labels use the staged product and the untouched upstream Core identity',()=>{
+ const f=fixture();
+ try{
+  const upstream=JSON.parse(fs.readFileSync(path.join(f.root,'package.json'),'utf8'));
+  upstream.build.productName='Fixture Core';upstream.version='3.72.42';
+  upstream.sdkExportIdentity={appName:'Old host',coreName:'Old core',coreVersion:'1.0.0'};
+  f.write('package.json',JSON.stringify(upstream));
+  const out=path.join(f.top,'DKTS-BUILD');
+  stage(f.root,out,{dktsRoot:repo,validateUpdater:()=>({verifiedCount:10,testOnly:true}),patchUpdaters:false});
+  const host=JSON.parse(fs.readFileSync(path.join(out,'package.json'),'utf8'));
+  assert.deepEqual(host.sdkExportIdentity,{appName:require('../product.json').name,
+   coreName:upstream.build.productName,coreVersion:upstream.version});
+  assert.equal(host.productName,host.sdkExportIdentity.appName);
+  assert.equal(host.version,require('../package.json').version);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.root,'package.json'),'utf8')),upstream);
+ }finally{fs.rmSync(f.top,{recursive:true,force:true});}
+});
+
 test('DKTS Android versionCode is monotonic within a V while full-package V can advance',()=>{
  assert.equal(buildIdentity('').versionCode,1);
  assert.equal(buildIdentity('162').versionCode,100162);

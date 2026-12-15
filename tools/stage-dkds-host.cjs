@@ -39,6 +39,10 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  const sourceHash=crypto.createHash('sha256').update(fs.readFileSync(pkgFile)).digest('hex');
  const dktsPackage=JSON.parse(fs.readFileSync(path.join(dktsRoot,'package.json'),'utf8'));
  const identity=buildIdentity();
+ // Record the verified Core before branding the stage. The SDK takes the
+ // host version from pkg.version and the minimum Core from its own contract.
+ pkg.sdkExportIdentity={appName:product.name,coreName:pkg.build?.productName??pkg.productName??profile.upstream.name,
+  coreVersion:profile.upstream.version};
  pkg.name=product.packageName+'-host';pkg.productName=product.name;
  const appId=product.appId;
  pkg.version=dktsPackage.version;pkg.dktsBuildId=identity.buildId;
