@@ -31,7 +31,7 @@ function fixture(){
   return plain(command.handler(args,{source:'studio-mcp',executionId:'cmd-fixture'}));
  };
  const basis=()=>{const {tabId,revision}=call('device_list');return {tabId,revision};};
- return {call,basis,m,memory,effects,writes,methods,commands,flow,options};
+ return {call,basis,m,memory,effects,writes,methods,commands,flow,options,ctx};
 }
 test('project-layout discovery and create descriptors share the non-replayable workflow registry',()=>{
  const {call,methods,commands,effects,writes,memory}=fixture();
@@ -190,6 +190,13 @@ test('pinned Agent filters write tools and rejects forged calls in read-only mod
  assert.deepEqual(Array.from(deniedMoves.audit,x=>x.ok),[false,false]);
  for(const answer of answers)assert.match(answer.error,/只读/);
  assert.equal(runtime.history({commandId:'dkts.routine_reorder'}).length,0);
+ const loopPayload={...basis(),routineId:'routine-1',loops:4};
+ calls=[['dkts_routine_edit',loopPayload],[command,{id:'dkts.routine_edit',payload:loopPayload}]];
+ const deniedLoops=await run('read-only');
+ for(const [name] of calls)assert.ok(!offered.includes(name),name);
+ assert.deepEqual(Array.from(deniedLoops.audit,x=>x.ok),[false,false]);
+ for(const answer of answers)assert.match(answer.error,/只读/);
+ assert.equal(runtime.history({commandId:'dkts.routine_edit'}).length,0);
  assert.deepEqual(writes,[]);assert.deepEqual(effects,[]);
  calls=[['dkts_offline_simulation_begin',begin],['dkts_offline_simulation_cancel',cancel],
   [command,{id:'dkts.offline_simulation_begin',payload:begin}],[command,{id:'dkts.offline_simulation_cancel',payload:cancel}]];
@@ -239,6 +246,16 @@ test('pinned Agent filters write tools and rejects forged calls in read-only mod
  assert.equal(audit.executionId,answers[0].executionId);assert.equal(audit.source,'studio-ai-agent');
  assert.deepEqual(plain(audit.parameters),{...move,operation:'routine_reorder',offline:true});
  assert.equal(audit.destructive,true);assert.equal(audit.replayable,false);
+ const edit={...loopPayload,...basis()};
+ calls=[['dkts_routine_edit',edit]];
+ const edited=await run('full');
+ assert.ok(offered.includes('dkts_routine_edit'));
+ assert.deepEqual(Array.from(edited.audit,x=>x.ok),[true]);assert.equal(writes.length,5);
+ assert.equal(answers[0].loops,4);assert.equal(answers[0].previousLoops,1);
+ const loopReceipt=runtime.history({commandId:'dkts.routine_edit'})[0];
+ assert.deepEqual(plain(loopReceipt.parameters),{...edit,operation:'routine_edit',offline:true});
+ assert.equal(loopReceipt.executionId,answers[0].executionId);assert.equal(loopReceipt.source,'studio-ai-agent');
+ assert.equal(loopReceipt.destructive,true);assert.equal(loopReceipt.replayable,false);
  assert.deepEqual(effects,[]);
 });
 test('domain audit parameters are captured before the first save; a capture failure cannot mutate state',async()=>{
@@ -529,4 +546,68 @@ test('routine_reorder rejects changes outside the saved routine, ineffective mov
  const last=memory.state.pages.at(-1).id;
  assert.equal(call('routine_reorder',{...req,anchorPageId:last}).pageIds.at(-1),'page-1');
  assert.equal(memory.state.pages.length,128);assert.equal(writes.length,1);assert.deepEqual(effects,[]);
+});
+
+test('routine_edit changes only the saved loop count via the same model as the menu and preserves inactive selections',()=>{
+ const {call,basis,m,memory,commands,methods,effects,writes,flow}=fixture();
+ const id='dkts.routine_edit',spec=methods.tools().find(r=>r.id===id),domain=commands.get(id)?.meta.domainCommand;
+ assert.ok(spec,'missing routine_edit');assert.equal(spec.readOnly,false);
+ assert.equal(domain.destructive,true);assert.equal(domain.replayable,false);
+ assert.equal(spec.inputSchema.additionalProperties,false);
+ assert.deepEqual(plain(spec.inputSchema.required),['tabId','revision','routineId','loops']);
+ assert.deepEqual(plain(spec.inputSchema.properties.loops),{type:'integer',minimum:1,maximum:10000});
+ assert.deepEqual(plain(domain.inputSchema),plain(spec.inputSchema));assert.match(methods.guide(),/dkts_routine_edit/);
+ const original=m.addDevice(m.initial(),'transfer');memory.state=m.validate(original);
+ assert.equal(memory.state.activeRoutineId,'routine-2');
+ memory.state.routines[0].name='PRIVATE-Routine';memory.state.pages[0].note='PRIVATE-Note';
+ const initial=plain(memory.state),grant=plain(flow.grantStatus());
+ for(const loops of [3,10000,1]){
+  const cursor=basis(),target={...cursor,routineId:'routine-1',loops},before=plain(memory.state);
+  const previousLoops=Number(before.routines[0].loops),expected=m.setRoutineLoops(memory.state,target.routineId,String(loops));
+  const result=call('routine_edit',target);
+  assert.deepEqual(result,{...cursor,revision:cursor.revision+1,executionId:'cmd-fixture',deviceId:'device-1',
+   routineId:target.routineId,previousLoops,loops,edited:true,futureRunsOnly:true,started:false,hardwareVerified:false,canExecute:false});
+  assert.doesNotMatch(JSON.stringify(result),/runId|planId|grant|token|PRIVATE/);
+  before.routines[0].loops=String(loops);
+  assert.deepEqual(plain(memory.state),before);assert.deepEqual(before,plain(expected));
+  assert.equal(call('device_list').routines[0].loops,String(loops));
+  assert.throws(()=>call('routine_edit',target),/revision/);assert.deepEqual(plain(memory.state),before);
+ }
+ assert.deepEqual(plain(memory.state),initial);assert.deepEqual(plain(flow.grantStatus()),grant);
+ assert.equal(writes.length,3);assert.deepEqual(effects,[]);
+});
+test('routine_edit refuses coercion, ineffective changes, stale cursors, concurrent hardware activity and arbitrary edits',()=>{
+ const {call,basis,commands,memory,effects,writes,options}=fixture();
+ const op=commands.get('dkts.routine_edit');assert.ok(op,'missing routine_edit');
+ const req={...basis(),routineId:'routine-1',loops:4},before=plain(memory.state);
+ for(const args of [null,[],{},...Object.keys(req).map(k=>Object.fromEntries(Object.entries(req).filter(([n])=>n!==k))),
+   ...[1,0,-1,10001,1.2,'4',true,null,[],{},NaN,Infinity,undefined].map(loops=>({...req,loops})),
+   ...[{tabId:'other'},{revision:'0'},{revision:1},{routineId:1},{routineId:''},{routineId:'other'},
+    {run:true},{grant:true},{settings:{}},{pageId:'page-1'},{deviceId:'device-1'},{name:'other'},{order:[]}].map(extra=>({...req,...extra}))])
+   assert.throws(()=>call('routine_edit',args));
+ for(const execution of [undefined,{source:'studio-mcp'},{source:'studio-mcp-resource',executionId:'id'},{source:'script',executionId:'id'}])
+  assert.throws(()=>op.handler(req,execution));
+ const normal=memory.status;
+ for(const patch of [{shutdownUnknown:true},{run:{running:true}},{saving:true},{closing:true},{connection:{phase:'connected'}},{connection:{}}]){
+  memory.status={...normal,...patch};assert.throws(()=>call('routine_edit',req));
+ }
+ memory.status=normal;memory.busy=true;assert.throws(()=>call('routine_edit',req));memory.busy=false;
+ let reads=0;options.editRevision=()=>reads++;
+ assert.throws(()=>call('routine_edit',req),/revision/);
+ options.editRevision=()=>0;options.save=()=>{};
+ assert.throws(()=>call('routine_edit',req),/dkts_device_list/);
+ assert.deepEqual(plain(memory.state),before);assert.deepEqual(writes,[]);assert.deepEqual(effects,[]);
+});
+
+test('a still active grant after disconnect cannot silently authorize editing a routine',()=>{
+ const {call,basis,ctx,memory,effects,writes,flow}=fixture();
+ const offline=memory.status.connection,emit=ctx.events.emit;
+ memory.status.connection={phase:'connected',identity:{serial:'fixture'},sessionId:'fixture'};
+ ctx.events.emit=()=>{};
+ try{assert.equal(flow.authorize(1,null),true);}finally{memory.status.connection=offline;ctx.events.emit=emit;}
+ const grant=plain(flow.grantStatus()),before=plain(memory.state);
+ assert.equal(grant.active,true);
+ assert.throws(()=>call('routine_edit',{...basis(),routineId:'routine-1',loops:2}),/授权/);
+ assert.deepEqual(plain(flow.grantStatus()),grant);assert.deepEqual(plain(memory.state),before);
+ assert.deepEqual(effects,[]);assert.deepEqual(writes,[]);
 });

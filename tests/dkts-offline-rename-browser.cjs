@@ -164,6 +164,43 @@ async function check(browser,host,touch){
    verify(writes===2&&await ask('project.open')&&reads===2&&(await list()).tabId!==current.tabId,'move reopen');
    await checkOrder();
    await deny(async()=>ask('dkts.routine_reorder',{...move,revision:(await list()).revision,position:'before'}));
+   // Edit just the loop count on the reordered, already measured routine.
+   const edit='dkts.routine_edit',loopTool=kernel.get(edit),layout=await list();
+   verify(loopTool?.mcpName==='dkts_routine_edit'&&loopTool.destructive&&!loopTool.readOnly,'wrong edit boundary');
+   const editRequest={...key(layout),routineId,loops:3},prior=await ask('history.state');
+   await deny(()=>kernel.call(edit,editRequest,{source:'mcp-resource'}));
+   for(const extra of [{loops:1},{loops:'3'},{loops:0},{loops:10001},{revision:layout.revision+1},
+    {tabId:current.tabId},{pageId},{run:true},{grant:true},{routineId:'missing'}])
+    await deny(()=>ask(edit,{...editRequest,...extra}));
+   await checkOrder();
+   const results=await Promise.allSettled([3,4].map(loops=>ask(edit,{...editRequest,loops})));
+   const accepted=results.filter(x=>x.status==='fulfilled').map(x=>x.value),[updated]=accepted;
+   verify(accepted.length===1&&results.some(x=>x.reason?.message.includes('revision')),'loops CAS');
+   verify(updated.edited&&updated.previousLoops===1&&[3,4].includes(updated.loops)&&updated.routineId===routineId&&
+    updated.deviceId===d.deviceId&&updated.revision===layout.revision+1&&updated.futureRunsOnly&&updated.started===false&&
+    updated.canExecute===false&&updated.hardwareVerified===false,'loop receipt');
+   const newSettings=JSON.parse(JSON.stringify(reordered));
+   newSettings.routines.find(r=>r.id===routineId).loops=String(updated.loops);
+   const checkEdited=async()=>{
+    const now=await list(),r=now.routines.find(r=>r.id===routineId);
+    verify(r.loops===String(updated.loops)&&JSON.stringify(newSettings)===JSON.stringify(settings())&&
+     original===await read(),'loop count edit touched unrelated data');checkLabel();
+    const single=await ask('dkts.offline_compile',{...key(now),pageId});
+    verify(!single.compiled&&single.issue.path==='routine.loops','repeat passed as a single test');
+   };
+   await checkEdited();
+   const audit=(await ask('commands.history',{limit:128})).find(x=>x.executionId===updated.executionId);
+   verify(audit?.status==='completed'&&audit.destructive&&!audit.replayable&&audit.source==='studio-'+source&&
+    audit.parameters.routineId===routineId&&audit.parameters.loops===updated.loops,'loop audit');
+   await deny(()=>ask('commands.replay',{executionId:updated.executionId}));
+   const edited=await ask('history.state');
+   verify(edited.undoSource==='workspace'&&edited.workspace.past.length===prior.workspace.past.length+1,'split loop edit');
+   verify(await ask('history.undo'),'loop undo');await checkOrder();
+   verify(await ask('history.redo'),'loop redo');await checkEdited();
+   await saveFile();
+   verify(writes===3&&await ask('project.open')&&reads===3&&(await list()).tabId!==layout.tabId,'loop reopen');
+   await checkEdited();
+   await deny(async()=>ask(edit,{...editRequest,revision:(await list()).revision,loops:5}));
    const status=await ask('dkts.status');
    verify(JSON.stringify(beforeMove.authorization)===JSON.stringify(status.authorization)&&
     (await ask('data.artifacts.list')).length===1&&original===await read(),'authorization or attachment changed');
@@ -171,6 +208,8 @@ async function check(browser,host,touch){
    return {pageId:d.pageId,name,workspaceEdits:1,concurrentAccepted:successes.length,originalTableOnly:true,undoRedo:true,
     reorder:{from:local(current),to:moved.pageIds,concurrentAccepted:wins.length,workspaceEdits:1,undoRedo:true,reopened:true,
      authorityUnchanged:true,futureRunsOnly:moved.futureRunsOnly,started:moved.started},
+    loopEdit:{from:updated.previousLoops,to:updated.loops,concurrentAccepted:accepted.length,workspaceEdits:1,
+     undoRedo:true,reopened:true,started:updated.started,singleCompileStillGuarded:true},
     rollback:true,selectionUnchanged:true,fullProjectBytes:file.size,writes,reads,grant:status.authorization.active};
   },{root,touch,source});
   // A second fresh project exercises the unchanged menu, including Cancel.
@@ -224,7 +263,36 @@ async function check(browser,host,touch){
   assert.deepEqual(moved.pages,[second,first]);
   assert.equal(await call('history.undo'),true);assert.deepEqual((await call('dkts.device_list')).pages,saved.pages);
   assert.equal(await call('history.redo'),true);assert.deepEqual((await call('dkts.device_list')).pages,moved.pages);
-  result.manual={cancelNoChange:true,confirmed:true,undoRedo:true,orderDraftProtected:true,orderCancelApplyUndoRedo:true};
+  // Open the actual numeric prompt. Closing the popover to edit its count
+  // does not give the Agent a window to replace a user's pending input.
+  const {tabId,revision}=await call('dkts.device_list');
+  const edit={tabId,revision,routineId:first.routineId,loops:7};
+  await call('dkts.routine_edit',edit);
+  const ai=await call('dkts.device_list');
+  const count=layout=>layout.routines.find(r=>r.id===first.routineId).loops;
+  assert.equal(count(ai),'7');
+  for(const confirm of [false,true]){
+   await page.clock.setFixedTime(new Date('2026-12-15T01:00:0'+(confirm?6:5)+'.000Z'));
+   await action('routine-menu-'+first.routineId).click();
+   const button=page.locator('.dkts-routine-settings:visible .dkts-routine-sort-actions button').filter({hasText:/Loop count|循环次数/});
+   assert.match(await button.innerText(),/7/);await button.click();
+   const dialog=page.locator('.dkds-dialog-overlay .dkds-dialog:visible'),field=dialog.locator('input');
+   assert.equal(await field.inputValue(),'7');await field.fill('9');
+   await assert.rejects(call('dkts.routine_edit',{...edit,revision:ai.revision,loops:8}),/工程尚未就绪/);
+   assert.deepEqual(await call('dkts.device_list'),ai);
+   assert.equal(await field.inputValue(),'9');
+   await dialog.locator('button.dkds-dialog-action.'+(confirm?'primary':'secondary')).click();
+   await dialog.waitFor({state:'hidden'});
+   if(!confirm)assert.deepEqual(await call('dkts.device_list'),ai);
+  }
+  assert.equal(count(await call('dkts.device_list')),'9');
+  assert.equal(await call('history.undo'),true);assert.equal(count(await call('dkts.device_list')),'7');
+  assert.equal(await call('history.redo'),true);assert.equal(count(await call('dkts.device_list')),'9');
+  const latest=await call('dkts.device_list');
+  await call('dkts.routine_edit',{...edit,revision:latest.revision,loops:1});
+  assert.equal(count(await call('dkts.device_list')),'1');
+  result.manual={cancelNoChange:true,confirmed:true,undoRedo:true,orderDraftProtected:true,orderCancelApplyUndoRedo:true,
+   loopPromptProtected:true,loopCancelApplyUndoRedo:true,aiValueReflectedInMenu:true,promptLockReleased:true};
   assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);
   return {width,height,source,...result,errors,blocked};
  }finally{await ctx.close();}

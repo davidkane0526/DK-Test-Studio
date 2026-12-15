@@ -12,7 +12,7 @@ function verifyHost(preview){
  for(const key of ['hardwareOutput','electronIpc','automaticUpdates','realInstrumentConnection','realKxciMeasurement'])
   assert.equal(m.preview[key],false);
  const host=path.join(preview,'host');
- for(const file of ['ai-workflow.js','model.js','plugin.js']){
+ for(const file of ['ai-workflow.js','model.js','plugin.js','panel-navigation.js']){
   const staged=path.join(host,'src/plugins/dkts-4200a',file);
   assert.deepEqual(fs.readFileSync(staged),fs.readFileSync(path.join(__dirname,'../integrations/dkds-native',file)),file);
  }

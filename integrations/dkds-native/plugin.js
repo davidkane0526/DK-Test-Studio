@@ -343,8 +343,8 @@
    patchStore(value);recordEdit(before,store.get(),!!creation);ctx.project.capture?.();
   };
   const persist=value=>{saveProject(model.validate(value));render();};
-  function saveOfflineEdit(value,message,{tabId,revision,renamePageId,move}){
-   if(creating||!ctx.ui.edit?.register||!ctx.project.capture||!store.snapshot||recovery&&!recoveryReady||ws.portScanPending||ws.routineSettings)
+  function saveOfflineEdit(value,message,{tabId,revision,renamePageId,move,loopEdit}){
+   if(creating||!ctx.ui.edit?.register||!ctx.project.capture||!store.snapshot||recovery&&!recoveryReady||ws.portScanPending||ws.routineSettings||ws.routineLoopPrompt)
     throw Error('工程尚未就绪，暂不能编辑测试');
    // A field may hold an incomplete literal that never reached the store.
    // Do not replace the focused editor or discard its unsaved draft.
@@ -355,7 +355,15 @@
       app.numericDraftIssue?.(page)||fieldIssues.get(page.id)?.size||segmentDrafts.get(page.id)?.size)
     throw Error('编辑器有未完成的输入，请先完成或取消当前编辑');
    const draft=model.validate(value);
-   if(move!==undefined){
+   if(loopEdit!==undefined){
+    // Only the selected routine's loop count may change. Preserve selection,
+    // saved test order, port mapping, parameters and table ownership.
+    const {routineId,loops}=loopEdit;
+    if(renamePageId!==undefined||move!==undefined||!Number.isSafeInteger(loops)||
+       current.routines.some(r=>r.id===routineId&&Number(r.loops)===loops)||
+       JSON.stringify(draft)!==JSON.stringify(model.setRoutineLoops(current,routineId,loops)))
+     throw Error('调整循环次数只能修改指定流程的循环次数');
+   }else if(move!==undefined){
     // Recompute over the current saved configuration. No edits to identity,
     // parameters, membership, selection or any other routine may ride along.
     if(renamePageId!==undefined||JSON.stringify(draft)!==JSON.stringify(model.moveRoutinePage(current,move)))

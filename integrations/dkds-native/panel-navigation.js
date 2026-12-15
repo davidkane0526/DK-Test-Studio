@@ -242,6 +242,12 @@
     }});
   }
   async function editRoutineLoops(routine){
+   // The settings popover closes before this draft is confirmed or cancelled.
+   if(ws.routineLoopPrompt)return;
+   ws.routineLoopPrompt=true;
+   try{await promptRoutineLoops(routine);}finally{ws.routineLoopPrompt=false;}
+  }
+  async function promptRoutineLoops(routine){
    const label=tr('流程循环次数','Routine loop count');
    let value=routine.loops,message=routine.name;
    for(;;){

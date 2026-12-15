@@ -742,9 +742,11 @@
   }
   const label={...str,minLength:1,maxLength:64};
   const creationSchema=(props,required)=>object({...fields,...props},[...Object.keys(fields),...required]);
+  const loopCount={...int,minimum:1,maximum:10000};
   const projectEdits={
    device:creationSchema({name:label},['name']),
-   routine:creationSchema({deviceId:str,name:label,loops:{...int,minimum:1,maximum:10000}},['deviceId','name']),
+   routine:creationSchema({deviceId:str,name:label,loops:loopCount},['deviceId','name']),
+   routineEdit:object({tabId:str,revision:fields.revision,routineId:str,loops:loopCount},['tabId','revision','routineId','loops']),
    page:creationSchema({routineId:str,name:label},['routineId']),
    clone:compileSchema,
    rename:object({...compileSchema.properties,name:label},[...compileSchema.required,'name']),
@@ -770,17 +772,32 @@
    const status=runtime.status();
    if(status?.connection?.phase!=='disconnected'||status.run?.running!==false||status.saving!==false||
       status.closing!==false||status.shutdownUnknown!==false||options.busy?.())fail('请在离线、空闲且无待确认关断时编辑测试');
+   if(Object.hasOwn(input,'loops')&&(!Number.isSafeInteger(input.loops)||input.loops<1||input.loops>10000))
+    fail('loops：请输入 1–10000 的整数');
+   function saveRoutine(next,message,pageId,flags,receipt){
+    checkBasis();
+    if(grantStatus().active)fail('请先结束当前测量授权再调整流程');
+    options.save(next,message,pageId,{separate:true,tabId,revision,...flags});
+    const updated=editBasis();
+    if(updated.tabId!==tabId||updated.revision!==revision+1)fail('无法确认保存结果，请重读 dkts_device_list 核对');
+    return {...updated,executionId:execution.executionId,...receipt,
+     futureRunsOnly:true,started:false,hardwareVerified:false,canExecute:false};
+   }
+   if(kind==='routineEdit'){
+    const {loops}=input,before=state(),routine=before.routines.find(r=>r.id===routineId);
+    if(!routine)fail('routineId：请选择当前工程已保存的流程');
+    const previousLoops=Number(routine.loops);
+    if(loops===previousLoops)fail('loops：当前流程已是该循环次数');
+    const next=model.setRoutineLoops(before,routineId,loops);
+    return saveRoutine(next,'AI 调整流程循环次数（未运行）：'+previousLoops+' → '+loops,next.activeId,
+     {loopEdit:{routineId,loops}},{deviceId:routine.deviceId,routineId,previousLoops,loops,edited:true});
+   }
    if(kind==='reorder'){
     const {pageId,anchorPageId,position}=input,move={routineId,pageId,anchorPageId,position};
     const next=model.moveRoutinePage(state(),move),routine=next.routines.find(r=>r.id===routineId);
     const pageIds=next.pages.filter(p=>p.routineId===routineId).map(p=>p.id);
-    checkBasis();
-    if(grantStatus().active)fail('请先结束当前测量授权再调整流程');
-    options.save(next,'AI 调整流程顺序（未运行）：'+routine.name,pageId,{separate:true,tabId,revision,move});
-    const updated=editBasis();
-    if(updated.tabId!==tabId||updated.revision!==revision+1)fail('无法确认保存结果，请重读 dkts_device_list 核对');
-    return {...updated,executionId:execution.executionId,deviceId:routine.deviceId,...move,pageIds,reordered:true,
-     futureRunsOnly:true,started:false,hardwareVerified:false,canExecute:false};
+    return saveRoutine(next,'AI 调整流程顺序（未运行）：'+routine.name,pageId,
+     {move},{deviceId:routine.deviceId,...move,pageIds,reordered:true});
    }
    const before=state(),savedPage=kind==='clone'||kind==='rename';
    const source=savedPage?before.pages.find(p=>p.id===input.pageId):null;
@@ -789,8 +806,6 @@
    if(!discoveryKinds().some(k=>k.id===templateId))fail('templateId：请选择 dkts_test_types 中的内置模板');
    if(Object.hasOwn(input,'name')&&(typeof input.name!=='string'||!input.name.trim()||input.name.length>64||/[\u0000-\u001f\u007f]/.test(input.name)))
     fail('name：请输入 1–64 个字符的单行名称');
-   if(Object.hasOwn(input,'loops')&&(!Number.isSafeInteger(input.loops)||input.loops<1||input.loops>10000))
-    fail('loops：请输入 1–10000 的整数');
    const name=input.name?.trim();
    let next;
    if(kind==='rename'){
@@ -847,6 +862,7 @@
    device_list:[true,'Read the current project layout, shared software port mapping and tabId/revision for offline edits. Not physical wiring or authorization.',object(),deviceList],
    device_create:[false,'Offline write. Add a named device, one new routine and exactly one test of templateId. Pass current tabId/revision from dkts_device_list. Never runs.',projectEdits.device,(input,execution)=>editInProject('device',input,execution)],
    routine_create:[false,'Offline write. Add a named routine under deviceId, with exactly one test of templateId. Use current tabId/revision, optional loops (default 1). Never runs.',projectEdits.routine,(input,execution)=>editInProject('routine',input,execution)],
+   routine_edit:[false,'Offline write. Change only loops (integer 1–10000) on a saved routineId. Use current tabId/revision from dkts_device_list. Future runs only; never runs or grants permission.',projectEdits.routineEdit,(input,execution)=>editInProject('routineEdit',input,execution)],
    routine_reorder:[false,'Offline write. Move one saved pageId before/after anchorPageId in the same routineId. Use current tabId/revision. Changes saved order for future runs only; no run, grant or bypass of hardware preflight.',projectEdits.reorder,(input,execution)=>editInProject('reorder',input,execution)],
    page_create:[false,'Offline write. Append one test of templateId to routineId. Use current tabId/revision. Optional name. Never runs or changes shared ports.',projectEdits.page,(input,execution)=>editInProject('page',input,execution)],
    page_clone:[false,'Offline write. Copy one saved test immediately after pageId in the same routine. Use the current tabId/revision. No measurements, grants or execution.',projectEdits.clone,(input,execution)=>editInProject('clone',input,execution)],
@@ -909,6 +925,8 @@
     domainCommand.parameters=({tabId,revision,templateId})=>({tabId,revision,templateId,operation:name,offline:true});
    if(name==='page_clone'||name==='page_rename')
     domainCommand.parameters=({tabId,revision,pageId})=>({tabId,revision,pageId,operation:name,offline:true});
+   if(name==='routine_edit')
+    domainCommand.parameters=({tabId,revision,routineId,loops})=>({tabId,revision,routineId,loops,operation:name,offline:true});
    if(name==='routine_reorder')
     domainCommand.parameters=({tabId,revision,routineId,pageId,anchorPageId,position})=>
      ({tabId,revision,routineId,pageId,anchorPageId,position,operation:name,offline:true});
@@ -979,6 +997,7 @@
     '\n离线创建：从 dkts_device_list 取得 tabId、revision。dkts_device_create 同时新建一个流程及指定的首项测试。dkts_routine_create 在指定器件下新增含一项测试的流程，dkts_page_create 在指定流程中追加测试。只传 dkts_test_types 中的 templateId。每次使用最新 tabId、revision；创建后用返回的 pageId 调 dkts_preview。若版本过期、结果不明或已撤销，先重读核对，不要盲目重试。以上不运行、不更改共享端口。'+
     '\n离线复制：dkts_page_clone 仅收最新 tabId、revision、pageId，在原流程中紧随来源复制一项已保存测试。返回的是新 pageId，不复制测量记录或运行授权。'+
     '\n离线重命名：dkts_page_rename 只收最新 tabId、revision、pageId 和单行 name。测试 ID、历史记录及当前选择不变。'+
+    '\n流程循环：dkts_routine_edit 使用最新 tabId、revision、routineId 和整数 loops（1–10000）。只改已保存流程将来的循环次数，不运行、不授权；顺序另用 dkts_routine_reorder。'+
     '\n流程排序：dkts_routine_reorder 用最新 tabId、revision、routineId，将 pageId 移到同流程 anchorPageId 的 before 或 after（position）。pageIds 是保存后的顺序，仅影响将来单独启动的流程，不执行、不授权、不跳过硬件检查。'+
     '\n离线预编译：dkts_offline_compile 仅收最新 tabId、revision、pageId，用未核验的合成双 SMU 拓扑计算已保存的单页计划点数。不是实测、模拟运行、硬件校验或运行票据；失败时不要改为上机尝试。'+
     '\n合成回放：dkts_offline_simulate 用相同游标和 pageId 重编译，最多 33 点。scenario 选 full、short-read 或 cancel；仅 cancel 指定 cancelAfter（0 至计划点数减 1）。数值按序号生成，不代表器件或仪器，不写实测表；模拟取消不能停止真实测试。'+
