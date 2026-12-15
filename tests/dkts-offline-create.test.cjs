@@ -137,7 +137,7 @@ test('explicit duplicate names are rejected within the same parent, not across u
 test('pinned Agent filters write tools and rejects forged calls in read-only mode, including commands.run',async()=>{
  // Real host dispatch with a scripted, in-memory conversation. The VM has no
  // fetch, socket, OS bridge, account, file picker or measurement capability.
- const {methods,basis,commands,writes,effects}=fixture({withCompiler:true}),kv=new Map();
+ const {methods,basis,commands,m,memory,writes,effects}=fixture({withCompiler:true}),kv=new Map();
  const {file}=require('../tools/dkds-source.cjs');
  const {createDomainCommandRuntime}=require(file('src/core/plugins/kernel/modules/commands/domain.js'));
  const runtime=createDomainCommandRuntime();
@@ -223,6 +223,22 @@ test('pinned Agent filters write tools and rejects forged calls in read-only mod
  assert.ok(offered.includes('dkts_offline_routine_compile'));
  assert.deepEqual(Array.from(planned.audit,x=>x.ok),[true]);
  assert.equal(answers[0].compiled,true);assert.equal(answers[0].totalPoints,11);assert.equal(answers[0].canExecute,false);
+ assert.equal(writes.length,1);assert.deepEqual(effects,[]);
+
+ const savedState=memory.state,savedRevision=memory.revision;
+ memory.state=m.add(memory.state,'pund','routine-1');memory.revision++;
+ const diagnostic={...basis(),routineId:'routine-1',diagnoseAll:true};
+ calls=[['dkts_offline_routine_compile',diagnostic],['dkts_offline_routine_compile',{...diagnostic,diagnoseAll:'true'}]];
+ const checked=await run('read-only');
+ assert.deepEqual(Array.from(checked.audit,x=>x.ok),[true,false]);
+ assert.equal(answers[0].compiled,false);assert.deepEqual(Array.from(answers[0].issues,x=>x.stageIndex),[2,3]);
+ assert.ok(answers[0].issues.every(x=>x.code==='UNSUPPORTED'&&x.path==='templateId'));
+ assert.deepEqual(plain(answers[0].issue),plain(answers[0].issues[0]));
+ assert.ok(!Object.hasOwn(answers[0],'totalPoints')&&!Object.hasOwn(answers[0],'stages'));
+ const event=runtime.history({commandId:'dkts.offline_routine_compile'}).find(row=>row.arguments.diagnoseAll===true);
+ assert.equal(event.source,'studio-ai-agent');assert.equal(event.destructive,false);assert.equal(event.replayable,false);
+ assert.equal(event.outputs.length,0);assert.equal(memory.revision,savedRevision+1);
+ memory.state=savedState;memory.revision=savedRevision;
  assert.equal(writes.length,1);assert.deepEqual(effects,[]);
  calls=[['dkts_page_clone',selected]];
  const clone=await run('full');

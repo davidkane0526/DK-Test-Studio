@@ -551,3 +551,113 @@ test('offline_routine_compile honors the exact stage and page grid boundaries wi
  assert.equal(invalid.issue.code,'COMPILE_REJECTED');assert.equal(invalid.issue.stageIndex,32);
  assert.deepEqual(effects,[]);
 });
+
+test('diagnoseAll is strictly optional: legacy requests and successful plans keep the same result and one sequence compile',()=>{
+ const {compile,request,memory,effects,id,cmd,methods}=routineFixture();
+ const action=methods.tools().find(t=>t.id===id),schema=action.inputSchema;
+ assert.equal(schema.properties.diagnoseAll.type,'boolean');
+ assert.ok(!schema.required.includes('diagnoseAll'));
+ assert.deepEqual(plain(cmd.meta.domainCommand.inputSchema),plain(schema));
+ for(const diagnoseAll of [undefined,null,0,1,'true','false',{},[]])
+  assert.throws(()=>compile({...request,diagnoseAll}),/diagnoseAll/);
+ assert.equal(memory.reads,0);assert.equal(memory.compiles,0);
+ const legacy=compile();
+ assert.deepEqual(compile({...request,diagnoseAll:false}),legacy);
+ assert.deepEqual(compile({...request,diagnoseAll:true},'studio-mcp'),legacy);
+ assert.equal(legacy.pointsPerLoop,55);assert.equal(legacy.totalPoints,165);
+ assert.equal(memory.sequences,3);assert.equal(memory.compiles,3);assert.deepEqual(effects,[]);
+});
+
+test('diagnoseAll reports unsupported, model and grid errors together in saved order, never partially compiling a routine',()=>{
+ const {compile,request,pages,state,memory,effects}=routineFixture(['dc','time','output','dc','pund','transfer'],4);
+ const [badStep,unsupported,badModel,badOutputs,pulse,okay]=pages();
+ badStep.dc.terminals.D.segments[0].step='0.3';
+ badModel.dc.terminals.D.segments[0].stop='PRIVATE_EXPRESSION +';
+ badOutputs.dc.outputs='Id Ig';
+ for(const p of [badStep,unsupported,badModel,badOutputs,pulse,okay])p.note='PRIVATE_NOTE';
+ const snapshot=JSON.stringify(state);
+ const legacy=compile();
+ assert.equal(legacy.issue.stageIndex,2);
+ assert.ok(!Object.hasOwn(legacy,'issues'));
+ assert.deepEqual(compile({...request,diagnoseAll:false}),legacy);
+ assert.equal(memory.compiles,0);
+ const failures=compile({...request,diagnoseAll:true},'studio-mcp');
+ assert.equal(failures.compiled,false);
+ assert.deepEqual(failures.issue,failures.issues[0]);
+ assert.deepEqual(failures.issues.map(({stageIndex,savedPageId,templateId,code,path})=>[stageIndex,savedPageId,templateId,code,path]),[
+  [1,badStep.id,'dc','COMPILE_REJECTED','dc.terminals.D.segments.0.step'],
+  [2,unsupported.id,'time','UNSUPPORTED','templateId'],
+  [3,badModel.id,'output','MODEL_CHECK','dc.terminals.D.segments.0.stop'],
+  [4,badOutputs.id,'dc','UNSUPPORTED','dc.outputs'],
+  [5,pulse.id,'pund','UNSUPPORTED','templateId']
+ ]);
+ assert.ok(failures.issues.every(o=>o.reason&&o.suggestion&&Object.keys(o).length===7));
+ for(const k of ['loops','totalPoints','pointsPerLoop','points','stages','x','p','fixed'])assert.ok(!Object.hasOwn(failures,k),k);
+ assert.equal(memory.sequences,0);assert.equal(memory.compiles,2);
+ assert.equal(state.activeId,okay.id);assert.equal(JSON.stringify(state),snapshot);assert.deepEqual(effects,[]);
+});
+
+test('diagnoseAll isolates every bad grid after the native sequence fails, and retains no partial plans',()=>{
+ const {compile,request,pages,memory,effects}=routineFixture(['dc','output','transfer','output'],10000);
+ const [x,p,valid,z]=pages();
+ x.dc.terminals.D.segments[0].step='0.3';
+ p.dc.terminals.G.segments[0].step='0.3';
+ z.dc.terminals.D.segments[0].points='129';
+ z.dc.terminals.D.segments[0].method='points';
+ Object.assign(z.dc.terminals.G.segments[0],{method:'points',points:'32'});
+ const r=compile({...request,diagnoseAll:true});
+ assert.equal(r.compiled,false);
+ assert.deepEqual(r.issue,r.issues[0]);
+ assert.deepEqual(r.issues.map(o=>[o.stageIndex,o.savedPageId,o.code,o.path]),[
+  [1,x.id,'COMPILE_REJECTED','dc.terminals.D.segments.0.step'],
+  [2,p.id,'COMPILE_REJECTED','dc.terminals.G.segments.0.step'],
+  [4,z.id,'COMPILE_REJECTED','dc']
+ ]);
+ assert.ok(!r.issues.some(o=>o.savedPageId===valid.id));
+ assert.equal(memory.sequences,1);assert.equal(memory.compiles,5);assert.deepEqual(effects,[]);
+});
+
+test('diagnoseAll distinguishes projected stage failures from corrupt sequence identity or aggregate-only failure',()=>{
+ const {compile,request,pages,memory,effects}=routineFixture();
+ const requestAll={...request,diagnoseAll:true};
+ memory.afterCompile=o=>o.plan.kind==='routine'?({...o,stages:o.stages.map((s,i)=>i===1?s:({...s,compiled:{...s.compiled,physicalVerified:true}}))}):o;
+ const local=compile(requestAll);
+ assert.equal(local.compiled,false);
+ assert.deepEqual(local.issues.map(v=>[v.stageIndex,v.savedPageId,v.code]),[[1,pages()[0].id,'COMPILER_CONTRACT'],[3,pages()[2].id,'COMPILER_CONTRACT']]);
+ assert.equal(memory.compiles,1);
+ for(const update of [o=>({...o,stages:[...o.stages].reverse()}),o=>({...o,totalPoints:-1}),()=>{throw Error('PRIVATE_REASON')}]) {
+  memory.afterCompile=o=>o.plan.kind==='routine'?update(o):o;
+  const r=compile(requestAll);
+  assert.equal(r.compiled,false);assert.deepEqual(r.issues,[r.issue]);assert.equal(r.issue.path,'routine');
+  assert.ok(!Object.hasOwn(r.issue,'stageIndex'));assert.match(r.issue.code,/^(COMPILER_CONTRACT|COMPILE_REJECTED)$/);
+ }
+ assert.equal(memory.sequences,4);assert.equal(memory.compiles,7);assert.deepEqual(effects,[]);
+});
+
+test('diagnoseAll never bypasses the exact cursor or the 32-page cap, and revokes all diagnostics on a mid-read edit',()=>{
+ for(const templates of [['dc','time','output'],['dc','dc','output']])for(const mode of ['switch','edited']){
+  const {compile,request,pages,memory,effects}=routineFixture(templates);
+  const requestAll={...request,diagnoseAll:true};
+  assert.throws(()=>compile({...requestAll,revision:6}),/revision/);
+  assert.throws(()=>compile({...requestAll,tabId:'tab-B'}),/revision/);
+  assert.throws(()=>compile({...requestAll,pages:[]}));
+  assert.equal(memory.reads,0);
+  if(templates[1]==='dc')pages()[1].dc.terminals.D.segments[0].step='0.3';
+  memory.afterCompile=o=>{
+   if(mode==='switch')memory.tab='tab-C';else {memory.revision++;throw Error('PRIVATE');}
+   return o;
+  };
+  assert.throws(()=>compile(requestAll),/revision/);
+  assert.equal(memory.compiles,templates[1]==='dc'?2:1);assert.deepEqual(effects,[]);
+ }
+ for(const n of [32,33]){
+  const {compile,request,memory,effects}=routineFixture(Array(n).fill('time'),1);
+  const o=compile({...request,diagnoseAll:true});
+  assert.equal(o.compiled,false);
+  if(n===32){
+   assert.equal(o.issues.length,32);assert.ok(o.issues.every((r,i)=>r.stageIndex===i+1&&r.code==='UNSUPPORTED'));
+   assert.ok(JSON.stringify(o).length<16384);
+  }else{assert.deepEqual(o.issues,[o.issue]);assert.equal(o.issue.path,'routine.pages');}
+  assert.equal(memory.reads,1);assert.equal(memory.compiles,0);assert.deepEqual(effects,[]);
+ }
+});
