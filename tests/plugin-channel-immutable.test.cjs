@@ -85,3 +85,33 @@ test('a missing, corrupt or substituted retained pair cannot publish a new index
  assert.throws(()=>stage({retain196From:dir,previousChannel:previous,withFormat2:false}),/require/i);
  assert.deepEqual(inventory(),saved);
 });
+
+test('cached .197 requires both pinned packages before creating a new index',t=>{
+ const {dist,out,previous,stage,inventory}=setup(t);
+ const row=stage(),saved=inventory();
+ const version='0.8.197',file='DKTS-4200A-native-v'+version;
+ const old={...row,version,file:file+'.dkplugin',bytes:1498155,
+  sha256:'ac138af3466e946d31a900ea60e481ae7b36b1e0703067fb4c0e1212cce71f3c',
+  format2:{...row.format2,version,file:file+'-format2.dkplugin',bytes:1475209,
+   sha256:'57b12a68741ae8a3ea319081963b0a48f06b09089f205a545c17c7594f12898a'}};
+ const retain196From=path.join(dist,'196'),retain197From=path.join(dist,'197');
+ fs.mkdirSync(retain196From);fs.mkdirSync(retain197From);
+ const options={previousChannel:previous,retain196From,retain197From};
+ const write=value=>fs.writeFileSync(previous,JSON.stringify(value));
+ const reject=(reason,opts=options)=>{assert.throws(()=>stage(opts),reason);assert.deepEqual(inventory(),saved);};
+ write(old);
+ reject(/require/i,{previousChannel:previous,retain197From});
+ reject(/require/i,{retain196From,retain197From});
+ reject(/require/i,{...options,withFormat2:false});
+ for(const change of [{format2:undefined},{bytes:old.bytes-1},{sha256:'0'.repeat(64)},
+  {format2:{...old.format2,bytes:old.format2.bytes+1}},{format2:{...old.format2,sha256:'2'.repeat(64)}}]){
+  write({...old,...change});reject(/Invalid previous/);
+ }
+ // Use a pre-pair input here so unrelated same-number test bytes do not
+ // trigger immutability before the archived files themselves are read.
+ write({...old,version:'0.8.195',file:'DKTS-4200A-native-v0.8.195.dkplugin',format2:undefined});
+ reject(/ENOENT.*0\.8\.197/);
+ const json=path.join(retain197From,old.file);
+ fs.writeFileSync(json,'short');reject(/Missing or changed retained plugin.*0\.8\.197/);
+ fs.writeFileSync(json,Buffer.alloc(old.bytes));reject(/Missing or changed retained plugin.*0\.8\.197/);
+});

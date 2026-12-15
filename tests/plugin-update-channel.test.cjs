@@ -68,3 +68,19 @@ test('the existing Pages job retains both cached .196 URLs and checks every fall
  assert.ok(build.indexOf('node tools/publish-plugin-channel.cjs --check-retained dist/web-ui-demo')>
   build.indexOf('compare_live plugin/latest.json'));
 });
+
+test('Pages fetches only pinned .196/.197 pairs and requires their retention on both deployment paths',()=>{
+ const workflow=fs.readFileSync(path.join(__dirname,'../.github/workflows/core-pages.yml'),'utf8');
+ const prepare=workflow.split('- name: Read the existing plugin channel')[1].split('- name: Publish the native plugin')[0];
+ const stage=workflow.split('- name: Publish the native plugin update channel')[1].split('- name: Publish the full-package')[0];
+ assert.doesNotMatch(prepare,/GH_TOKEN|github\.token/);
+ for(const v of ['196','197']){
+  assert.ok(prepare.includes('DKTS-4200A-native-v0.8.'+v+'.dkplugin'));
+  assert.ok(prepare.includes('DKTS-4200A-native-v0.8.'+v+'-format2.dkplugin'));
+  assert.ok(stage.includes('--retain-'+v+'-from dist/retained-'+v));
+ }
+ assert.match(prepare,/--proto '=https'/);
+ assert.match(prepare,/--max-filesize 1498155/);
+ assert.match(stage,/--previous-channel dist\/previous-plugin\.json --retain-196-from dist\/retained-196 --retain-197-from dist\/retained-197/);
+ assert.doesNotMatch(stage,/if .*PLUGIN_ONLY_SHA/);
+});
