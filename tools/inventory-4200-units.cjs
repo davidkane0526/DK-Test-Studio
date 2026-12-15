@@ -17,6 +17,8 @@ const owners={
 };
 function classify(selector,prop,value){
  if(['--dkds-look','--dkds-tone','--dkds-unit-icon'].includes(prop))return 'A';
+ // Legacy Layout clears the declared flex alignment. The marker is absent on capable hosts.
+ if(selector==='#dktsKeithley4200Page [data-dkts-legacy-segment-align]'&&prop==='align-items'&&value==='center')return 'E';
  // Explicit review shortlist from the mounted 4200 audit, not inferred from
  // a generic rule like "all gap declarations are illegal".
  if(selector==='#dktsKeithley4200Page .dkts-project-plot-area'&&(

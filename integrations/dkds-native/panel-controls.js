@@ -46,15 +46,20 @@
   }
   // Shared −/+ geometry belongs to the Layout Unit. Keep identity rather than row: the latter
   // writes a fixed gap that would override the 4200 editor's 560 px container breakpoint.
+  function segmentLayout(parent,className,geometry={}){
+   const node=app.units.layout.create(parent,{variant:'identity',className,
+    geometry:{display:'flex',alignItems:'center',...geometry}});
+   // Older hosts with the same Unit version clear align-items with place-items.
+   // Only opt those nodes into the compatibility rule, never override the Unit.
+   if(node.style?.alignItems==='')node.dataset.dktsLegacySegmentAlign='';
+   return node;
+  }
   function segmentPair(row,{remove,add,cells=false}){
-   // Layout 2.5.38 clears align-items with place-items; retain vertical centring in the stylesheet.
-   const actions=app.units.layout.create(row,{variant:'identity',
-    className:cells?'dkts-dc-segment-actions dkts-row-actions':'dkts-dc-segment-actions',
-    geometry:{display:'flex',minWidth:'0',...(cells?{}:{justifyContent:'center'})}});
+   const actions=segmentLayout(row,cells?'dkts-dc-segment-actions dkts-row-actions':'dkts-dc-segment-actions',
+    {minWidth:'0',...(cells?{}:{justifyContent:'center'})});
    const button=(kind,{id,title,ariaLabel=title,enabled,onInvoke})=>{
     // R-20261213-001: timing rows dim each disabled button via its cell; sweeps have no cells.
-    const host=cells?app.units.layout.create(actions,{variant:'identity',className:'dkts-row-action-cell',
-     geometry:{display:'flex'}}):actions;
+    const host=cells?segmentLayout(actions,'dkts-row-action-cell'):actions;
     const element=app.units.action.create(host,{id,label:'',title,variant:'secondary',direct:true,enabled,onInvoke}).element;
     ctx.ui.parts.markRowButton(element,kind);
     element?.setAttribute?.('data-dkts-segment-icon',kind==='add'?'plus':'minus');

@@ -343,7 +343,7 @@
    patchStore(value);recordEdit(before,store.get(),!!creation);ctx.project.capture?.();
   };
   const persist=value=>{saveProject(model.validate(value));render();};
-  function saveOfflineEdit(value,message,{tabId,revision,renamePageId}){
+  function saveOfflineEdit(value,message,{tabId,revision,renamePageId,move}){
    if(creating||!ctx.ui.edit?.register||!ctx.project.capture||!store.snapshot||recovery&&!recoveryReady||ws.portScanPending||ws.routineSettings)
     throw Error('工程尚未就绪，暂不能编辑测试');
    // A field may hold an incomplete literal that never reached the store.
@@ -355,7 +355,12 @@
       app.numericDraftIssue?.(page)||fieldIssues.get(page.id)?.size||segmentDrafts.get(page.id)?.size)
     throw Error('编辑器有未完成的输入，请先完成或取消当前编辑');
    const draft=model.validate(value);
-   if(renamePageId!==undefined){
+   if(move!==undefined){
+    // Recompute over the current saved configuration. No edits to identity,
+    // parameters, membership, selection or any other routine may ride along.
+    if(renamePageId!==undefined||JSON.stringify(draft)!==JSON.stringify(model.moveRoutinePage(current,move)))
+     throw Error('调整顺序只能移动同一流程中的一个测试');
+   }else if(renamePageId!==undefined){
     // Existing tables belong to this ID. Allow an exact rename, not a general
     // bypass of the new-ID guard, a selection change or an artifact rewrite.
     const old=current.pages.find(p=>p.id===renamePageId),renamed=draft.pages.find(p=>p.id===renamePageId);

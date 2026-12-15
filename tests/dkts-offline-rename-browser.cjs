@@ -106,21 +106,71 @@ async function check(browser,host,touch){
    },async getFile(){reads++;return file;}};
    window.showSaveFilePicker=async()=>handle;window.showOpenFilePicker=async()=>[handle];
    verify(window.isSecureContext&&window.electronAPI.isWebClient,'no isolated Web file adapter');
-   const saving=ask('project.save');
-   for(let i=0;i<15&&document.querySelector('#projectSaveChoiceDialog').classList.contains('hidden');i++)
-    await new Promise(resolve=>requestAnimationFrame(resolve));
-   const btn=document.querySelector('#projectSaveCurrentBtn');
-   verify(btn.getClientRects().length!==0,'save mode not shown');btn.click();
-   await saving;
+   const saveFile=async()=>{
+    const saving=ask('project.save');
+    for(let i=0;i<15&&document.querySelector('#projectSaveChoiceDialog').classList.contains('hidden');i++)
+     await new Promise(resolve=>requestAnimationFrame(resolve));
+    const btn=document.querySelector('#projectSaveCurrentBtn');
+    verify(btn.getClientRects().length!==0,'save mode not shown');btn.click();
+    await saving;
+   };
+   await saveFile();
    verify(file?.size>0&&writes===1,'no complete project produced');
    verify(await ask('project.open'),'reopen failed');
    const current=await list();
    verify(reads===1&&current.tabId!==before.tabId&&changed===JSON.stringify(settings()),'rename did not reopen');checkLabel();
    verify((await ask('data.artifacts.list')).length===1&&original===await read(),'table or association changed on reopen');
    await deny(()=>ask('dkts.page_rename',{...request,revision:current.revision,name:'Wrong tab'}));
+   // Move the same measured test in the reopened project. The active
+   // retention test is the anchor. Its configuration and ID must not change.
+   const beforeMove=await ask('dkts.status'),orderTool=kernel.get('dkts.routine_reorder');
+   verify(orderTool?.mcpName==='dkts_routine_reorder'&&orderTool.destructive&&!orderTool.readOnly,'wrong move boundary');
+   const local=layout=>layout.pages.filter(p=>p.routineId===d.routineId).map(p=>p.id);
+   const [pageId,anchorPageId]=local(current),routineId=d.routineId;
+   const move={...key(current),routineId,pageId,anchorPageId,position:'after'};
+   verify(pageId===d.pageId&&anchorPageId===expected.activeId,'wrong saved fixture');
+   const initialOrder=await ask('history.state');
+   await deny(()=>kernel.call('dkts.routine_reorder',move,{source:'mcp-resource'}));
+   for(const extra of [{tabId:before.tabId},{revision:move.revision+1},{anchorPageId:current.pages[0].id},
+    {position:'before'},{position:'last'},{anchorPageId:pageId},{loops:3},{run:true},{grant:true}])
+    await deny(()=>ask('dkts.routine_reorder',{...move,...extra}));
+   verify(changed===JSON.stringify(settings())&&original===await read()&&(await list()).revision===current.revision,'move denial changed data');
+   const competing=await Promise.allSettled([1,2].map(()=>ask('dkts.routine_reorder',move)));
+   const wins=competing.filter(x=>x.status==='fulfilled').map(x=>x.value),[moved]=wins;
+   verify(wins.length===1&&competing.some(x=>x.reason?.message.includes('revision')),'move CAS');
+   const targetOrder=[anchorPageId,pageId];
+   verify(moved.reordered&&moved.futureRunsOnly&&moved.started===false&&!moved.canExecute&&!moved.hardwareVerified&&
+    moved.revision===current.revision+1&&moved.deviceId===d.deviceId&&JSON.stringify(moved.pageIds)===JSON.stringify(targetOrder),'move receipt');
+   const reordered=JSON.parse(changed);
+   const a=reordered.pages.findIndex(p=>p.id===pageId),b=reordered.pages.findIndex(p=>p.id===anchorPageId);
+   [reordered.pages[a],reordered.pages[b]]=[reordered.pages[b],reordered.pages[a]];
+   const checkOrder=async()=>{
+    const rows=Array.from(document.querySelectorAll(root+' [data-dkts-page-select]'),n=>n.dataset.dktsPageSelect);
+    verify(JSON.stringify(local(await list()))===JSON.stringify(targetOrder)&&
+     JSON.stringify(rows.filter(id=>targetOrder.includes(id)))===JSON.stringify(targetOrder),'tree/order mismatch');
+    verify(JSON.stringify(reordered)===JSON.stringify(settings())&&original===await read(),'move changed settings/table');
+    checkLabel();
+   };
+   await checkOrder();
+   const entry=(await ask('commands.history',{limit:128})).find(x=>x.executionId===moved.executionId);
+   verify(entry?.status==='completed'&&entry.source==='studio-'+source&&entry.destructive&&!entry.replayable&&
+    Object.keys(move).every(k=>entry.parameters[k]===move[k]),'move audit');
+   await deny(()=>ask('commands.replay',{executionId:moved.executionId}));
+   const movedHistory=await ask('history.state');
+   verify(movedHistory.undoSource==='workspace'&&movedHistory.workspace.past.length===initialOrder.workspace.past.length+1,'split move');
+   verify(await ask('history.undo')&&changed===JSON.stringify(settings())&&original===await read(),'move undo');
+   verify(await ask('history.redo'),'move redo');await checkOrder();
+   await saveFile();
+   verify(writes===2&&await ask('project.open')&&reads===2&&(await list()).tabId!==current.tabId,'move reopen');
+   await checkOrder();
+   await deny(async()=>ask('dkts.routine_reorder',{...move,revision:(await list()).revision,position:'before'}));
    const status=await ask('dkts.status');
+   verify(JSON.stringify(beforeMove.authorization)===JSON.stringify(status.authorization)&&
+    (await ask('data.artifacts.list')).length===1&&original===await read(),'authorization or attachment changed');
    verify(status.connection==='disconnected'&&!status.run&&!status.authorization.active,'unexpected operation');
    return {pageId:d.pageId,name,workspaceEdits:1,concurrentAccepted:successes.length,originalTableOnly:true,undoRedo:true,
+    reorder:{from:local(current),to:moved.pageIds,concurrentAccepted:wins.length,workspaceEdits:1,undoRedo:true,reopened:true,
+     authorityUnchanged:true,futureRunsOnly:moved.futureRunsOnly,started:moved.started},
     rollback:true,selectionUnchanged:true,fullProjectBytes:file.size,writes,reads,grant:status.authorization.active};
   },{root,touch,source});
   // A second fresh project exercises the unchanged menu, including Cancel.
@@ -150,7 +200,31 @@ async function check(browser,host,touch){
     assert.equal(await call('history.redo'),true);assert.deepEqual((await call('dkts.device_list')).pages,current.pages);
    }
   }
-  result.manual={cancelNoChange:true,confirmed:true,undoRedo:true};
+  // Real settings popover. While a manual order draft is open, the new
+  // command cannot overwrite it, even with a valid current cursor.
+  await page.clock.setFixedTime(new Date('2026-12-15T01:00:03.000Z'));
+  const saved=await call('dkts.device_list'),[first,second]=saved.pages;
+  const action=id=>page.locator('[data-action-id="dkts-'+id+'"]:visible').first();
+  for(const apply of [false,true]){
+   await action('routine-menu-'+first.routineId).click();
+   await action('sort-'+first.id+'-down').click();
+   assert.deepEqual(await call('dkts.device_list'),saved);
+   await assert.rejects(call('dkts.routine_reorder',{tabId:saved.tabId,revision:saved.revision,routineId:first.routineId,
+    pageId:first.id,anchorPageId:second.id,position:'after'}),/工程尚未就绪/);
+   if(apply)await action('apply-routine-order').click();
+   else{
+    await page.keyboard.press('Escape');
+    await page.locator('.dkts-routine-settings:visible').waitFor({state:'hidden'});
+    // Advance the frozen clock beyond the existing popover's anti-reopen window.
+    await page.clock.setFixedTime(new Date('2026-12-15T01:00:04.000Z'));
+    assert.deepEqual(await call('dkts.device_list'),saved);
+   }
+  }
+  const moved=await call('dkts.device_list');
+  assert.deepEqual(moved.pages,[second,first]);
+  assert.equal(await call('history.undo'),true);assert.deepEqual((await call('dkts.device_list')).pages,saved.pages);
+  assert.equal(await call('history.redo'),true);assert.deepEqual((await call('dkts.device_list')).pages,moved.pages);
+  result.manual={cancelNoChange:true,confirmed:true,undoRedo:true,orderDraftProtected:true,orderCancelApplyUndoRedo:true};
   assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);
   return {width,height,source,...result,errors,blocked};
  }finally{await ctx.close();}

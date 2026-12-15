@@ -22,7 +22,7 @@ function fixture(){
  const runtime=new Proxy({status:()=>memory.status},{get:(obj,key)=>key in obj?obj[key]:forbidden('runtime.'+String(key))});
  const options={model:m,runtime,state:()=>memory.state,newTestKinds:m.KINDS.filter(t=>t.id!=='iv'),planOnlyKinds:new Set(['cv']),
   busy:()=>memory.busy,editRevision:()=>memory.revision,
-  save:(value,message,pageId,flags)=>{assert.equal(flags?.separate,true);assert.equal(pageId,flags.renamePageId??value.activeId);
+  save:(value,message,pageId,flags)=>{assert.equal(flags?.separate,true);assert.equal(pageId,flags.renamePageId??flags.move?.pageId??value.activeId);
    assert.equal(flags.tabId,memory.tab.id);assert.equal(flags.revision,memory.revision);
    writes.push({message,pageId});memory.state=m.validate(value);memory.revision++;}};
  const flow=modules.get('aiWorkflow').create(ctx,options);
@@ -183,6 +183,13 @@ test('pinned Agent filters write tools and rejects forged calls in read-only mod
  assert.deepEqual(Array.from(deniedNames.audit,x=>x.ok),[false,false]);
  for(const answer of answers)assert.match(answer.error,/只读/);
  assert.equal(runtime.history({commandId:'dkts.page_rename'}).length,0);
+ const movePayload={...begin,routineId:'routine-1',anchorPageId:'page-2',position:'after'};
+ calls=[['dkts_routine_reorder',movePayload],[command,{id:'dkts.routine_reorder',payload:movePayload}]];
+ const deniedMoves=await run('read-only');
+ for(const [name] of calls)assert.ok(!offered.includes(name),name);
+ assert.deepEqual(Array.from(deniedMoves.audit,x=>x.ok),[false,false]);
+ for(const answer of answers)assert.match(answer.error,/只读/);
+ assert.equal(runtime.history({commandId:'dkts.routine_reorder'}).length,0);
  assert.deepEqual(writes,[]);assert.deepEqual(effects,[]);
  calls=[['dkts_offline_simulation_begin',begin],['dkts_offline_simulation_cancel',cancel],
   [command,{id:'dkts.offline_simulation_begin',payload:begin}],[command,{id:'dkts.offline_simulation_cancel',payload:cancel}]];
@@ -222,6 +229,16 @@ test('pinned Agent filters write tools and rejects forged calls in read-only mod
  assert.equal(changed.executionId,answers[0].executionId);assert.equal(changed.source,'studio-ai-agent');
  assert.deepEqual(plain(changed.parameters),{tabId:rename.tabId,revision:rename.revision,pageId:rename.pageId,operation:'page_rename',offline:true});
  assert.equal(changed.destructive,true);assert.equal(changed.replayable,false);
+ const move={...movePayload,...basis()};
+ calls=[['dkts_routine_reorder',move]];
+ const moved=await run('full');
+ assert.ok(offered.includes('dkts_routine_reorder'));
+ assert.deepEqual(Array.from(moved.audit,x=>x.ok),[true]);assert.equal(writes.length,4);
+ assert.deepEqual(Array.from(answers[0].pageIds),['page-2','page-1']);
+ const audit=runtime.history({commandId:'dkts.routine_reorder'})[0];
+ assert.equal(audit.executionId,answers[0].executionId);assert.equal(audit.source,'studio-ai-agent');
+ assert.deepEqual(plain(audit.parameters),{...move,operation:'routine_reorder',offline:true});
+ assert.equal(audit.destructive,true);assert.equal(audit.replayable,false);
  assert.deepEqual(effects,[]);
 });
 test('domain audit parameters are captured before the first save; a capture failure cannot mutate state',async()=>{
@@ -452,4 +469,64 @@ test('AI copies skip occupied shortened names without corrupting the stored orig
  assert.equal(get(source.pageId),name);assert.equal(get(occupied.pageId),'X'.repeat(59)+' (2)');
  assert.equal(get(copy.pageId),'X'.repeat(59)+' (3)');
  assert.equal(writes.length,3);assert.deepEqual(effects,[]);
+});
+
+test('routine_reorder moves one saved page relative to another, preserving interleaved slots, loops, selection and all settings',()=>{
+ const {call,basis,m,memory,effects,writes,flow}=fixture(),beforeAuth=plain(flow.grantStatus());
+ let s=m.addDevice(m.initial(),'dc');
+ s=m.add(s,'output','routine-1');s=m.add(s,'time','routine-2');s=m.add(s,'retention','routine-1');
+ memory.state=m.validate(m.select(m.setRoutineLoops(s,'routine-1','7'),'page-3'));
+ assert.deepEqual(plain(memory.state.pages).map(p=>p.id),['page-1','page-2','page-3','page-4','page-5','page-6']);
+ const cases=[
+  ['page-1','page-6','after',['page-2','page-4','page-6','page-1']],
+  ['page-6','page-2','before',['page-6','page-2','page-4','page-1']],
+  ['page-2','page-4','after',['page-6','page-4','page-2','page-1']],
+  ['page-1','page-4','before',['page-6','page-1','page-4','page-2']]
+ ];
+ for(const [pageId,anchorPageId,position,pageIds] of cases){
+  const cursor=basis(),request={...cursor,routineId:'routine-1',pageId,anchorPageId,position};
+  const expected=m.reorderTests(memory.state,request.routineId,pageIds),original=plain(memory.state);
+  const receipt=call('routine_reorder',request);
+  assert.equal(receipt.reordered,true);assert.equal(receipt.futureRunsOnly,true);
+  assert.equal(receipt.canExecute,false);assert.equal(receipt.hardwareVerified,false);
+  assert.equal(receipt.revision,cursor.revision+1);assert.equal(receipt.tabId,cursor.tabId);
+  assert.equal(receipt.deviceId,'device-1');assert.equal(receipt.routineId,'routine-1');
+  assert.equal(receipt.pageId,pageId);assert.equal(receipt.anchorPageId,anchorPageId);assert.equal(receipt.position,position);
+  assert.deepEqual(receipt.pageIds,pageIds);assert.doesNotMatch(JSON.stringify(receipt),/runId|planId|token|grant|PRIVATE/);
+  const saved=plain(memory.state);
+  assert.deepEqual(saved,plain(expected));assert.equal(receipt.started,false);
+  const byId=new Map(original.pages.map(p=>[p.id,p]));
+  let index=0;
+  original.pages=original.pages.map(p=>p.routineId===request.routineId?byId.get(pageIds[index++]):p);
+  assert.deepEqual(saved,original);
+  assert.throws(()=>call('routine_reorder',request),/revision/);
+ }
+ assert.equal(writes.length,4);assert.deepEqual(plain(flow.grantStatus()),beforeAuth);assert.deepEqual(effects,[]);
+});
+test('routine_reorder rejects changes outside the saved routine, ineffective moves and stale or untrusted requests',()=>{
+ const {m,memory,basis,call,commands,methods,writes,effects}=fixture(),op=commands.get('dkts.routine_reorder');
+ const spec=methods.tools().find(t=>t.id==='dkts.routine_reorder');
+ assert.equal(spec?.readOnly,false);assert.equal(spec.inputSchema.additionalProperties,false);
+ assert.deepEqual(plain(spec.inputSchema.required),['tabId','revision','routineId','pageId','anchorPageId','position']);
+ assert.equal(op.meta.domainCommand.destructive,true);assert.equal(op.meta.domainCommand.replayable,false);
+ memory.state=m.addDevice(m.initial(),'transfer');
+ const req={...basis(),routineId:'routine-1',pageId:'page-1',anchorPageId:'page-2',position:'after'},before=plain(memory.state);
+ for(const args of [null,[],{},...Object.keys(req).map(k=>Object.fromEntries(Object.entries(req).filter(([p])=>p!==k))),
+  ...[{revision:'0'},{revision:1},{tabId:'other'},{pageId:1},{pageId:'missing'},{pageId:'page-3'},{routineId:'routine-2'},
+   {routineId:'missing'},{pageId:'page-2'},{anchorPageId:'missing'},{anchorPageId:'page-3'},{anchorPageId:1},
+   {position:'before'},{position:'last'},{position:1},{order:['page-2','page-1']},{index:2},{delete:true},{loops:2},
+   {deviceId:'device-2'},{name:'new'},{run:true},{grant:true},{ticket:'token'}].map(extra=>({...req,...extra}))])
+  assert.throws(()=>call('routine_reorder',args));
+ for(const execution of [undefined,{source:'studio-mcp'},{source:'studio-mcp-resource',executionId:'id'},{source:'script',executionId:'id'}])
+  assert.throws(()=>op.handler(req,execution));
+ const normal=memory.status;
+ for(const patch of [{shutdownUnknown:true},{run:{running:true}},{connection:{phase:'connected'}},{saving:true},{closing:true},{connection:{}}]){
+  memory.status={...normal,...patch};assert.throws(()=>call('routine_reorder',req));
+ }
+ memory.status=normal;memory.busy=true;assert.throws(()=>call('routine_reorder',req));memory.busy=false;
+ assert.deepEqual(plain(memory.state),before);assert.deepEqual(writes,[]);assert.deepEqual(effects,[]);
+ memory.state=m.duplicateSetup(m.initial(),'test','page-2',126);
+ const last=memory.state.pages.at(-1).id;
+ assert.equal(call('routine_reorder',{...req,anchorPageId:last}).pageIds.at(-1),'page-1');
+ assert.equal(memory.state.pages.length,128);assert.equal(writes.length,1);assert.deepEqual(effects,[]);
 });

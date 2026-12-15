@@ -39,6 +39,9 @@ test('authored inventory includes all 4200 panels, both styles and compatibility
  assert.deepEqual(inventory.files.map(f=>f.name),names);
  assert.equal(inventory.css.length,inventory.files.reduce((n,file)=>n+(file.declarations||0),0));
  assert.ok(inventory.calls.some(c=>c.name==='panel-preview.js'&&c.candidate==='E'));
+ const legacy='#dktsKeithley4200Page [data-dkts-legacy-segment-align]';
+ assert.deepEqual(inventory.css.filter(c=>c.selector===legacy).map(c=>[c.prop,c.value,c.candidate]),[['align-items','center','E']]);
+ assert.notEqual(classify(legacy,'display','flex'),'E');
  assert.equal(classify('#dktsKeithley4200Page .dkts-project-plot-area','gap','8px'),'B');
  assert.equal(classify('.dkts-a-domain-group','gap','8px'),'D');
  assert.equal(classify('.dkts-template-entry','--dkds-look','soft'),'A');

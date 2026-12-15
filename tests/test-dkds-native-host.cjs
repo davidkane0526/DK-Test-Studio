@@ -23,11 +23,11 @@ assert.equal(definitions.length,1);
 const record={actions:[],fields:[],panels:[],plots:[],plotViews:[],headers:[],layoutSpecs:[],dividers:[],summaries:[],metrics:[],
  listItems:[],popovers:[],plotGroups:[],tables:[],closedPads:0,top:null,activity:null,composed:null,disposals:0,captures:0,status:[],pageHeaders:0,fullReads:0,exports:[]};
 const el=()=>({children:[],textContent:'',dataset:{},attributes:{},hidden:false,classList:{add(){},remove(){},toggle(){}},setAttribute(k,v){this.attributes[k]=String(v);},getAttribute(k){return this.attributes[k]??null;},appendChild(node){this.children.push(node);return node;},prepend(node){this.children.unshift(node);},querySelector(){return null;},querySelectorAll(){return[];},replaceChildren(...nodes){this.children=nodes;}});
-// Only these exact ownership transfers. Inline gaps or align-items would suppress the existing CSS.
+// Only these exact ownership transfers. The 3/5 px responsive gaps must remain in domain CSS.
 const segmentLayouts=new Map([
- ['dkts-dc-segment-actions',{display:'flex',minWidth:'0',justifyContent:'center'}],
- ['dkts-dc-segment-actions dkts-row-actions',{display:'flex',minWidth:'0'}],
- ['dkts-row-action-cell',{display:'flex'}]
+ ['dkts-dc-segment-actions',{display:'flex',alignItems:'center',minWidth:'0',justifyContent:'center'}],
+ ['dkts-dc-segment-actions dkts-row-actions',{display:'flex',alignItems:'center',minWidth:'0'}],
+ ['dkts-row-action-cell',{display:'flex',alignItems:'center'}]
 ]);
 const units={
  pageHeader:{create:()=>{record.pageHeaders++;return {actions:el()}}},page:{create:()=>({element:el()})},

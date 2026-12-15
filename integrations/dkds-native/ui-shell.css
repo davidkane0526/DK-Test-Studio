@@ -607,9 +607,9 @@
    --dkds-field-control-min-height to 44 px, but the compact fields stay 28 px, so the buttons sat 8 px low. */
 #dktsKeithley4200Page .dkts-row-actions{align-self:end;justify-content:end;min-block-size:28px}
 /* R-20261213-001 item 3: a − or + that cannot be used stays in place, dimmed. */
-#dktsKeithley4200Page .dkts-row-action-cell{align-items:center}
+#dktsKeithley4200Page [data-dkts-legacy-segment-align]{align-items:center}
 #dktsKeithley4200Page .dkts-row-action-cell:has(>button:disabled){opacity:.4}
-#dktsKeithley4200Page .dkts-dc-segment-actions{gap:5px;align-items:center}
+#dktsKeithley4200Page .dkts-dc-segment-actions{gap:5px}
 #dktsKeithley4200Page .dkts-dc-spec-row{display:flex;gap:5px;align-items:center;min-width:0;justify-content:space-between}
 /* R-20261210-008: the limits table keeps its one-line headers; variables and specs give up the width. */
 #dktsKeithley4200Page .dkts-dc-bottom{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr);align-items:stretch}

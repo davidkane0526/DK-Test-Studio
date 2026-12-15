@@ -27,9 +27,13 @@ test('cycle timing rows show disabled − / + and disabled buttons are dimmed (R
  assert.match(css,/\.dkts-row-action-cell:has\(>button:disabled\)\{opacity:\.4\}/);
 });
 
-function segmentControls(){
+function segmentControls(legacy=false){
  const modules=new Map(),app={units:{
-  layout:{create(parent,spec){const element={spec,children:[]};parent.children.push(element);return element;}},
+  layout:{create(parent,spec){
+   // An older Layout cleared the explicit alignment while removing place-items.
+   const style=Object.freeze({alignItems:legacy?'':spec.geometry?.alignItems||''});
+   const element={spec,children:[],style,dataset:{}};parent.children.push(element);return element;
+  }},
   action:{create(parent,spec){
    const element={spec,attrs:{},setAttribute(k,v){this.attrs[k]=v;}};
    parent.children.push(element);return {element};
@@ -50,7 +54,7 @@ function buttonContract(row,cells){
  const group=row.children[0];
  assert.equal(group.spec.variant,'identity');
  assert.equal(group.spec.className,cells?'dkts-dc-segment-actions dkts-row-actions':'dkts-dc-segment-actions');
- const base={display:'flex'};
+ const base={display:'flex',alignItems:'center'};
  assert.deepEqual({...group.spec.geometry},{...base,minWidth:'0',...(cells?{}:{justifyContent:'center'})});
  assert.equal(group.children.length,2);
  return group.children.map((child,index)=>{
@@ -100,14 +104,27 @@ test('timing −/+ preserves the two disabled-capable cells and only enables per
   assert.equal(minus.attrs['aria-label'],'− event');assert.equal(plus.attrs['aria-label'],'+ event');
  }
 });
-test('the pair has no second layout writer; retain both container gaps and the independent spec row',()=>{
- for(const rule of css.matchAll(/([^{}]+)\{([^{}]+)\}/g)){
-  if(/\.dkts-(?:dc-segment-actions|row-action-cell)(?=[,:)\s]|$)/.test(rule[1].trim())&&!/\.dkts-dc-segment-actions\s+(?:button|:dkds)/.test(rule[1])){
-   assert.doesNotMatch(rule[2],/(?:^|;)\s*(?:display|min-width|justify-content)\s*:/);
+test('only legacy Layout nodes which lost their alignment opt into the CSS fallback',()=>{
+ for(const legacy of [false,true]){
+  const app=segmentControls(legacy);
+  const row={children:[]};
+  app.sweepSegmentActions(row,{removeId:'rm',addId:'add',index:0,rows:1,allowAdd:true,editable:true});
+  const group=app.controls4200.rowActions(row,{id:'evt',removeTitle:'−',addTitle:'+'});
+  for(const node of [row.children[0],group,...group.children]){
+   assert.equal(node.spec.geometry.alignItems,'center');
+   assert.equal(node.style.alignItems,legacy?'':'center');
+   assert.deepEqual(node.dataset,legacy?{dktsLegacySegmentAlign:''}:{});
   }
  }
- assert.match(css,/\.dkts-dc-segment-actions\{gap:5px;align-items:center\}/);
- assert.match(css,/\.dkts-row-action-cell\{align-items:center\}/);
+});
+test('the pair has no second layout writer; retain both container gaps and the independent spec row',()=>{
+ for(const rule of css.matchAll(/([^{}]+)\{([^{}]+)\}/g)){
+  if(/\.dkts-(?:dc-segment-actions|row-action-cell)(?=[,:)\s\[]|$)/.test(rule[1].trim())&&!/\.dkts-dc-segment-actions\s+(?:button|:dkds)/.test(rule[1])){
+   assert.doesNotMatch(rule[2],/(?:^|;)\s*(?:display|min-width|justify-content|align-items|place-items)\s*:/);
+  }
+ }
+ assert.match(css,/\.dkts-dc-segment-actions\{gap:5px\}/);
+ assert.match(css,/#dktsKeithley4200Page \[data-dkts-legacy-segment-align\]\{align-items:center\}/);
  assert.match(css,/@container dkts-dc-page \(max-width:560px\)\{[^@]*?\.dkts-dc-segment-actions\{gap:3px\}/);
  assert.match(css,/\.dkts-dc-spec-row\{[^}]*display:flex;gap:5px;align-items:center;min-width:0;justify-content:space-between/);
 });

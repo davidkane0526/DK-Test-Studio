@@ -287,6 +287,10 @@ async function check(browser,host,touch){
    catch(err){if(!err.message.includes('未完成的输入'))return false;}
    try{await ask('page_rename',{tabId:before.tabId,revision:before.revision,pageId:before.pages[0].id,name:'Blocked'});return false;}
    catch(err){if(!err.message.includes('未完成的输入'))return false;}
+   const [first,second]=before.pages;
+   try{await ask('routine_reorder',{tabId:before.tabId,revision:before.revision,routineId:first.routineId,
+    pageId:first.id,anchorPageId:second.id,position:'after'});return false;}
+   catch(err){if(!err.message.includes('未完成的输入'))return false;}
    const after=await ask('device_list');
    return !!error?.includes('未完成的输入')&&control.isConnected&&control.value==='1E-'&&JSON.stringify(after)===JSON.stringify(before);
   },result.source);
