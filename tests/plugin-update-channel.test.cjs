@@ -84,3 +84,24 @@ test('Pages fetches only pinned .196/.197 pairs and requires their retention on 
  assert.match(stage,/--previous-channel dist\/previous-plugin\.json --retain-196-from dist\/retained-196 --retain-197-from dist\/retained-197/);
  assert.doesNotMatch(stage,/if .*PLUGIN_ONLY_SHA/);
 });
+
+test('Pages enables .198 archived URLs only from the checked live snapshot',()=>{
+ const workflow=fs.readFileSync(path.join(__dirname,'../.github/workflows/core-pages.yml'),'utf8');
+ const prepare=workflow.split('- name: Read the existing plugin channel')[1].split('- name: Publish the native plugin')[0];
+ const stage=workflow.split('- name: Publish the native plugin update channel')[1].split('- name: Publish the full-package')[0];
+ const preflight='archive198_needed=$(node tools/publish-plugin-channel.cjs --archive-198-needed dist/previous-plugin.json)';
+ assert.ok(prepare.indexOf(preflight)>prepare.indexOf('-o dist/previous-plugin.json'));
+ assert.ok(prepare.indexOf(preflight)<prepare.indexOf('mkdir dist/retained-196'));
+ const gate=prepare.split('if [[ "$archive198_needed" == yes ]]')[1];assert.ok(gate);
+ const cached=['DKTS-4200A-native-v0.8.198.dkplugin','DKTS-4200A-native-v0.8.198-format2.dkplugin'];
+ for(const f of cached){
+  assert.ok(gate.includes(f));
+  assert.ok(!prepare.split('if [[ "$archive198_needed" == yes ]]')[0].includes(f));
+ }
+ assert.match(gate,/--proto '=https'.*--max-filesize 1499265/);
+ assert.doesNotMatch(prepare,/github\.token|GH_TOKEN/);
+ assert.ok(stage.includes('retained198=(--retain-198-from dist/retained-198)'));
+ const check='node tools/publish-plugin-channel.cjs --check-retained dist/web-ui-demo dist/previous-plugin.json';
+ assert.ok(workflow.indexOf(check)>workflow.indexOf('compare_live plugin-2/latest.json dist/previous-plugin.json'));
+ assert.ok(workflow.indexOf(check)<workflow.indexOf('uses: actions/upload-pages-artifact@'));
+});

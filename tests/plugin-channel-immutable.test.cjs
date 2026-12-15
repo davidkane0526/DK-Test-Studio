@@ -115,3 +115,37 @@ test('cached .197 requires both pinned packages before creating a new index',t=>
  fs.writeFileSync(json,'short');reject(/Missing or changed retained plugin.*0\.8\.197/);
  fs.writeFileSync(json,Buffer.alloc(old.bytes));reject(/Missing or changed retained plugin.*0\.8\.197/);
 });
+
+test('the .198 archive activation depends on previous published metadata, not the planned bundle',t=>{
+ const {dist,out,previous,stage,inventory}=setup(t);
+ const {archive198Needed}=require('../tools/publish-plugin-channel.cjs');
+ const row=stage(),saved=inventory(),json=fs.readFileSync(path.join(dist,row.file));
+ const params=version=>({...row,version,file:'DKTS-4200A-native-v'+version+'.dkplugin',
+  format2:{...row.format2,version,file:'DKTS-4200A-native-v'+version+'-format2.dkplugin'}});
+ const pin={...params('0.8.198'),bytes:1499265,sha256:'87289813357b3323bd4135353e14bb51b0e4954995bef58631aec972f522b4fa',
+  format2:{...params('0.8.198').format2,bytes:1476299,sha256:'08fd7363d8b7d2431f95e38b26463a2af19cef3b81cc3da083163144aebe3c4d'}};
+ const set=p=>{fs.writeFileSync(previous,JSON.stringify(p));return archive198Needed(previous);};
+ const dirs={retain196From:path.join(dist,'196'),retain197From:path.join(dist,'197'),retain198From:path.join(dist,'198')};
+ for(const dir of Object.values(dirs))fs.mkdirSync(dir);
+ assert.equal(set(params('0.8.197')),false);
+ assert.equal(set({...params('0.8.20'),format2:undefined}),false); // numeric comparison
+ assert.equal(set(pin),true);
+ assert.equal(set(params('0.8.199')),true);
+ assert.equal(set(params('0.10.0')),true);
+ for(const bad of [{...pin,version:'0.8.0198'},{...pin,id:'different'},{...pin,apiVersion:'1.18.0'},
+  {...pin,format2:undefined},{...pin,sha256:'0'.repeat(64)},{...pin,bytes:pin.bytes+1},
+  {...pin,format2:{...pin.format2,sha256:'1'.repeat(64)}},{...params('0.8.199'),format2:undefined},
+  {...pin,file:'../foreign'},{...pin,publishedAt:[]},{...pin,format2:{...pin.format2,file:'https://invalid.example/asset'}}]){
+  assert.throws(()=>set(bad),/Invalid previous/);
+ }
+ assert.equal(set(params('0.8.197')),false);
+ assert.throws(()=>stage({previousChannel:previous,...dirs}),/not yet advertised/);
+ assert.equal(set(pin),true);
+ assert.throws(()=>stage({previousChannel:previous,retain196From:dirs.retain196From,retain197From:dirs.retain197From}),/requires both retained 0\.8\.198/);
+ assert.throws(()=>stage({previousChannel:previous,retain198From:dirs.retain198From}),/requires the older/);
+ assert.throws(()=>stage({previousChannel:previous,...dirs}),/ENOENT.*0\.8\.198/);
+ const file=path.join(dirs.retain198From,pin.file);
+ fs.writeFileSync(file,'short');assert.throws(()=>stage({previousChannel:previous,...dirs}),/changed retained plugin.*0\.8\.198/);
+ fs.writeFileSync(file,Buffer.alloc(pin.bytes));assert.throws(()=>stage({previousChannel:previous,...dirs}),/changed retained plugin.*0\.8\.198/);
+ assert.deepEqual(inventory(),saved);assert.deepEqual(fs.readFileSync(path.join(dist,row.file)),json);
+});
