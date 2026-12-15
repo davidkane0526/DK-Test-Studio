@@ -5,7 +5,8 @@ on:
   # single-main commit carrying [DKTS-FINAL-BUILD] may invoke the release job.
   push:
     branches: [main]
-  # Started by follow-dkds.yml after DKTS moves to a new DKDS release.
+  # Optional [DKTS-STAGE] on a source push suppresses automatic release and Pages.
+  # Use [skip ci] too for zero push workflows. Manual staging still requires hold=true.
   # hold=true: build and keep the packages, publish only after approval (publish-held-build.yml).
   workflow_dispatch:
     inputs:
@@ -19,7 +20,7 @@ permissions:
 jobs:
   change-scope:
     name: Classify native-package versus CSS-only hot-update changes
-    if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[DKTS-FINAL-BUILD]')) || github.event_name == 'workflow_dispatch') }}
+    if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[DKTS-FINAL-BUILD]') && !contains(github.event.head_commit.message, '[DKTS-STAGE]')) || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     outputs:
       update_channel: ${{ steps.scope.outputs.update_channel }}
@@ -550,7 +551,6 @@ jobs:
     permissions:
       actions: write
       contents: write
-      issues: write
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -714,24 +714,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: gh workflow run core-pages.yml --repo "$GITHUB_REPOSITORY" --ref main
-      - name: Wait for approval before publishing
+      - name: Record the held build in this run only
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.hold }}
         env:
-          GH_TOKEN: ${{ github.token }}
           UI_REV: ${{ steps.identity.outputs.ui_revision }}
         shell: bash
         run: |
-          set -euo pipefail
-          app_version="$(node -p "require('./package.json').version")"
-          dkds="$(node -p "require('./tools/dkds-pin.json').version")"
-          run_url="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          cat > approval.md <<EOF
-          实验室版 V${app_version} ${UI_REV} 已编译好，基于 DKDS V${dkds}。测试和编译都通过，还没有发布，更新通道没变。
-
-          - 编译记录：$run_url
-          - 发布：打开 Actions 里的「Publish held lab build」，点 Run workflow，填编译编号 $GITHUB_RUN_ID；或者告诉 AI「发布」。
-          - 不发布：关掉这个 Issue。安装包保留 30 天。
-          EOF
-          sed -i 's/^          //' approval.md
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "实验室版 V${app_version} 等你确认发布" --body-file approval.md
-          echo "Held for approval: V${app_version} ${UI_REV}" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Held %s for approval: run ID %s. Artifact retention requested: 14 days. No Release or channel refresh.\n' \
+            "$UI_REV" "$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"

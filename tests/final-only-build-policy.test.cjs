@@ -54,3 +54,25 @@ test('source archiving, build identity and the static Pages preview run on main'
   assert.doesNotMatch(pages, /electron-builder|gradlew|assembleRelease|gh release create/);
   assert.match(fs.readFileSync(path.join(root, 'docs/USER_REQUIREMENTS.md'), 'utf8'), /R-20261118-005/);
 });
+
+test('held builds stage artifacts without an Issue or Pages refresh', () => {
+  const core = get('dkts-framework-contract.yml');
+  const publish = core.slice(core.indexOf('  publish-core-preview:'));
+  assert.doesNotMatch(core, /\bissues:\s*write|\bgh\s+issue\b/);
+  assert.match(publish, /retention-days:.*inputs\.hold\).*14 \|\| 1/);
+  assert.match(publish, /Refresh the update channel after a dispatched release\s+if: .*github\.event_name == 'workflow_dispatch' && !inputs\.hold/);
+  assert.match(publish, /Record the held build[\s\S]*?inputs\.hold[\s\S]*?GITHUB_RUN_ID[\s\S]*?GITHUB_STEP_SUMMARY/);
+  assert.match(core, /contains\(github\.event\.head_commit\.message, '\[DKTS-FINAL-BUILD\]'\) && !contains\(github\.event\.head_commit\.message, '\[DKTS-STAGE\]'\)/);
+  const pages = get('core-pages.yml').replace(/\s+/g, ' ');
+  const build = pages.split('build: if: ')[1].split(' runs-on:')[0];
+  const condition = build.replace(/^\$\{\{\s*|\s*\}\}$/g, '');
+  assert(pages.includes(condition + " && 'dkts-pages' || format('dkts-pages-skip-{0}', github.run_id)"),
+    'a skipped completion cannot displace a queued publish');
+  assert.match(condition, /github\.event_name == 'workflow_dispatch'/);
+  assert.match(condition, /github\.event_name == 'push' && !contains\(github\.event\.head_commit\.message, '\[DKTS-STAGE\]'\)/);
+  const callback = condition.slice(condition.indexOf("github.event_name == 'workflow_run'"));
+  assert.match(callback, /workflow_run\.conclusion == 'success' && github\.event\.workflow_run\.event == 'push'/);
+  assert.match(callback, /contains\(github\.event\.workflow_run\.head_commit\.message, '\[DKTS-FINAL-BUILD\]'\) && !contains\(github\.event\.workflow_run\.head_commit\.message, '\[DKTS-STAGE\]'\)/);
+  assert.doesNotMatch(callback, /workflow_dispatch/);
+  assert.match(get('publish-held-build.yml'), /tools\/create-dkts-release\.sh[\s\S]*?gh workflow run core-pages\.yml/);
+});
