@@ -8,9 +8,9 @@ const source=fs.readFileSync(path.join(__dirname,'../integrations/dkds-native/pl
 const parts=v=>String(v).split('.').map(Number);
 const newerVersion=(a,b)=>{const x=parts(a),y=parts(b);for(let i=0;i<Math.max(x.length,y.length);i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)>(y[i]||0);}return false;};
 
-function load({running,channel,installError}){
+function load({running,channel,installError,pending='',dismissed=''}){
  let attach;
- const settings={dismissed:'',pending:''},shown=[],alerts=[],status=[];
+ const settings={dismissed,pending},shown=[],alerts=[],status=[],events=new Map(),writes=[];
  const window={DKDSPluginModules:{define:(id,name,api)=>{attach=api.attach;}}};
  const body=new TextEncoder().encode(JSON.stringify({manifest:{id:'com.dkts.keithley-4200',version:channel}}));
  const info={schema:'dkts-plugin-channel-v1',id:'com.dkts.keithley-4200',version:channel,file:'DKTS-4200A-native-v'+channel+'.dkplugin',bytes:body.length,sha256:'a'.repeat(64)};
@@ -18,13 +18,14 @@ function load({running,channel,installError}){
  vm.runInNewContext(source,{window,fetch,TextEncoder,TextDecoder,console});
  const app={measurementRuntime:{status:()=>({shutdownUnknown:false})},manifest:{id:'com.dkts.keithley-4200',version:running}};
  const ctx={
+  events:{on:(name,fn)=>events.set(name,fn)},
   packages:{newerVersion,sha256Hex:async()=>'a'.repeat(64),install:async()=>{if(installError)throw installError;return {requiresRestart:true};}},
-  ui:{settings:{define:()=>({get:key=>settings[key],set:patch=>Object.assign(settings,patch)})},
+  ui:{settings:{define:()=>({get:key=>settings[key],set:patch=>{writes.push({...patch});Object.assign(settings,patch);}})},
    dialogs:{show:async spec=>{shown.push(spec);return 'install';},alert:async spec=>{alerts.push(spec);}}},
   status:{set:text=>status.push(text)}
  };
  attach({ctx,app,late:{tr:zh=>zh,instrumentIdle:()=>true},ws:{}});
- return {app,settings,shown,alerts,status};
+ return {app,settings,shown,alerts,status,writes,emit:(name,event)=>events.get(name)?.(event)};
 }
 
 test('an update already installed and waiting for a restart says so instead of failing',async()=>{
@@ -45,4 +46,23 @@ test('other install failures are still reported as failures',async()=>{
  const run=load({running:'0.8.120',channel:'0.8.121',installError:new Error('disk full')});
  await run.app.checkPluginUpdate({manual:true});
  assert.equal(run.alerts[0].title,'插件更新失败');
+});
+
+test('a restored built-in can be offered the same override again only after successful activation',async()=>{
+ const running='0.8.196',id='com.dkts.keithley-4200',activated={id,manifest:{id,version:running}};
+ const run=load({running,channel:running,pending:running,dismissed:'0.8.197'});
+ run.emit('plugin:state-changed',{id,reason:'error'});
+ for(const other of [{},{...activated,id:'other'},{id,manifest:{id:'other',version:running}},{id,manifest:{id,version:'0.8.195'}}]){
+  run.emit('plugin:activated',other);
+ }
+ assert.deepEqual(run.writes,[]);assert.equal(run.settings.pending,running);
+ run.emit('plugin:activated',activated);run.emit('plugin:activated',activated);
+ assert.deepEqual(run.writes,[{pending:''}]);assert.deepEqual(run.settings,{dismissed:'0.8.197',pending:''});
+ const restored=load({running:'0.8.195',channel:running,...run.settings});
+ await restored.app.checkPluginUpdate({manual:true});
+ assert.equal(restored.shown.length,1);assert.equal(restored.settings.pending,running);
+ for(const pending of ['','0.8.195','0.8.197','0.8.196 ']){
+  const other=load({running,channel:running,pending});other.emit('plugin:activated',activated);
+  assert.deepEqual(other.writes,[]);assert.equal(other.settings.pending,pending);
+ }
 });

@@ -42,3 +42,18 @@ test('old hosts keep their last plugin and any other package is refused',()=>{
  assert.throws(()=>publishOldHosts(out,download),/does not match its record/);
  assert.equal(fs.existsSync(path.join(out,'latest.json')),false);
 });
+
+test('plugin-only Pages handoff checks the exact head, both old channels and the immutable pair before upload',()=>{
+ const yaml=fs.readFileSync(path.join(__dirname,'../.github/workflows/core-pages.yml'),'utf8');
+ const build=yaml.split('uses: actions/upload-pages-artifact@')[0];
+ assert.match(build,/PLUGIN_ONLY_SHA: \$\{\{ inputs\.plugin_only_sha \}\}/);
+ assert.ok(build.includes('"$PLUGIN_ONLY_SHA" == "$GITHUB_SHA"'));
+ assert.ok(build.includes('export DKTS_DKDS_SOURCE="$PWD/compat/dkds"'));
+ assert.match(build,/publish-plugin-channel\.cjs dist dist\/web-ui-demo\/plugin-2 "\$GITHUB_SHA" --with-format2 --previous-channel dist\/previous-plugin\.json/);
+ assert.ok(build.includes('old=DKTS-4200A-native-v0.8.195.dkplugin'));
+ assert.ok(build.includes('gh release download dkts-v0.3.101-a482'));
+ assert.match(build,/c2fe7c8d4e93567071af082b2f43bc9bd81c28f54e24c1fc385515aaafabbc6d.*sha256sum -c -/);
+ for(const check of ['plugin-2/latest.json dist/previous-plugin.json','plugin/latest.json dist/web-ui-demo/plugin/latest.json','app/releases.json dist/web-ui-demo/app/releases.json']){
+  assert.ok(build.indexOf('compare_live '+check)>build.indexOf('node tools/publish-app-channel.cjs'));
+ }
+});

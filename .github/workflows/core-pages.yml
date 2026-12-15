@@ -3,6 +3,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      plugin_only_sha:
+        description: 'Plugin-only handoff: exact main SHA; keep the current app and legacy plugin'
+        type: string
+        required: false
+        default: ''
   # A finished final build republishes the site with its new installers.
   workflow_run:
     workflows: ['DKTS Unified Core Release (read-only DKDS upstream)']
@@ -60,17 +66,47 @@ jobs:
         run: |
           node tools/build-same-source-preview.cjs compat/dkds dist/core-preview
           node tools/build-core-pages.cjs dist/core-preview dist/web-ui-demo "$GITHUB_SHA"
+      - name: Read the existing plugin channel (never stage from an unknown version)
+        env:
+          PLUGIN_ONLY_SHA: ${{ inputs.plugin_only_sha }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$PLUGIN_ONLY_SHA" ]]; then
+            [[ "$PLUGIN_ONLY_SHA" =~ ^[a-f0-9]{40}$ && "$PLUGIN_ONLY_SHA" == "$GITHUB_SHA" ]]
+          fi
+          curl -fsS --retry 2 --max-time 20 --max-filesize 16384 -H 'Cache-Control: no-cache' \
+            "https://davidkane0526.github.io/DK-Test-Studio/plugin-2/latest.json?before=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o dist/previous-plugin.json
       - name: Publish the native plugin update channel
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          export DKTS_DKDS_SOURCE="$PWD/compat/dkds"
           node tools/build-dkds-native-plugin.cjs
-          node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin-2 "$GITHUB_SHA"
+          node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin-2 "$GITHUB_SHA" --with-format2 --previous-channel dist/previous-plugin.json
+          # A cached .195 index must still resolve to the exact a482 JSON after Pages swaps sites.
+          old=DKTS-4200A-native-v0.8.195.dkplugin
+          gh release download dkts-v0.3.101-a482 --repo "$GITHUB_REPOSITORY" --pattern "$old" --dir dist/web-ui-demo/plugin-2
+          echo "c2fe7c8d4e93567071af082b2f43bc9bd81c28f54e24c1fc385515aaafabbc6d  dist/web-ui-demo/plugin-2/$old" | sha256sum -c -
           node tools/publish-plugin-channel.cjs --old-hosts dist/web-ui-demo/plugin
       - name: Publish the full-package update channel
         env:
           GH_TOKEN: ${{ github.token }}
         run: node tools/publish-app-channel.cjs dist/web-ui-demo/app
+      - name: Reject a moved channel before uploading the site
+        env:
+          PLUGIN_ONLY_SHA: ${{ inputs.plugin_only_sha }}
+        run: |
+          set -euo pipefail
+          compare_live() {
+            curl -fsS --retry 2 --max-time 20 --max-filesize 16384 -H 'Cache-Control: no-cache' \
+              "https://davidkane0526.github.io/DK-Test-Studio/$1?after=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" | cmp - "$2"
+          }
+          compare_live plugin-2/latest.json dist/previous-plugin.json
+          compare_live plugin/latest.json dist/web-ui-demo/plugin/latest.json
+          if [[ -n "$PLUGIN_ONLY_SHA" ]]; then
+            compare_live app/releases.json dist/web-ui-demo/app/releases.json
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/web-ui-demo

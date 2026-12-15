@@ -9,6 +9,12 @@
   const {newerVersion,sha256Hex}=ctx.packages;
   const PLUGIN_CHANNEL='https://davidkane0526.github.io/DK-Test-Studio/plugin-2/';
   const pluginUpdatePrefs=ctx.ui.settings.define('plugin-update',{defaults:{dismissed:'',pending:''}});
+  // Retire the restart marker only after Core activated this exact override.
+  // Otherwise restoring the bundled plugin would leave it unable to reinstall.
+  ctx.events?.on?.('plugin:activated',event=>{
+   if(event?.id===manifest.id&&event.manifest?.id===manifest.id&&event.manifest.version===manifest.version&&
+      pluginUpdatePrefs.get('pending')===manifest.version)pluginUpdatePrefs.set({pending:''});
+  });
   const pluginInstaller=()=>ctx.packages.install;
   let pluginUpdateBusy=false;
   // R-20261208-021: DKDS compares an update with the version already installed and waiting for a
