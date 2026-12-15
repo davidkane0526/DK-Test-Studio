@@ -76,6 +76,14 @@ jobs:
           fi
           curl -fsS --retry 2 --max-time 20 --max-filesize 16384 -H 'Cache-Control: no-cache' \
             "https://davidkane0526.github.io/DK-Test-Studio/plugin-2/latest.json?before=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o dist/previous-plugin.json
+          # Cached .196 descriptors in a481, a482 and Android must still resolve.
+          # Fetch only these names; the publisher verifies pinned sizes and SHA-256s.
+          mkdir dist/retained-196
+          for cached in DKTS-4200A-native-v0.8.196.dkplugin DKTS-4200A-native-v0.8.196-format2.dkplugin; do
+            curl --proto '=https' -fsS --retry 2 --max-time 30 --max-filesize 1490559 -H 'Cache-Control: no-cache' \
+              "https://davidkane0526.github.io/DK-Test-Studio/plugin-2/$cached?prior=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+              -o "dist/retained-196/$cached"
+          done
       - name: Publish the native plugin update channel
         env:
           GH_TOKEN: ${{ github.token }}
@@ -83,7 +91,7 @@ jobs:
           set -euo pipefail
           export DKTS_DKDS_SOURCE="$PWD/compat/dkds"
           node tools/build-dkds-native-plugin.cjs
-          node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin-2 "$GITHUB_SHA" --with-format2 --previous-channel dist/previous-plugin.json
+          node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin-2 "$GITHUB_SHA" --with-format2 --previous-channel dist/previous-plugin.json --retain-196-from dist/retained-196
           # A cached .195 index must still resolve to the exact a482 JSON after Pages swaps sites.
           old=DKTS-4200A-native-v0.8.195.dkplugin
           gh release download dkts-v0.3.101-a482 --repo "$GITHUB_REPOSITORY" --pattern "$old" --dir dist/web-ui-demo/plugin-2
@@ -104,6 +112,7 @@ jobs:
           }
           compare_live plugin-2/latest.json dist/previous-plugin.json
           compare_live plugin/latest.json dist/web-ui-demo/plugin/latest.json
+          node tools/publish-plugin-channel.cjs --check-retained dist/web-ui-demo
           if [[ -n "$PLUGIN_ONLY_SHA" ]]; then
             compare_live app/releases.json dist/web-ui-demo/app/releases.json
           fi

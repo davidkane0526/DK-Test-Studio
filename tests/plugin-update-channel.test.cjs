@@ -57,3 +57,14 @@ test('plugin-only Pages handoff checks the exact head, both old channels and the
   assert.ok(build.indexOf('compare_live '+check)>build.indexOf('node tools/publish-app-channel.cjs'));
  }
 });
+
+test('the existing Pages job retains both cached .196 URLs and checks every fallback again before upload',()=>{
+ const workflow=fs.readFileSync(path.join(__dirname,'../.github/workflows/core-pages.yml'),'utf8');
+ const build=workflow.split('uses: actions/upload-pages-artifact@')[0];
+ for(const name of ['DKTS-4200A-native-v0.8.196.dkplugin','DKTS-4200A-native-v0.8.196-format2.dkplugin'])
+  assert.ok(build.includes(name),name);
+ assert.match(build,/https:\/\/davidkane0526\.github\.io\/DK-Test-Studio\/plugin-2\/\$cached/);
+ assert.match(build,/--with-format2 --previous-channel dist\/previous-plugin\.json --retain-196-from dist\/retained-196/);
+ assert.ok(build.indexOf('node tools/publish-plugin-channel.cjs --check-retained dist/web-ui-demo')>
+  build.indexOf('compare_live plugin/latest.json'));
+});

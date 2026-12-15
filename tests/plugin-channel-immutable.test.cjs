@@ -63,3 +63,25 @@ test('failed pair publication keeps existing descriptor and assets intact, with 
  const snapshot=inventory();
  assert.throws(()=>stage(),/immutable/);assert.deepEqual(inventory(),snapshot);
 });
+
+test('a missing, corrupt or substituted retained pair cannot publish a new index or disturb the last rollback files',t=>{
+ const {dist,out,previous,stage,inventory}=setup(t);
+ const current=stage(),old='DKTS-4200A-native-v0.8.195.dkplugin';
+ // Use a separate pre-pair descriptor so failures exercise the input bytes
+ // rather than being rejected earlier by the .196 descriptor guard.
+ fs.writeFileSync(previous,JSON.stringify({...current,file:old,version:'0.8.195',format2:undefined}));
+ fs.writeFileSync(path.join(out,old),'already staged rollback');
+ const saved=inventory(),dir=path.join(dist,'retained');
+ fs.mkdirSync(dir);
+ const install=()=>stage({previousChannel:previous,retain196From:dir});
+ const reject=reason=>{assert.throws(install,reason);assert.deepEqual(inventory(),saved);};
+ reject(/ENOENT|Missing or changed/);
+ const json=path.join(dir,'DKTS-4200A-native-v0.8.196.dkplugin');
+ fs.writeFileSync(json,'truncated');reject(/Missing or changed/);
+ fs.writeFileSync(json,Buffer.alloc(1490559));reject(/Missing or changed/);
+ fs.writeFileSync(previous,JSON.stringify({...current,file:path.basename(json),version:'0.8.196',format2:undefined}));
+ reject(/Invalid previous/);
+ assert.throws(()=>stage({retain196From:dir}),/require/i);
+ assert.throws(()=>stage({retain196From:dir,previousChannel:previous,withFormat2:false}),/require/i);
+ assert.deepEqual(inventory(),saved);
+});
