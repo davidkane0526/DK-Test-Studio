@@ -641,8 +641,9 @@
     pages:p.pages.map(page=>({id:page.id,routineId:page.routineId,name:page.name,kind:page.kind,templateId:model.templateOf(page)}))};
   }
   const fields={tabId:str,revision:{...int,minimum:0},templateId:{...str,enum:discoveryKinds().map(k=>k.id)}};
-  // A saved page only. No supplied program, transport, hardware, grant or samples.
+  // A saved page or routine only. No supplied program, transport, hardware, grant or samples.
   const compileSchema=object({tabId:str,revision:fields.revision,pageId:str},['tabId','revision','pageId']);
+  const routineCompileSchema=object({tabId:str,revision:fields.revision,routineId:str},['tabId','revision','routineId']);
   const simulationSchema=object({...compileSchema.properties,scenario:{...str,enum:['full','short-read','cancel']},
    cancelAfter:{...int,minimum:0,maximum:FIXTURE_MAX-1}},[...compileSchema.required,'scenario']);
   function offlineSimulate(input){
@@ -655,11 +656,11 @@
     fail('场景仅限 full、short-read 或 cancel；仅 cancel 必须指定 cancelAfter（0–32）');
    return simulateFixture(offlineCompile({tabId,revision,pageId}),scenario,cancelAfter);
   }
-  function offlineCompile(input){
-   if(!input||typeof input!=='object'||Array.isArray(input)||compileSchema.required.some(k=>!Object.hasOwn(input,k))||
-      Object.keys(input).some(k=>!Object.hasOwn(compileSchema.properties,k))||typeof input.pageId!=='string'||!input.pageId.trim())
-    fail('离线预编译只接受 tabId、revision 和 pageId');
-   const {tabId,revision,pageId}=input;
+  function readForCompile(input,schema,key,read){
+   if(!input||typeof input!=='object'||Array.isArray(input)||schema.required.some(k=>!Object.hasOwn(input,k))||
+      Object.keys(input).some(k=>!Object.hasOwn(schema.properties,k))||typeof input[key]!=='string'||!input[key].trim())
+    fail('离线预编译只接受 tabId、revision 和 '+key);
+   const {tabId,revision}=input;
    const check=()=>{
     const now=editBasis();
     if(now.tabId!==tabId||now.revision!==revision)fail('tabId / revision：工程已切换或修改，请重新读取 dkts_device_list');
@@ -668,21 +669,90 @@
    try{
     let project;
     try{project=state();}catch{fail('无法校验当前工程快照，请先在编辑器中核对该工程');}
-    const page=project.pages.find(p=>p.id===pageId);
-    if(!page)fail('pageId：当前工程中找不到测试');
-    return compileSavedDc(project,page,{tabId,revision,savedPageId:pageId});
+    return read(project,input[key],{tabId,revision},check);
    }finally{check();}
   }
-  function compileSavedDc(project,page,basis){
+  const offlineScope={includesDrafts:false,syntheticTopology:true,topology:'unverified-SMU1-SMU2',
+   hardwareVerified:false,canExecute:false,estimatedRunTimeS:null};
+  const compileProblem=(code,path,reason,suggestion)=>({compiled:false,issue:{code,path,reason,suggestion}});
+  function compileOfflineSweep(input){
+   const inventory={slots:[1,2].map(channel=>({family:'SMU',channel}))};
+   return ctx.modules.require('dkts-kxci-measurement').compileSweep(input,{inventory,capabilities:ctx.modules.require('dkts-capabilities')});
+  }
+  function offlineCompile(input){
+   return readForCompile(input,compileSchema,'pageId',(project,pageId,cursor)=>{
+    const page=project.pages.find(p=>p.id===pageId);
+    if(!page)fail('pageId：当前工程中找不到测试');
+    const base={...offlineScope,schema:'dkts.offline-compile.v1',mode:'offline-compile',source:'saved-page',
+     basis:{...cursor,savedPageId:pageId},templateId:model.templateOf(page),scope:'single-page-single-cycle'};
+    const prepared=prepareSavedDc(project,page,false);
+    if(prepared.issue)return {...base,...prepared};
+    let compiled;
+    try{compiled=compileOfflineSweep(prepared.program);}catch(error){return {...base,...prepared.rejected(error)};}
+    return {...base,...prepared.projectGrid(compiled)};
+   });
+  }
+  const MAX_ROUTINE_STAGES=32;
+  function offlineRoutineCompile(input){
+   return readForCompile(input,routineCompileSchema,'routineId',(project,routineId,cursor,check)=>{
+    const routine=project.routines.find(r=>r.id===routineId);
+    if(!routine)fail('routineId：当前工程中找不到流程');
+    const base={...offlineScope,schema:'dkts.offline-routine-compile.v1',mode:'offline-routine-compile',source:'saved-routine',
+     basis:{...cursor,savedRoutineId:routineId}};
+    const pages=project.pages.filter(p=>p.routineId===routineId),loops=Number(routine.loops);
+    const reject=(result,i)=>({...base,compiled:false,issue:{...result.issue,
+     ...(i===undefined?{}:{stageIndex:i+1,savedPageId:pages[i].id,templateId:model.templateOf(pages[i])})}});
+    const contract=()=>reject(compileProblem('COMPILER_CONTRACT','routine','无法确认流程顺序或计划点数','检查插件版本和编译器兼容性'));
+    if(!pages.length||pages.length>MAX_ROUTINE_STAGES)
+     return reject(compileProblem('UNSUPPORTED','routine.pages','单次离线流程预编译限 1–32 项','请保留原工程，逐页检查模型'));
+    if(!Number.isSafeInteger(loops)||loops<1||loops>10000||new Set(pages.map(p=>p.id)).size!==pages.length)return contract();
+    // Use the saved order only. Compile once, preserving the native repeat
+    // factor; never expand cycles, substitute a default page or skip a stage.
+    const checks=[],stages=[];
+    for(const [i,page] of pages.entries()){
+     const prepared=prepareSavedDc(project,page,true);
+     if(prepared.issue)return reject(prepared,i);
+     checks.push(prepared);
+     stages.push({scope:{routineId,pageId:page.id},input:prepared.program});
+    }
+    let sequence;
+    try{sequence=compileOfflineSweep({executionMode:'routine',repeat:loops,stages});}
+    catch{
+     // The sequence compiler throws on the first bad grid without identifying
+     // its page. Only on failure, isolate the same stored inputs offline.
+     check();
+     for(const [i,stage] of checks.entries()){
+      try{compileOfflineSweep(stage.program);}catch(error){return reject(stage.rejected(error),i);}
+     }
+     return reject(compileProblem('COMPILE_REJECTED','routine','编译器未接受该流程','请检查流程顺序和各测试页设置'));
+    }
+    if(sequence?.plan?.kind!=='routine'||sequence.plan.executable===true||sequence.plan.hardwareVerified===true||
+       sequence.repeat!==loops||sequence.physicalVerified!==false||
+       sequence.capabilityVerified!==false||sequence.canExecute!==false||!Array.isArray(sequence.stages)||
+       sequence.stages.length!==pages.length)return contract();
+    const summary=[];
+    let pointsPerLoop=0;
+    for(const [i,stage] of sequence.stages.entries()){
+     const page=pages[i];
+     if(stage?.index!==i+1||stage.scope?.pageId!==page.id||stage.scope?.routineId!==routineId)return contract();
+     const result=checks[i].projectGrid(stage.compiled);
+     if(!result.compiled)return reject(result,i);
+     pointsPerLoop+=result.points;
+     summary.push({index:i+1,savedPageId:page.id,templateId:model.templateOf(page),points:result.points});
+    }
+    const totalPoints=pointsPerLoop*loops;
+    if(!Number.isSafeInteger(totalPoints)||totalPoints!==sequence.totalPoints)return contract();
+    return {...base,compiled:true,loops,pointsPerLoop,totalPoints,stages:summary};
+   });
+  }
+  // Shared single-cycle DC checks. A repeated routine can only be projected
+  // by the full sequence path, never by single-page compilation or simulation.
+  function prepareSavedDc(project,page,inRoutine){
    const templateId=model.templateOf(page),dc=page.dc;
-   const base={schema:'dkts.offline-compile.v1',mode:'offline-compile',source:'saved-page',includesDrafts:false,basis,templateId,
-    scope:'single-page-single-cycle',syntheticTopology:true,topology:'unverified-SMU1-SMU2',
-    hardwareVerified:false,canExecute:false,estimatedRunTimeS:null};
-   const problem=(code,path,reason,suggestion)=>({...base,compiled:false,issue:{code,path,reason,suggestion}});
-   const unsupported=(path,reason)=>problem('UNSUPPORTED',path,reason,'保留原设置；可用 dkts_preview 查看模型摘要');
+   const unsupported=(path,reason)=>compileProblem('UNSUPPORTED',path,reason,'保留原设置；可用 dkts_preview 查看模型摘要');
    if(page.kind!=='dc'||page.stress||!['dc','transfer','output'].includes(templateId))
     return unsupported('templateId','当前离线编译仅覆盖 DC、转移特性、输出特性的基础直流测试');
-   if(project.routines.find(r=>r.id===page.routineId)?.loops!=='1')return unsupported('routine.loops','不展开或估算重复流程');
+   if(!inRoutine&&project.routines.find(r=>r.id===page.routineId)?.loops!=='1')return unsupported('routine.loops','单页预编译不覆盖重复流程，请用 dkts_offline_routine_compile');
    if(page.sweep?.loops!=='1')return unsupported('sweep.loops','只支持单页、单周期');
    const ports=project.portMapping;
    if(!['D','G'].every(k=>['SMU1','SMU2'].includes(ports[k]))||ports.D===ports.G||ports.S!=='GNDU'||ports.B!=='None'||dc.bodyResource!=='None')
@@ -696,49 +766,50 @@
        !(row.role==='CONDITION'?method==='constant':['step','points'].includes(method)))
      return unsupported('dc.terminals.'+k,'仅支持单段线性电压扫描或恒定偏置');
    }
-   const preview=summarizeOffline({page,templateId,source:base.source});
+   const preview=summarizeOffline({page,templateId,source:'saved-page'});
    if(!preview.modelValid){
     const path=(preview.issue.path||'dc').replace(/^dc\.([DG])\./,'dc.terminals.$1.')
      .replace(/^dc\.(hold|delay|integration)$/,'dc.strategy.$1').replace(/^dc\.roles$/,'dc.terminals');
-    return problem('MODEL_CHECK',path,'保存的直流参数未通过模型校验','检查该字段、表达式与端口映射');
+    return compileProblem('MODEL_CHECK',path,'保存的直流参数未通过模型校验','检查该字段、表达式与端口映射');
    }
    const {x,p,outputs}=preview.plan,roles={D:'drain',G:'gate'};
    if(outputs.length!==1||outputs[0]!=='Id')return unsupported('dc.outputs','只覆盖单选 Id');
    // Use only the stateless conversion and compiler exports. Never prepare a
    // live session. The topology has channel numbers but no identity or ratings.
-   const contract=()=>problem('COMPILER_CONTRACT','dc','无法确认离线编译边界或点数','检查插件版本和编译器兼容性');
-   let compiled;
-   try{
-    const program=ctx.modules.require('measurementRuntime').pageToSweepProgram(page,model,project.smuIntegration);
-    if(program.pageKind!=='dc'||program.executionMode!=='system'||program.dcList)return contract();
-    const inventory={slots:[1,2].map(channel=>({family:'SMU',channel}))};
-    compiled=ctx.modules.require('dkts-kxci-measurement').compileSweep(program,{inventory,capabilities:ctx.modules.require('dkts-capabilities')});
-   }catch(error){
+   const contract=()=>compileProblem('COMPILER_CONTRACT','dc','无法确认离线编译边界或点数','检查插件版本和编译器兼容性');
+   let program;
+   try{program=ctx.modules.require('measurementRuntime').pageToSweepProgram(page,model,project.smuIntegration);}
+   catch(error){return rejected(error);}
+   if(program?.pageKind!=='dc'||program.executionMode!=='system'||program.dcList)return contract();
+   return {program,rejected,projectGrid};
+   function rejected(error){
     // Never copy an expression, native command or compiler internals into the reply.
     const step=/^([XP])sweep 第 1 段 步长不能准确到达终点/.exec(error?.message);
-    if(step&&(step[1]==='X'||p))return problem('COMPILE_REJECTED','dc.terminals.'+(step[1]==='X'?x:p)+'.segments.0.step','步长不能准确到达终点','核对起点、终点和步长');
-    return problem('COMPILE_REJECTED','dc','编译器未接受此计划','检查轴点数、延时、量程和参考端配置');
+    if(step&&(step[1]==='X'||p))return compileProblem('COMPILE_REJECTED','dc.terminals.'+(step[1]==='X'?x:p)+'.segments.0.step','步长不能准确到达终点','核对起点、终点和步长');
+    return compileProblem('COMPILE_REJECTED','dc','编译器未接受此计划','检查轴点数、延时、量程和参考端配置');
    }
-   const {plan,system:s}=compiled||{};
-   if(compiled?.canExecute!==false||compiled.physicalVerified!==false||compiled.capabilityVerified!==false||
-      plan?.hardwareVerified!==false||plan.executable!==false||s?.cycles!==1||s.count!==compiled.totalPoints||s.count!==plan.totalPoints||
-      !Number.isSafeInteger(s.count)||s.count<1||s.signals?.length!==1||s.signals[0]?.role!=='drain'||s.signals[0].quantity!=='I'||
-      !['D','G'].every(k=>plan.terminals?.[roles[k]]===ports[k]&&'SMU'+s.channels?.[roles[k]]===ports[k])||
-      s.xRole!==roles[x]||s.pRole!==(p?roles[p]:null))return contract();
-   // Project numeric settings, not command lists, run targets or measurement rows.
-   function axis(terminal,sweep,levels){
-    const seg=sweep?.segments?.[0];
-    if(!seg||sweep.segments.length!==1||sweep.sourceMode!=='voltage'||sweep.terminal!==roles[terminal]||
-       !Array.isArray(levels)||levels.length!==seg.points||levels[0]!==seg.startV||levels.at(-1)!==seg.stopV||
-       ![seg.startV,seg.stopV,seg.stepV].every(Number.isFinite))return null;
-    return {terminal,resource:ports[terminal],unit:'V',start:seg.startV,stop:seg.stopV,step:seg.stepV,points:seg.points};
+   function projectGrid(compiled){
+    const {plan,system:s}=compiled||{};
+    if(compiled?.canExecute!==false||compiled.physicalVerified!==false||compiled.capabilityVerified!==false||
+       plan?.hardwareVerified!==false||plan.executable!==false||s?.cycles!==1||s.count!==compiled.totalPoints||s.count!==plan.totalPoints||
+       !Number.isSafeInteger(s.count)||s.count<1||s.signals?.length!==1||s.signals[0]?.role!=='drain'||s.signals[0].quantity!=='I'||
+       !['D','G'].every(k=>plan.terminals?.[roles[k]]===ports[k]&&'SMU'+s.channels?.[roles[k]]===ports[k])||
+       s.xRole!==roles[x]||s.pRole!==(p?roles[p]:null))return contract();
+    // Project numeric settings, not command lists, run targets or measurement rows.
+    function axis(terminal,sweep,levels){
+     const seg=sweep?.segments?.[0];
+     if(!seg||sweep.segments.length!==1||sweep.sourceMode!=='voltage'||sweep.terminal!==roles[terminal]||
+        !Array.isArray(levels)||levels.length!==seg.points||levels[0]!==seg.startV||levels.at(-1)!==seg.stopV||
+        ![seg.startV,seg.stopV,seg.stepV].every(Number.isFinite))return null;
+     return {terminal,resource:ports[terminal],unit:'V',start:seg.startV,stop:seg.stopV,step:seg.stepV,points:seg.points};
+    }
+    const X=axis(x,plan.xSweep,s.xValues),P=p?axis(p,plan.pSweep,s.pValues):null;
+    if(!X||p&&!P||X.points*(P?.points??1)!==s.count)return contract();
+    const other=x==='D'?'G':'D',value=plan.fixedVoltages?.[roles[other]];
+    if(!p&&!Number.isFinite(value))return contract();
+    return {compiled:true,points:s.count,preset:dc.preset,outputs:['Id'],x:X,p:P,
+     fixed:p?null:{terminal:other,resource:ports[other],unit:'V',value}};
    }
-   const X=axis(x,plan.xSweep,s.xValues),P=p?axis(p,plan.pSweep,s.pValues):null;
-   if(!X||p&&!P||X.points*(P?.points??1)!==s.count)return contract();
-   const other=x==='D'?'G':'D',value=plan.fixedVoltages?.[roles[other]];
-   if(!p&&!Number.isFinite(value))return contract();
-   return {...base,compiled:true,points:s.count,preset:dc.preset,outputs:['Id'],x:X,p:P,
-    fixed:p?null:{terminal:other,resource:ports[other],unit:'V',value}};
   }
   const label={...str,minLength:1,maxLength:64};
   const creationSchema=(props,required)=>object({...fields,...props},[...Object.keys(fields),...required]);
@@ -875,6 +946,8 @@
     object(offlineTarget),offlinePreview],
    offline_compile:[true,'Read planned points and voltage axes of one saved optimized DC page, Id only. Use the current tabId and revision from dkts_device_list. Synthetic unverified SMU1/2 only; no drafts, measurements, execution permission or runtime estimate.',
     compileSchema,offlineCompile],
+   offline_routine_compile:[true,'Read planned points per loop and total for a saved routineId, 1–32 optimized DC tests (Id only) in saved order. Use tabId/revision from dkts_device_list. Synthetic unverified topology only; no execution, measurements or time estimate.',
+    routineCompileSchema,offlineRoutineCompile],
    offline_simulate:[true,'Synthetic fixture only, not DUT data or a run. Recompile a saved DC page (up to 33 points) with the latest tabId/revision. Choose full, short-read, or cancel with cancelAfter (0 to expected-1). No instrument, artifact, authorization or real stop.',
     simulationSchema,offlineSimulate],
    offline_simulation_begin:[false,'Begin one in-memory, asynchronous synthetic fixture (1–33 points). Requires current tabId/revision/pageId. No device, measurement, grant or archive. Do not automatically retry.',
@@ -1000,6 +1073,7 @@
     '\n流程循环：dkts_routine_edit 使用最新 tabId、revision、routineId 和整数 loops（1–10000）。只改已保存流程将来的循环次数，不运行、不授权；顺序另用 dkts_routine_reorder。'+
     '\n流程排序：dkts_routine_reorder 用最新 tabId、revision、routineId，将 pageId 移到同流程 anchorPageId 的 before 或 after（position）。pageIds 是保存后的顺序，仅影响将来单独启动的流程，不执行、不授权、不跳过硬件检查。'+
     '\n离线预编译：dkts_offline_compile 仅收最新 tabId、revision、pageId，用未核验的合成双 SMU 拓扑计算已保存的单页计划点数。不是实测、模拟运行、硬件校验或运行票据；失败时不要改为上机尝试。'+
+    '\n流程预编译：dkts_offline_routine_compile 只收最新 tabId、revision、routineId。按保存的顺序与循环次数汇总每轮与总计划点数（1–32 项基础直流测试，仅 Id）。任一项不支持则整段不报点数；不执行、不估时、不代表硬件能力。'+
     '\n合成回放：dkts_offline_simulate 用相同游标和 pageId 重编译，最多 33 点。scenario 选 full、short-read 或 cancel；仅 cancel 指定 cancelAfter（0 至计划点数减 1）。数值按序号生成，不代表器件或仪器，不写实测表；模拟取消不能停止真实测试。'+
     '\n异步合成：dkts_offline_simulation_begin 只收 tabId、revision、pageId。用同一通道、tabId、revision、simulationId 调 dkts_offline_simulation_status 查进度或 dkts_offline_simulation_cancel 取消。仅会话内有效，编辑或换工程后失效；不自动续跑，不代表仪器状态或关断。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,
     authorization,authorize:authorizeSelected,revokeAuthorization:()=>{revoke();return true;},presenceTarget,presenceStep,presenceArrived}});

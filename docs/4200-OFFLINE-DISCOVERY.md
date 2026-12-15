@@ -8,6 +8,7 @@
 | `dkts.page_schema` | `{"templateId":"time","offset":0,"limit":48}` | 或用 `pageId` 替代 `templateId`。当前存储结构（含休眠分支）及已知量纲，默认 48 条，单次 1–128 条。按 `nextOffset` 翻页；更改测试后从头读取。模板默认值来自临时 `model.add(model.initial(),...)`；现有页不返回保存的数值、名称或备注。 |
 | `dkts.preview` | `{"templateId":"retention"}` | 或 `{"pageId":"page-1"}`。仅检查模板默认值或本工程保存值，不读取编辑器未提交草稿。复用 `dcSummary`、`stressCheck`、`timedSummary`、旧 `summary`。不调用持有会话、可能分配真实运行 token 的 `prepare` 或 `prepareRoutine`。 |
 | `dkts.offline_compile` | `{"tabId":"<当前标签>","revision":3,"pageId":"page-3"}` | 使用 `dkts.device_list` 的最新游标和目标页 ID。在未核验的合成拓扑上，只读编译单页计划并返回点数和电压轴。不能提交任意程序、仪器信息、采样或票据。 |
+| `dkts.offline_routine_compile` | `{"tabId":"<当前标签>","revision":3,"routineId":"routine-2"}` | 按已保存的顺序与循环次数预编译整个流程，核对每页、每轮和全部循环的计划点数。不会执行。 |
 | `dkts.offline_simulate` | `{"tabId":"<当前标签>","revision":3,"pageId":"page-3","scenario":"cancel","cancelAfter":2}` | 重做相同的只读编译，在内存中生成带来源的合成样本。只检验点位、缺样和取消场景，不模拟器件物理或操作仪器。 |
 | `dkts.hardware_capabilities` | `{}` | 仅汇总当前会话缓存，复用既有 4200 槽位类型与 `portCatalog`。不触发扫描或连接。断连、核验中、库存更新中或读取失败时不返回旧模块。剔除序列号、会话令牌、地址、原始报文及测量行。 |
 
@@ -25,6 +26,15 @@
 - 首版限 DC、转移特性和输出特性的 Optimized 模式。单页、单周期、所在流程循环一次；单段单向线性电压扫描（步长或点数）或常量，Outputs 只选 Id，无自定义目标。D/G 对应 SMU1、SMU2，可对调；S 为 GNDU，B 为 None。仅提供两个合成通道号，未读取实际设备、接线、额定能力或授权状态。
 - 成功：`schema:dkts.offline-compile.v1`、`compiled:true`，`points` 为该单页的计划点数，`x`、可选 `p` 给出端子、软件端口、单位、起止、步长和点数。另一端固定时 `fixed` 给出其设定值。默认转移、DC、输出页分别为 11、11、33 点。这些是规划值，**不是测量值或硬件保证**。
 - 不支持的范围、模型错误、编译拒绝或编译结果不一致，返回 `compiled:false` 和 `issue:{code,path,reason,suggestion}`，不捏造点数。两种结果均为 `syntheticTopology:true`、`canExecute:false`、`hardwareVerified:false`、`estimatedRunTimeS:null`。不返回原始指令或运行票据，不入实测表，不降级为上机尝试。
+
+### 流程离线预编译
+
+要先确认「这段流程一共会计划多少个点」，用 MCP `dkts_offline_routine_compile`。调用 `dkts_device_list` 找到最新的 `tabId`、`revision` 和目标 `routineId`，只传这三项。流程顺序、循环次数和参数只取已提交的工作区快照，不使用未确认的输入。修改、撤销或切换工程后重读游标。不能在请求里另给测试列表、循环次数、端口、能力或执行权限。
+
+- 范围：同一流程 1–32 项，每项限上述单周期基础直流类型；流程整体可循环 1–10000 次。32 项是本离线工具的边界，不是仪器规格。直接使用生产流程编译器和未核验的合成双 SMU 拓扑，核对顺序、归属及点数；不按循环次数展开每一轮，不分配测量表。
+- 例：先输出特性 33 点、再 DC 11 点，流程 3 轮。成功时 `compiled:true`，`stages` 按保存顺序列出 `index`（从 1 起）、`savedPageId`、`templateId`、`points`；`pointsPerLoop:44`、`loops:3`、`totalPoints:132`。这些都是计划值，实际到达的点数和时间未知。单页编译及合成回放仍不接受重复流程。
+- 任一项不支持、配置错误、编译拒绝或结果不一致时，`compiled:false`，不返回局部点数或跳过失败项。可定位时 `issue.stageIndex`、`issue.savedPageId` 和 `issue.path` 标出出错项与字段。例如默认工程含时间页，不能只把 DC 页当成整段结果。先检查设置，不改为上机试跑。
+- 两种结果均为 `schema:dkts.offline-routine-compile.v1`、`canExecute:false`、`hardwareVerified:false`、`estimatedRunTimeS:null`，不会输出原生指令、原始测量行或运行票据。
 
 ### 合成样本回放（不是测量）
 

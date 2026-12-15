@@ -159,7 +159,27 @@ async function browserProof(browser,host,source){
     current.revision!==p.revision||initial.pages.length!==2||current.pages.length!==5)throw Error('stale handoff');
    if(d.deviceId!==r.deviceId||r.deviceId!==p.deviceId||d.routineId===r.routineId||
     p.routineId!==r.routineId||new Set([d.pageId,r.pageId,p.pageId]).size!==3)throw Error('incorrect ownership');
-   return {state,previews,cursor:cursor(current)};
+   // Use the same saved DC and output pages; no transferred plan or caller
+   // loop count. Keep the original one-page packet above for parser checks.
+   const key='dkts.offline_routine_compile',spec=kernel.get(key);
+   if(!spec?.readOnly||spec.destructive||spec.mcpName!=='dkts_offline_routine_compile'||
+    kernel.list({readOnly:true,id:spec.id}).length!==1)throw Error('bad routine tool metadata');
+   const first={...cursor(current),routineId:r.routineId};
+   const once=await ask(key,first),unsupported=await ask(key,{...first,routineId:initial.routines[0].id});
+   if(unsupported.compiled!==false||unsupported.issue?.stageIndex!==2||unsupported.issue.code!=='UNSUPPORTED'||
+    'stages' in unsupported||'totalPoints' in unsupported)throw Error('unsupported stage yielded a partial routine');
+   if(snapshot!==JSON.stringify(saved()))throw Error('routine compiler mutated settings');
+   const moved=await ask('dkts.routine_reorder',{...first,pageId:p.pageId,anchorPageId:r.pageId,position:'before'});
+   const changed=await ask('dkts.routine_edit',{...cursor(moved),routineId:r.routineId,loops:3});
+   const edited=JSON.stringify(saved()),request={...cursor(changed),routineId:r.routineId};
+   for(const args of [first,{...request,loops:5},{...request,stages:[]}]){
+    let rejected=false;
+    try{await ask(key,args);}catch{rejected=true;}
+    if(!rejected)throw Error('stale or caller-supplied sequence accepted');
+   }
+   const repeated=await ask(key,request);
+   if(edited!==JSON.stringify(saved()))throw Error('repeat mutated settings');
+   return {state,previews,cursor:cursor(current),lastCursor:cursor(changed),routine:{once,repeated,unsupported}};
   },{owner,source});
   const lab=bench(),out=[];
   for(const {receipt,preview,compiled} of packet.previews){
@@ -183,21 +203,34 @@ async function browserProof(browser,host,source){
    out.push({...proof.shape,offlineCompile:{mode:compiled.mode,points:compiled.points,x:compiled.x,p:compiled.p,fixed:compiled.fixed},
     full:full.received,prefix:prefix.received,missing:prefix.missing,publicationRejected:true});
   }
+  const {once,repeated,unsupported}=packet.routine;
+  const dc=packet.previews[1],output=packet.previews[2];
+  for(const [report,order,loops,pointTotal] of [[once,[dc,output],1,44],[repeated,[output,dc],3,132]]){
+   noTickets(report);assert.equal(report.compiled,true);assert.equal(report.hardwareVerified,false);
+   assert.equal(report.canExecute,false);assert.equal(report.syntheticTopology,true);
+   assert.equal(report.pointsPerLoop,44);assert.equal(report.totalPoints,pointTotal);assert.equal(report.loops,loops);
+   assert.deepEqual(report.stages,order.map(({receipt,compiled},i)=>({index:i+1,savedPageId:receipt.pageId,
+    templateId:receipt.templateId,points:compiled.points})));
+  }
+  noTickets(unsupported);
   const after=await page.evaluate(async({cursor,source})=>{
    const ask=(id,args={})=>window.DKDSKernel.call(id,args,{source});
    const s=await ask('dkts.status'),layout=await ask('dkts.device_list'),history=await ask('commands.history',{limit:128});
    const reads=history.filter(r=>r.command.id==='dkts.offline_compile');
    if(reads.filter(r=>r.status==='completed').length!==3||
     reads.some(r=>r.replayable||r.destructive||r.outputs.length||r.arguments.inventory))throw Error('unexpected compile history');
+   const routines=history.filter(r=>r.command.id==='dkts.offline_routine_compile');
+   if(routines.filter(r=>r.status==='completed').length!==3||
+    routines.some(r=>r.replayable||r.destructive||r.outputs.length))throw Error('unexpected routine history');
    return {offline:s.connection==='disconnected',idle:!s.run,grant:!!s.authorization.active,
     sameCursor:cursor.tabId===layout.tabId&&cursor.revision===layout.revision,
     artifacts:(await ask('data.artifacts.list')).length,
     writes:history.filter(row=>row.command.id.startsWith('dkts.')&&row.destructive).map(r=>r.command.id).sort()};
-  },{cursor:packet.cursor,source});
+  },{cursor:packet.lastCursor,source});
   assert.deepEqual(after,{offline:true,idle:true,grant:false,sameCursor:true,artifacts:0,
-   writes:['dkts.device_create','dkts.page_create','dkts.routine_create']});
+   writes:['dkts.device_create','dkts.page_create','dkts.routine_create','dkts.routine_edit','dkts.routine_reorder']});
   assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);
-  return {source,out,after,blocked,errors};
+  return {source,out,routine:packet.routine,after,blocked,errors};
  }finally{await context.close();}
 }
 async function main(){

@@ -10,14 +10,21 @@ function fixture(template='transfer',{dom,clock}={}){
  const model=modules.get('model'),caps=modules.get('dkts-capabilities'),compiler=modules.get('dkts-kxci-measurement');
  const state=model.addDevice(model.initial(),template),page=state.pages.at(-1);
  page.name='PRIVATE_NAME';page.note='PRIVATE_NOTE';
- const memory={tab:'tab-A',revision:7,reads:0,compiles:0,afterCompile:v=>v};let methods;
+ const memory={tab:'tab-A',revision:7,reads:0,compiles:0,sequences:0,afterCompile:v=>v};let methods;
  const forbidden=key=>()=>{effects.push(key);throw Error('Unexpected '+key);};
  // Never provide an instrument, session, live runtime, data APIs or execution methods.
  const deny=prefix=>new Proxy({},{get:(_,key)=>forbidden(prefix+String(key))()});
  const available={measurementRuntime:{pageToSweepProgram:modules.get('measurementRuntime').pageToSweepProgram},
   'dkts-capabilities':caps,'dkts-kxci-measurement':{compileSweep(input,hardware){
    memory.compiles++;
-   assert.equal(input.executionMode,'system');assert.equal(input.pageKind,'dc');
+   if(input.executionMode==='routine'){
+    memory.sequences++;
+    assert.deepEqual(Object.keys(input).sort(),['executionMode','repeat','stages']);
+    for(const stage of input.stages){
+     assert.equal(stage.input.executionMode,'system');assert.equal(stage.input.pageKind,'dc');
+     assert.deepEqual(Object.keys(stage.scope).sort(),['pageId','routineId']);
+    }
+   }else{assert.equal(input.executionMode,'system');assert.equal(input.pageKind,'dc');}
    assert.equal(hardware.capabilities,caps);
    assert.deepEqual(plain(hardware.inventory),{slots:[{family:'SMU',channel:1},{family:'SMU',channel:2}]});
    const compiled=compiler.compileSweep(input,hardware);
@@ -428,4 +435,119 @@ test('async fixture rejects a broken first clock without generating a sample or 
   assert.deepEqual(status(id),failure);assert.deepEqual(cancel(id),failure);
   assert.equal(memory.compiles,1);assert.equal(clock.pending.length,0);assert.deepEqual(effects,[]);
  }
+});
+
+function routineFixture(templates=['transfer','output','dc'],loops=3){
+ const f=fixture(templates[0]),{model,state,page,input,commands}=f;
+ const routineId=page.routineId,id='dkts.offline_routine_compile',cmd=commands.get(id);
+ assert.ok(cmd,'missing offline_routine_compile');
+ for(const t of templates.slice(1))Object.assign(state,model.add(state,t,routineId));
+ Object.assign(state,model.setRoutineLoops(state,routineId,loops));
+ const pages=()=>state.pages.filter(p=>p.routineId===routineId);
+ const request={tabId:input.tabId,revision:input.revision,routineId};
+ const compile=(args=request,source='studio-ai-agent')=>{
+  const o=plain(cmd.handler(args,{source}));
+  assert.equal(o.schema,'dkts.offline-routine-compile.v1');assert.equal(o.mode,'offline-routine-compile');
+  assert.equal(o.includesDrafts,false);assert.equal(o.source,'saved-routine');assert.equal(o.syntheticTopology,true);
+  assert.equal(o.canExecute,false);assert.equal(o.hardwareVerified,false);assert.equal(o.estimatedRunTimeS,null);
+  assert.deepEqual(o.basis,{tabId:args.tabId,revision:args.revision,savedRoutineId:args.routineId});
+  assert.doesNotMatch(JSON.stringify(o),/PRIVATE|4200A-KXCI|rawKxci|serial|sessionId|token|runId|planId|grantId|lease|setup|cleanup|"reads"|"rows"|"pageId"|"routineId"|"input"|"commands"/i);
+  if(!o.compiled)for(const k of ['totalPoints','pointsPerLoop','stages'])assert.ok(!(k in o),k);
+  return o;
+ };
+ return {...f,id,cmd,request,pages,compile};
+}
+test('offline_routine_compile uses the saved order and loop count in one production sequence, without expanding loops or touching hardware',()=>{
+ const {id,cmd,request,state,pages,memory,effects,compile,methods,flow,call}=routineFixture();
+ const spec=methods.tools().find(t=>t.id===id),domain=cmd.meta.domainCommand;
+ assert.equal(spec.readOnly,true);assert.equal(domain.replayable,false);assert.equal(domain.destructive,false);
+ assert.equal(spec.inputSchema.additionalProperties,false);assert.deepEqual(plain(spec.inputSchema),plain(domain.inputSchema));
+ assert.deepEqual(plain(spec.inputSchema.required).sort(),['revision','routineId','tabId']);
+ assert.equal(methods.presenceTarget(id,request),null);assert.match(methods.guide(),/dkts_offline_routine_compile/);
+ const ids=Array.from(pages(),p=>p.id),grant=plain(flow.grantStatus());
+ state.activeId=state.pages[0].id;state.activeRoutineId=state.pages[0].routineId;state.activeDeviceId=state.devices[0].id;
+ const snapshot=JSON.stringify(state);
+ for(const source of ['studio-ai-agent','studio-mcp']){
+  const o=compile(request,source);
+  assert.equal(o.compiled,true);assert.equal(o.loops,3);assert.equal(o.pointsPerLoop,55);assert.equal(o.totalPoints,165);
+  assert.deepEqual(o.stages,ids.map((savedPageId,i)=>({index:i+1,savedPageId,templateId:['transfer','output','dc'][i],points:[11,33,11][i]})));
+ }
+ assert.equal(memory.compiles,2);assert.equal(memory.sequences,2);
+ assert.equal(call().issue.path,'routine.loops');assert.equal(memory.compiles,2);
+ assert.equal(JSON.stringify(state),snapshot);assert.deepEqual(plain(flow.grantStatus()),grant);assert.deepEqual(effects,[]);
+});
+test('offline_routine_compile accepts only an exact saved cursor, never supplied pages, wiring, stage order, loops or approval',()=>{
+ const {compile,request,memory,effects}=routineFixture();
+ for(const args of [null,[],{},...Object.keys(request).map(k=>Object.fromEntries(Object.entries(request).filter(([n])=>n!==k))),
+  ...[{tabId:'other'},{revision:6},{revision:'7'},{routineId:''},{routineId:1},{routineId:null},
+   ...['pageId','templateId','ports','inventory','stages','loops','repeat','canExecute','grant','run','authorization','token','input','planId']
+    .map(key=>({[key]:true}))].map(extra=>({...request,...extra}))])assert.throws(()=>compile(args));
+ assert.equal(memory.reads,0);
+ assert.throws(()=>compile({...request,routineId:'unknown'}),/routineId/);
+ assert.equal(memory.compiles,0);assert.deepEqual(effects,[]);
+});
+test('offline_routine_compile never reports a partial point count and names the offending stage without echoing input',()=>{
+ for(const [template,mutate,code,path] of [
+  ['time',()=>{},'UNSUPPORTED','templateId'],['pund',()=>{},'UNSUPPORTED','templateId'],
+  ['dc',p=>{p.sweep.loops='2';},'UNSUPPORTED','sweep.loops'],
+  ['dc',p=>{p.dc.terminals.D.segments[0].stop='PRIVATE +';},'MODEL_CHECK','dc.terminals.D.segments.0.stop'],
+  ['dc',p=>{p.dc.terminals.D.segments[0].step='0.3';},'COMPILE_REJECTED','dc.terminals.D.segments.0.step']]){
+  const {compile,pages,memory,effects}=routineFixture(['transfer',template,'output']);
+  const second=pages()[1];mutate(second);const result=compile();
+  assert.equal(result.compiled,false);assert.equal(result.issue.code,code);assert.equal(result.issue.path,path);
+  assert.equal(result.issue.stageIndex,2);assert.equal(result.issue.savedPageId,second.id);
+  if(code!=='COMPILE_REJECTED')assert.equal(memory.compiles,0);
+  assert.deepEqual(effects,[]);
+ }
+});
+test('offline_routine_compile invalidates after reorder and re-evaluates the actual grid without materializing 10000 repetitions',()=>{
+ const {compile,pages,model,state,request,memory,effects}=routineFixture(['dc','output'],10000);
+ const [a,b]=pages();Object.assign(b.dc.terminals.D.segments[0],{stop:'0.2'});
+ const o=compile();assert.equal(o.totalPoints,200000);assert.equal(o.pointsPerLoop,20);assert.equal(o.loops,10000);
+ assert.equal(o.stages.length,2);assert.ok(JSON.stringify(o).length<1024);
+ Object.assign(state,model.moveRoutinePage(state,{routineId:request.routineId,pageId:b.id,anchorPageId:a.id,position:'before'}));
+ memory.revision++;assert.throws(()=>compile(request),/revision/);
+ const next=compile({...request,revision:memory.revision});assert.equal(next.totalPoints,200000);
+ assert.deepEqual(next.stages.map(s=>[s.savedPageId,s.points]),[[b.id,9],[a.id,11]]);
+ assert.equal(memory.compiles,2);assert.deepEqual(effects,[]);
+});
+test('offline_routine_compile refuses excessive stage counts without truncating a routine',()=>{
+ const {compile,memory,effects}=routineFixture(Array(33).fill('dc'),1);
+ const result=compile();assert.equal(result.compiled,false);assert.equal(result.issue.path,'routine.pages');
+ assert.equal(memory.compiles,0);assert.deepEqual(effects,[]);
+});
+test('offline_routine_compile rejects wrong counts, stage order and any executable or hardware-verified result, including nested ones',()=>{
+ const {compile,memory,effects}=routineFixture();
+ for(const alter of [o=>null,o=>({...o,plan:{kind:'routine',executable:true}}),
+   o=>({...o,plan:{kind:'routine',hardwareVerified:true}}),o=>({...o,repeat:5}),o=>({...o,totalPoints:33}),o=>({...o,physicalVerified:true}),
+   o=>({...o,canExecute:true}),o=>({...o,capabilityVerified:true}),o=>({...o,stages:null}),o=>({...o,stages:o.stages.slice(0,1)}),
+   o=>({...o,stages:[...o.stages].reverse()}),o=>({...o,stages:o.stages.map(s=>({...s,index:1}))}),
+   o=>({...o,stages:o.stages.map(s=>({...s,scope:{...s.scope,routineId:'wrong'}}))}),
+   ...[{canExecute:true},{physicalVerified:true},{capabilityVerified:true},{totalPoints:17},{system:null}].map(delta=>o=>({...o,
+    stages:o.stages.map(s=>({...s,compiled:{...s.compiled,...delta}}))}))]){
+  memory.afterCompile=alter;const o=compile();assert.equal(o.compiled,false);assert.equal(o.issue.code,'COMPILER_CONTRACT');
+ }
+ memory.afterCompile=()=>{throw Error('PRIVATE_MESSAGE');};
+ assert.equal(compile().issue.code,'COMPILE_REJECTED');assert.deepEqual(effects,[]);
+});
+test('offline_routine_compile revokes a stale result even if the sequence compiler throws',()=>{
+ for(const throws of [false,true]){
+  const {compile,memory,effects}=routineFixture();
+  memory.afterCompile=v=>{memory.revision++;if(throws)throw Error('PRIVATE');return v;};
+  assert.throws(()=>compile(),/revision/);assert.deepEqual(effects,[]);
+ }
+});
+
+test('offline_routine_compile honors the exact stage and page grid boundaries without counting an invalid stage',()=>{
+ const {compile,pages,memory,effects}=routineFixture([...Array(31).fill('dc'),'output'],2);
+ const {D,G}=pages().at(-1).dc.terminals;
+ Object.assign(D.segments[0],{method:'points',points:'128'});
+ Object.assign(G.segments[0],{method:'points',points:'32'});
+ const valid=compile();
+ assert.equal(valid.stages.length,32);assert.equal(valid.stages[31].points,4096);
+ assert.equal(valid.totalPoints,2*(31*11+4096));assert.equal(memory.compiles,1);
+ D.segments[0].points='129';memory.revision++;
+ const invalid=compile({tabId:memory.tab,revision:memory.revision,routineId:pages()[0].routineId});
+ assert.equal(invalid.issue.code,'COMPILE_REJECTED');assert.equal(invalid.issue.stageIndex,32);
+ assert.deepEqual(effects,[]);
 });

@@ -5,10 +5,11 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const plain=x=>JSON.parse(JSON.stringify(x));
 const owner='com.dkts.keithley-4200';
 const base=path.resolve(__dirname,'../integrations/dkds-native');
-function fixture(){
+function fixture({withCompiler=false}={}){
  const modules=new Map(),commands=new Map(),effects=[],writes=[];
  const window={DKDSPluginModules:{define:(id,key,value)=>modules.set(key,value),require:(id,key)=>modules.get(key)}};
- for(const key of ['hardware-capabilities','kxci-protocol','model','ai-workflow'])
+ const compiler=withCompiler?['measurement-plan','measurement-runtime','kxci-measurement']:[];
+ for(const key of ['hardware-capabilities','kxci-protocol','model',...compiler,'ai-workflow'])
   vm.runInNewContext(fs.readFileSync(path.join(base,key+'.js'),'utf8'),{window,console,atob,btoa},{filename:key});
  const m=modules.get('model'),memory={tab:{id:'tab-A',history:{},projectId:'PRIVATE-DURABLE-ID'},revision:0,busy:false,
   state:m.validate(m.initial()),status:{connection:{phase:'disconnected',sessionId:'PRIVATE-SESSION'},run:{running:false},closing:false,saving:false,shutdownUnknown:false}};
@@ -136,7 +137,7 @@ test('explicit duplicate names are rejected within the same parent, not across u
 test('pinned Agent filters write tools and rejects forged calls in read-only mode, including commands.run',async()=>{
  // Real host dispatch with a scripted, in-memory conversation. The VM has no
  // fetch, socket, OS bridge, account, file picker or measurement capability.
- const {methods,basis,commands,writes,effects}=fixture(),kv=new Map();
+ const {methods,basis,commands,writes,effects}=fixture({withCompiler:true}),kv=new Map();
  const {file}=require('../tools/dkds-source.cjs');
  const {createDomainCommandRuntime}=require(file('src/core/plugins/kernel/modules/commands/domain.js'));
  const runtime=createDomainCommandRuntime();
@@ -217,6 +218,12 @@ test('pinned Agent filters write tools and rejects forged calls in read-only mod
  assert.deepEqual(plain(receipt.parameters),{tabId:'tab-A',revision:0,templateId:'dc',operation:'device_create',offline:true});
  assert.equal(receipt.destructive,true);assert.equal(receipt.replayable,false);
  const selected={...basis(),pageId:answers[0].pageId};
+ calls=[['dkts_offline_routine_compile',{...basis(),routineId:answers[0].routineId}]];
+ const planned=await run('read-only');
+ assert.ok(offered.includes('dkts_offline_routine_compile'));
+ assert.deepEqual(Array.from(planned.audit,x=>x.ok),[true]);
+ assert.equal(answers[0].compiled,true);assert.equal(answers[0].totalPoints,11);assert.equal(answers[0].canExecute,false);
+ assert.equal(writes.length,1);assert.deepEqual(effects,[]);
  calls=[['dkts_page_clone',selected]];
  const clone=await run('full');
  assert.ok(offered.includes('dkts_page_clone'));
