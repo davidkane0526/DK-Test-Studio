@@ -5,7 +5,7 @@
 // Two addresses. Hosts from before the plugin/host split read
 // /plugin/ and cannot load the current plugin, so that address always offers the
 // last plugin made for them. Newer hosts read /plugin-2/.
-// Usage: node tools/publish-plugin-channel.cjs <dist-dir> <pages-plugin-2-dir> [commit] [--with-format2]
+// Usage: node tools/publish-plugin-channel.cjs <dist-dir> <pages-plugin-2-dir> [commit] [--with-format2] [--previous-channel <latest.json>]
 //        node tools/publish-plugin-channel.cjs --old-hosts <pages-plugin-dir>   (GH_TOKEN required)
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
@@ -33,8 +33,66 @@ function format2Companion(bytes,channel){
  assert.deepEqual(JSON.parse(Buffer.from(view.schema1Bytes()).toString('utf8')),source,'Format 2 projection differs from the source');
  return {zip,info};
 }
-function publish(distDir,outDir,commit='',{withFormat2=false}={}){
+// A deployment directory can be rebuilt from scratch. Pass the trusted previous
+// plugin-2/latest.json explicitly in that case; never fetch it here.
+const semver=/^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/;
+function comparePrevious(file,next){
+ const invalid=()=>Error('Invalid previous plugin-2 descriptor: '+file);
+ const stat=fs.lstatSync(file);
+ if(!stat.isFile()||stat.size>16384)throw invalid();
+ const row=JSON.parse(fs.readFileSync(file,'utf8'));
+ const valid=(a,zip)=>a?.id===next.id&&a.version===row.version&&a.apiVersion===next.apiVersion&&
+  a.file==='DKTS-4200A-native-v'+row.version+(zip?'-format2':'')+'.dkplugin'&&
+  Number.isSafeInteger(a.bytes)&&a.bytes>0&&a.bytes<=10*1024*1024&&typeof a.sha256==='string'&&/^[a-f0-9]{64}$/.test(a.sha256);
+ if(row?.schema!==next.schema||typeof row.version!=='string'||!semver.test(row.version)||row.version===OLD_HOSTS.version||
+    typeof row.commit!=='string'||row.commit.length>40||typeof row.publishedAt!=='string'||row.publishedAt.length>40||!Number.isFinite(Date.parse(row.publishedAt))||
+    !valid(row,false)||(row.packageFormat!==undefined&&row.packageFormat!==1)||
+    (row.format2!==undefined&&(!valid(row.format2,true)||row.format2.packageFormat!==2||row.format2.sha256===row.sha256)))throw invalid();
+ const before=row.version.split('.').map(Number),after=next.version.split('.').map(Number);
+ const diff=before.findIndex((x,i)=>x!==after[i]);
+ if(diff>=0&&after[diff]<before[diff])throw Error('Refusing an older plugin version');
+ if(row.format2&&!next.format2)throw Error('Refusing to drop the Format 2 companion');
+ if(diff>=0)return false;
+ const same=(a,b)=>a.bytes===b.bytes&&a.sha256===b.sha256;
+ if(!same(row,next)||(row.format2&&!same(row.format2,next.format2)))throw Error('Plugin version is immutable: '+row.version);
+ // The only additive change at the same version is a verified companion.
+ if(!!row.format2!==!!next.format2)return false;
+ next.commit=row.commit;next.publishedAt=row.publishedAt;
+ return true;
+}
+function stageFiles(out,channel,files,previous){
+ if(Buffer.byteLength(JSON.stringify(channel,null,1)+'\n')>16384||channel.commit.length>40||
+    files.some(([,body])=>!body.length||body.length>10*1024*1024))throw Error('Plugin update exceeds channel limits');
+ if(previous!==undefined)comparePrevious(previous,channel);
+ fs.mkdirSync(out,{recursive:true});
+ const latest=path.join(out,'latest.json'),stage=path.join(out,'.dkts-channel-stage'),created=[];
+ fs.mkdirSync(stage); // A second local writer must not interleave.
+ try{
+  const unchanged=fs.existsSync(latest)&&comparePrevious(latest,channel);
+  for(const [name,data] of files){
+   const target=path.join(out,name);
+   if(fs.existsSync(target)){
+    const stat=fs.lstatSync(target);
+    if(!stat.isFile()||stat.size!==data.length||!fs.readFileSync(target).equals(data))throw Error('Plugin asset is immutable: '+name);
+    continue;
+   }
+   const tmp=path.join(stage,name);
+   fs.writeFileSync(tmp,data,{flag:'wx'});fs.linkSync(tmp,target);created.push(target);
+  }
+  if(!unchanged){
+   const tmp=path.join(stage,'latest.json');
+   fs.writeFileSync(tmp,JSON.stringify(channel,null,1)+'\n',{flag:'wx'});
+   fs.renameSync(tmp,latest); // The only replacement; all named assets exist.
+  }
+ }catch(error){
+  for(const file of created)fs.unlinkSync(file);
+  throw error;
+ }finally{fs.rmSync(stage,{recursive:true,force:true});}
+ return channel;
+}
+function publish(distDir,outDir,commit='',{withFormat2=false,previousChannel}={}){
  const manifest=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../integrations/dkds-native/plugin.json'),'utf8'));
+ if(typeof manifest.version!=='string'||!semver.test(manifest.version))throw Error('Invalid plugin version');
  const file=`DKTS-4200A-native-v${manifest.version}.dkplugin`;
  const source=path.join(distDir,file);
  if(!fs.existsSync(source))throw Error('Plugin package not built: '+source);
@@ -45,14 +103,9 @@ function publish(distDir,outDir,commit='',{withFormat2=false}={}){
   file,bytes:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),
   commit:String(commit||''),publishedAt:new Date().toISOString()};
  const companion=withFormat2?format2Companion(bytes,channel):null;
- fs.mkdirSync(outDir,{recursive:true});
- fs.writeFileSync(path.join(outDir,file),bytes);
- if(companion){
-  channel.format2=companion.info;
-  fs.writeFileSync(path.join(outDir,companion.info.file),companion.zip);
- }
- fs.writeFileSync(path.join(outDir,'latest.json'),JSON.stringify(channel,null,1)+'\n');
- return channel;
+ const files=[[file,bytes]];
+ if(companion){channel.format2=companion.info;files.push([companion.info.file,companion.zip]);}
+ return stageFiles(outDir,channel,files,previousChannel);
 }
 function downloadRelease(tag,file,folder){
  const result=spawnSync('gh',['release','download',tag,'--repo',REPO,'--pattern',file,'--dir',folder,'--clobber'],{encoding:'utf8'});
@@ -74,11 +127,16 @@ function publishOldHosts(outDir,download=downloadRelease,row=OLD_HOSTS){
 }
 if(require.main===module){
  const [dist,out,...args]=process.argv.slice(2);
+ let previousChannel;
+ if(args.at(-2)==='--previous-channel'){
+  previousChannel=args.pop();args.pop();
+  if(!previousChannel||previousChannel.startsWith('--'))throw Error('Expected previous plugin-2/latest.json');
+ }
  const withFormat2=args.at(-1)==='--with-format2';
  if(withFormat2)args.pop();
- if(args.length>1||args[0]?.startsWith('--')||(withFormat2&&dist==='--old-hosts'))throw Error('Invalid plugin channel option');
+ if(args.length>1||args[0]?.startsWith('--')||((withFormat2||previousChannel)&&dist==='--old-hosts'))throw Error('Invalid plugin channel option');
  const [commit]=args;
  if(!dist||!out){console.error('usage: publish-plugin-channel.cjs <dist-dir> <pages-plugin-dir> [commit]');process.exit(2);}
- console.log(JSON.stringify(dist==='--old-hosts'?publishOldHosts(out):publish(dist,out,commit,{withFormat2})));
+ console.log(JSON.stringify(dist==='--old-hosts'?publishOldHosts(out):publish(dist,out,commit,{withFormat2,previousChannel})));
 }
 module.exports={publish,publishOldHosts,OLD_HOSTS};
