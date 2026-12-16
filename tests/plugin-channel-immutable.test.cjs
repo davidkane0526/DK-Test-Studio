@@ -8,9 +8,16 @@ const digest=body=>createHash('sha256').update(body).digest('hex');
 // Exercise the historical .195/.196/.197 rejection paths independently of
 // today's manifest. A later build MUST be rejected before those reads.
 // This descriptor-only probe never stages a positive package or re-labels
-// current bytes as .198. Load the unmodified, private staging routine rather
+// current bytes as older releases. Load the unmodified, private staging routine rather
 // than exporting a second publication entry point just for tests.
-function historicalRejection(out,row){
+function published201(row){
+ const version='0.8.201',base='DKTS-4200A-native-v'+version;
+ return {...row,version,file:base+'.dkplugin',bytes:1502764,
+  sha256:'eb3c27ccc24c5e8b4d2c70d33049d0de4266001432be8b304f5598dd9d82b84e',
+  format2:{...row.format2,version,file:base+'-format2.dkplugin',bytes:1479708,
+   sha256:'3cdb33904684df547beb196545b831ca6e36dc0eb1365979b1f59cd48715f96e'}};
+}
+function historicalRejection(out,row,projection){
  const file=require.resolve('../tools/publish-plugin-channel.cjs');
  const load=require('node:vm').compileFunction(fs.readFileSync(file,'utf8')+'\nreturn stageFiles;',
   ['require','module','__dirname'],{filename:file});
@@ -20,8 +27,8 @@ function historicalRejection(out,row){
   sha256:'87289813357b3323bd4135353e14bb51b0e4954995bef58631aec972f522b4fa',
   format2:{...row.format2,version,file:name+'-format2.dkplugin',bytes:1476299,
    sha256:'08fd7363d8b7d2431f95e38b26463a2af19cef3b81cc3da083163144aebe3c4d'}};
- return ({previousChannel,retain196From,retain197From})=>
-  stageFiles(out,held,[],previousChannel,retain196From,retain197From);
+ return ({previousChannel,retain196From,retain197From,retain198From})=>
+  stageFiles(out,projection||held,[],previousChannel,retain196From,retain197From,retain198From);
 }
 function setup(t){
  const dist=fs.mkdtempSync(path.join(os.tmpdir(),'dkts-pair-'));
@@ -165,9 +172,46 @@ test('the .198 archive activation depends on previous published metadata, not th
  assert.equal(set(pin),true);
  assert.throws(()=>stage({previousChannel:previous,retain196From:dirs.retain196From,retain197From:dirs.retain197From}),/requires both retained 0\.8\.198/);
  assert.throws(()=>stage({previousChannel:previous,retain198From:dirs.retain198From}),/requires the older/);
- assert.throws(()=>stage({previousChannel:previous,...dirs}),/ENOENT.*0\.8\.198/);
+ // Freeze the first .201 projection so .198 I/O negatives remain reachable after later bumps.
+ const probe=historicalRejection(out,row,published201(row));
+ if(row.version!=='0.8.201')
+  assert.throws(()=>stage({previousChannel:previous,...dirs}),/Cannot advance beyond 0\.8\.201/);
+ assert.throws(()=>probe({previousChannel:previous,...dirs}),/ENOENT.*0\.8\.198/);
  const file=path.join(dirs.retain198From,pin.file);
- fs.writeFileSync(file,'short');assert.throws(()=>stage({previousChannel:previous,...dirs}),/changed retained plugin.*0\.8\.198/);
- fs.writeFileSync(file,Buffer.alloc(pin.bytes));assert.throws(()=>stage({previousChannel:previous,...dirs}),/changed retained plugin.*0\.8\.198/);
+ fs.writeFileSync(file,'short');assert.throws(()=>probe({previousChannel:previous,...dirs}),/changed retained plugin.*0\.8\.198/);
+ fs.writeFileSync(file,Buffer.alloc(pin.bytes));assert.throws(()=>probe({previousChannel:previous,...dirs}),/changed retained plugin.*0\.8\.198/);
  assert.deepEqual(inventory(),saved);assert.deepEqual(fs.readFileSync(path.join(dist,row.file)),json);
+});
+
+test('published .201 requires its exact JSON and ZIP before any staging, including a rerun',t=>{
+ const {dist,previous,stage,inventory}=setup(t),row=stage(),before=inventory();
+ const live=published201(row),version=live.version;
+ const dir=path.join(dist,'cached');fs.mkdirSync(dir);
+ const old={previousChannel:previous,retain196From:dir,retain197From:dir,retain198From:dir};
+ const all={...old,retain201From:dir};
+ const reject=(re,meta=live,opts=all)=>{
+  fs.writeFileSync(previous,JSON.stringify(meta));
+  assert.throws(()=>stage(opts),re);
+  assert.deepEqual(inventory(),before);
+ };
+ reject(/requires both retained 0\.8\.201/,live,old);
+ reject(/requires the older 0\.8\.198/,live,{...all,retain198From:undefined});
+ reject(/Invalid previous/,{...live,format2:undefined});
+ reject(/Invalid previous/,{...live,sha256:'a'.repeat(64)});
+ reject(/Invalid previous/,{...live,format2:{...live.format2,bytes:live.format2.bytes-1}});
+ reject(/ENOENT.*0\.8\.201\.dkplugin/);
+ const file=path.join(dir,live.file);
+ fs.writeFileSync(file,Buffer.alloc(live.bytes));
+ reject(/changed retained plugin.*0\.8\.201\.dkplugin/);
+ // No historical binary fixture is needed: when building .201, use the real pair.
+ if(row.version===version){
+  assert.equal(row.sha256,live.sha256);assert.deepEqual(row.format2,live.format2);
+  fs.copyFileSync(path.join(dist,live.file),file);
+  reject(/ENOENT.*0\.8\.201-format2/);
+  const zip=path.join(dir,live.format2.file),data=fs.readFileSync(path.join(dist,'plugin-2',live.format2.file));
+  data[data.length-1]^=1;fs.writeFileSync(zip,data);
+  reject(/changed retained plugin.*0\.8\.201-format2/);
+  data[data.length-1]^=1;fs.writeFileSync(zip,data);
+  reject(/ENOENT.*0\.8\.198/); // .201 never substitutes for an older pair.
+ }
 });

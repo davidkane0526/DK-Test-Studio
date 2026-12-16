@@ -105,3 +105,17 @@ test('Pages enables .198 archived URLs only from the checked live snapshot',()=>
  assert.ok(workflow.indexOf(check)>workflow.indexOf('compare_live plugin-2/latest.json dist/previous-plugin.json'));
  assert.ok(workflow.indexOf(check)<workflow.indexOf('uses: actions/upload-pages-artifact@'));
 });
+
+test('Pages requires both .201 archives on normal and plugin-only runs before upload',()=>{
+ const workflow=fs.readFileSync(path.join(__dirname,'../.github/workflows/core-pages.yml'),'utf8');
+ const prepare=workflow.split('- name: Read the existing plugin channel')[1].split('- name: Publish the native plugin')[0];
+ const fetch=prepare.split('mkdir dist/retained-201')[1];assert.ok(fetch);
+ for(const suffix of ['.dkplugin','-format2.dkplugin'])
+  assert.ok(fetch.includes('DKTS-4200A-native-v0.8.201'+suffix));
+ assert.match(fetch,/--proto '=https'.*--max-filesize 1502764/);
+ assert.ok(fetch.includes('-o "dist/retained-201/$cached"'));
+ const steps=workflow.split('uses: actions/upload-pages-artifact@')[0];
+ assert.match(steps,/--previous-channel dist\/previous-plugin\.json .*--retain-201-from dist\/retained-201/);
+ assert.ok(steps.indexOf('--check-retained dist/web-ui-demo dist/previous-plugin.json')>
+           steps.indexOf('--retain-201-from dist/retained-201'));
+});

@@ -100,6 +100,13 @@ jobs:
                 -o "dist/retained-198/$cached"
             done
           fi
+          # .201 has shipped. A missing archive is a deployment error, not a first release.
+          mkdir dist/retained-201
+          for cached in DKTS-4200A-native-v0.8.201.dkplugin DKTS-4200A-native-v0.8.201-format2.dkplugin; do
+            curl --proto '=https' -fsS --retry 2 --max-time 30 --max-filesize 1502764 -H 'Cache-Control: no-cache' \
+              "https://davidkane0526.github.io/DK-Test-Studio/plugin-2/$cached?prior=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+              -o "dist/retained-201/$cached"
+          done
       - name: Publish the native plugin update channel
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,7 +116,7 @@ jobs:
           node tools/build-dkds-native-plugin.cjs
           retained198=()
           if [[ -d dist/retained-198 ]]; then retained198=(--retain-198-from dist/retained-198); fi
-          node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin-2 "$GITHUB_SHA" --with-format2 --previous-channel dist/previous-plugin.json --retain-196-from dist/retained-196 --retain-197-from dist/retained-197 "${retained198[@]}"
+          node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin-2 "$GITHUB_SHA" --with-format2 --previous-channel dist/previous-plugin.json --retain-196-from dist/retained-196 --retain-197-from dist/retained-197 "${retained198[@]}" --retain-201-from dist/retained-201
           # A cached .195 index must still resolve to the exact a482 JSON after Pages swaps sites.
           old=DKTS-4200A-native-v0.8.195.dkplugin
           gh release download dkts-v0.3.101-a482 --repo "$GITHUB_REPOSITORY" --pattern "$old" --dir dist/web-ui-demo/plugin-2

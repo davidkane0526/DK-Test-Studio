@@ -242,13 +242,13 @@
        displayCells.push({cell:dcInput(line,label,'—',null,{readOnly:true,path}).control,index,bank,key});
       }else plannedText(line,segment[bank],key,label,label,'segments.'+index+'.'+bank+'.'+key);
      }
-     if(detailed)continue;
+     // R-20261216-006: rowActions disables each button when its edit callback is absent.
      // R-20261212-008: the row ends with the DC − / +; + copies this segment in after it.
      app.controls4200.rowActions(line,{id:'time-segment-'+index,
       removeTitle:tr('删除时间段 ','Remove time segment ')+(index+1),addTitle:tr('在时间段 ','Insert a time segment after segment ')+(index+1)+tr(' 后插入一段',''),
       canRemove:settings.segments.length>1,canAdd:settings.segments.length<64,
-      onRemove:()=>{settings.segments.splice(index,1);redrawDc();},
-      onAdd:()=>{
+      onRemove:detailed?undefined:()=>{settings.segments.splice(index,1);redrawDc();},
+      onAdd:detailed?undefined:()=>{
        settings.segments.splice(index+1,0,{...segment,bias:{...segment.bias},currentBias:{...segment.currentBias}});
        draft.timeSegmentPage=Math.floor((index+1)/32);
        redrawDc();

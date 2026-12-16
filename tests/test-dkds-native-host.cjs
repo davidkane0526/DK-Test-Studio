@@ -521,11 +521,37 @@ const ctx={
  assert.ok(!fieldAt('events.0.points'),'no reading counts in the segment-duration mode');
  assert.ok(!record.fields.slice(beforeTime).some(row=>row.spec.attributes?.['data-dkts-dc-field']==='time-current-range'));
  const timeAction=id=>record.actions.findLast(row=>row.id===id).onInvoke();
+ // R-20261216-006: only the newly rendered controls count, not a previous editable row.
+ const verifyTimePreview=()=>{
+  const before=JSON.stringify(currentTime());
+  const switchRows=view=>{
+   const first=record.actions.length;
+   timeAction('dkts-arb-segment-view-'+view);
+   return record.actions.slice(first).filter(row=>row.id.startsWith('time-segment-'));
+  };
+  const ids=Array.from(currentTime().segments,(_,i)=>['time-segment-'+i+'-remove','time-segment-'+i+'-add']).flat();
+  const preview=switchRows(1);
+  assert.deepEqual(preview.map(row=>row.id),ids);
+  for(const row of preview){
+   assert.equal(row.enabled,false);
+   assert.equal(row.onInvoke,undefined,'the preview must not register an edit callback');
+  }
+  assert.equal(JSON.stringify(currentTime()),before);
+  const editable=switchRows(0);
+  assert.deepEqual(editable.map(row=>row.id),ids);
+  for(const row of editable){
+   assert.equal(row.enabled,row.id.endsWith('-remove')?currentTime().segments.length>1:currentTime().segments.length<64);
+   assert.equal(typeof row.onInvoke,'function');
+  }
+  assert.equal(JSON.stringify(currentTime()),before);
+ };
+ verifyTimePreview();
  timeAction('time-segment-0-add');
  assert.equal(currentTime().mode,'smu-timed');
  assert.deepEqual(Array.from(currentTime().segments,segment=>segment.durationS),['1','1']);
  fieldAt('segments.1.durationS').spec.onInput({target:{value:'0.02'}});
  assert.equal(currentTime().segments[1].durationS,'0.02');
+ verifyTimePreview();
  timeAction('time-segment-1-remove');
  assert.equal(currentTime().segments.length,1);
  const reference=fieldAt('reference');
@@ -572,6 +598,7 @@ const ctx={
  fieldAt('segments.1.durationS').spec.onInput({target:{value:'2'}});
  assert.equal(timeField('time-segments').control.value,'30');
  assert.equal(timeField('time-points').control.value,'30');
+ verifyTimePreview();
  assert.ok(!record.actions.some(row=>/^dkts-save-(dc|time|timing)$/.test(row.id)));
  await instance.deactivate();
  assert.ok(record.disposals>=1);

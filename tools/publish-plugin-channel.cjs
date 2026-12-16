@@ -6,7 +6,7 @@
 // /plugin/ and cannot load the current plugin, so that address always offers the
 // last plugin made for them. Newer hosts read /plugin-2/.
 // Usage: node tools/publish-plugin-channel.cjs <dist-dir> <pages-plugin-2-dir> [commit] [--with-format2] [--previous-channel <latest.json>]
-//        Pages: append --retain-196-from <dir> --retain-197-from <dir> [--retain-198-from <dir>].
+//        Pages: append --retain-196-from <dir> --retain-197-from <dir> --retain-198-from <dir> --retain-201-from <dir>.
 //        node tools/publish-plugin-channel.cjs --archive-198-needed <previous-channel>
 //        node tools/publish-plugin-channel.cjs --check-retained <site-root> [previous-channel]
 //        node tools/publish-plugin-channel.cjs --old-hosts <pages-plugin-dir>   (GH_TOKEN required)
@@ -42,6 +42,14 @@ const PAIR_198=[
  {file:'DKTS-4200A-native-v0.8.198-format2.dkplugin',bytes:1476299,
   sha256:'08fd7363d8b7d2431f95e38b26463a2af19cef3b81cc3da083163144aebe3c4d'}
 ];
+// The first Unit migration published on both channels. Preserve its original
+// byte identities even when a cached .201 descriptor outlives a Pages swap.
+const PAIR_201=[
+ {file:'DKTS-4200A-native-v0.8.201.dkplugin',bytes:1502764,
+  sha256:'eb3c27ccc24c5e8b4d2c70d33049d0de4266001432be8b304f5598dd9d82b84e'},
+ {file:'DKTS-4200A-native-v0.8.201-format2.dkplugin',bytes:1479708,
+  sha256:'3cdb33904684df547beb196545b831ca6e36dc0eb1365979b1f59cd48715f96e'}
+];
 function readRetained(dir,{file,bytes,sha256}){
  const target=path.join(dir,file),bad=()=>Error('Missing or changed retained plugin: '+file);
  if(!fs.lstatSync(dir).isDirectory())throw bad();
@@ -53,18 +61,21 @@ function readRetained(dir,{file,bytes,sha256}){
 }
 function checkRetained(site,previous){
  const channelDir=path.join(site,'plugin-2');
- let with198=false;
- if(previous!==undefined){
-  const archived=archive198Needed(previous);
-  const {id,apiVersion}=readManifest(),row=readPrevious(path.join(channelDir,'latest.json'),{schema:SCHEMA,id,apiVersion});
-  if(!archived&&versionOrder(row.version,'0.8.198')>0)
-   throw Error('Cannot stage a newer version without the original 0.8.198 archive');
-  if(row.version==='0.8.198')require198(row); // First projection: validate its own descriptor and files.
-  with198=archived||row.version==='0.8.198';
+ const {id,apiVersion}=readManifest(),identity={schema:SCHEMA,id,apiVersion};
+ const current=readPrevious(path.join(channelDir,'latest.json'),identity);
+ const prior=previous===undefined?current:readPrevious(previous,identity);
+ if(versionOrder(current.version,prior.version)<0)throw Error('Refusing an older plugin version');
+ for(const row of [A482_JSON,...PAIR_196,...PAIR_197])readRetained(channelDir,row);
+ const verified=['.196','.197'];
+ for(const [version,pair] of ARCHIVES){
+  if(!requiresPair(prior,version,pair)&&versionOrder(current.version,version)>0)
+   throw Error('Cannot stage a newer version without the original '+version+' archive');
+  if(!requiresPair(current,version,pair))continue;
+  for(const asset of pair)readRetained(channelDir,asset);
+  verified.push(version.slice(3));
  }
- for(const row of [A482_JSON,...PAIR_196,...PAIR_197,...(with198?PAIR_198:[])])readRetained(channelDir,row);
  readRetained(path.join(site,'plugin'),OLD_HOSTS);
- return with198;
+ return verified.join('/');
 }
 // Explicit opt-in only. Use the selected DKDS SDK; the old pin has no codec.
 // The primary file and v1 descriptor still describe the JSON bytes exactly.
@@ -112,15 +123,16 @@ function versionOrder(a,b){
  const right=b.split('.').map(Number);
  return a.split('.').map((v,i)=>Number(v)-right[i]).find(Boolean)||0;
 }
-function require198(row){
- if(versionOrder(row.version,'0.8.198')<0)return false;
- if(!row.format2||(row.version==='0.8.198'&&!pairMatches(row,PAIR_198)))
-  throw Error('Invalid previous plugin-2 descriptor: expected the published 0.8.198 pair, or a later paired version');
+const ARCHIVES=new Map([['0.8.198',PAIR_198],['0.8.201',PAIR_201]]);
+function requiresPair(row,version,pair){
+ if(versionOrder(row.version,version)<0)return false;
+ if(!row.format2||(row.version===version&&!pairMatches(row,pair)))
+  throw Error('Invalid previous plugin-2 descriptor: expected the published '+version+' pair, or a later paired version');
  return true;
 }
 function archive198Needed(file){
  const {id,apiVersion}=readManifest();
- return require198(readPrevious(file,{schema:SCHEMA,id,apiVersion}));
+ return requiresPair(readPrevious(file,{schema:SCHEMA,id,apiVersion}),'0.8.198',PAIR_198);
 }
 function comparePrevious(file,row,next,retained){
  const prior=retained.get(row.version);
@@ -138,10 +150,14 @@ function comparePrevious(file,row,next,retained){
  next.commit=row.commit;next.publishedAt=row.publishedAt;
  return true;
 }
-function stageFiles(out,channel,files,previous,retain196From,retain197From,retain198From){
+function stageFiles(out,channel,files,previous,retain196From,retain197From,retain198From,retain201From){
  if(Buffer.byteLength(JSON.stringify(channel,null,1)+'\n')>16384||channel.commit.length>40||
     files.some(([,body])=>!body.length||body.length>10*1024*1024))throw Error('Plugin update exceeds channel limits');
  const retained=new Map();
+ if(retain201From!==undefined){
+  if(!retain198From)throw Error('Retaining 0.8.201 requires the older 0.8.198 pair');
+  retained.set('0.8.201',{pair:PAIR_201,dir:retain201From});
+ }
  if(retain198From!==undefined){
   if(!retain197From||!retain196From)throw Error('Retaining 0.8.198 requires the older 0.8.196 and 0.8.197 pairs');
   retained.set('0.8.198',{pair:PAIR_198,dir:retain198From});
@@ -152,18 +168,21 @@ function stageFiles(out,channel,files,previous,retain196From,retain197From,retai
  }
  if(retain196From!==undefined)retained.set('0.8.196',{pair:PAIR_196,dir:retain196From});
  if(retained.size&&(!previous||!channel.format2))throw Error('Retaining pairs requires the previous channel and Format 2');
- if(retained.size&&channel.version==='0.8.198'&&!pairMatches(channel,PAIR_198))
-  throw Error('The built 0.8.198 pair differs from its held fingerprints; use a new version for changed bytes');
+ if(retained.size&&ARCHIVES.has(channel.version)&&!pairMatches(channel,ARCHIVES.get(channel.version)))
+  throw Error('The built '+channel.version+' pair differs from its held fingerprints; use a new version for changed bytes');
  if(previous!==undefined){
   const prior=readPrevious(previous,channel);
-  if(retained.size){
-   const archive=require198(prior);
-   if(archive!==retained.has('0.8.198'))throw Error(archive?
-    'Published channel requires both retained 0.8.198 packages':'0.8.198 is not yet advertised by the previous channel');
-   if(!archive&&versionOrder(channel.version,'0.8.198')>0)
-    throw Error('Cannot advance beyond 0.8.198 before its original pair is advertised and retained');
+  if(!retained.size)comparePrevious(previous,prior,channel,retained);
+  if(retained.size||versionOrder(prior.version,'0.8.201')>=0){
+   for(const [version,pair] of ARCHIVES){
+    const archive=requiresPair(prior,version,pair);
+    if(archive!==retained.has(version))throw Error(archive?
+     'Published channel requires both retained '+version+' packages':version+' is not yet advertised by the previous channel');
+    if(!archive&&versionOrder(channel.version,version)>0)
+     throw Error('Cannot advance beyond '+version+' before its original pair is advertised and retained');
+   }
   }
-  comparePrevious(previous,prior,channel,retained);
+  if(retained.size)comparePrevious(previous,prior,channel,retained);
  }
  // Validate all retained inputs before touching the staging tree. A clean
  // redeployment must preserve their bytes even after latest.json advances.
@@ -198,7 +217,7 @@ function stageFiles(out,channel,files,previous,retain196From,retain197From,retai
  }finally{fs.rmSync(stage,{recursive:true,force:true});}
  return channel;
 }
-function publish(distDir,outDir,commit='',{withFormat2=false,previousChannel,retain196From,retain197From,retain198From}={}){
+function publish(distDir,outDir,commit='',{withFormat2=false,previousChannel,retain196From,retain197From,retain198From,retain201From}={}){
  const manifest=readManifest();
  if(typeof manifest.version!=='string'||!semver.test(manifest.version))throw Error('Invalid plugin version');
  const file=`DKTS-4200A-native-v${manifest.version}.dkplugin`;
@@ -213,7 +232,7 @@ function publish(distDir,outDir,commit='',{withFormat2=false,previousChannel,ret
  const companion=withFormat2?format2Companion(bytes,channel):null;
  const files=[[file,bytes]];
  if(companion){channel.format2=companion.info;files.push([companion.info.file,companion.zip]);}
- return stageFiles(outDir,channel,files,previousChannel,retain196From,retain197From,retain198From);
+ return stageFiles(outDir,channel,files,previousChannel,retain196From,retain197From,retain198From,retain201From);
 }
 function downloadRelease(tag,file,folder){
  const result=spawnSync('gh',['release','download',tag,'--repo',REPO,'--pattern',file,'--dir',folder,'--clobber'],{encoding:'utf8'});
@@ -242,11 +261,15 @@ if(require.main===module){
  }
  if(dist==='--check-retained'){
   if(!out||args.length>1)throw Error('Expected a staged Pages directory and optional previous channel');
-  const with198=checkRetained(out,args[0]);
-  console.log('Verified legacy .106, .195 JSON and all .196/.197'+(with198?'/.198':'')+' pairs');
+  const verified=checkRetained(out,args[0]);
+  console.log('Verified legacy .106, .195 JSON and all '+verified+' pairs');
   return;
  }
- let previousChannel,retain196From,retain197From,retain198From;
+ let previousChannel,retain196From,retain197From,retain198From,retain201From;
+ if(args.at(-2)==='--retain-201-from'){
+  retain201From=args.pop();args.pop();
+  if(!retain201From||retain201From.startsWith('--'))throw Error('Expected retained 0.8.201 input directory');
+ }
  if(args.at(-2)==='--retain-198-from'){
   retain198From=args.pop();args.pop();
   if(!retain198From||retain198From.startsWith('--'))throw Error('Expected retained 0.8.198 input directory');
@@ -265,9 +288,9 @@ if(require.main===module){
  }
  const withFormat2=args.at(-1)==='--with-format2';
  if(withFormat2)args.pop();
- if(args.length>1||args[0]?.startsWith('--')||((withFormat2||previousChannel||retain196From||retain197From||retain198From)&&dist==='--old-hosts'))throw Error('Invalid plugin channel option');
+ if(args.length>1||args[0]?.startsWith('--')||((withFormat2||previousChannel||retain196From||retain197From||retain198From||retain201From)&&dist==='--old-hosts'))throw Error('Invalid plugin channel option');
  const [commit]=args;
  if(!dist||!out){console.error('usage: publish-plugin-channel.cjs <dist-dir> <pages-plugin-dir> [commit]');process.exit(2);}
- console.log(JSON.stringify(dist==='--old-hosts'?publishOldHosts(out):publish(dist,out,commit,{withFormat2,previousChannel,retain196From,retain197From,retain198From})));
+ console.log(JSON.stringify(dist==='--old-hosts'?publishOldHosts(out):publish(dist,out,commit,{withFormat2,previousChannel,retain196From,retain197From,retain198From,retain201From})));
 }
 module.exports={publish,publishOldHosts,OLD_HOSTS,archive198Needed};
