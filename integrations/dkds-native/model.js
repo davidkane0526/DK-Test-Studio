@@ -834,6 +834,139 @@
    ranges:Object.fromEntries(keys.filter(key=>ranges[key]).map(key=>[key,ranges[key]])),
    segments,cycleMs:at,readsPerCycle:reads};
  }
+
+ // Saved native time profiles are not interchangeable with Smutimed. Keep
+ // their original clock, events, integration and configured bias in storage.
+ const isLegacyNativeTime=settings=>['native-fixed','native-list'].includes(settings?.mode);
+ // Never complete an old schedule using a newer template's defaults. A
+ // malformed archive is still exportable but has no editable numeric grid.
+ function legacyTimeShape(t){
+  const fields=(row,keys)=>row&&typeof row==='object'&&!Array.isArray(row)&&
+   keys.every(key=>Object.hasOwn(row,key)&&['string','number'].includes(typeof row[key]));
+  return isLegacyNativeTime(t)&&fields(t,['cycles','integrationPreset','integrationS','listDelayS'])&&
+   (!Object.hasOwn(t,'reference')||typeof t.reference==='string')&&
+   fields(t.sourceModes,TIME_TERMINALS)&&fields(t.voltageLimitsV,TIME_TERMINALS)&&
+   Array.isArray(t.segments)&&t.segments.length>=1&&t.segments.length<=64&&
+   (t.mode==='native-list'||t.segments.length===1)&&
+   t.segments.every(row=>fields(row,['listPoints'])&&fields(row.bias,TIME_TERMINALS)&&fields(row.currentBias,TIME_TERMINALS))&&
+   Array.isArray(t.events)&&t.events.length>=1&&t.events.length<=6&&
+   t.events.every(row=>fields(row,['terminal','quantity','startS','intervalS','averageS','points']));
+ }
+ function legacyTimePlan(settings){
+  if(!isLegacyNativeTime(settings))return null;
+  if(!legacyTimeShape(settings))invalidField('mode','旧原生时序参数不完整；已保留原记录');
+  // Recheck even off-screen drafts. Numeric underflow is not zero wait
+  // and a sub-microsecond value must not silently round down to zero.
+  const number=(text,path)=>{
+   const value=atField(path,()=>numeric(text,path));
+   if(value===0&&/[1-9]/.test(String(text).split(/e/i)[0]))invalidField(path,'数值过小，不能舍入为 0');
+   return value;
+  };
+  for(const [i,row] of settings.segments.entries()){
+   for(const key of TIME_TERMINALS){
+    const bank=timeBiasKey(settings.sourceModes[key]);
+    number(row[bank][key],'segments.'+i+'.'+bank+'.'+key);
+   }
+  }
+  if(settings.mode==='native-list')number(settings.listDelayS,'listDelayS');
+  else settings.events.forEach((row,i)=>{
+   for(const key of ['startS','intervalS','averageS']){
+    const path='events.'+i+'.'+key,value=number(row[key],path),us=value*1e6;
+    if(value<0||!Number.isSafeInteger(Math.round(us)))
+     invalidField(path,'旧时序时间须为非负且可表示的秒数');
+    if(key!=='averageS'&&Math.abs(us-Math.round(us))>Number.EPSILON*Math.abs(us)*2)
+     invalidField(path,'等待时间须为整微秒，不能自动舍入');
+   }
+  });
+  // Some early saved pages predate Ref Node: as in their editor, an
+  // omitted label means GNDU (or GND). Never rewrite the archived object.
+  const s=timeSummary({reference:'',...settings}),fixed=s.nativeFixed;
+  if(!fixed)return {mode:settings.mode,cycles:s.cycles,pointsPerCycle:s.samplePoints,points:s.points,
+   settlingDelayS:s.settlingDelayS,groups:settings.segments.map(row=>Number(row.listPoints))};
+  const schedule=timeEventSchedule(settings.events);
+  const windowS=numeric(settings.events[0].averageS,'Legacy averaging window');
+  if(windowS<0)invalidField('events.0.averageS','Invalid legacy averaging window');
+  return {mode:settings.mode,cycles:s.cycles,pointsPerCycle:s.samplePoints,points:s.points,
+   startS:schedule.startS,intervalS:schedule.intervalS,windowS,
+   events:settings.events.map((row,i)=>({terminal:row.terminal,quantity:row.quantity,...schedule.events[i]}))};
+ }
+ function legacyPlanIssue(page){
+  const policy=page?.dc?.strategy;
+  if(page?.kind==='dc'&&policy?.limitPolicy==='legacy-review')
+   return {field:'onLimit',message:'旧记录的「继续」无法确认是否可执行。请在策略中亲自重新选择超限处理。'};
+  if(page?.kind!=='time'||!isLegacyNativeTime(page.timing))return null;
+  const t=page.timing;
+  try{
+   // Never invent a timed conversion, override the stored output map, or
+   // loosen today's bounded acquisition and routing checks.
+   if(Object.keys(t.biasRelations||{}).length)invalidField('biasRelations','旧原生时序不支持偏置关系的自动套用');
+   if(page.terminals.some(row=>row.logical==='B'&&row.resource!=='None'))
+    invalidField('port.B','旧时间扫描未核验 B 端口，请确认并解除 B 的分配');
+   if(page.previousPortMapping&&page.terminals.some(row=>row.resource!==page.previousPortMapping[row.logical]))
+    invalidField('port.D','当前工程端口与旧测试的记录不同，不能用新映射直接执行');
+   const p=legacyTimePlan(t);
+   const mapped=key=>page.terminals.some(row=>row.logical===key&&/^SMU[1-9]$/.test(row.resource));
+   if(!mapped('D'))invalidField('port.D','旧原生时序需要为 D 分配 SMU');
+   if(!timeGroundNodes(page).includes(timeReference(page,t)))invalidField('reference','请使用 GND 或已接到 GNDU 的参考端子');
+   for(const [i,event] of t.events.entries())if(!mapped(event.terminal))
+    invalidField('events.'+i+'.terminal','测量端子未映射到 SMU，请核对保存的端口');
+   for(const key of TIME_TERMINALS)if(!mapped(key)&&
+    t.segments.some(segment=>Number(segment.bias[key])!==0||Number(segment.currentBias[key])!==0))
+    invalidField('port.'+key,'接地或未映射端不得施加偏置');
+   if(p.points>SMU_TIMED_MAX_ROWS)invalidField('cycles','兼容执行最多 '+SMU_TIMED_MAX_ROWS+' 点，已保留原方案但不能执行');
+   return null;
+  }catch(error){return {field:error.field||'mode',message:String(error.message||error)};}
+ }
+ const legacyTimeEditMessage='请在旧版原生时序页修改并应用；不自动切换为新版时钟。';
+ // R-20261216-009: a human applies one complete, checked draft. Neither
+ // partial keystrokes nor the general edit API can convert the time family.
+ function applyLegacyTime(s,id,settings,ranges={}){
+  s=validate(s);
+  const page=s.pages.find(p=>p.id===id);
+  if(!page||page.id!==s.activeId||page.kind!=='time'||!legacyTimeShape(page.timing)||!legacyTimeShape(settings))
+   throw Error(legacyTimeEditMessage);
+  const before=page.timing;
+  const editable=['mode','reference','sourceModes','voltageLimitsV','listDelayS','cycles','integrationPreset','segments','events'];
+  for(const key of new Set([...Object.keys(before),...Object.keys(settings)]))
+   if(!editable.includes(key)&&JSON.stringify(settings[key])!==JSON.stringify(before[key]))
+    invalidField(key,legacyTimeEditMessage);
+  if(before.mode===settings.mode){
+   const same=(a,b,key)=>{if(JSON.stringify(a)!==JSON.stringify(b))invalidField(key,legacyTimeEditMessage);};
+   if(settings.mode==='native-fixed'){
+    same(before.listDelayS,settings.listDelayS,'listDelayS');
+    same(before.segments[0].listPoints,settings.segments[0].listPoints,'segments.0.listPoints');
+   }
+   for(const key of TIME_TERMINALS){
+    const active=page.terminals.some(row=>row.logical===key&&/^SMU[1-9]$/.test(row.resource));
+    if(!active)same(before.sourceModes[key],settings.sourceModes[key],'sourceModes.'+key);
+    if(!active||settings.sourceModes[key]!=='current')
+     same(before.voltageLimitsV[key],settings.voltageLimitsV[key],'voltageLimitsV.'+key);
+    // Removing a row shifts indices. Its remaining siblings are literal
+    // copies; never rebuild their alternate banks from template defaults.
+    if(before.segments.length===settings.segments.length){
+     for(const [i,row] of settings.segments.entries()){
+      for(const bank of ['bias','currentBias'])if(!active||bank!==timeBiasKey(settings.sourceModes[key]))
+       same(before.segments[i][bank][key],row[bank][key],'segments.'+i+'.'+bank+'.'+key);
+      same(before.segments[i].durationS,row.durationS,'segments.'+i+'.durationS');
+     }
+    }
+   }
+  }
+  page.timing=clone(settings);
+  const issue=legacyPlanIssue(page);
+  if(issue)invalidField(issue.field,issue.message);
+  for(const [key,value] of Object.entries(ranges)){
+   const terminal=page.terminals.find(row=>row.logical===key&&/^SMU[1-9]$/.test(row.resource));
+   if(!terminal||settings.sourceModes[key]!=='voltage')invalidField('sourceModes.'+key,'请先核对最低电流档的端子');
+   if(value==='auto')terminal.rangeMode='auto';
+   else{
+    if(!(numeric(value,'Minimum current range')>0))invalidField(key+'.minimumRangeA','最低电流档必须为正数');
+    terminal.rangeMode='limited-auto';terminal.rangeValue=value;
+   }
+  }
+  return validate(s);
+ }
+
  function migrateTimeMode(v){
   if(!v||!['native-fixed','native-list'].includes(v.mode))return v;
   const out={...v,mode:SMU_TIMED_MODE,smuMode:'',integrationS:''};
@@ -1021,6 +1154,7 @@
  const TIME_MODE_FIELDS=Object.freeze(['smuMode','reference','sourceModes','voltageLimitsV','switchStepS','sampleStepS','listDelayS',
   'cycles','integrationPreset','integrationS','segments','events']);
  function switchTimeMode(settings,mode){
+  if(isLegacyNativeTime(settings)||isLegacyNativeTime({mode}))throw Error(legacyTimeEditMessage);
   const family=m=>m===SMU_TIMED_MODE?'smu':m===TIME_PMU_MODE?'pmu':'plan';
   const next={...settings,mode};
   const target=family(mode);
@@ -1813,15 +1947,20 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return result;
  }
  // Preserve the roles, range values and expression polarity of saved DC pages.
- function migrateDcPreset(dc){
+ function migrateDcPreset(dc,legacyProject=false){
   if(dc.preset===undefined)dc.preset='optimized';
   if(dc.strategy){
    if(dc.strategy.integrationPreset===undefined)dc.strategy.integrationPreset=dc.strategy.integration?.trim()?'legacy':'normal';
    if(dc.strategy.hold===undefined)dc.strategy.hold='';
-   // R-20261208-020/022: Stop is never a default; the default applies every level and records the
-   // real current the SMU clamps. Before policy 2 'stop' came from migration; under policy 2 the user picked it.
-   if(dc.strategy.limitPolicy!==3){
-    dc.strategy.onLimit=dc.strategy.limitPolicy===2&&dc.strategy.onLimit==='stop'?'stop':'skip';
+   // New DC plans continue by default. An existing .106 Stop must remain
+   // Stop, whether it was chosen or was the effective default at the time.
+   const {limitPolicy:policy,onLimit}=dc.strategy;
+   const legacy=policy===undefined&&(legacyProject||
+    !Object.hasOwn(dc.strategy,'directionP')&&!Object.hasOwn(dc.strategy,'markCompliance'));
+   if(legacy&&onLimit==='skip')dc.strategy.limitPolicy='legacy-review';
+   else if(policy!==3&&policy!=='legacy-review'){
+    dc.strategy.onLimit=((legacy||policy===2)&&onLimit==='stop')||
+     (legacy&&onLimit===undefined)?'stop':'skip';
     dc.strategy.limitPolicy=3;
    }
    if(dc.strategy.direction===undefined)dc.strategy.direction='forward';
@@ -2013,6 +2152,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    specOwners.set(spec.id,spec.deviceId);
   }
   const ids=new Set();
+  const legacyProject=state.pages.some(page=>page?.kind==='time'&&isLegacyNativeTime(page.timing));
   const legacyMapping=state.portMapping===undefined;
   if(!legacyMapping&&(!state.portMapping||Object.keys(state.portMapping).length!==4||
      logicalsList.some(logical=>!validResource(state.portMapping[logical]))))
@@ -2120,7 +2260,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
      p.ivAlternate=timingSettings('pulse',p.ivAlternate);
      timedSummary('pulse',p.ivAlternate);
     }else if(p.kind==='pulse'){
-     if(p.ivAlternate&&typeof p.ivAlternate==='object')migrateDcPreset(p.ivAlternate);
+     if(p.ivAlternate&&typeof p.ivAlternate==='object')migrateDcPreset(p.ivAlternate,legacyProject);
      validateDcShape(p.ivAlternate);
      if(p.ivAlternate.specIds.some(id=>specOwners.get(id)!==routineOwners.get(p.routineId)))
       throw Error('DC Spec must belong to the same Device');
@@ -2136,7 +2276,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    // its own settings here.
    if(p.dcAlternate!==undefined){
     if(['dc','pulse'].includes(p.kind)&&p.dcAlternate&&typeof p.dcAlternate==='object'){
-     migrateDcPreset(p.dcAlternate);normalizeDcRefs(p.dcAlternate);validateDcShape(p.dcAlternate);
+     migrateDcPreset(p.dcAlternate,legacyProject);normalizeDcRefs(p.dcAlternate);validateDcShape(p.dcAlternate);
      if(p.dcAlternate.specIds.some(id=>specOwners.get(id)!==routineOwners.get(p.routineId)))
       throw Error('DC Spec must belong to the same Device');
     }else delete p.dcAlternate;
@@ -2144,8 +2284,10 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    // A dual-gate kind only names a template; a saved page with it is a plain DC test.
    if(DC_KIND_PRESETS.includes(p.kind)){p.template??=p.kind;p.kind='dc';p.testType='DC';}
    if(p.kind==='dc'){
-    if(p.dc===undefined)p.dc=defaultDc(p);
-    else if(p.dc&&typeof p.dc==='object'){migrateDcPreset(p.dc);normalizeDcRefs(p.dc);}
+    if(p.dc===undefined){
+     p.dc=defaultDc(p);
+     if(legacyProject&&!p.template)p.dc.strategy.onLimit='stop';
+    }else if(p.dc&&typeof p.dc==='object'){migrateDcPreset(p.dc,legacyProject);normalizeDcRefs(p.dc);}
     validateDcShape(p.dc);
     if(p.dc.specIds.some(id=>specOwners.get(id)!==routineOwners.get(p.routineId)))
      throw Error('DC Spec must belong to the same Device');
@@ -2168,8 +2310,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     p.timing={mode:TIME_PMU_MODE,pmu:p.timing};
    }
    if(!p.template||!KINDS.some(kind=>kind.id===p.template))p.template=templateOf(p);
-   if(TIMED_DEFAULTS[p.kind]){
-    p.timing=timingSettings(p.kind,p.kind==='time'?migrateTimeMode(p.timing):p.timing);
+   if(TIMED_DEFAULTS[p.kind]&&!(p.kind==='time'&&isLegacyNativeTime(p.timing))){
+    p.timing=timingSettings(p.kind,p.timing);
     // Older projects may contain a finite but oversized linear sampling grid.
     // Let them reopen for repair. A changed plan still has to pass the current limit.
     timedSummary(p.kind,p.timing,{allowLegacySampleGrid:true,...(p.kind==='time'?smuTimedContext(p):{})});
@@ -2662,6 +2804,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   if(patch.kind!==undefined){
    const kind=KINDS.find(row=>row.id===patch.kind);if(!kind)throw Error('Unknown test type');
    if(page.kind!==kind.id){
+    if(page.kind==='time'&&isLegacyNativeTime(page.timing))throw Error(legacyTimeEditMessage);
     delete page.timing;
     delete page.dc;
     delete page.ivAlternate;
@@ -2802,6 +2945,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const p=s.pages.find(row=>row.id===s.activeId),defaults=TIMED_DEFAULTS[p.kind];
   if(!defaults||!changes||Object.keys(changes).some(key=>!Object.hasOwn(defaults,key)&&!(p.kind==='pulse'&&key==='windowStopUs')))
    throw Error('Invalid timing parameter');
+  if(p.kind==='time'&&(isLegacyNativeTime(p.timing)||isLegacyNativeTime(changes)))throw Error(legacyTimeEditMessage);
   p.timing={...p.timing,...changes};
   if(p.kind==='time')timedSummary(p.kind,p.timing,smuTimedContext(p));
   return validate(s);
@@ -3109,6 +3253,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
+ const api=Object.freeze({STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,timePlotSignals});
  window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

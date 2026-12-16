@@ -1,0 +1,466 @@
+{
+  "format": "dk-data-studio-project",
+  "schemaVersion": 3,
+  "host": {
+    "projectId": "compatibility-example-not-a-real-project"
+  },
+  "dataModel": {
+    "schema": 2,
+    "artifacts": [
+      {
+        "id": "data-preservation",
+        "rows": [
+          {
+            "signal": "comparative-demo",
+            "timeS": 0.1,
+            "Id": 1e-7
+          }
+        ]
+      }
+    ]
+  },
+  "plugins": {
+    "ext.demo": {
+      "notes": "keep"
+    },
+    "com.dkts.keithley-4200": {
+      "settings": {
+        "schema": 1,
+        "sequence": 2,
+        "activeId": "page-1",
+        "smuIntegration": "long",
+        "activeDeviceId": "device-1",
+        "devices": [
+          {
+            "id": "device-1",
+            "name": "MOSFET"
+          }
+        ],
+        "activeRoutineId": "routine-1",
+        "routines": [
+          {
+            "id": "routine-1",
+            "deviceId": "device-1",
+            "name": "示例流程_42",
+            "loops": "1"
+          }
+        ],
+        "specs": [],
+        "pages": [
+          {
+            "id": "page-1",
+            "routineId": "routine-1",
+            "kind": "dc",
+            "name": "示例1",
+            "testType": "DC",
+            "note": "",
+            "terminals": [
+              {
+                "logical": "D",
+                "resource": "SMU1",
+                "sourceMode": "voltage",
+                "role": "X",
+                "bias": "0",
+                "start": "0",
+                "stop": "2",
+                "step": "0.1",
+                "compliance": "0.01",
+                "complianceMode": "follow-range",
+                "rangeMode": "auto",
+                "rangeValue": "1e-6"
+              },
+              {
+                "logical": "G",
+                "resource": "SMU2",
+                "sourceMode": "voltage",
+                "role": "CONDITION",
+                "bias": "0",
+                "start": "0",
+                "stop": "2",
+                "step": "0.1",
+                "compliance": "0.01",
+                "complianceMode": "follow-range",
+                "rangeMode": "auto",
+                "rangeValue": "1e-6"
+              },
+              {
+                "logical": "S",
+                "resource": "GNDU",
+                "sourceMode": "voltage",
+                "role": "CONDITION",
+                "bias": "0",
+                "start": "0",
+                "stop": "2",
+                "step": "0.1",
+                "compliance": "0.01",
+                "complianceMode": "follow-range",
+                "rangeMode": "auto",
+                "rangeValue": "1e-6"
+              },
+              {
+                "logical": "B",
+                "resource": "None",
+                "sourceMode": "voltage",
+                "role": "CONDITION",
+                "bias": "0",
+                "start": "0",
+                "stop": "2",
+                "step": "0.1",
+                "compliance": "0.01",
+                "complianceMode": "follow-range",
+                "rangeMode": "auto",
+                "rangeValue": "1e-6"
+              }
+            ],
+            "sweep": {
+              "contractVersion": 2,
+              "loops": "1",
+              "xRepeats": "1",
+              "pRepeats": "1",
+              "pEnabled": false,
+              "mode": "linear",
+              "speed": "Normal",
+              "pointDelay": "20",
+              "xSegments": [
+                {
+                  "start": "0",
+                  "stop": "2",
+                  "step": "0.1",
+                  "delayMs": "20",
+                  "range": "auto",
+                  "speed": "Normal"
+                }
+              ],
+              "pSegments": [
+                {
+                  "start": "0",
+                  "stop": "1",
+                  "step": "0.1",
+                  "delayMs": "20",
+                  "range": "auto",
+                  "speed": "Normal"
+                }
+              ]
+            },
+            "target": {
+              "id": "target-1",
+              "name": "Id",
+              "logical": "D",
+              "quantity": "Current",
+              "range": "auto"
+            },
+            "targets": [
+              {
+                "id": "target-1",
+                "name": "Id",
+                "logical": "D",
+                "quantity": "Current",
+                "range": "auto"
+              }
+            ],
+            "variables": [],
+            "associateSpecId": null,
+            "dc": {
+              "preset": "optimized",
+              "group": "",
+              "polarity": "NMOS",
+              "bodyResource": "None",
+              "reference": "S",
+              "referenceV": "0",
+              "outputs": "Id",
+              "terminals": {
+                "D": {
+                  "mode": "voltage",
+                  "role": "X",
+                  "ref": "S",
+                  "limitI": "0.01",
+                  "limitV": "1",
+                  "segments": [
+                    {
+                      "method": "step",
+                      "value": "0",
+                      "start": "0",
+                      "stop": "1",
+                      "step": "0.1",
+                      "points": "11",
+                      "list": "0, 0.1, 0.2",
+                      "formula": "getx()",
+                      "range": "auto"
+                    }
+                  ]
+                },
+                "G": {
+                  "mode": "voltage",
+                  "role": "CONDITION",
+                  "ref": "S",
+                  "limitI": "0.01",
+                  "limitV": "1",
+                  "segments": [
+                    {
+                      "method": "constant",
+                      "value": "0",
+                      "start": "0",
+                      "stop": "1",
+                      "step": "0.1",
+                      "points": "11",
+                      "list": "0, 0.1, 0.2",
+                      "formula": "getx()",
+                      "range": "auto"
+                    }
+                  ]
+                },
+                "S": {
+                  "mode": "voltage",
+                  "role": "CONDITION",
+                  "ref": "GND",
+                  "limitI": "0.01",
+                  "limitV": "1",
+                  "segments": [
+                    {
+                      "method": "constant",
+                      "value": "0",
+                      "start": "0",
+                      "stop": "1",
+                      "step": "0.1",
+                      "points": "11",
+                      "list": "0, 0.1, 0.2",
+                      "formula": "getx()",
+                      "range": "auto"
+                    }
+                  ]
+                },
+                "B": {
+                  "mode": "voltage",
+                  "role": "CONDITION",
+                  "ref": "S",
+                  "limitI": "0.01",
+                  "limitV": "1",
+                  "segments": [
+                    {
+                      "method": "constant",
+                      "value": "0",
+                      "start": "0",
+                      "stop": "1",
+                      "step": "0.1",
+                      "points": "11",
+                      "list": "0, 0.1, 0.2",
+                      "formula": "getx()",
+                      "range": "auto"
+                    }
+                  ]
+                }
+              },
+              "target": {
+                "formula": "",
+                "x": "",
+                "y": "",
+                "h": "",
+                "p": ""
+              },
+              "strategy": {
+                "mode": "global",
+                "integrationPreset": "normal",
+                "integration": "",
+                "delay": "",
+                "hold": "",
+                "onLimit": "stop",
+                "direction": "forward"
+              },
+              "specIds": []
+            }
+          },
+          {
+            "id": "page-2",
+            "routineId": "routine-1",
+            "kind": "time",
+            "name": "示例2",
+            "testType": "IVT",
+            "note": "",
+            "terminals": [
+              {
+                "logical": "D",
+                "resource": "SMU1",
+                "sourceMode": "voltage",
+                "role": "X",
+                "bias": "0",
+                "start": "0",
+                "stop": "2",
+                "step": "0.1",
+                "compliance": "0.01",
+                "complianceMode": "follow-range",
+                "rangeMode": "auto",
+                "rangeValue": "1e-6"
+              },
+              {
+                "logical": "G",
+                "resource": "SMU2",
+                "sourceMode": "voltage",
+                "role": "CONDITION",
+                "bias": "0",
+                "start": "0",
+                "stop": "2",
+                "step": "0.1",
+                "compliance": "0.01",
+                "complianceMode": "follow-range",
+                "rangeMode": "auto",
+                "rangeValue": "1e-6"
+              },
+              {
+                "logical": "S",
+                "resource": "GNDU",
+                "sourceMode": "voltage",
+                "role": "CONDITION",
+                "bias": "0",
+                "start": "0",
+                "stop": "2",
+                "step": "0.1",
+                "compliance": "0.01",
+                "complianceMode": "follow-range",
+                "rangeMode": "auto",
+                "rangeValue": "1e-6"
+              },
+              {
+                "logical": "B",
+                "resource": "None",
+                "sourceMode": "voltage",
+                "role": "CONDITION",
+                "bias": "0",
+                "start": "0",
+                "stop": "2",
+                "step": "0.1",
+                "compliance": "0.01",
+                "complianceMode": "follow-range",
+                "rangeMode": "auto",
+                "rangeValue": "1e-6"
+              }
+            ],
+            "sweep": {
+              "contractVersion": 2,
+              "loops": "1",
+              "xRepeats": "1",
+              "pRepeats": "1",
+              "pEnabled": false,
+              "mode": "linear",
+              "speed": "Normal",
+              "pointDelay": "20",
+              "xSegments": [
+                {
+                  "start": "0",
+                  "stop": "2",
+                  "step": "0.1",
+                  "delayMs": "20",
+                  "range": "auto",
+                  "speed": "Normal"
+                }
+              ],
+              "pSegments": [
+                {
+                  "start": "0",
+                  "stop": "1",
+                  "step": "0.1",
+                  "delayMs": "20",
+                  "range": "auto",
+                  "speed": "Normal"
+                }
+              ]
+            },
+            "timing": {
+              "mode": "native-fixed",
+              "smuMode": "",
+              "pmu": null,
+              "reference": "",
+              "sourceModes": {
+                "D": "voltage",
+                "G": "voltage",
+                "S": "voltage",
+                "B": "voltage"
+              },
+              "voltageLimitsV": {
+                "D": "",
+                "G": "",
+                "S": "",
+                "B": ""
+              },
+              "switchStepS": "0.1",
+              "sampleStepS": "0.1",
+              "listDelayS": "0.1",
+              "cycles": "1",
+              "integrationPreset": "instrument",
+              "integrationS": "",
+              "segments": [
+                {
+                  "durationS": "1",
+                  "bias": {
+                    "D": "0",
+                    "G": "0",
+                    "S": "0",
+                    "B": "0"
+                  },
+                  "currentBias": {
+                    "D": "0",
+                    "G": "0",
+                    "S": "0",
+                    "B": "0"
+                  },
+                  "listPoints": "1"
+                }
+              ],
+              "events": [
+                {
+                  "terminal": "D",
+                  "quantity": "Current",
+                  "startS": "0.1",
+                  "intervalS": "0.1",
+                  "averageS": "0.02",
+                  "points": "9"
+                }
+              ]
+            },
+            "target": {
+              "id": "target-1",
+              "name": "Id",
+              "logical": "D",
+              "quantity": "Current",
+              "range": "auto"
+            },
+            "targets": [
+              {
+                "id": "target-1",
+                "name": "Id",
+                "logical": "D",
+                "quantity": "Current",
+                "range": "auto"
+              }
+            ],
+            "variables": [],
+            "associateSpecId": null
+          }
+        ],
+        "ui": {
+          "graphs": {
+            "count": 2,
+            "kinds": [
+              "iv",
+              "transfer",
+              "it",
+              "raw"
+            ],
+            "sources": [
+              "",
+              "",
+              "",
+              ""
+            ]
+          },
+          "scopedGraphs": {}
+        },
+        "portMapping": {
+          "D": "SMU1",
+          "G": "SMU2",
+          "S": "GNDU",
+          "B": "None"
+        }
+      }
+    }
+  }
+}

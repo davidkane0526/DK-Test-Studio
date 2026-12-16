@@ -182,7 +182,28 @@
    const type=dcLayout(row,'dkts-dc-preset');
    const timing=ws.editorPlan?.draft.settings;
    // R-20261210-029: a time sweep's 类型 picks its method (SMU bias / PMU segments / plan); no separate 方式 control.
-   if(p.kind==='time')late.renderTimeMode(type,timing,tr('类型','Type'));
+   const legacyTime=p.kind==='time'&&model.isLegacyNativeTime(timing);
+   if(legacyTime){
+    const fixed=timing.mode==='native-fixed';
+    const canSwitch=()=>model.legacyTimeShape(timing)&&timing.segments.length===1&&
+     timing.events.every(event=>['startS','intervalS','points','averageS'].every(key=>Number(event[key])===Number(timing.events[0][key])));
+    dcSelect(type,tr('类型','Type'),timing.mode,[
+     {value:'native-fixed',label:tr('旧版固定偏置','Legacy fixed bias')},
+     {value:'native-list',label:tr('旧版偏置列表','Legacy bias list')}
+    ],value=>{
+     if(value===timing.mode||!model.isLegacyNativeTime({mode:value}))return;
+     if(!canSwitch()||model.legacyPlanIssue({...p,timing})){redrawDc();return;}
+     // Never collapse independent events or discard a second segment.
+     // One deliberate clock switch preserves the number of readings.
+     if(fixed)timing.segments[0].listPoints=timing.events[0].points;
+     else for(const e of timing.events)e.points=timing.segments[0].listPoints;
+     timing.mode=value;
+     redrawDc();
+    },{key:'time-mode',path:'mode',size:'content',disabled:!canSwitch(),help:tr(
+     '切换原生模式须只有一段且各信号的等待和点数相同。请核对切换后的等待，再应用。',
+     'Switch with one segment and matching signal schedules. Check the new waits before applying.')});
+   }
+   else if(p.kind==='time')late.renderTimeMode(type,timing,tr('类型','Type'));
    else if(p.kind==='retention'){
     const options=[{value:'scheduled',label:tr('定时读出','Scheduled reads')},{value:'timeline',label:tr('时间测试','Time test')}];
     if(timing.readType==='legacy')options.push({value:'legacy',label:tr('旧版单点读出','Legacy spot read')});
@@ -194,6 +215,14 @@
    else fixedType(type,p);
    const refs=dcLayout(row,'dkts-dc-reference-fields');
    const ground=p.terminals.find(term=>term.resource==='GNDU');
+   if(legacyTime){
+    dcSelect(refs,'Ref Node',model.timeReference(p,timing),model.timeGroundNodes(p),value=>{timing.reference=value;},
+     {key:'reference',path:'reference',size:'content',disabled:!model.legacyTimeShape(timing)});
+    dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV',size:'content'});
+    ws.parameterOutputs=dcInput(refs,'Outputs',timePageOutputs(timing),null,{readOnly:true,key:'outputs',
+     help:tr('在「目标」页逐个编辑信号和采集事件。','Edit each signal and schedule on Target.')});
+    return;
+   }
    if(p.kind==='time'&&timing.mode!==model.TIME_PMU_MODE){
     // R-20261213-007: Ref Node names the terminal only (as on DC pages); the port bar already shows it is on GNDU.
     const options=model.timeGroundNodes(p).map(node=>({value:node,label:node}));

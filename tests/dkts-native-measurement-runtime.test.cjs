@@ -900,7 +900,7 @@ test('retention can stop during a long interval without applying the next read b
  }finally{await runtime.dispose();}
 });
 
-test('native time preserves selected gate signals and keeps results in the originating project',async()=>{
+test('saved native time keeps the selected gate view, original raw readback, and originating project',async()=>{
  const {modules}=loadModules(),fake=makeInstrumentContext(modules,{gateTimeSignals:true});
  const original={id:'project-a',history:{}},other={id:'project-b',history:{}};
  let project=original;
@@ -948,9 +948,10 @@ test('native time preserves selected gate signals and keeps results in the origi
   assert.deepEqual(Array.from(voltage[0].points,p=>p.y),[0.5,0.5]);
   assert.equal(model.curvesFromArtifacts([{...refs[0],timeSignals:['Vg']}],store,{axis:'it'}).length,0);
   const legacy=model.curvesFromArtifacts([{artifactId:artifact.id,name:artifact.name}],store,{axis:'it'});
-  // R-20261209-012: Id is not in this page's outputs, so it was not read and a legacy Id plot is empty.
+  // Legacy System Mode still requests the original raw channels. The
+  // selected gate plot does not reinterpret unrelated columns as outputs.
   assert.equal(legacy.length,0);
-  assert.ok(!fake.commands.some(c=>c.command==="DO 'I1' "));
+  assert.ok(fake.commands.some(c=>c.command==="DO 'I1' "));
  }finally{await runtime.dispose();}
 });
 
@@ -1664,22 +1665,27 @@ test('R-20261207-009: SMU time bias plans readings inside each segment and keeps
  assert.deepEqual([...preview.readings.slice(0,4).map(row=>[...[Number(row.at.toFixed(4)),row.segment]])],[[0.007,0],[0.026,1],[0.037,1],[0.057,2]]);
 });
 
-test('R-20261207-009: saved native time plans open as segment durations',()=>{
+test('R-20261216-008: saved native time plans stay native; conversion is not a side-effect of validation',()=>{
  const {modules}=loadModules(),model=modules.get('model');
  const project=model.validate(model.initial());
  const page=project.pages.find(row=>row.kind==='time');
  page.timing={...page.timing,mode:'native-list',listDelayS:'0.05',segments:[
   {...page.timing.segments[0],listPoints:'4'},{...page.timing.segments[0],listPoints:'2'}]};
  const list=model.validate(project).pages.find(row=>row.id===page.id).timing;
- assert.equal(list.mode,model.SMU_TIMED_MODE);
- assert.equal(list.sampleStepS,'0.05');
- assert.deepEqual([...list.segments.map(row=>row.durationS)],['0.2','0.1']);
+ assert.equal(list.mode,'native-list');
+ const listPlan=model.legacyTimePlan(list);
+ assert.equal(listPlan.settlingDelayS,0.05);
+ assert.deepEqual([...listPlan.groups],[4,2]);
+ assert.deepEqual(JSON.parse(JSON.stringify(list)),JSON.parse(JSON.stringify(page.timing)));
  page.timing={...page.timing,mode:'native-fixed',segments:[page.timing.segments[0]],
   events:[{...page.timing.events[0],startS:'0.5',intervalS:'0.25',points:'4'}]};
  const fixed=model.validate(project).pages.find(row=>row.id===page.id).timing;
- assert.equal(fixed.mode,model.SMU_TIMED_MODE);
- assert.equal(fixed.sampleStepS,'0.25');
- assert.deepEqual([...fixed.segments.map(row=>row.durationS)],['1.5']);
+ assert.equal(fixed.mode,'native-fixed');
+ const fixedPlan=model.legacyTimePlan(fixed);
+ assert.equal(fixedPlan.startS,0.5);
+ assert.equal(fixedPlan.intervalS,0.25);
+ assert.equal(fixedPlan.pointsPerCycle,4);
+ assert.deepEqual(JSON.parse(JSON.stringify(fixed)),JSON.parse(JSON.stringify(page.timing)));
 });
 
 test('R-20261207-009: SMU time bias runs on Smutimed and publishes only returned readings',async()=>{

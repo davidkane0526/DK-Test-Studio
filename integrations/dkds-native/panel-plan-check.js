@@ -192,7 +192,7 @@
    if(head==='X'||head==='P')return head+'sweep'+tr(' · 扫描段 ',' · Segment ')+(Number(index)+1)+' · '+
     ({start:'Start',stop:'Stop',step:'Step',range:tr('量程','Range'),speed:tr('速度','Speed')}[key]||key);
    if(head==='segments')return tr('扫描 · 时段 ','Sweep · Time row ')+(Number(index)+1)+' · '+
-    (terminal||tr('持续时间','Duration'));
+    (terminal||(key==='listPoints'?tr('点数','Readings'):tr('持续时间','Duration')));
    if(head==='events')return tr('目标 · 事件 ','Target · Event ')+(Number(index)+1)+' · '+({
     startS:tr('起始时间','Start Time'),intervalS:tr('事件间隔','Interval Time'),
     averageS:tr('平均窗口','Average Time'),points:tr('点数','Points'),
@@ -219,6 +219,12 @@
     throw Object.assign(Error(tr('该电流量程与实装 PMU/RPM 不匹配。','This range is incompatible with installed PMU/RPM.')),{field});
   }
   function checkedPlan(page,settings){
+   const native=page.kind==='time'&&model.isLegacyNativeTime(page.timing);
+   const legacy=model.legacyPlanIssue(native?{...page,timing:settings}:page);
+   // The DC control marks an explicit operator choice as policy 3.
+   if(legacy&&!(page.kind==='dc'&&settings?.strategy?.limitPolicy===3))
+    throw Object.assign(Error(legacy.message),{field:legacy.field});
+
    if(page.kind==='dc'){
     if(page.dc.bodyResource!=='None'&&page.dc.bodyResource!==page.terminals.find(term=>term.logical==='B')?.resource)
      throw Error(tr('工程体端映射与旧 DC 方案不同，请在工程端口栏确认体端。','The project body mapping differs from this legacy DC test. Confirm it in the project toolbar.'));
@@ -310,6 +316,7 @@
      }
      return {path:error.field||draft?.issuePath||'',message:planMessage(error),label};
     }
+    if(draft?.legacyPending)return {path:'',message:tr('旧时序尚未应用，请应用或取消后再运行。','Apply or cancel the legacy timing draft before running.')};
     if(pulse?.needsPort)return {path:'port.D',message:tr('请为漏极分配 SMU 或 PMU 端口。','Assign the drain to an SMU or PMU port.')};
     if(pulse?.requiresPmu){
      const reason={
@@ -543,6 +550,12 @@
    const s=state(),page=s.pages.find(row=>row.id===s.activeId);
    if(page.id!==ws.editorPlan.id)return;
    const {draft}=ws.editorPlan;
+   if(page.kind==='time'&&model.isLegacyNativeTime(page.timing)){
+    draft.legacyPending=Boolean(Object.keys(draft.legacyRanges||{}).length)||
+     JSON.stringify(page.timing)!==JSON.stringify(draft.settings);
+    refreshParameterIssue(page);
+    return false;
+   }
    if(path)draft.issuePath=path;
    try{
     checkedPlan(page,draft.settings);
@@ -559,7 +572,7 @@
    refreshParameterIssue(page);
    return true;
   }
-  Object.assign(app,{dcLayout,dcPanel});
+  Object.assign(app,{dcLayout,dcPanel,checkedPlan});
  }
  window.DKDSPluginModules.define('com.dkts.keithley-4200','planCheckPanel',Object.freeze({attach}),{replace:true});
 })();

@@ -1562,3 +1562,15 @@
 }
 .dkts-instrument-protection-popover>:dkds(popover-body-any){padding:10px 12px}
 
+
+/* R-20261216-009: legacy clocks expose up to four cadence fields, not two.
+   Keep the waits and units legible; wrap the source rows before squeezing. */
+#dktsKeithley4200Page [data-dkts-native-clock] .dkts-time-setup .dkts-time-settings .dkts-time-grid-fields{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr));flex:1 1 214px;align-self:start
+}
+#dktsKeithley4200Page [data-dkts-native-clock="native-fixed"] .dkts-time-setup .dkts-time-settings .dkts-time-grid-fields{
+ flex-basis:432px
+}
+#dktsKeithley4200Page [data-dkts-native-clock] .dkts-time-settings .dkts-time-terminal{
+ flex-basis:205px
+}

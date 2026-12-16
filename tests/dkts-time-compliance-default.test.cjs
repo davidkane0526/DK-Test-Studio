@@ -1,5 +1,5 @@
-// R-20261209-001: time sweep and retention tests continue at compliance (EC 0); the AI edit
-// status names the changed fields the way the panel does.
+// R-20261209-001: current retention opts in to continuing at compliance.
+// R-20261216-008: saved native time profiles retain the earlier stop behavior.
 const test=require('node:test'),assert=require('node:assert'),fs=require('fs'),path=require('path'),vm=require('vm');
 const dir=path.join(__dirname,'../integrations/dkds-native');
 function load(){
@@ -9,18 +9,21 @@ function load(){
  return modules;
 }
 const smu=channel=>({family:'SMU',channel,type:'SMU',physicalType:'SMU',physicalIdentityVerified:true,ratingsVerified:true,powerClass:'medium',preamplifier:false});
-test('time fixed and list plans send EC 0 and keep compliance points',()=>{
+test('saved fixed and list plans preserve EC 1; current retention retains EC 0',()=>{
  const a=load(),m=a.get('model'),r=a.get('measurementRuntime'),k=a.get('dkts-kxci-measurement');
  const hardware={inventory:{physicalModelsVerified:true,hardwareLimitsVerified:true,slots:[smu(1),smu(2)]},capabilities:a.get('dkts-capabilities')};
  const page=m.add(m.validate(m.initial()),'time').pages.find(p=>p.kind==='time');
  page.timing.mode='native-fixed';
  const fixed=r.pageToBasicProgram(page,m);
- assert.equal(fixed.stopOnCompliance,false);
+ assert.equal(fixed.stopOnCompliance,true);
  const c=k.compileSweep(fixed,hardware);
- assert.equal(c.stopOnCompliance,false);
- assert.ok(c.system.setup.includes('EC 0'),c.system.setup.join(' | '));
+ assert.equal(c.stopOnCompliance,true);
+ assert.ok(c.system.setup.includes('EC 1'));
  page.timing.mode='native-list';
- assert.equal(r.pageToBasicProgram(page,m).stopOnCompliance,false);
+ assert.equal(r.pageToBasicProgram(page,m).stopOnCompliance,true);
+ const project=m.add(m.initial(),'retention');
+ const retention=r.pageToSweepProgram(project.pages.find(row=>row.id===project.activeId),m);
+ assert.equal(retention.stopOnCompliance,false);
 });
 test('AI edit status uses panel names, not program paths',()=>{
  const src=fs.readFileSync(path.join(dir,'ai-workflow.js'),'utf8');

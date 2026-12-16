@@ -6,7 +6,7 @@
 // /plugin/ and cannot load the current plugin, so that address always offers the
 // last plugin made for them. Newer hosts read /plugin-2/.
 // Usage: node tools/publish-plugin-channel.cjs <dist-dir> <pages-plugin-2-dir> [commit] [--with-format2] [--previous-channel <latest.json>]
-//        Pages: append --retain-196-from <dir> --retain-197-from <dir> --retain-198-from <dir> --retain-201-from <dir>.
+//        Pages: append --retain-196-from <dir> --retain-197-from <dir> --retain-198-from <dir> --retain-201-from <dir> --retain-204-from <dir>.
 //        node tools/publish-plugin-channel.cjs --archive-198-needed <previous-channel>
 //        node tools/publish-plugin-channel.cjs --check-retained <site-root> [previous-channel]
 //        node tools/publish-plugin-channel.cjs --old-hosts <pages-plugin-dir>   (GH_TOKEN required)
@@ -49,6 +49,13 @@ const PAIR_201=[
   sha256:'eb3c27ccc24c5e8b4d2c70d33049d0de4266001432be8b304f5598dd9d82b84e'},
  {file:'DKTS-4200A-native-v0.8.201-format2.dkplugin',bytes:1479708,
   sha256:'3cdb33904684df547beb196545b831ca6e36dc0eb1365979b1f59cd48715f96e'}
+];
+// A cached .204 channel stays installable after the compatibility release.
+const PAIR_204=[
+ {file:'DKTS-4200A-native-v0.8.204.dkplugin',bytes:1502865,
+  sha256:'3d3d12bfe64808a21e18b797b15cedb27580e1f92a91aa223895e31e3f54c32e'},
+ {file:'DKTS-4200A-native-v0.8.204-format2.dkplugin',bytes:1479809,
+  sha256:'3c5ddc5b5d85cd1585547dcb5a33ee6156b8f6660af197e3550f19af1b66d37d'}
 ];
 function readRetained(dir,{file,bytes,sha256}){
  const target=path.join(dir,file),bad=()=>Error('Missing or changed retained plugin: '+file);
@@ -123,7 +130,7 @@ function versionOrder(a,b){
  const right=b.split('.').map(Number);
  return a.split('.').map((v,i)=>Number(v)-right[i]).find(Boolean)||0;
 }
-const ARCHIVES=new Map([['0.8.198',PAIR_198],['0.8.201',PAIR_201]]);
+const ARCHIVES=new Map([['0.8.198',PAIR_198],['0.8.201',PAIR_201],['0.8.204',PAIR_204]]);
 function requiresPair(row,version,pair){
  if(versionOrder(row.version,version)<0)return false;
  if(!row.format2||(row.version===version&&!pairMatches(row,pair)))
@@ -150,10 +157,14 @@ function comparePrevious(file,row,next,retained){
  next.commit=row.commit;next.publishedAt=row.publishedAt;
  return true;
 }
-function stageFiles(out,channel,files,previous,retain196From,retain197From,retain198From,retain201From){
+function stageFiles(out,channel,files,previous,retain196From,retain197From,retain198From,retain201From,retain204From){
  if(Buffer.byteLength(JSON.stringify(channel,null,1)+'\n')>16384||channel.commit.length>40||
     files.some(([,body])=>!body.length||body.length>10*1024*1024))throw Error('Plugin update exceeds channel limits');
  const retained=new Map();
+ if(retain204From!==undefined){
+  if(!retain201From)throw Error('Retaining 0.8.204 requires the older 0.8.201 pair');
+  retained.set('0.8.204',{pair:PAIR_204,dir:retain204From});
+ }
  if(retain201From!==undefined){
   if(!retain198From)throw Error('Retaining 0.8.201 requires the older 0.8.198 pair');
   retained.set('0.8.201',{pair:PAIR_201,dir:retain201From});
@@ -217,7 +228,7 @@ function stageFiles(out,channel,files,previous,retain196From,retain197From,retai
  }finally{fs.rmSync(stage,{recursive:true,force:true});}
  return channel;
 }
-function publish(distDir,outDir,commit='',{withFormat2=false,previousChannel,retain196From,retain197From,retain198From,retain201From}={}){
+function publish(distDir,outDir,commit='',{withFormat2=false,previousChannel,retain196From,retain197From,retain198From,retain201From,retain204From}={}){
  const manifest=readManifest();
  if(typeof manifest.version!=='string'||!semver.test(manifest.version))throw Error('Invalid plugin version');
  const file=`DKTS-4200A-native-v${manifest.version}.dkplugin`;
@@ -232,7 +243,7 @@ function publish(distDir,outDir,commit='',{withFormat2=false,previousChannel,ret
  const companion=withFormat2?format2Companion(bytes,channel):null;
  const files=[[file,bytes]];
  if(companion){channel.format2=companion.info;files.push([companion.info.file,companion.zip]);}
- return stageFiles(outDir,channel,files,previousChannel,retain196From,retain197From,retain198From,retain201From);
+ return stageFiles(outDir,channel,files,previousChannel,retain196From,retain197From,retain198From,retain201From,retain204From);
 }
 function downloadRelease(tag,file,folder){
  const result=spawnSync('gh',['release','download',tag,'--repo',REPO,'--pattern',file,'--dir',folder,'--clobber'],{encoding:'utf8'});
@@ -265,7 +276,11 @@ if(require.main===module){
   console.log('Verified legacy .106, .195 JSON and all '+verified+' pairs');
   return;
  }
- let previousChannel,retain196From,retain197From,retain198From,retain201From;
+ let previousChannel,retain196From,retain197From,retain198From,retain201From,retain204From;
+ if(args.at(-2)==='--retain-204-from'){
+  retain204From=args.pop();args.pop();
+  if(!retain204From||retain204From.startsWith('--'))throw Error('Expected retained 0.8.204 input directory');
+ }
  if(args.at(-2)==='--retain-201-from'){
   retain201From=args.pop();args.pop();
   if(!retain201From||retain201From.startsWith('--'))throw Error('Expected retained 0.8.201 input directory');
@@ -288,9 +303,9 @@ if(require.main===module){
  }
  const withFormat2=args.at(-1)==='--with-format2';
  if(withFormat2)args.pop();
- if(args.length>1||args[0]?.startsWith('--')||((withFormat2||previousChannel||retain196From||retain197From||retain198From||retain201From)&&dist==='--old-hosts'))throw Error('Invalid plugin channel option');
+ if(args.length>1||args[0]?.startsWith('--')||((withFormat2||previousChannel||retain196From||retain197From||retain198From||retain201From||retain204From)&&dist==='--old-hosts'))throw Error('Invalid plugin channel option');
  const [commit]=args;
  if(!dist||!out){console.error('usage: publish-plugin-channel.cjs <dist-dir> <pages-plugin-dir> [commit]');process.exit(2);}
- console.log(JSON.stringify(dist==='--old-hosts'?publishOldHosts(out):publish(dist,out,commit,{withFormat2,previousChannel,retain196From,retain197From,retain198From,retain201From})));
+ console.log(JSON.stringify(dist==='--old-hosts'?publishOldHosts(out):publish(dist,out,commit,{withFormat2,previousChannel,retain196From,retain197From,retain198From,retain201From,retain204From})));
 }
 module.exports={publish,publishOldHosts,OLD_HOSTS,archive198Needed};

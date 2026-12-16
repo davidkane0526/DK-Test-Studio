@@ -36,7 +36,7 @@
    return null;
   }
   Object.assign(app,{numericDraftIssue});
-  function scalarField(host,label,value,commit,disabled=false,attributes={},readOnly=false,live=false){
+  function scalarField(host,label,value,commit,disabled=false,attributes={},readOnly=false,live=false,onInvalid){
    // R-20261213-003: a number in E form always reads with a capital E (1E-6), wherever it was typed or stored.
    if(/^\s*[-+]?(?:\d+\.?\d*|\.\d+)e[-+]?\d+\s*$/.test(String(value??'')))value=String(value).replace('e','E');
    if(readOnly)return fsproField(host,{kind:'input',label,value,attributes,readOnly});
@@ -54,7 +54,7 @@
     return !invalid;
    };
    const save=raw=>{
-    if(!check(field.control,raw))return;
+    if(!check(field.control,raw)){onInvalid?.(raw);return;}
     const next=normalized(raw);
     committed=next.trim();commit(next);
    };

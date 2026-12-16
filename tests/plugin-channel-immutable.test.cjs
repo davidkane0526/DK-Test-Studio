@@ -17,6 +17,13 @@ function published201(row){
   format2:{...row.format2,version,file:base+'-format2.dkplugin',bytes:1479708,
    sha256:'3cdb33904684df547beb196545b831ca6e36dc0eb1365979b1f59cd48715f96e'}};
 }
+function published204(row){
+ const version='0.8.204',base='DKTS-4200A-native-v'+version;
+ return {...row,version,file:base+'.dkplugin',bytes:1502865,
+  sha256:'3d3d12bfe64808a21e18b797b15cedb27580e1f92a91aa223895e31e3f54c32e',
+  format2:{...row.format2,version,file:base+'-format2.dkplugin',bytes:1479809,
+   sha256:'3c5ddc5b5d85cd1585547dcb5a33ee6156b8f6660af197e3550f19af1b66d37d'}};
+}
 function historicalRejection(out,row,projection){
  const file=require.resolve('../tools/publish-plugin-channel.cjs');
  const load=require('node:vm').compileFunction(fs.readFileSync(file,'utf8')+'\nreturn stageFiles;',
@@ -27,8 +34,8 @@ function historicalRejection(out,row,projection){
   sha256:'87289813357b3323bd4135353e14bb51b0e4954995bef58631aec972f522b4fa',
   format2:{...row.format2,version,file:name+'-format2.dkplugin',bytes:1476299,
    sha256:'08fd7363d8b7d2431f95e38b26463a2af19cef3b81cc3da083163144aebe3c4d'}};
- return ({previousChannel,retain196From,retain197From,retain198From})=>
-  stageFiles(out,projection||held,[],previousChannel,retain196From,retain197From,retain198From);
+ return ({previousChannel,retain196From,retain197From,retain198From,retain201From})=>
+  stageFiles(out,projection||held,[],previousChannel,retain196From,retain197From,retain198From,retain201From);
 }
 function setup(t){
  const dist=fs.mkdtempSync(path.join(os.tmpdir(),'dkts-pair-'));
@@ -184,14 +191,15 @@ test('the .198 archive activation depends on previous published metadata, not th
 });
 
 test('published .201 requires its exact JSON and ZIP before any staging, including a rerun',t=>{
- const {dist,previous,stage,inventory}=setup(t),row=stage(),before=inventory();
+ const {dist,out,previous,stage,inventory}=setup(t),row=stage(),before=inventory();
  const live=published201(row),version=live.version;
  const dir=path.join(dist,'cached');fs.mkdirSync(dir);
  const old={previousChannel:previous,retain196From:dir,retain197From:dir,retain198From:dir};
  const all={...old,retain201From:dir};
+ const probe=historicalRejection(out,row,published204(row));
  const reject=(re,meta=live,opts=all)=>{
   fs.writeFileSync(previous,JSON.stringify(meta));
-  assert.throws(()=>stage(opts),re);
+  assert.throws(()=>probe(opts),re);
   assert.deepEqual(inventory(),before);
  };
  reject(/requires both retained 0\.8\.201/,live,old);
@@ -199,6 +207,8 @@ test('published .201 requires its exact JSON and ZIP before any staging, includi
  reject(/Invalid previous/,{...live,format2:undefined});
  reject(/Invalid previous/,{...live,sha256:'a'.repeat(64)});
  reject(/Invalid previous/,{...live,format2:{...live.format2,bytes:live.format2.bytes-1}});
+ fs.writeFileSync(previous,JSON.stringify(live));
+ if(row.version!=='0.8.204')assert.throws(()=>stage(all),/Cannot advance beyond 0\.8\.204/);
  reject(/ENOENT.*0\.8\.201\.dkplugin/);
  const file=path.join(dir,live.file);
  fs.writeFileSync(file,Buffer.alloc(live.bytes));
@@ -214,4 +224,21 @@ test('published .201 requires its exact JSON and ZIP before any staging, includi
   data[data.length-1]^=1;fs.writeFileSync(zip,data);
   reject(/ENOENT.*0\.8\.198/); // .201 never substitutes for an older pair.
  }
+});
+
+test('cached .204 requires its exact pair and every older archive before writing',t=>{
+ const {dist,previous,stage,inventory}=setup(t),row=stage(),before=inventory(),live=published204(row);
+ const dir=path.join(dist,'cached');fs.mkdirSync(dir);
+ const dirs={previousChannel:previous,retain196From:dir,retain197From:dir,retain198From:dir,retain201From:dir,retain204From:dir};
+ const reject=(re,meta=live,opts=dirs)=>{
+  fs.writeFileSync(previous,JSON.stringify(meta));assert.throws(()=>stage(opts),re);assert.deepEqual(inventory(),before);
+ };
+ reject(/requires both retained 0\.8\.204/,live,{...dirs,retain204From:undefined});
+ reject(/requires the older 0\.8\.201/,live,{...dirs,retain201From:undefined});
+ reject(/Invalid previous/,{...live,format2:undefined});
+ reject(/Invalid previous/,{...live,sha256:'a'.repeat(64)});
+ reject(/Invalid previous/,{...live,format2:{...live.format2,bytes:live.format2.bytes-1}});
+ reject(/ENOENT.*0\.8\.204\.dkplugin/);
+ fs.writeFileSync(path.join(dir,live.file),Buffer.alloc(live.bytes));
+ reject(/changed retained plugin.*0\.8\.204\.dkplugin/);
 });

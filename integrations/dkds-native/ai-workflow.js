@@ -211,6 +211,7 @@
    const copy=clone(page);
    if(!Object.keys(adjustments).length)return copy;
    const t=copy.timing;
+   if(copy.kind==='time'&&model.isLegacyNativeTime?.(t))fail(model.legacyTimeEditMessage);
    if(copy.kind==='retention'){
     limitKeys(adjustments,['firstS','lastS','points','spacing']);
     for(const [key,value] of Object.entries(adjustments))t[key]=String(value);
@@ -317,6 +318,11 @@
    if(!entries.length)fail('set 或 edits 需要至少一个「路径: 值」');
    if(typeof options.save!=='function')fail('当前宿主不能保存参数');
    let next=clone(state());
+   const beforePage=next.pages.find(row=>row.id===pageId);
+   if(beforePage?.kind==='time'&&model.isLegacyNativeTime?.(beforePage.timing)&&
+      entries.some(([path])=>!['name','note'].includes(path)))fail(model.legacyTimeEditMessage);
+   if(model.legacyPlanIssue?.(beforePage)?.field==='onLimit'&&entries.some(([path])=>!['name','note'].includes(path)))
+    fail(model.legacyPlanIssue(beforePage).message);
    // "type" switches an I–V page like the UI's 类型 menu: optimized, point-by-point, pulse, pulse-smu, pulse-sequence.
    const type=entries.find(([path])=>path==='type');
    if(type){
@@ -567,6 +573,10 @@
    const ok=plan=>({...base,modelValid:true,plan});
    let scope='';
    try{
+    const legacy=model.legacyPlanIssue?.(page);
+    if(legacy)return problem('LEGACY_REVIEW',legacy.field,legacy.message,'正确保留的旧项目可以导出，或新建测试后离线核对');
+    if(page.kind==='time'&&model.isLegacyNativeTime?.(page.timing))
+     return ok(model.legacyTimePlan(page.timing));
     if(options.planOnlyKinds?.has(templateId))return problem('PLAN_ONLY',null,'仅支持方案编辑，未接入仪器指令','仅编辑和保存方案');
     if(page.kind==='dc'){
      scope='dc';const {x,p,outputs,preset}=model.dcSummary(page);

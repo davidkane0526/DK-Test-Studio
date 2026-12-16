@@ -50,7 +50,7 @@ function pageToRetentionProgram(page,model,globalIntegration,pulseResource){
   synthetic.timing.voltageLimitsV={...time.voltageLimitsV,D:String(summary.complianceV)};
   synthetic.timing.segments[0].currentBias={...time.segments[0].currentBias,D:String(summary.readA)};
  }
- const input=pageToBasicProgram(synthetic,model,globalIntegration);
+ const input=pageToBasicProgram(synthetic,model,globalIntegration,null,SYNTHETIC_RETENTION_TIME);
  if(summary.instrument==='smu')return {...input,pageKind:'retention',requestedOutputs:['Vd','Id'],retentionPlan:summary,
   retentionRangeA:settings.smuRangeA||'auto'};
  // R-20261211-019: 不断电 keeps the read bias on the whole time (point by point: DV once, TI at each planned
@@ -64,7 +64,11 @@ function pageToRetentionProgram(page,model,globalIntegration,pulseResource){
  }
  return {...input,pageKind:'retention',requestedOutputs:['Vd','Id'],retentionSchedule:summary.schedule};
 }
-function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
+const SYNTHETIC_RETENTION_TIME=Symbol('synthetic-retention-time');
+function pageToBasicProgram(page, model, globalIntegration='medium', preampFor, compatibility){
+ const preserved=compatibility!==SYNTHETIC_RETENTION_TIME;
+ const issue=preserved?model.legacyPlanIssue?.(page):null;
+ if(issue)throw Object.assign(Error(issue.message),{field:issue.field});
  const check=(x,m)=>{if(!x)throw Error(m);};
  const n=(x,label)=>{check(x!==null&&x!==undefined&&String(x).trim()!==''&&Number.isFinite(Number(x)),label+' 数值无效');return Number(x);};
  const roles={D:'drain',G:'gate',S:'source',B:'body'},ports=Object.fromEntries(page.terminals.map(t=>[t.logical,t]));
@@ -226,6 +230,10 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
   check(model.timeGroundNodes(page).includes(model.timeReference(page,t)),'参考节点必须是 GND 或已接到 GNDU 的端子');
   check(ports.B?.resource==='None','B 端尚未接入');
   const list=t.mode==='native-list';check(list||t.segments.length===1,'固定偏置要求单段');
+  // Old System Mode acquired all active SMU columns and stopped on
+  // compliance. Keep the selected events/Outputs separate from raw reads.
+  const policy=preserved&&model.isLegacyNativeTime?.(page.timing)?{stopOnCompliance:true,plotSignals:active.flatMap(k=>['V','I'].map(q=>q+k.toLowerCase()))}:
+   {stopOnCompliance:false};
   check(t.events.every(e=>active.includes(e.terminal)),'测量事件必须对应实装 SMU');
   const requestedOutputs=t.events.map(e=>(e.quantity==='Current'?'I':'V')+e.terminal.toLowerCase());
   check(!t.integrationS,'旧积分秒数尚未映射 PLC');
@@ -250,11 +258,11 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor){
    const cur=sourceModes[master]==='current',delay=summary.settlingDelayS*1000;
    const segments=levels[master].map(v=>cur?{startA:v,stopA:v,stepA:0,rangeA:'auto',delayMs:delay}:segment(v,v,0,'auto',delay));
    const segmentIndices=t.segments.flatMap((s,i)=>Array.from({length:n(s.listPoints,'段点数')},()=>i+1));
-   return {kind:'iv',pageKind:'time',executionMode:'system',stopOnCompliance:false,requestedOutputs,systemIntegration:integration,timeList:{segmentIndices},sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,listFollowers:followers,loops:summary.cycles,xSweep:axis(master,segments),pSweep:disabled}};
+   return {kind:'iv',pageKind:'time',executionMode:'system',...policy,requestedOutputs,systemIntegration:integration,timeList:{segmentIndices},sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,listFollowers:followers,loops:summary.cycles,xSweep:axis(master,segments),pSweep:disabled}};
   }
   const e=t.events[0],schedule=model.timeEventSchedule?model.timeEventSchedule(t.events):{startS:n(e.startS,'起点'),intervalS:n(e.intervalS,'间隔'),count:n(e.points,'点数'),independent:false},count=schedule.count,current=sourceModes.drain==='current',v=current?fixedCurrents.drain:fixedVoltages.drain;
   const xSegment=current?{startA:v,stopA:v,stepA:0,rangeA:'auto',delayMs:0}:segment(v,v,0);
-  return {kind:'iv',pageKind:'time',executionMode:'system',stopOnCompliance:false,requestedOutputs,timeProgram:{durationS:summary.durationS,cycles:summary.cycles,startS:schedule.startS,intervalS:schedule.intervalS,windowS:n(e.averageS,'窗口'),count,integration,...(schedule.independent?{events:t.events.map((ev,i)=>({terminal:ev.terminal,quantity:ev.quantity,signal:requestedOutputs[i],...schedule.events[i]}))}:{})},sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,loops:summary.cycles,xSweep:axis('drain',[xSegment],count),pSweep:disabled}};
+  return {kind:'iv',pageKind:'time',executionMode:'system',...policy,requestedOutputs,timeProgram:{durationS:summary.durationS,cycles:summary.cycles,startS:schedule.startS,intervalS:schedule.intervalS,windowS:n(e.averageS,'窗口'),count,integration,...(schedule.independent?{events:t.events.map((ev,i)=>({terminal:ev.terminal,quantity:ev.quantity,signal:requestedOutputs[i],...schedule.events[i]}))}:{})},sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,loops:summary.cycles,xSweep:axis('drain',[xSegment],count),pSweep:disabled}};
  }
  throw Error('测试类型尚未接入');
 }
@@ -582,6 +590,8 @@ function stressStages(page,model,{prepare,scope,token}){
       ctx.capabilities.get?.('network.tcp')!==undefined});
   }
   function prepare(page){
+   const legacy=model.legacyPlanIssue?.(page);
+   if(legacy)return {ready:false,canExecute:false,reason:legacy.message};
    const connection=controller.status(),lastRun=runner.status(0);
    if(unknownShutdown(lastRun))return {ready:false,canExecute:false,
     reason:'上一次测量的输出关闭未获确认；必须先在仪器现场确认输出状态，禁止继续启动测量'};
@@ -689,12 +699,21 @@ function stressStages(page,model,{prepare,scope,token}){
    }catch(e){return {ready:false,canExecute:false,reason:String(e.message||e)};}
   }
   function prepareRoutine(pages,repeat){
+   const legacy=Array.isArray(pages)&&pages.some(page=>page?.kind==='time'&&model.isLegacyNativeTime?.(page.timing));
+   if(legacy){
+    for(const page of pages){
+     const issue=model.legacyPlanIssue(page);
+     if(issue)return {ready:false,canExecute:false,reason:page.name+'：'+issue.message};
+    }
+   }
    if(Array.isArray(pages)&&pages.some(page=>page?.stress))return {ready:false,canExecute:false,reason:'应力–测量请单项运行'};
    if(!Array.isArray(pages)||!pages.length||runner.status(0).running)return {ready:false,canExecute:false,reason:'流程为空或仪器正在执行'};
    try{const stages=pages.map(page=>{const p=prepare(page);if(!p.canExecute)throw Error(page.name+'：'+(p.reason||'执行前检查失败'));const timed=Boolean(p.compiled.smuPulse?.timed);if(p.compiled.smuPulse&&!timed)throw Error(page.name+'：SMU 脉冲请单项运行');
     // R-20261209-035: Point By Point (KXCI user mode) also runs in routines and repeated cycles.
     if(!p.compiled.system&&!p.compiled.pulse&&!timed&&p.input.executionMode!=='user')throw Error(page.name+'：流程当前仅支持仪器原生执行');return {input:timed?{...p.input,token:(Date.now()+(++runSequence))%2147483646+1}:p.input,scope:measurementScope(page,p)};});
-    const input={executionMode:'routine',repeat,stages},c=controller.status(),compiled=measurement.compileSweep(input,{inventory:c.inventory,capabilities:hardwareCapabilities});return {ready:true,canExecute:compiled.canExecute,pointCount:compiled.totalPoints,input,compiled};
+    const input={executionMode:'routine',repeat,stages},c=controller.status(),compiled=measurement.compileSweep(input,{inventory:c.inventory,capabilities:hardwareCapabilities});
+    if(legacy&&compiled.totalPoints>model.SMU_TIMED_MAX_ROWS)throw Error('含旧时序的流程最多 '+model.SMU_TIMED_MAX_ROWS+' 点；原工程已保留');
+    return {ready:true,canExecute:compiled.canExecute,pointCount:compiled.totalPoints,input,compiled};
    }catch(e){return {ready:false,canExecute:false,reason:String(e.message||e)};}
   }
   function collectRows(){

@@ -21,7 +21,7 @@ for(const file of ['ui/language-translate.js','ui/language-runtime.js','ui/look.
  vm.runInNewContext(fs.readFileSync(require('../tools/dkds-source.cjs').file('src/core/'+file),'utf8'),sandbox,{filename:file});
 assert.equal(definitions.length,1);
 const record={actions:[],fields:[],panels:[],plots:[],plotViews:[],headers:[],layoutSpecs:[],dividers:[],summaries:[],metrics:[],
- listItems:[],popovers:[],plotGroups:[],tables:[],closedPads:0,top:null,activity:null,composed:null,disposals:0,captures:0,status:[],pageHeaders:0,fullReads:0,exports:[]};
+ listItems:[],notes:[],popovers:[],plotGroups:[],tables:[],closedPads:0,top:null,activity:null,composed:null,disposals:0,captures:0,status:[],pageHeaders:0,fullReads:0,exports:[]};
 const el=()=>({children:[],textContent:'',dataset:{},attributes:{},hidden:false,classList:{add(){},remove(){},toggle(){}},setAttribute(k,v){this.attributes[k]=String(v);},getAttribute(k){return this.attributes[k]??null;},appendChild(node){this.children.push(node);return node;},prepend(node){this.children.unshift(node);},querySelector(){return null;},querySelectorAll(){return[];},replaceChildren(...nodes){this.children=nodes;}});
 // Only these exact ownership transfers. The 3/5 px responsive gaps must remain in domain CSS.
 const segmentLayouts=new Map([
@@ -118,7 +118,7 @@ const units={
  list:{create:host=>{const list=el();host.children.push(list);return {
   item:spec=>{record.listItems.push(spec);list.children.push(spec);return spec;}
  }}},
- note:{create:(host,spec)=>{const n=el();n.textContent=spec.text;host?.children?.push(n);return n}},
+ note:{create:(host,spec)=>{const n=el();n.textContent=spec.text;record.notes.push(spec.text);host?.children?.push(n);return n}},
  divider:{create:(host,spec)=>{record.dividers.push(spec);const n=el();host.children.push(n);return n}},
  emptyState:{create:(host,spec)=>{host.children.push(spec);return{element:el()}}},
  summary:{create:(host,spec)=>{record.summaries.push(spec);const element=el();host.children.push(element);return{element}}},
@@ -176,7 +176,7 @@ const ctx={
  project:{capture:()=>record.captures++},
  status:{set:text=>record.status.push(text)},
  workspace:{openPage:id=>record.opened=id},
- events:{on:(kind,cb)=>{record.onEvent={kind,cb};return()=>record.disposals++}},
+ events:{emit(){},on:(kind,cb)=>{record.onEvent={kind,cb};return()=>record.disposals++}},
  io:{names:{safe:name=>name},csv:{table:({columns,rowCount})=>[
   columns.map(c=>c.name||c.key).join(','),
   ...Array.from({length:rowCount},(_,i)=>columns.map(c=>c.values[i]??'').join(',')),
@@ -600,6 +600,58 @@ const ctx={
  assert.equal(timeField('time-points').control.value,'30');
  verifyTimePreview();
  assert.ok(!record.actions.some(row=>/^dkts-save-(dc|time|timing)$/.test(row.id)));
+
+ // R-20261216-009: the saved native clock edits as a single transaction.
+ const legacy=require('./fixtures/4200-legacy-106-project.json');
+ state=JSON.parse(JSON.stringify(legacy.plugins['com.dkts.keithley-4200'].settings));
+ const oldPage=()=>state.pages.find(row=>row.kind==='time');
+ const savedTiming=()=>oldPage().timing;
+ const replaced=JSON.stringify(savedTiming());
+ const oldView=record.actions.findLast(row=>row.id==='dkts-page-view-'+oldPage().id);
+ assert.ok(oldView);oldView.onInvoke();
+ const act=id=>record.actions.findLast(row=>row.id===id).onInvoke();
+ const enter=(path,value)=>fieldAt(path).spec.onInput({target:{value}});
+ const tab=id=>record.tabs.at(-1).onChange(id);
+ const apply=()=>act('legacy-time-apply'),cancel=()=>act('legacy-time-cancel');
+ const originalCaptures=record.captures;
+ const inactive=JSON.stringify(state.pages.find(row=>row.kind==='dc'));
+ const obsoleteApply=record.actions.findLast(row=>row.id==='legacy-time-apply').onInvoke;
+ assert.equal(fieldAt('events.0.points').control.value,'9');
+ enter('events.0.points','10');enter('events.0.intervalS','0');enter('cycles','2');
+ assert.equal(JSON.stringify(savedTiming()),replaced);cancel();
+ assert.equal(JSON.stringify(savedTiming()),replaced);
+ assert.equal(record.captures,originalCaptures);
+ for(const invalid of ['4097','0','1e-','-1']){
+  enter('events.0.points',invalid);apply();
+  assert.equal(JSON.stringify(savedTiming()),replaced);
+  assert.equal(record.captures,originalCaptures);cancel();
+ }
+ enter('events.0.startS','0.2');enter('events.0.intervalS','0.15');enter('events.0.points','3');
+ tab('target');act('time-event-0-add');
+ fieldAt('events.1.terminal').spec.onChange({target:{value:'G'}});
+ enter('events.1.startS','0.15');enter('events.1.intervalS','0.1');enter('events.1.points','4');
+ tab('strategy');enter('events.0.averageS','0.025');tab('sweep');
+ assert.equal(JSON.stringify(savedTiming()),replaced);obsoleteApply();
+ assert.equal(JSON.stringify(savedTiming()),replaced);apply();
+ assert.equal(record.captures,originalCaptures+1);
+ assert.equal(savedTiming().mode,'native-fixed');
+ assert.equal(savedTiming().events.length,2);
+ assert.deepEqual(Array.from(savedTiming().events,e=>[e.startS,e.intervalS,e.points,e.averageS]),
+  [['0.2','0.15','3','0.025'],['0.15','0.1','4','0.025']]);
+ assert.equal(JSON.stringify(state.pages.find(row=>row.kind==='dc')),inactive);
+ assert.equal(fieldAt('mode').spec.disabled,true);
+ tab('target');act('time-event-1-remove');tab('sweep');
+ fieldAt('mode').spec.onChange({target:{value:'native-list'}});
+ assert.equal(savedTiming().mode,'native-fixed');
+ act('time-segment-0-add');enter('segments.1.listPoints','5');
+ enter('segments.1.bias.D','0.1');enter('listDelayS','0.125');enter('cycles','3');
+ apply();assert.equal(savedTiming().mode,'native-list');
+ assert.deepEqual(Array.from(savedTiming().segments,seg=>[seg.listPoints,seg.bias.D]),[['3','0'],['5','0.1']]);
+ assert.equal(savedTiming().cycles,'3');assert.equal(savedTiming().listDelayS,'0.125');
+ assert.equal(JSON.stringify(state.pages.find(row=>row.kind==='dc')),inactive);
+ const savedList=JSON.stringify(savedTiming());
+ enter('listDelayS','7');apply();assert.equal(JSON.stringify(savedTiming()),savedList);cancel();
+ act('time-segment-1-remove');cancel();assert.equal(JSON.stringify(savedTiming()),savedList);
  await instance.deactivate();
  assert.ok(record.disposals>=1);
  console.log('Core-host native plugin: LabExpress main tabs, Unit extensions, X/P rows, Terminal, Fixed Bias, Target/Strategy/Limits/Page Var/Spec, Data Center and four PlotViews PASS');
