@@ -47,3 +47,103 @@ test('authored inventory includes all 4200 panels, both styles and compatibility
  assert.equal(classify('.dkts-template-entry','--dkds-look','soft'),'A');
  assert.equal(classify('button','justify-content','center'),'C');
 });
+test('plot Layout owns each longhand; partial hosts only receive the missing CSS fallback',()=>{
+ let ui;
+ vm.runInNewContext(fs.readFileSync(path.join(native,'ui-shell.js'),'utf8'),{
+  window:{DKDSPluginModules:{define:(_id,_part,value)=>{ui=value;}}}
+ });
+ const recipe={display:'flex',flexDirection:'column',minWidth:'0px',minHeight:'0px',
+  overflowX:'hidden',overflowY:'hidden',rowGap:'0px',columnGap:'0px'};
+ const keys=Object.keys(recipe);
+ for(let mask=0;mask<2**keys.length;mask++){
+  const attrs={},style={...recipe},missing=keys.filter((k,i)=>mask&(1<<i));
+  for(const k of missing)style[k]='';
+  ui.markMissingPlotGeometry({style:Object.freeze(style),setAttribute:(key,value)=>{attrs[key]=value;}});
+  assert.deepEqual(attrs,mask?{'data-dkts-legacy-plot-layout':missing.join(' ')}:{});
+ }
+ const inventory=sourceInventory();
+ const graph=inventory.css.filter(c=>/^#dktsKeithley4200Page (?:\.dkts-project-plot-area|\[data-dkts-view="?graph"?\])$/.test(c.selector));
+ assert.ok(graph.length);
+ assert.deepEqual(graph.filter(c=>/^(?:min-width|min-height|display|flex(?:-direction)?|(?:row-|column-)?gap|overflow(?:-[xy])?)$/.test(c.prop)),[]);
+ const legacy=inventory.css.filter(c=>c.selector.includes('data-dkts-legacy-plot-layout'));
+ assert.deepEqual(legacy.map(c=>[c.prop,c.value]),[
+  ['display','flex'],['flex-direction','column'],['min-width','0'],['min-height','0'],
+  ['overflow-x','hidden'],['overflow-y','hidden'],['row-gap','8px'],['column-gap','8px'],
+  ['row-gap','5px'],['column-gap','5px']]);
+ for(const c of legacy){
+  assert.equal(c.candidate,'E');
+  assert.notEqual(classify(c.selector,c.prop,'initial'),'E');
+  assert.notEqual(classify(c.selector,'padding',c.value),'E');
+ }
+});
+test('project and library trees retain distinct roots and only supply slots released by each public tree part',()=>{
+ let ui;
+ vm.runInNewContext(fs.readFileSync(path.join(native,'ui-shell.js'),'utf8'),{
+  window:{DKDSPluginModules:{define:(_id,_part,value)=>{ui=value;}}}
+ });
+ const keys=['display','flexDirection','minHeight','rowGap','columnGap'];
+ const layout={display:'flex',flexDirection:'column',minHeight:'0px',rowGap:'4px',columnGap:'4px'};
+ const units={},host={},row=()=>{},action=()=>{};
+ for(let mask=0;mask<32;mask++){
+  const style={...layout},missing=keys.filter((_,i)=>mask&(1<<i));
+  for(const key of missing)delete style[key];
+  const part=name=>(parent,arg)=>{
+   assert.equal(parent,host);assert.equal(arg,'test');
+   return {name,style:Object.freeze(style),attrs:{},setAttribute(k,v){this.attrs[k]=v;}};
+  };
+  const parts={createTree:({units:provided})=>{
+   assert.equal(provided,units);
+   return {root:part('root'),branch:part('branch'),groups:part('groups'),group:part('group'),leaves:part('leaves'),row,action};
+  }};
+  const tree=ui.navigationTree(parts,units);
+  assert.equal(tree.row,row);assert.equal(tree.action,action);
+  assert.deepEqual(tree.root(host,'test').attrs,{}); // library container, not project
+  for(const name of ['projectRoot','branch','groups','group','leaves']){
+   const element=tree[name](host,'test');
+   assert.equal(element.name,name==='projectRoot'?'root':name);
+   assert.deepEqual(element.attrs,mask?{'data-dkts-tree-layout':missing.join(' ')}:{});
+  }
+ }
+ const {css}=sourceInventory();
+ assert.deepEqual(css.filter(s=>s.candidate==='B'),[]);
+ assert.deepEqual(css.filter(s=>s.selector.includes('data-dkts-tree-layout')).map(s=>[s.prop,s.value]),[
+  ['display','flex'],['flex-direction','column'],['min-height','max-content'],
+  ['row-gap','var(--dkts-tree-gap,4px)'],['column-gap','var(--dkts-tree-gap,4px)']]);
+});
+test('row, library and data-table fallback markers are independent of the opposite axis',()=>{
+ let ui;
+ vm.runInNewContext(fs.readFileSync(path.join(native,'ui-shell.js'),'utf8'),{
+  window:{DKDSPluginModules:{define:(_id,_part,value)=>{ui=value;}}}
+ });
+ for(const [apply,attribute,keys] of [
+  [ui.markPortRow,'data-dkts-legacy-port-layout',['display','alignItems','minWidth','rowGap','columnGap']],
+  [ui.markShrinkBounds,'data-dkts-legacy-shrink',['minWidth','minHeight']],
+  [node=>ui.markShrinkBounds(node,true),'data-dkts-legacy-shrink',['minHeight']]
+ ]){
+  for(let mask=0;mask<2**keys.length;mask++){
+   const attrs={},missing=keys.filter((k,i)=>mask&(1<<i));
+   const style=Object.freeze(Object.fromEntries(keys.map(key=>[key,missing.includes(key)?'':'0px'])));
+   const node={style,setAttribute:(name,value)=>{attrs[name]=value;}};
+   assert.equal(apply(node),node);
+   assert.deepEqual(attrs,mask?{[attribute]:missing.join(' ')}:{});
+  }
+ }
+ const {css}=sourceInventory();
+ const fallbacks=css.filter(s=>/data-dkts-legacy-(?:shrink|port-layout)/.test(s.selector));
+ assert.deepEqual(fallbacks.map(s=>[s.prop,s.value]),[
+  ['min-width','0'],['min-height','0'],['display','flex'],['align-items','center'],
+  ['min-width','0'],['row-gap','7px'],['column-gap','7px']]);
+ for(const s of fallbacks){
+  assert.equal(s.candidate,'E');
+  assert.notEqual(classify(s.selector,s.prop,'initial'),'E');
+  assert.notEqual(classify(s.selector,'padding',s.value),'E');
+ }
+ assert.notEqual(classify('#dktsKeithley4200Page [data-dkts-legacy-port-layout~="rowGap"]','row-gap','8px'),'E');
+ assert.notEqual(classify('#dktsKeithley4200Page [data-dkts-legacy-shrink~="display"]','display','flex'),'E');
+ for(const row of css){
+  if(/ (?:\.dkts-(?:navigation-scroll|library-section)|\[data-dkts-raw-host\])$/.test(row.selector))
+   assert.doesNotMatch(row.prop,/^min-(height|width)$/);
+  if(/ \.dkts-terminal-(?:control-group|toolbar)$/.test(row.selector))
+   assert.doesNotMatch(row.prop,/^(?:display|align-items|min-width|(?:row-|column-)?gap)$/);
+ }
+});

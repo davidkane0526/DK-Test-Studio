@@ -84,9 +84,10 @@ const units={
     assert.equal(spec.responsiveGeometry,undefined);
     assert.equal(spec.responsiveTarget,undefined);
    }else if(spec.className==='dkts-project-plot-area'){
-    assert.equal(spec.geometry.display,'flex');
-    assert.equal(spec.geometry.flexDirection,'column');
-    assert.equal(spec.geometry.minHeight,'0');
+    assert.equal(spec.variant,'stack-comfortable');
+    assert.deepEqual({...spec.geometry},{display:'flex',flexDirection:'column',minWidth:'0',
+     minHeight:'0',flex:'1 1 auto',overflow:'hidden',gap:'0px'});
+    assert.equal(spec.responsiveGeometry,undefined);
    }else{
     assert.equal(spec.geometry,undefined,
      'DKTS native plugin must not introduce unregistered layout geometry');

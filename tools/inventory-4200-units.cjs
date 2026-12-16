@@ -15,7 +15,25 @@ const owners={
  D:{owner:'DKTS domain',target:'DKTS panel/plot or semantic placement',action:'retain pending owner review'},
  E:{owner:'DKTS compatibility candidate',target:'host capability after parity on every supported host',action:'retain pending cross-host tests'}
 };
+// Only these individual declarations are fallbacks. Do not exempt an entire
+// marker selector, other values, or unguarded graph geometry from review.
+const compatibilitySlots=new Map([
+ ['plot-layout',new Map([
+  ['display',['display','flex']],['flexDirection',['flex-direction','column']],
+  ['minWidth',['min-width','0']],['minHeight',['min-height','0']],
+  ['overflowX',['overflow-x','hidden']],['overflowY',['overflow-y','hidden']],
+  ['rowGap',['row-gap','8px','5px']],['columnGap',['column-gap','8px','5px']]
+ ])],
+ ['port-layout',new Map([
+  ['display',['display','flex']],['alignItems',['align-items','center']],['minWidth',['min-width','0']],
+  ['rowGap',['row-gap','7px']],['columnGap',['column-gap','7px']]
+ ])],
+ ['shrink',new Map([['minWidth',['min-width','0']],['minHeight',['min-height','0']]])]
+]);
 function classify(selector,prop,value){
+ const legacy=/^#dktsKeithley4200Page \[data-dkts-legacy-([a-z-]+)~="([a-zA-Z]+)"\]$/.exec(selector);
+ const fallback=legacy&&compatibilitySlots.get(legacy[1])?.get(legacy[2]);
+ if(fallback&&fallback[0]===prop&&fallback.slice(1).includes(value))return 'E';
  if(['--dkds-look','--dkds-tone','--dkds-unit-icon'].includes(prop))return 'A';
  // Legacy Layout clears the declared flex alignment. The marker is absent on capable hosts.
  if(selector==='#dktsKeithley4200Page [data-dkts-legacy-segment-align]'&&prop==='align-items'&&value==='center')return 'E';

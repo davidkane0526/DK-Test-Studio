@@ -5,6 +5,24 @@ const {createHash}=require('node:crypto');
 const {publish}=require('../tools/publish-plugin-channel.cjs');
 const {readSource}=require('../tools/native-plugin-source.cjs');
 const digest=body=>createHash('sha256').update(body).digest('hex');
+// Exercise the historical .195/.196/.197 rejection paths independently of
+// today's manifest. A later build MUST be rejected before those reads.
+// This descriptor-only probe never stages a positive package or re-labels
+// current bytes as .198. Load the unmodified, private staging routine rather
+// than exporting a second publication entry point just for tests.
+function historicalRejection(out,row){
+ const file=require.resolve('../tools/publish-plugin-channel.cjs');
+ const load=require('node:vm').compileFunction(fs.readFileSync(file,'utf8')+'\nreturn stageFiles;',
+  ['require','module','__dirname'],{filename:file});
+ const stageFiles=load(require('node:module').createRequire(file),{exports:{}},path.dirname(file));
+ const name='DKTS-4200A-native-v0.8.198',version='0.8.198';
+ const held={...row,version,file:name+'.dkplugin',bytes:1499265,
+  sha256:'87289813357b3323bd4135353e14bb51b0e4954995bef58631aec972f522b4fa',
+  format2:{...row.format2,version,file:name+'-format2.dkplugin',bytes:1476299,
+   sha256:'08fd7363d8b7d2431f95e38b26463a2af19cef3b81cc3da083163144aebe3c4d'}};
+ return ({previousChannel,retain196From,retain197From})=>
+  stageFiles(out,held,[],previousChannel,retain196From,retain197From);
+}
 function setup(t){
  const dist=fs.mkdtempSync(path.join(os.tmpdir(),'dkts-pair-'));
  t.after(()=>fs.rmSync(dist,{recursive:true,force:true}));
@@ -73,7 +91,8 @@ test('a missing, corrupt or substituted retained pair cannot publish a new index
  fs.writeFileSync(path.join(out,old),'already staged rollback');
  const saved=inventory(),dir=path.join(dist,'retained');
  fs.mkdirSync(dir);
- const install=()=>stage({previousChannel:previous,retain196From:dir});
+ const probe=historicalRejection(out,current);
+ const install=()=>probe({previousChannel:previous,retain196From:dir});
  const reject=reason=>{assert.throws(install,reason);assert.deepEqual(inventory(),saved);};
  reject(/ENOENT|Missing or changed/);
  const json=path.join(dir,'DKTS-4200A-native-v0.8.196.dkplugin');
@@ -98,8 +117,11 @@ test('cached .197 requires both pinned packages before creating a new index',t=>
  fs.mkdirSync(retain196From);fs.mkdirSync(retain197From);
  const options={previousChannel:previous,retain196From,retain197From};
  const write=value=>fs.writeFileSync(previous,JSON.stringify(value));
- const reject=(reason,opts=options)=>{assert.throws(()=>stage(opts),reason);assert.deepEqual(inventory(),saved);};
+ const probe=historicalRejection(out,row);
+ const reject=(reason,opts)=>{assert.throws(()=>opts?stage(opts):probe(options),reason);assert.deepEqual(inventory(),saved);};
  write(old);
+ // Live deployment cannot jump from a genuine .197 descriptor to a later pair.
+ reject(/Cannot advance beyond 0\.8\.198/,options);
  reject(/require/i,{previousChannel:previous,retain197From});
  reject(/require/i,{retain196From,retain197From});
  reject(/require/i,{...options,withFormat2:false});

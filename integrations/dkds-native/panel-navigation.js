@@ -283,7 +283,7 @@
    }catch(e){if(!measurementRuntime.status().run.running)ws.runPageId=null;await compactAlert({title:tr('流程执行检查','Routine preflight'),message:String(e.message||e)});}
    finally{ws.runConfirmationPending=false;}
   }
-  const tree=ctx.ui.parts.createTree({units});
+  const {tree}=app;
   function renderRoutine(treeHost,routine,s){
    const routinePages=s.pages.filter(page=>page.routineId===routine.id);
    const routineHost=tree.group(treeHost);

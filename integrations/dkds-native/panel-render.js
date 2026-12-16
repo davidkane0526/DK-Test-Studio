@@ -9,7 +9,7 @@
    renderRoutine,renderSharedPorts,renderEditor,syncInstrumentButtons,patchStore}=late;
   const {model,units,navigationPreferences,templateGroups,testIcons,ICON_SPACER,newTestKinds,testCategories,planOnlyKinds,
    targetPlotKeys,runButtons}=app;
-  const tree=ctx.ui.parts.createTree({units});
+  const {tree}=app;
   Object.assign(app,{render});
   function renderSpecNavigation(s,p){
    ws.specNavigation.replaceChildren();
@@ -92,7 +92,7 @@
    const closeNav=units.action.create(projectHeader.actions,{id:'close-project-drawer',label:'‹',
     title:t('收起工程导航'),variant:'quiet',direct:true,onInvoke:()=>ws.projectSurface?.toggle()});
    closeNav?.element?.setAttribute?.('data-dkts-nav-toggle','true');
-   const treeHost=tree.root(ws.navigation);
+   const treeHost=tree.projectRoot(ws.navigation);
    for(const item of s.devices){
     const branch=tree.branch(treeHost);
     branch?.setAttribute?.('data-dkts-device',item.id);

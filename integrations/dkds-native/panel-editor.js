@@ -44,6 +44,7 @@
    ws.terminalRegion?.setAttribute?.('aria-label',tr('工程共享端口映射','Project-wide port mapping'));
    const terminalGroup=units.layout.create(ws.terminalRegion,{variant:'row',className:'dkts-terminal-control-group'});
    const terminalToolbar=units.layout.create(terminalGroup,{variant:'row',className:'dkts-terminal-toolbar'});
+   app.markPortRow(terminalGroup);app.markPortRow(terminalToolbar);
    terminalToolbar?.setAttribute?.('data-dkts-port-desktop','true');
    for(const logical of logicals){
     const resource=project.portMapping[logical],terminal=units.layout.create(terminalToolbar,{variant:'identity',className:'dkts-terminal-item'});

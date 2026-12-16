@@ -10,7 +10,9 @@
 #dktsKeithley4200Page .dkts-project-navigation{
  display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;overflow:hidden
 }
-#dktsKeithley4200Page .dkts-navigation-scroll{flex:1 1 0;min-height:0;min-width:0;overflow:auto;scrollbar-width:thin}
+#dktsKeithley4200Page .dkts-navigation-scroll{flex:1 1 0;overflow:auto;scrollbar-width:thin}
+#dktsKeithley4200Page [data-dkts-legacy-shrink~="minWidth"]{min-width:0}
+#dktsKeithley4200Page [data-dkts-legacy-shrink~="minHeight"]{min-height:0}
 #dktsKeithley4200Page .dkts-work-region{
  min-width:0;min-height:0;width:100%;height:100%;overflow:hidden
 }
@@ -18,8 +20,17 @@
  min-width:0;min-height:0;height:100%;overflow:auto;padding:0 10px 10px;scrollbar-width:thin
 }
 #dktsKeithley4200Page .dkts-project-plot-area{
- min-width:0;min-height:0;height:100%;overflow:hidden;padding:8px;display:flex;flex-direction:column;gap:8px
+ height:100%;padding:8px;box-sizing:border-box
 }
+/* A missing Layout longhand keeps the previous fallback, not a second writer. */
+#dktsKeithley4200Page [data-dkts-legacy-plot-layout~="display"]{display:flex}
+#dktsKeithley4200Page [data-dkts-legacy-plot-layout~="flexDirection"]{flex-direction:column}
+#dktsKeithley4200Page [data-dkts-legacy-plot-layout~="minWidth"]{min-width:0}
+#dktsKeithley4200Page [data-dkts-legacy-plot-layout~="minHeight"]{min-height:0}
+#dktsKeithley4200Page [data-dkts-legacy-plot-layout~="overflowX"]{overflow-x:hidden}
+#dktsKeithley4200Page [data-dkts-legacy-plot-layout~="overflowY"]{overflow-y:hidden}
+#dktsKeithley4200Page [data-dkts-legacy-plot-layout~="rowGap"]{row-gap:8px}
+#dktsKeithley4200Page [data-dkts-legacy-plot-layout~="columnGap"]{column-gap:8px}
 #dktsKeithley4200Page .dkts-terminal-strip,
 #dktsKeithley4200Page .dkts-editor-tabs{flex:0 0 auto;min-width:0}
 #dktsKeithley4200Page .dkts-editor-tabs{position:sticky;top:0;z-index:4;overflow:visible}
@@ -30,8 +41,12 @@
  display:flex;flex-wrap:nowrap;align-items:center;gap:8px;padding:5px 8px;min-height:38px;
 
 }
-#dktsKeithley4200Page .dkts-terminal-control-group,
-#dktsKeithley4200Page .dkts-terminal-toolbar{display:flex;align-items:center;min-width:0;gap:7px}
+/* Preserve the old row alignment only on hosts whose row recipe omits it. */
+#dktsKeithley4200Page [data-dkts-legacy-port-layout~="display"]{display:flex}
+#dktsKeithley4200Page [data-dkts-legacy-port-layout~="alignItems"]{align-items:center}
+#dktsKeithley4200Page [data-dkts-legacy-port-layout~="minWidth"]{min-width:0}
+#dktsKeithley4200Page [data-dkts-legacy-port-layout~="rowGap"]{row-gap:7px}
+#dktsKeithley4200Page [data-dkts-legacy-port-layout~="columnGap"]{column-gap:7px}
 #dktsKeithley4200Page .dkts-terminal-toolbar{flex:0 1 auto;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 #dktsKeithley4200Page .dkts-terminal-toolbar::-webkit-scrollbar{display:none}
 #dktsKeithley4200Page .dkts-terminal-field{width:auto;min-width:0}
@@ -44,7 +59,6 @@
 #dktsKeithley4200Page .dkts-fspro-info-grid,
 #dktsKeithley4200Page .dkts-fspro-target-row,
 #dktsKeithley4200Page .dkts-fspro-target-head{min-width:0}
-#dktsKeithley4200Page [data-dkts-view="graph"]{min-width:0;min-height:0;box-sizing:border-box}
 #dktsKeithley4200Page [data-dkts-plot-group]{
  --dkds-grid-auto-rows:minmax(var(--dkts-plot-row-min,158px),1fr);
  flex:1 1 0;min-width:0;min-height:0;overflow:auto;scrollbar-width:thin
@@ -55,7 +69,9 @@
  display:flex;flex-direction:column;min-height:0;overflow:visible
 }
 #dktsKeithley4200Page [data-dkts-plot-host],
-#dktsKeithley4200Page [data-dkts-raw-host]{flex:1 1 auto;min-height:0;min-width:0}
+#dktsKeithley4200Page [data-dkts-raw-host]{flex:1 1 auto}
+/* Plot is an identity slot; the raw table already has a scroll-pane Unit. */
+#dktsKeithley4200Page [data-dkts-plot-host]{min-height:0;min-width:0}
 #dktsKeithley4200Page [data-dkts-plot-host] :dkds(plot-legend-item){flex:none}
 #dktsKeithley4200Page .dkts-frame-actions{display:flex;align-items:center;gap:var(--dkts-plot-action-gap);min-width:0}
 #dktsKeithley4200Page .dkts-plot-toolbar{align-items:center}
@@ -74,19 +90,19 @@
 @media(max-width:990px){
  #dktsKeithley4200Page .dkts-work-region{overflow:auto}
  #dktsKeithley4200Page .dkts-page-editor{height:auto;min-height:0;overflow:visible}
- #dktsKeithley4200Page .dkts-project-plot-area{height:auto;min-height:360px;overflow:visible}
 
 
 }
 @media(max-width:620px){
  #dktsKeithley4200Page .dkts-page-editor{padding:0 7px 9px}
- #dktsKeithley4200Page .dkts-project-plot-area{padding:6px;gap:6px}
  #dktsKeithley4200Page .dkts-terminal-strip{padding:5px 7px;gap:5px}
  #dktsKeithley4200Page .dkts-terminal-field{flex-basis:auto;width:auto}
  #dktsKeithley4200Page .dkts-editor-tabs{overflow-x:auto;scrollbar-width:none}
  #dktsKeithley4200Page .dkts-editor-tabs::-webkit-scrollbar{display:none}
  #dktsKeithley4200Page .dkts-parameter-content{padding:6px 1px 10px}
- #dktsKeithley4200Page [data-dkts-view="graph"]{padding:5px;gap:5px}
+ #dktsKeithley4200Page .dkts-project-plot-area{padding:5px}
+ #dktsKeithley4200Page [data-dkts-legacy-plot-layout~="rowGap"]{row-gap:5px}
+ #dktsKeithley4200Page [data-dkts-legacy-plot-layout~="columnGap"]{column-gap:5px}
 }
 @media(prefers-reduced-motion:reduce){#dktsKeithley4200Page [data-dkts-nav]{transition:none}}
 
@@ -224,8 +240,7 @@
 }
 @media(max-width:990px){
  #dktsKeithley4200Page .dkts-work-region{overflow:hidden}
- #dktsKeithley4200Page .dkts-page-editor,#dktsKeithley4200Page .dkts-project-plot-area{height:100%;min-height:0}
- #dktsKeithley4200Page .dkts-project-plot-area{overflow:hidden}
+ #dktsKeithley4200Page .dkts-page-editor{height:100%;min-height:0}
 
 
 
@@ -274,9 +289,14 @@
 #dktsKeithley4200Page :dkds(tree-branch),
 #dktsKeithley4200Page :dkds(tree-groups),
 #dktsKeithley4200Page :dkds(tree-group),
-#dktsKeithley4200Page :dkds(tree-leaves){
- display:flex;flex-direction:column;flex:0 0 auto;min-height:max-content;gap:4px;
-}
+#dktsKeithley4200Page :dkds(tree-leaves){flex:0 0 auto}
+/* Branches can release gap for the rail. Identity parts retain their content
+   height; stack-compact parts keep the Unit's bounds, including zero. */
+#dktsKeithley4200Page [data-dkts-tree-layout~="display"]{display:flex}
+#dktsKeithley4200Page [data-dkts-tree-layout~="flexDirection"]{flex-direction:column}
+#dktsKeithley4200Page [data-dkts-tree-layout~="minHeight"]{min-height:max-content}
+#dktsKeithley4200Page [data-dkts-tree-layout~="rowGap"]{row-gap:var(--dkts-tree-gap,4px)}
+#dktsKeithley4200Page [data-dkts-tree-layout~="columnGap"]{column-gap:var(--dkts-tree-gap,4px)}
 
 #dktsKeithley4200Page .dkts-range-explanation{display:block;padding:3px 0 6px;white-space:normal}
 #dktsKeithley4200Page .dkts-page-info,
@@ -333,7 +353,7 @@
 }
 
 #dktsKeithley4200Page .dkts-library-section{
- flex:0 0 min(var(--dkds-unit-template-height,258px),75%);min-height:0;box-sizing:border-box;overflow:auto
+ flex:0 0 min(var(--dkds-unit-template-height,258px),75%);box-sizing:border-box;overflow:auto
 }
 #dktsKeithley4200Page .dkts-library-section[data-dkts-library-collapsed=true]{flex-basis:auto;overflow:visible}
 #dktsKeithley4200Page .dkts-library-section[data-dkts-library-collapsed=true] .dkts-template-groups,
@@ -1019,7 +1039,7 @@
 
 /* R-20261202-009 · collapsed rail: no guide lines; each level is one step deeper. */
 #dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkts-navigation-scroll :is(:dkds(tree-branch),:dkds(tree-groups),:dkds(tree-group),:dkds(tree-leaves)){
- gap:0;margin:0;padding:0;
+ --dkts-tree-gap:0px;margin:0;padding:0;
  --dkds-look:no-border flat
 }
 #dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkts-navigation-scroll :dkds(tree-row):dkds(tree-row)::before{content:none;display:none}
