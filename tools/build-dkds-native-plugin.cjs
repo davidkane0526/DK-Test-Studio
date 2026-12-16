@@ -8,7 +8,8 @@ function build(rootDir=root){
  const pkg=readSource(rootDir),{manifest}=pkg;
  const dist=path.join(rootDir,'dist');fs.mkdirSync(dist,{recursive:true});
  const artifact=path.join(dist,'DKTS-4200A-native-v'+manifest.version+'.dkplugin');
- fs.writeFileSync(artifact,JSON.stringify(pkg,null,2)+'\n','utf8');
+ const {writePackage}=require(require('./dkds-source.cjs').file('tools/sdk/plugin-package-codec.js'));
+ fs.writeFileSync(artifact,writePackage(pkg));
  return {artifact,manifest};
 }
 if(require.main===module){
@@ -17,7 +18,7 @@ if(require.main===module){
   console.log('Synchronized native manifest '+manifest.version+'; no package built');
  }else{
   const {manifest,artifact}=build();
-  console.log('DKTS-generated DKDS Plugin API '+manifest.apiVersion+' package: '+artifact);
+  console.log('DKTS-generated DKDS Plugin API '+manifest.apiVersion+' ZIP package: '+artifact);
  }
 }
 module.exports={build};

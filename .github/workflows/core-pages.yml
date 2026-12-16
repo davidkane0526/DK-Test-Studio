@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       plugin_only_sha:
-        description: 'Plugin-only handoff: exact main SHA; keep the current app and legacy plugin'
+        description: 'Plugin-only handoff: exact main SHA; keep the current app index'
         type: string
         required: false
         default: ''
@@ -66,6 +66,7 @@ jobs:
         run: |
           node tools/build-same-source-preview.cjs compat/dkds dist/core-preview
           node tools/build-core-pages.cjs dist/core-preview dist/web-ui-demo "$GITHUB_SHA"
+          diff -qr dist/core-preview/host/src/generated/plugins dist/web-ui-demo/core/src/generated/plugins
       - name: Read the existing plugin channel (never stage from an unknown version)
         env:
           PLUGIN_ONLY_SHA: ${{ inputs.plugin_only_sha }}
@@ -76,59 +77,13 @@ jobs:
           fi
           curl -fsS --retry 2 --max-time 20 --max-filesize 16384 -H 'Cache-Control: no-cache' \
             "https://davidkane0526.github.io/DK-Test-Studio/plugin-2/latest.json?before=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o dist/previous-plugin.json
-          archive198_needed=$(node tools/publish-plugin-channel.cjs --archive-198-needed dist/previous-plugin.json)
-          # Cached .196 and .197 descriptors in a481, a482 and Android must still resolve.
-          # Fetch only these names; the publisher verifies pinned sizes and SHA-256s.
-          mkdir dist/retained-196 dist/retained-197
-          for cached in DKTS-4200A-native-v0.8.196.dkplugin DKTS-4200A-native-v0.8.196-format2.dkplugin \
-                        DKTS-4200A-native-v0.8.197.dkplugin DKTS-4200A-native-v0.8.197-format2.dkplugin; do
-            case "$cached" in
-              *-v0.8.196*) archive=dist/retained-196 ;;
-              *-v0.8.197*) archive=dist/retained-197 ;;
-              *) exit 1 ;;
-            esac
-            curl --proto '=https' -fsS --retry 2 --max-time 30 --max-filesize 1498155 -H 'Cache-Control: no-cache' \
-              "https://davidkane0526.github.io/DK-Test-Studio/plugin-2/$cached?prior=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-              -o "$archive/$cached"
-          done
-          # On the first .198 deployment neither cached .198 URL exists yet.
-          if [[ "$archive198_needed" == yes ]]; then
-            mkdir dist/retained-198
-            for cached in DKTS-4200A-native-v0.8.198.dkplugin DKTS-4200A-native-v0.8.198-format2.dkplugin; do
-              curl --proto '=https' -fsS --retry 2 --max-time 30 --max-filesize 1499265 -H 'Cache-Control: no-cache' \
-                "https://davidkane0526.github.io/DK-Test-Studio/plugin-2/$cached?prior=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-                -o "dist/retained-198/$cached"
-            done
-          fi
-          # .201 has shipped. A missing archive is a deployment error, not a first release.
-          mkdir dist/retained-201
-          for cached in DKTS-4200A-native-v0.8.201.dkplugin DKTS-4200A-native-v0.8.201-format2.dkplugin; do
-            curl --proto '=https' -fsS --retry 2 --max-time 30 --max-filesize 1502764 -H 'Cache-Control: no-cache' \
-              "https://davidkane0526.github.io/DK-Test-Studio/plugin-2/$cached?prior=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-              -o "dist/retained-201/$cached"
-          done
-          # .204 has shipped. A missing archive is a deployment error, not a first release.
-          mkdir dist/retained-204
-          for cached in DKTS-4200A-native-v0.8.204.dkplugin DKTS-4200A-native-v0.8.204-format2.dkplugin; do
-            curl --proto '=https' -fsS --retry 2 --max-time 30 --max-filesize 1502865 -H 'Cache-Control: no-cache' \
-              "https://davidkane0526.github.io/DK-Test-Studio/plugin-2/$cached?prior=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-              -o "dist/retained-204/$cached"
-          done
-      - name: Publish the native plugin update channel
+      - name: Publish one native ZIP plugin for desktop and Android
         env:
-          GH_TOKEN: ${{ github.token }}
+          DKTS_DKDS_SOURCE: compat/dkds
         run: |
           set -euo pipefail
-          export DKTS_DKDS_SOURCE="$PWD/compat/dkds"
           node tools/build-dkds-native-plugin.cjs
-          retained198=()
-          if [[ -d dist/retained-198 ]]; then retained198=(--retain-198-from dist/retained-198); fi
-          node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin-2 "$GITHUB_SHA" --with-format2 --previous-channel dist/previous-plugin.json --retain-196-from dist/retained-196 --retain-197-from dist/retained-197 "${retained198[@]}" --retain-201-from dist/retained-201 --retain-204-from dist/retained-204
-          # A cached .195 index must still resolve to the exact a482 JSON after Pages swaps sites.
-          old=DKTS-4200A-native-v0.8.195.dkplugin
-          gh release download dkts-v0.3.101-a482 --repo "$GITHUB_REPOSITORY" --pattern "$old" --dir dist/web-ui-demo/plugin-2
-          echo "c2fe7c8d4e93567071af082b2f43bc9bd81c28f54e24c1fc385515aaafabbc6d  dist/web-ui-demo/plugin-2/$old" | sha256sum -c -
-          node tools/publish-plugin-channel.cjs --old-hosts dist/web-ui-demo/plugin
+          node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin-2 "$GITHUB_SHA" dist/previous-plugin.json
       - name: Publish the full-package update channel
         env:
           GH_TOKEN: ${{ github.token }}
@@ -143,8 +98,6 @@ jobs:
               "https://davidkane0526.github.io/DK-Test-Studio/$1?after=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" | cmp - "$2"
           }
           compare_live plugin-2/latest.json dist/previous-plugin.json
-          compare_live plugin/latest.json dist/web-ui-demo/plugin/latest.json
-          node tools/publish-plugin-channel.cjs --check-retained dist/web-ui-demo dist/previous-plugin.json
           if [[ -n "$PLUGIN_ONLY_SHA" ]]; then
             compare_live app/releases.json dist/web-ui-demo/app/releases.json
           fi

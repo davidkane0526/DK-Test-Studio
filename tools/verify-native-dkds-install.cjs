@@ -7,7 +7,8 @@ if(!hostDir||!pkgFile)throw Error('Usage: verify-native-dkds-install <dkds-check
 const root=path.resolve(hostDir);
 const {normalizePluginPackage}=require(path.join(root,'desktop','plugin-package.js'));
 const {normalizeExternalPluginWindow}=require(path.join(root,'desktop','plugin-window-manager.js'));
-const raw=JSON.parse(fs.readFileSync(path.resolve(pkgFile),'utf8'));
+const {readPluginPackageFile}=require(path.join(root,'desktop','plugin-package-reader.js'));
+const raw=readPluginPackageFile(path.resolve(pkgFile));
 const pkg=normalizePluginPackage(raw,{allowBuiltinId:false});
 assert.equal(pkg.manifest.id,'com.dkts.keithley-4200','external DKTS plugin identity');
 const expected=JSON.parse(fs.readFileSync(path.join(__dirname,'..','integrations','dkds-native','plugin.json'),'utf8'));

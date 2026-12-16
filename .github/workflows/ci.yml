@@ -65,7 +65,9 @@ jobs:
           persist-credentials: false
       - name: Validate the plugin folder with the official DKDS SDK
         run: node compat/dkds/sdk/tools/dkds-plugin.js validate integrations/dkds-native
-      - name: Build the plugin package
+      - name: Build the ZIP plugin package
+        env:
+          DKTS_DKDS_SOURCE: compat/dkds
         run: npm run plugin:native
       - name: Check DKDS's own installer accepts the package
         shell: bash

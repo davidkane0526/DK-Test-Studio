@@ -125,6 +125,7 @@ jobs:
           node tools/export-hardware-capabilities.cjs --verify
           node upstream/dkds/sdk/tools/dkds-plugin.js validate integrations/dkds-native
           npm run plugin:native
+          node tests/verify-plugin-format2.cjs
           node tools/verify-native-dkds-install.cjs upstream/dkds "dist/DKTS-4200A-native-v$(jq -r .version integrations/dkds-native/plugin.json).dkplugin"
       - name: Verify staged Windows/Android V+a update contracts
         run: node tests/test-staged-core-updater.cjs dist/dkts-framework-staging
@@ -196,10 +197,19 @@ jobs:
           assert.equal(ids.length,profile.counts.retained+1);
           console.log('Actual DKDS host generated plugin-index PASS, entries:',ids.length);
           NODE
+      - name: Verify every built-in ZIP against the staged host
+        run: node tests/verify-builtin-zips.cjs dist/dkts-framework-staging
       - name: Assert upstream checkout has no tracked-file edits
         working-directory: upstream/dkds
         run: |
           test -z "$(git status --porcelain)"
+      - name: Keep the verified ZIP for the same-run Release
+        uses: actions/upload-artifact@v4
+        with:
+          name: DKTS-Native-Plugin
+          path: dist/DKTS-4200A-native-v*.dkplugin
+          if-no-files-found: error
+          retention-days: 1
       - name: Attach reproducible framework manifest only
         uses: actions/upload-artifact@v4
         with:
@@ -395,6 +405,9 @@ jobs:
           unzip -Z1 "$apk" | grep -q 'lib/arm64-v8a/'
           unzip -Z1 "$apk" | grep -q 'lib/x86_64/'
           unzip -Z1 "$apk" | grep -Fxq 'assets/index.android.bundle'
+          for archive in dist/dkts-framework-staging/src/generated/plugins/*.dkplugin; do
+            unzip -p "$apk" "assets/dkds/generated/plugins/$(basename "$archive")" | cmp - "$archive"
+          done
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | grep -q 'CN=Android Debug'
           node - <<'NODE'
           const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
@@ -675,6 +688,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Retrieve the verified ZIP without rebuilding in the signer
+        uses: actions/download-artifact@v4
+        with:
+          name: DKTS-Native-Plugin
+          path: dist/
       - name: Include the same-commit source and standalone DKDS plugin
         env:
           UI_REV: ${{ steps.identity.outputs.ui_revision }}
@@ -683,7 +701,6 @@ jobs:
           set -euo pipefail
           app_version="$(node -p "require('./package.json').version")"
           plugin_version="$(node -p "require('./integrations/dkds-native/plugin.json').version")"
-          node tools/build-dkds-native-plugin.cjs
           cp "dist/DKTS-4200A-native-v$plugin_version.dkplugin" out/
           git archive --format=zip --prefix=DK-Test-Studio/ HEAD > "out/DK-Test-Studio-V$app_version-$UI_REV-source.zip"
           (cd out && sha256sum *.dkplugin *.zip >> SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)

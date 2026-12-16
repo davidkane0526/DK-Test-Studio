@@ -1,17 +1,15 @@
 #!/usr/bin/env node
 'use strict';
 // R-20261201-002: install a locally built DKTS plugin on the tablet without
-// manual file transfer or taps. Uses MCP dkts_plugin_install when the running
-// plugin provides it; otherwise (--bootstrap) drives the in-app update dialog
-// over ADB. Restarts the app over ADB and verifies the active version.
+// manual file transfer or taps. Deliver one ZIP over MCP, then verify after restart.
 //
-//   DKTS_MCP_TOKEN=<token> node tools/dev-plugin-install.cjs --adb 10.0.0.5:37123 [--bootstrap]
+//   DKTS_MCP_TOKEN=<token> node tools/dev-plugin-install.cjs --adb 10.0.0.5:37123
 //
 // Options: --adb host:port (wireless debugging, connected first), --serial <id>,
 // --mcp <url> (default http://<adb host>:8766/mcp), --token <t> (or DKTS_MCP_TOKEN),
 // --package <file> (default dist/DKTS-4200A-native-v<plugin.json version>.dkplugin),
 // --channel (install latest GitHub Pages build instead of a local file),
-// --bootstrap (fallback via in-app update dialog), --no-restart, --app <android package>.
+// --no-restart, --app <android package>.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {execFileSync}=require('node:child_process');
 
@@ -31,7 +29,6 @@ function parseArgs(argv){
   else if(key==='--package')out.package=next();
   else if(key==='--app')out.app=next();
   else if(key==='--channel')out.channel=true;
-  else if(key==='--bootstrap')out.bootstrap=true;
   else if(key==='--no-restart')out.restart=false;
   else throw Error('Unknown option '+key);
  }
@@ -49,41 +46,23 @@ function adbPath(){
 }
 function makeAdb(opts){
  const bin=adbPath(),serial=opts.serial||opts.adb;
- const run=(args,{binary=false}={})=>execFileSync(bin,serial?['-s',serial,...args]:args,{encoding:binary?'buffer':'utf8',maxBuffer:64<<20,stdio:['ignore','pipe','pipe']});
+ const run=args=>execFileSync(bin,serial?['-s',serial,...args]:args,{encoding:'utf8',stdio:['ignore','pipe','pipe']});
  return {
   connect(){if(opts.adb){const out=execFileSync(bin,['connect',opts.adb],{encoding:'utf8'}).trim();log('adb connect:',out);if(!/connected/.test(out))throw Error(out);}},
-  shell:(...args)=>run(['shell',...args]),
   restart(app){
    run(['shell','am','force-stop',app]);
    run(['shell','monkey','-p',app,'-c','android.intent.category.LAUNCHER','1']);
-  },
-  dump(){
-   run(['shell','uiautomator','dump','/sdcard/dkts-ui.xml']);
-   return run(['shell','cat','/sdcard/dkts-ui.xml']);
-  },
-  tap:(x,y)=>run(['shell','input','tap',String(x),String(y)])
+  }
  };
 }
 
-function findNode(xml,pattern){
- for(const match of xml.matchAll(/<node [^>]*>/g)){
-  const node=match[0],label=(/ text="([^"]*)"/.exec(node)||[])[1]||(/ content-desc="([^"]*)"/.exec(node)||[])[1]||'';
-  const bounds=/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
-  if(bounds&&pattern.test(label.trim())){
-   const [x1,y1,x2,y2]=bounds.slice(1).map(Number);
-   return {label,x:Math.round((x1+x2)/2),y:Math.round((y1+y2)/2)};
-  }
- }
- return null;
-}
-async function tapWhenVisible(adb,pattern,timeoutMs){
- const end=Date.now()+timeoutMs;
- while(Date.now()<end){
-  const node=findNode(adb.dump(),pattern);
-  if(node){adb.tap(node.x,node.y);log('tapped',JSON.stringify(node.label));return node;}
-  await sleep(2000);
- }
- throw Error('UI element not found: '+pattern);
+function localZipArgs(file){
+ const bytes=fs.readFileSync(file);
+ const {readPluginPackageBytes}=require(require('./dkds-source.cjs').file('desktop/plugin-package-reader.js'));
+ const {manifest}=readPluginPackageBytes(bytes);
+ if(manifest.id!==PLUGIN_ID)throw Error('Expected the DKTS ZIP plugin');
+ return {packageBase64:bytes.toString('base64'),version:manifest.version,apiVersion:manifest.apiVersion,
+  sha256:crypto.createHash('sha256').update(bytes).digest('hex')};
 }
 
 function makeMcp(url,token){
@@ -142,32 +121,23 @@ async function main(){
  let target=null;
  if(opts.channel)args.channel=true;
  else{
-  const bytes=fs.readFileSync(file);
-  args.packageText=bytes.toString('utf8');
-  args.sha256=crypto.createHash('sha256').update(bytes).digest('hex');
-  target=JSON.parse(args.packageText).manifest.version;
+  Object.assign(args,localZipArgs(file));
+  target=args.version;
   log('package',path.basename(file),'v'+target,args.sha256.slice(0,12));
  }
  let mcp=await connectMcp(opts,15000);
  const before=await activeVersion(mcp);
  log('active plugin before:',before);
  if(target&&before===target){log('already active: v'+target);return;}
- if((await mcp.tools()).includes('dkts_plugin_install')){
-  // Right after app start the port scan keeps the instrument "busy"; retry briefly.
-  let result;
-  for(let attempt=1;;attempt++){
-   try{result=await mcp.call('dkts_plugin_install',args);break;}
-   catch(error){if(attempt>=6||!/测量进行中/.test(error.message))throw error;log('instrument busy, retrying in 5 s');await sleep(5000);}
-  }
-  log('installed:',JSON.stringify(result));
-  target=target||result.installedVersion;
- }else{
-  if(!opts.bootstrap||!adb)throw Error('Running plugin has no dkts_plugin_install. Re-run with --adb and --bootstrap to install the published channel build through the in-app dialog.');
-  log('bootstrap: restarting app to trigger the in-app update check');
-  adb.restart(opts.app);
-  await tapWhenVisible(adb,/^(安装更新|Install update)$/,90000);
-  await tapWhenVisible(adb,/^(确定|好|知道了|OK|关闭)$/,60000).catch(error=>log('no confirmation dialog:',error.message));
+ if(!(await mcp.tools()).includes('dkts_plugin_install'))throw Error('Update DKTS before installing ZIP plugins via MCP.');
+ // At startup, the port scan can briefly make the instrument busy.
+ let result;
+ for(let attempt=1;;attempt++){
+  try{result=await mcp.call('dkts_plugin_install',args);break;}
+  catch(error){if(attempt>=6||!/测量进行中/.test(error.message))throw error;log('instrument busy, retrying in 5 s');await sleep(5000);}
  }
+ log('installed:',JSON.stringify(result));
+ target=target||result.installedVersion;
  if(!opts.restart||!adb){log('restart DKTS to activate the new plugin');return;}
  log('restarting',opts.app);
  adb.restart(opts.app);
@@ -180,4 +150,4 @@ async function main(){
 }
 
 if(require.main===module)main().catch(error=>{console.error('[dkts-install] FAILED',error.message||error);process.exit(1);});
-module.exports={findNode,parseArgs};
+module.exports={localZipArgs,parseArgs};

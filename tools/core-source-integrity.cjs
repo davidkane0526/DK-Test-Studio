@@ -5,12 +5,13 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {isUtf8}=require('node:buffer'),{execFileSync}=require('node:child_process');
 const ignored=new Set(['.git','node_modules','dist','.expo','.gradle','.cache','coverage','build']);
-// DKDS generators produce exactly these nine outputs. They must never
+// DKDS regenerates the runtime, SDK and per-plugin ZIPs. None should
 // participate in either the input digest or the source copied to the host.
 const generated=new Set(['assets/dkds-icon.png','mobile/assets/adaptive-icon.png','mobile/assets/icon.png',
  'src/generated/dkds-sdk-export.zip','src/generated/plugin-index.js','src/generated/runtime/app.js',
  'src/generated/runtime/plugin-kernel.js','src/generated/runtime/ui-infrastructure.js','src/generated/sdk-authoring-reference.js']);
 const git=(root,args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',maxBuffer:16*1024*1024});
+const isGenerated=rel=>generated.has(rel)||rel==='src/generated/plugins'||rel.startsWith('src/generated/plugins/');
 const digest=rows=>crypto.createHash('sha256').update(JSON.stringify(rows.sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex');
 function committedDigest(root,commit){
  if(!/^[0-9a-f]{40}$/.test(commit))throw Error('Expected complete DKDS Git SHA');
@@ -19,7 +20,7 @@ function committedDigest(root,commit){
   if(!m)throw Error('DKDS pin contains non-file entry: '+line);
   return [m[2],m[1]];
  });
- if(rows.some(([rel])=>generated.has(rel)||rel.split('/').some(p=>ignored.has(p))))
+ if(rows.some(([rel])=>isGenerated(rel)||rel.split('/').some(p=>ignored.has(p))))
   throw Error('DKDS pin now tracks an excluded output; review staging exclusions');
  return digest(rows);
 }
@@ -29,7 +30,7 @@ function inspect(root){
   for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
    if(ignored.has(entry.name))continue;
    const file=path.join(dir,entry.name),rel=path.relative(root,file).split(path.sep).join('/');
-   if(generated.has(rel))continue;
+   if(isGenerated(rel))continue;
    if(entry.isDirectory()){walk(file);continue;}
    if(!entry.isFile())throw Error('DKDS source contains a link or non-file: '+rel);
    let bytes=fs.readFileSync(file);
@@ -61,7 +62,7 @@ function stageSnapshot(source,target,pin,options={}){
  }
  fs.cpSync(source,target,{recursive:true,filter:file=>{
   if(file===source)return true;
-  if(ignored.has(path.basename(file))||generated.has(path.relative(source,file).split(path.sep).join('/')))return false;
+  if(ignored.has(path.basename(file))||isGenerated(path.relative(source,file).split(path.sep).join('/')))return false;
   if(fs.lstatSync(file).isSymbolicLink())throw Error('DKDS source links are not supported: '+file);
   return true;
  }});

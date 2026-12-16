@@ -12,14 +12,14 @@ function load({running,channel,installError,pending='',dismissed=''}){
  let attach;
  const settings={dismissed,pending},shown=[],alerts=[],status=[],events=new Map(),writes=[];
  const window={DKDSPluginModules:{define:(id,name,api)=>{attach=api.attach;}}};
- const body=new TextEncoder().encode(JSON.stringify({manifest:{id:'com.dkts.keithley-4200',version:channel}}));
- const info={schema:'dkts-plugin-channel-v1',id:'com.dkts.keithley-4200',version:channel,file:'DKTS-4200A-native-v'+channel+'.dkplugin',bytes:body.length,sha256:'a'.repeat(64)};
+ const body=new Uint8Array([80,75,3,4]); // Opaque transfer for the restart-state spy.
+ const info={packageFormat:2,apiVersion:'1.19.0',schema:'dkts-plugin-channel-v1',id:'com.dkts.keithley-4200',version:channel,file:'DKTS-4200A-native-v'+channel+'.dkplugin',bytes:body.length,sha256:'a'.repeat(64)};
  const fetch=async url=>new Response(url.includes('latest.json?')?JSON.stringify(info):body);
  vm.runInNewContext(source,{window,fetch,TextEncoder,TextDecoder,console});
  const app={measurementRuntime:{status:()=>({shutdownUnknown:false})},manifest:{id:'com.dkts.keithley-4200',version:running}};
  const ctx={
   events:{on:(name,fn)=>events.set(name,fn)},
-  packages:{newerVersion,sha256Hex:async()=>'a'.repeat(64),install:async()=>{if(installError)throw installError;return {requiresRestart:true};}},
+  packages:{newerVersion,readPackage:async()=>({schema:1,manifest:info}),sha256Hex:async()=>'a'.repeat(64),install:async()=>{if(installError)throw installError;return {requiresRestart:true};}},
   ui:{settings:{define:()=>({get:key=>settings[key],set:patch=>{writes.push({...patch});Object.assign(settings,patch);}})},
    dialogs:{show:async spec=>{shown.push(spec);return 'install';},alert:async spec=>{alerts.push(spec);}}},
   status:{set:text=>status.push(text)}

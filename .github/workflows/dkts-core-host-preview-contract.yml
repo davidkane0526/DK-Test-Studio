@@ -27,5 +27,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: DKTS-Core-Native-Plugin-PR${{ github.run_number }}
-          path: dist/DKTS-4200A-native-v0.8.3.dkplugin
+          path: dist/DKTS-4200A-native-v*.dkplugin
           if-no-files-found: error

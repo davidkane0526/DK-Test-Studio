@@ -11,7 +11,7 @@ const MIME=Object.freeze({
  '.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8',
  '.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg',
  '.webp':'image/webp','.ico':'image/x-icon','.woff':'font/woff','.woff2':'font/woff2',
- '.ttf':'font/ttf','.otf':'font/otf','.wasm':'application/wasm','.zip':'application/zip',
+ '.ttf':'font/ttf','.otf':'font/otf','.wasm':'application/wasm','.zip':'application/zip','.dkplugin':'application/zip',
  '.txt':'text/plain; charset=utf-8','.map':'application/json; charset=utf-8'
 });
 function resolveStaticFile(root,pathname){

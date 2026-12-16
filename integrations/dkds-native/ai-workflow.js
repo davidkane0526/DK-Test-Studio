@@ -1014,8 +1014,8 @@
    checkpoint:[false,'Save a concise contextual checkpoint including observations, evidence and the next plan',object({summary:str},['summary']),journal],
    inherit:[false,'Copy a context summary into this project. Hardware consent is local and never copied.',object({summary:str,source:str},['summary']),inherit],
    propose_patch:[false,'Save a versioned source patch for independent staging and review',object({title:str,baseCommit:str,patch:str,reason:str,artifactIds:ids},['title','baseCommit','patch']),propose],
-   plugin_install:[false,'Install a DKTS plugin update: pass the .dkplugin file text as packageText with its sha256, or channel=true for the latest GitHub Pages build. Only the DKTS plugin ID is accepted. Refused while measuring or after unconfirmed shutdown. Restart DKTS afterwards.',
-    object({packageText:str,sha256:str,channel:{type:'boolean'},allowDowngrade:{type:'boolean'}}),
+   plugin_install:[false,'Install a DKTS plugin update: pass the .dkplugin ZIP as packageBase64 with version, sha256 and optional apiVersion, or channel=true for the latest GitHub Pages build. Only the DKTS plugin ID is accepted. Refused while measuring or after unconfirmed shutdown. Restart DKTS afterwards.',
+    object({packageBase64:str,version:str,apiVersion:str,sha256:str,channel:{type:'boolean'},allowDowngrade:{type:'boolean'}}),
     (args,context)=>typeof options.installPlugin==='function'?options.installPlugin(args||{},String(context?.source||'')):fail('当前宿主不支持安装插件')]
   };
   const tools=()=>Object.entries(actions).map(([name,[readOnly,description,inputSchema]])=>({

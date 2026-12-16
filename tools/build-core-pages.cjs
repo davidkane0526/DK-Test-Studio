@@ -46,6 +46,7 @@ function publishCorePreview(preview, siteRoot, commit) {
         copyBrowserAssets(file);
       } else if (entry.isFile() &&
           (file === 'src/index.html' ||
+           (relative === 'src/generated/plugins' && entry.name.endsWith('.dkplugin')) ||
            (relative === 'sdk' ? /\.js$/i : /\.(?:js|css|json|svg|png|jpe?g|webp|ico|woff2?|ttf|wasm)$/i).test(entry.name))) {
         fs.copyFileSync(path.join(host, file), path.join(output, file));
       }
@@ -55,7 +56,7 @@ function publishCorePreview(preview, siteRoot, commit) {
 
   for (const file of [
     'src/index.html', 'vendor/d3.min.js', 'src/generated/plugin-index.js',
-    'src/plugins/dkts-4200a/plugin.js'
+    'src/plugins/dkts-4200a/plugin.js', 'src/generated/plugins/com.dkts.keithley-4200.dkplugin'
   ]) {
     if (!fs.existsSync(path.join(output, file))) throw new Error('Missing preview asset: ' + file);
   }

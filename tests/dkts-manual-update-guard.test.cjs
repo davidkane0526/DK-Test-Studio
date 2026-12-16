@@ -10,8 +10,8 @@ function deferred(){
  let resolve;const promise=new Promise(done=>{resolve=done;});return {promise,resolve};
 }
 function fixture({pause='download',initial='idle',decision='install'}={}){
- const id='com.dkts.keithley-4200',version='0.8.196',bytes=new TextEncoder().encode(JSON.stringify({manifest:{id,version}}));
- const info={schema:'dkts-plugin-channel-v1',id,version,file:'synthetic.dkplugin',bytes:bytes.length,
+ const id='com.dkts.keithley-4200',version='0.8.196',bytes=new Uint8Array([80,75,3,4]);
+ const info={packageFormat:2,apiVersion:'1.19.0',schema:'dkts-plugin-channel-v1',id,version,file:'synthetic.dkplugin',bytes:bytes.length,
   sha256:crypto.createHash('sha256').update(bytes).digest('hex')};
  const prefs={pending:'',dismissed:''},ws={},events=[],alerts=[],writes=[],messages=[];
  const reached=deferred(),resume=deferred(),status={phase:initial};
@@ -26,7 +26,7 @@ function fixture({pause='download',initial='idle',decision='install'}={}){
  };
  const external={installPackage:install};
  const window={DKDSPluginModules:{define:(_id,name,api)=>{assert.equal(name,'updatePanel');attach=api.attach;}},
-  DKDSPlugins:{external}};
+  electronAPI:{isElectronApp:true,pluginReadPackage:async(_bytes,pin)=>({schema:1,manifest:pin})},DKDSPlugins:{external}};
  const fetch=async url=>{
   if(url.includes('latest.json?'))return new Response(JSON.stringify(info));
   assert.ok(url.endsWith('/synthetic.dkplugin'));

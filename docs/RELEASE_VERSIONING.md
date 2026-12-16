@@ -14,7 +14,7 @@
 - 版本递增采用 SemVer：兼容性修复/小型完整包修正递增 PATCH；兼容的功能扩展递增 MINOR；破坏性接口、项目数据或迁移兼容性变化递增 MAJOR。若变更只能通过完整安装交付，至少递增 PATCH。
 - 每次 main 成功提交仍应发布完整的 DKTS 包，供需要重装者下载；不强制 UI 热更用户升级完整包。
 - 标题只显示 V；aNNN 仅在版本/更新面板显示。Release/Actions 展示完整 V+a。
-- **正式 DKTS 发布资产**：Windows Portable EXE、Android APK、UI bundle、可导出的硬件能力数据库。旧 DKDS `.dkplugin` 与实验性 Core-native `.dkplugin` 不再作为正式 DKTS Release 附件，也不放入 DKDS 内置目录。
+- **正式 DKTS 发布资产**：Windows 安装包和便携 EXE、Android APK、硬件能力数据库、源码，及与 Pages 一致的单个 ZIP 插件（.dkplugin）。有 CSS 热更新时另含 UI bundle。
 - 仍需完成 DKDS-host 的 DKTS 更新服务器来源与 full installer 适配才可发新架构安装包，不能把临时 staging 视作已交付。
 - 已发布的 a121/a122 历史 Release 保留用于对照，不追改删除和掩盖其历史双插件问题。
 

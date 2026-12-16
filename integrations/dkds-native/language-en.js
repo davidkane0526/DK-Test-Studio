@@ -1432,7 +1432,7 @@
   "正在下载 DKTS 插件 v":"Downloading DKTS plugin v",
   "插件包大小与更新通道不一致":"Package size does not match the channel",
   "更新通道信息无效":"Invalid update channel data",
-  "需要 packageText 与 sha256，或 channel=true":"Pass packageText with sha256, or channel=true",
+  "需要 ZIP 的 packageBase64、version 与 sha256，或 channel=true":"Pass ZIP packageBase64, version and sha256, or channel=true",
   "插件版本 v":"Plugin v",
   "不高于当前 v":"is not newer than v",
   "DKTS 插件 v":"DKTS plugin v",
