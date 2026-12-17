@@ -730,7 +730,6 @@
   scrollbar-gutter:auto;padding-inline:7px
  }
  #dktsKeithley4200Page .dkts-editor-tabs{padding-inline:7px}
- #dktsKeithley4200Page .dkts-editor-tabs .dkts-tab-bar{padding-inline:0}
  #dktsKeithley4200Page .dkts-page-reference .dkts-dc-reference-fields,
  #dktsKeithley4200Page .dkts-page-reference .dkts-dc-preset,
  #dktsKeithley4200Page .dkts-dc-reference :is(.dkts-dc-preset,.dkts-dc-reference-fields){padding-inline:0}
@@ -1270,7 +1269,7 @@
   flex:1 1 max-content
  }
  #dktsKeithley4200Page .dkts-time-setup .dkts-time-settings .dkts-time-grid-fields.dkts-time-grid-fields :is(input,select){
-  inline-size:100%;field-sizing:content
+  field-sizing:content
  }
 }
 /* R-20261211-014: built-in templates as a folding tree by group (the lines come from the Core tree parts). */

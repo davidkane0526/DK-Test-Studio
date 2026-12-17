@@ -321,3 +321,26 @@ DKTS_LAYOUT_SETTLED=0 node tools/verify-4200-layout.cjs "$APK_ASSETS_DKDS" "$APK
 - `npm test` 639/639（两个源），含新增的探测测试。
 
 **限制。** 3.72.36 以外的旧版本只做了覆盖探测，没有逐帧截图对照。坐标轴选择弹层、悬停才出现的工具条不在截图里。未测 Windows、Android 真机。撤销本节提交即回到 0.8.215。
+
+## 16. 2026-12-17 · R-20261217-013 / 4200 Unit：容器查询里的 C 类声明
+
+**方法。** 覆盖探测增加条件检测：在声明所在的 `@container`/`@media` 规则内插入探测自定义属性，只对条件成立的元素判断声明是否生效、是否被 Core 盖住。对 3.72.36、3.72.44、3.72.49、3.72.51、3.72.52 各跑 60 帧，五个版本结果相同。
+
+| 类别 | 条数 | 处理 |
+|---|---|---|
+| 条件成立且生效 | 18 | 保留，需 Core 提供对应 Unit 变体后迁移 |
+| 截图里没有对应元素 | 17 | 保留，无法证明 |
+| 条件在全部采集状态下都不成立 | 13 | 保留，可能对应未采集的尺寸 |
+| 条件成立时被 Core 盖住，且找到 Core 无条件胜出规则 | 2 | 删除 |
+| 条件成立时被 Core 盖住，但找不到 Core 胜出规则 | 4 | 保留（§6.3 要求先证明 owner） |
+
+**删除的 2 条。**
+- `@media(max-width:620px)` 编辑器标签栏 `.dkts-tab-bar{padding-inline:0}`：Core `[data-dkds-unit-template="tabs-v2"][data-dkds-unit-variant="compact"]{padding-inline:3px}` 无宽度条件，始终胜出。
+- `@container dkts-dc-page (min-width:600px)` 时间设置网格输入框 `inline-size:100%`：Core `.dkds-field-control{inline-size:100%}` 无条件给出同值；`field-sizing:content` 保留。
+
+**盘点。** C 328→326，A 176，D 1176，E 22；SDK 静态检查 0 项。
+
+**证据。** DKDS 3.72.52、3.72.51 各 60 帧 DOM 与几何相同；像素差为状态栏内存读数和最大色差 4/255 的抗锯齿。`npm test` 639/639（两个源）。
+
+**剩余。** 整个 C 类 326 条中，约 158 条在当前 Core 上确实生效，要等 Core 提供可选的 Unit 变体（DKDS 改动）才能迁移；约 136 条截图覆盖不到；6 条被插件自己的其他声明盖住；绘图工具条下拉 `min-width:0` 仍保留。撤销本节提交即回到 0.8.216。
+
