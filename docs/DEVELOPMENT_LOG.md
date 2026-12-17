@@ -3384,6 +3384,20 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 证据：整批删除后 11 视口 60 帧，DKDS 3.72.52 与 3.72.51 前后对照，DOM 与几何 60/60 相同，像素差只见内存读数和抗锯齿。npm test 638/638。详见 docs/unit-coverage-report.md 第 11 节。
 - 本地验证，未发布；未在真实设备安装，无仪器操作。
 
+## 2026-12-17 · R-20261217-017 · 第 12 批：扫描轴标题、SMU 脉冲 Limits 正文和编辑器字段改由 Core 写出（4200 0.8.221）
+
+- 基线 DKTS 4ace74b（0.8.220）。逐条在 DKDS 3.72.36 上核对第 11 批留下的候选，能迁的三组共 5 条声明：
+  - 扫描轴标题 `display:flex;align-items:center;gap:7px`：写在 `panel.header.title` 上。3.72.36 写入时会丢掉单独的 alignItems，所以用 placeItems:'center'；在 flex 容器上 justify-items 不起作用，效果和 align-items:center 相同。
+  - SMU 脉冲 Limits 正文的 align-items:center：它是 flex 容器，同样用 placeItems:'center'，由 `renderDcLimitTable` 新增的 `bodyGeometry` 参数只在脉冲页传入；DC 页的 Limits 是 grid，不传。display 和 flex-wrap 与窄屏规则共用，留在 CSS。
+  - 编辑器字段 `.dkts-page-editor .dkts-native-field{align-content:start}`：`numberField`、`fsproField` 两个帮助函数在宿主位于页面编辑器内时写出；端子列的显示字段（不经这两个函数）单独写。
+- 过程中发现的问题：第一次截图逐像素相同，但逐个元素比计算样式时发现直流端子列 6 个字段没有 align-content。原因是 Core 对同一节点的第二次 Layout 写入会替换第一次：端子“参考”字段（position）和脉冲 Limits 字段（flex:1）的第二次写入把 align-content 去掉了，显示字段则从未写过。三处补上后，60 帧里每个元素的计算样式与改前相同，只多了两个 flex 容器上不起作用的 justify-items:center。
+- 补查前几批：用同样的逐元素计算样式对照 0.8.209（远程 main）和本批，发现第 9 批把扫描段 × 按钮的 display:grid、place-items:center 写到了 Action 的外壳上，而不是按钮本身（非 direct 的 Action 返回的 `element` 是外壳）。按钮本身由 Core 的按钮样式居中（flex、居中），外观一直相同。本批去掉这次写入，外壳回到 Core 原样。其余差异只有隐藏状态下图标的指定宽度（16px→auto，显示时由 flex:0 0 16px 给出同样 16px）和两个 flex 容器上不起作用的 justify-items。
+- 不迁：SMU 脉冲时间字段和端子列字段的 align-items（它们是 grid，placeItems 会把列也居中）；PMU 设置标签行子元素 flex（站点分散）。
+- 测试：新增断言不再在 × 按钮的 Action 外壳上写 Layout；第 9 批那条“扫描轴标题留在 CSS”的断言改为锁定 Core 写法；第 11 批两条匹配放宽为允许同一对象里还有 alignContent；新增一条锁定第 12 批。
+- 盘点 C 298→293，A 176，D 1175，E 22；调用 A 297→298；SDK 静态检查 0 项。
+- 证据：DKDS 3.72.52、3.72.51、3.72.36 各 60 帧前后对照，控件位置、尺寸、颜色、样式摘要全部相同，差异只在 Unit 元数据；像素差只有状态栏内存读数、≤4/255 抗锯齿和关抽屉帧里图表工具条的显示时机。另加逐元素计算样式对照（21 项布局属性），三个版本结果一致。npm test 643/643（3.72.52、3.72.51 两个源）。详见 docs/unit-coverage-report.md 第 20 节。
+- 本地验证，未发布；未在真实设备安装，无仪器操作。
+
 ## 2026-12-17 · R-20261217-016 · 第 11 批：DC 面板内边距、脉冲限值字段和端子“参考”改由 Core 写出（4200 0.8.220）
 
 - 基线 DKTS e6c09c9（0.8.219）。处理第 10 批跳过的无冲突候选里目标节点能拿到公开句柄的三组，共 5 条声明：

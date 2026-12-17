@@ -407,3 +407,25 @@ DKTS_LAYOUT_SETTLED=0 node tools/verify-4200-layout.cjs "$APK_ASSETS_DKDS" "$APK
 **证据。** DKDS 3.72.52、3.72.51、3.72.36 各 60 帧：控件位置、尺寸、颜色和样式摘要全部相同，差异只在 Unit 元数据；像素差只有内存读数、≤7/255 抗锯齿和图表工具条显示时机。`npm test` 642/642（两个源）。撤销本节提交即回到 0.8.219。
 
 **还剩的无冲突候选。** 带 align-items 的 3 条（等 3.72.36 退出支持范围或 Core 修复）；PMU 设置标签行子元素 flex；编辑器字段 align-content；扫描轴标题。其余 C 类声明都与窄屏或其他规则冲突，要 Core 提供可选 Unit 变体后才能迁。
+
+## 20. 2026-12-17 · R-20261217-017 / 4200 Unit：第 12 批
+
+**迁移的 5 条声明。**
+
+| 位置 | 原 CSS | 现在 |
+|---|---|---|
+| 扫描轴标题 | display:flex；align-items:center；gap:7px | `panel.header.title`，align-items 用 placeItems:'center' 表达 |
+| SMU 脉冲 Limits 正文 | align-items:center | `renderDcLimitTable` 的 `bodyGeometry`，只在脉冲页传 placeItems:'center' |
+| 页面编辑器里的字段 | align-content:start | `numberField`、`fsproField` 和端子显示字段 |
+
+**为什么用 placeItems。** DKDS 3.72.36 按属性表顺序清除缺省属性，清 place-items 时会连带清掉刚写的 align-items。placeItems 先清后写，所以能保留；justify-items 在 flex 容器上不起作用，因此只用于 flex 容器，grid 字段的 align-items 不迁。
+
+**过程中发现的问题。** Core 对同一节点的第二次 Layout 写入会替换第一次。第一次截图逐像素相同，但逐元素计算样式显示直流端子列 6 个字段缺 align-content：“参考”字段的 position 写入、脉冲 Limits 字段的 flex:1 写入把它去掉了，端子显示字段也没写。三处补上后，每个元素的 21 项布局属性与改前相同，只多了两个 flex 容器上的 justify-items:center。以后在同一字段上再写布局参数，要把编辑器字段的 align-content 一起写。
+
+**补查前几批。** 拿 0.8.209 与本批逐元素比计算样式，发现第 9 批的扫描段 × 按钮居中写在了 Action 外壳上（非 direct Action 的 `element` 是外壳），按钮本身一直由 Core 按钮样式居中，外观相同；本批去掉这次写入。另有隐藏状态下图标的指定宽度 16px→auto（显示时 flex:0 0 16px 仍给出 16px），以及 flex 容器上不起作用的 justify-items。第 9 批表里“扫描段删除按钮”一行以本节为准。
+
+**盘点。** C 298→293，A 176，D 1175，E 22；调用 A 297→298；SDK 静态检查 0 项。
+
+**证据。** DKDS 3.72.52、3.72.51、3.72.36 各 60 帧：控件位置、尺寸、颜色和样式摘要全部相同，差异只在 Unit 元数据；像素差只有内存读数、≤4/255 抗锯齿和关抽屉帧里图表工具条的显示时机；逐元素计算样式三个版本一致。`npm test` 643/643（两个源）。撤销本节提交即回到 0.8.220。
+
+**还剩的。** 无冲突、能用现有布局参数直接迁的候选已经做完。剩下 293 条 C 类声明都和窄屏规则或其他规则冲突，或者是 grid 字段的 align-items、分散在多处的 PMU 标签行 flex，要 Core 提供可选 Unit 变体（或 3.72.36 退出支持范围）后才能迁。

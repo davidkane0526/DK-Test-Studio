@@ -48,7 +48,8 @@
   // R-20261217-016: 参考 in a terminal's identity column overlays its label on the select; Core writes that geometry.
   function terminalReference(field){
    const geometry=(node,value)=>{if(node)units.layout.apply(node,{variant:'identity',geometry:value});};
-   geometry(field?.element,{position:'relative'});
+   // A second Layout write replaces the first, so the editor field's align-content goes in the same write.
+   geometry(field?.element,{position:'relative',alignContent:'start'});
    geometry(field?.labelRow,{position:'absolute'});
    geometry(field?.control,{gridColumn:'1/-1'});
    return field;
@@ -510,8 +511,8 @@
    renderVariablesPanel(bottom,p,'fill',{padding:'8px 10px'});
    renderDcSpecs(bottom,p,s.specs.filter(spec=>spec.deviceId===s.activeDeviceId));
   }
-  function renderDcLimitTable(host,terminals,columns,renderCell){
-   const limits=dcPanel(host,t('Limits'),'dkts-dc-limits',{sizing:'fill',bodyGeometry:{alignContent:'start',padding:'8px 10px'}});
+  function renderDcLimitTable(host,terminals,columns,renderCell,bodyGeometry={}){
+   const limits=dcPanel(host,t('Limits'),'dkts-dc-limits',{sizing:'fill',bodyGeometry:{alignContent:'start',padding:'8px 10px',...bodyGeometry}});
    limits.classList?.toggle('dkts-dc-limit-single',columns.length===1);
    limits.classList?.toggle('dkts-dc-limit-with-range',columns.length===3);
    const head=dcLayout(limits,'dkts-dc-limit-row');

@@ -184,12 +184,14 @@
    const panel=units.panel.create(host,{variant:'headed',title:isP?'Psweep':'Xsweep',
     meta:t(isP?'Outer Sweep':'Inner Sweep'),sizing:'content',className:'dkts-sweep-axis',actionHost:true});
    panel.element?.setAttribute?.('data-dkts-sweep-panel',axis);
-   // Unit stage 3: the axis panel's header row, actions and body inset are public Layout geometry. The title keeps
-   // its CSS: DKDS 3.72.36 drops an explicit alignItems from Layout geometry.
+   // Unit stage 3: the axis panel's header row, actions, body inset and title row are public Layout geometry.
+   // R-20261217-017: DKDS 3.72.36 drops an explicit alignItems, so the flex title row centres with placeItems;
+   // the justify-items half of it has no effect on a flex container.
    const geometry=(node,value)=>node&&units.layout.apply(node,{variant:'identity',geometry:value});
    geometry(panel.header?.element,{justifyContent:'space-between'});
    geometry(panel.header?.actions,{justifyContent:'flex-end'});
    geometry(panel.body,{padding:'0'});
+   geometry(panel.header?.title,{display:'flex',placeItems:'center',gap:'7px'});
    const missingPort=ws.sweepIssue?.pageId===p.id&&ws.sweepIssue.axis===axis&&ws.sweepIssue.key==='port';
    panel.header?.element?.setAttribute?.('data-dkts-axis',axis);
    panel.header?.title?.setAttribute?.('data-dkts-axis',axis);
@@ -283,7 +285,8 @@
     const remove=units.action.create(removeHost,{id:'remove-'+axis+'-'+index,label:'×',title:t('删除此扫描段'),
      variant:'quiet',enabled:segments.length>1,
      onInvoke:()=>removeSweepSegment(axis,index)});
-    if(remove?.element)units.layout.apply(remove.element,{variant:'identity',geometry:{display:'grid',placeItems:'center'}});
+    // R-20261217-017: the × button is centred by Core's own action button (flex, centred). The batch-9 geometry
+    // landed on the action's wrapper, not on the button, so it is gone.
    }
   }
   function renderTerminalBadge(host,logical){

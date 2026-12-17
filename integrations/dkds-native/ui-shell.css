@@ -150,7 +150,6 @@
  display:flex;flex-direction:column;gap:10px;overflow:auto;scrollbar-width:thin;padding:11px
 }
 #dktsKeithley4200Page .dkts-parameter-content > *{flex-shrink:0}
-#dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-title){display:flex;align-items:center;gap:7px}
 #dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-title)::before{
  content:attr(data-dkts-axis);
  display:grid;
@@ -996,7 +995,7 @@
 /* R-20261202-009 */
 
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limits :dkds(panel-body){
- display:flex;flex-wrap:wrap;align-items:center;}
+ display:flex;flex-wrap:wrap;}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row.dkts-dc-limit-row{
  display:flex;align-items:center;gap:6px;flex:1 1 84px;min-width:0
 }

@@ -180,8 +180,9 @@ test('geometry already in the public Layout vocabulary is written by Core, not b
  const shell=read('ui-shell.css'),page=read('ui-page.css');
  assert.doesNotMatch(shell,/\.dkts-sweep-axis :dkds\(surface-header\)\{\n justify-content/);
  assert.doesNotMatch(shell,/\.dkts-sweep-axis :dkds\((?:surface-actions|panel-body)\)\{/);
- // DKDS 3.72.36 drops an explicit alignItems from Layout geometry, so the sweep title stays in CSS.
- assert.match(shell,/\.dkts-sweep-axis :dkds\(surface-title\)\{display:flex;align-items:center;gap:7px\}/);
+ // DKDS 3.72.36 drops an explicit alignItems from Layout geometry; the flex title row uses placeItems instead (R-20261217-017).
+ assert.doesNotMatch(shell,/\.dkts-sweep-axis :dkds\(surface-title\)\{display:flex/);
+ assert.match(read('panel-fields.js'),/geometry\(panel\.header\?\.title,\{display:'flex',placeItems:'center',gap:'7px'\}\)/);
  assert.doesNotMatch(shell,/\.dkts-pmu-port-button\{place-items:center/);
  assert.match(shell,/\.dkts-input-settings>:dkds\(panel-body\)\{\n padding:9px 10px\n\}/);
  assert.match(shell,/\.dkts-dc-input-panel>:dkds\(panel-body\)\{gap:0\}/);
@@ -223,10 +224,29 @@ test('batch 11: DC panel padding, pulse limit fields and the terminal 参考 ove
  assert.match(read('panel-pulse.js'),/'dkts-timing-panel',\{sizing:'fill',bodyGeometry:\{padding:'8px 10px'\}\}/);
  assert.match(read('panel-settings.js'),/units\.layout\.apply\(panel\.body,\{variant:'identity',geometry:bodyGeometry\}\)/);
  assert.doesNotMatch(shell,/\.dkts-dc-limit-row>\.dkts-native-field\{flex:1\}/);
- assert.match(read('panel-pulse.js'),/units\.layout\.apply\(limit\.element,\{variant:'identity',geometry:\{flex:'1'\}\}\)/);
+ assert.match(read('panel-pulse.js'),/units\.layout\.apply\(limit\.element,\{variant:'identity',geometry:\{flex:'1'(?:,alignContent:'start')?\}\}\)/);
  assert.match(shell,/\.dkts-dc-terminal-id>\.dkts-native-field\{\n grid-template-columns:minmax\(0,1fr\);max-width:none;inline-size:100%\n\}/);
  assert.match(shell,/>:dkds\(field-label-row\)\{\n inset-inline-start:0;margin:0;/);
  assert.match(shell,/>:dkds\(field-control\)\{\n grid-row:1;max-inline-size:none;text-indent:31px\n\}/);
- assert.match(dc,/geometry\(field\?\.element,\{position:'relative'\}\);\n   geometry\(field\?\.labelRow,\{position:'absolute'\}\);\n   geometry\(field\?\.control,\{gridColumn:'1\/-1'\}\);/);
+ assert.match(dc,/geometry\(field\?\.element,\{position:'relative'(?:,alignContent:'start')?\}\);\n   geometry\(field\?\.labelRow,\{position:'absolute'\}\);\n   geometry\(field\?\.control,\{gridColumn:'1\/-1'\}\);/);
  assert.match(dc,/host\?\.classList\?\.contains\?\.\('dkts-dc-terminal-id'\)\?terminalReference/);
+});
+
+test('batch 12: flex rows centre with placeItems and editor fields keep align-content in Core (R-20261217-017)',()=>{
+ const read=f=>fs.readFileSync(path.join(native,f),'utf8');
+ const shell=read('ui-shell.css'),page=read('ui-page.css');
+ // An explicit alignItems is lost on DKDS 3.72.36, and placeItems would also centre grid columns, so only flex
+ // containers move, and grid fields (参考, SMU pulse timing) keep align-items in CSS.
+ assert.match(shell,/\.dkts-smu-pulse-options \.dkts-dc-limits :dkds\(panel-body\)\{\n display:flex;flex-wrap:wrap;\}/);
+ assert.match(read('panel-pulse.js'),/\},\{placeItems:'center'\}\);/);
+ assert.match(shell,/\.dkts-dc-terminal-id>\.dkts-native-field\{align-items:center\}/);
+ assert.match(shell,/\.dkts-timing-fields>\.dkts-native-field\{\n grid-template-columns:auto minmax\(48px,1fr\);grid-auto-flow:column;align-items:center;/);
+ assert.doesNotMatch(page,/\.dkts-page-editor \.dkts-native-field\{align-content:start\}/);
+ assert.match(read('plugin.js'),/host\?\.closest\?\.\('\.dkts-page-editor'\)\)units\.layout\.apply\(field\.element,\{variant:'identity',geometry:\{alignContent:'start'\}\}\)/);
+ // A non-direct Action's element is its wrapper, not the button: no Layout geometry on the sweep × wrapper.
+ assert.doesNotMatch(read('panel-fields.js'),/units\.layout\.apply\(remove\.element/);
+ // A later Layout write on the same field replaces the first, so those writes carry align-content too.
+ assert.match(read('panel-dc.js'),/geometry\(field\?\.element,\{position:'relative',alignContent:'start'\}\)/);
+ assert.match(read('panel-pulse.js'),/geometry:\{flex:'1',alignContent:'start'\}/);
+ assert.match(read('panel-pulse.js'),/createDisplayField\([^\n]*\n[^\n]*\n    if\(field\?\.element\)units\.layout\.apply\(field\.element,\{variant:'identity',geometry:\{alignContent:'start'\}\}\)/);
 });

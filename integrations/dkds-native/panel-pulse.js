@@ -61,6 +61,8 @@
    if(ctx.ui.parts.createDisplayField){
     const head=dcLayout(identity,'dkts-dc-terminal-head');
     const field=ctx.ui.parts.createDisplayField(units,head,{label:resourceText,className:'dkts-native-field dkts-dc-terminal-field'});
+    // R-20261217-017: an editor field keeps its rows at the top; Core writes that geometry.
+    if(field?.element)units.layout.apply(field.element,{variant:'identity',geometry:{alignContent:'start'}});
     const dot=units.note.create(field.labelRow||head,{variant:'meta',className:'dkts-dc-terminal-dot',text:''});
     dot?.setAttribute?.('data-dkts-terminal-tone',logical);
     if(field.labelRow&&dot)field.labelRow.prepend(dot);
@@ -357,8 +359,9 @@
     const limit=scalarField(line,false,limitKey?settings()[limitKey]:'',limitKey?value=>change(limitKey,value):null,false,
      {'data-dkts-dc-field':'limitI','data-dkts-parameter-path':limitKey?'smu.'+limitKey:undefined,
       'aria-label':logical+' I (A)',placeholder:limitKey?undefined:'—'},!limitKey,true);
-    if(limit?.element)units.layout.apply(limit.element,{variant:'identity',geometry:{flex:'1'}});
-   });
+    // Replaces the editor field geometry, so it carries align-content:start too (R-20261217-017).
+    if(limit?.element)units.layout.apply(limit.element,{variant:'identity',geometry:{flex:'1',alignContent:'start'}});
+   },{placeItems:'center'});
    const timing=dcLayout(dcPanel(bottom,tr('SMU 脉冲设置','SMU Pulse Settings'),'dkts-timing-panel',{sizing:'fill',bodyGeometry:{padding:'8px 10px'}}),'dkts-timing-fields');
    // R-20261217-015: the label sits at its own width on one line and the box takes the rest, written by Core.
    const timingField=(key,zh,en)=>{
