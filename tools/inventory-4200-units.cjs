@@ -31,7 +31,9 @@ const compatibilitySlots=new Map([
  ['shrink',new Map([['minWidth',['min-width','0']],['minHeight',['min-height','0']]])],
  // Fields the host did not size (no Core size 'content' or widthPolicy); see panel-dc.js legacyFieldSize.
  ['field-size',new Map([['fieldSizing',['field-sizing','content']],
-  ['minInlineSize',['min-inline-size','calc(2ch + 2 * var(--dkds-field-control-padding-inline,8px) + 2px)']]])]
+  ['minInlineSize',['min-inline-size','calc(2ch + 2 * var(--dkds-field-control-padding-inline,8px) + 2px)']]])],
+ // Title-bar row buttons on hosts before DKDS 3.72.37 (no --dkds-row-button-size); see ui-shell.js markRowButtonSize.
+ ['row-button',new Map([['rowGlyph',['--dkds-row-glyph','8px']],['inlineSize',['inline-size','20px']]])]
 ]);
 function classify(selector,prop,value){
  // A repeated plain attribute only restores precedence; it names no other slot.

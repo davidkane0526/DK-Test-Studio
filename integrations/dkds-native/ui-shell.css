@@ -136,7 +136,7 @@
  position:static;
  overflow:auto hidden;
 }
-#dktsKeithley4200Page .dkts-tab-bar{display:block;padding:0 11px;min-height:37px}
+#dktsKeithley4200Page .dkts-tab-bar{min-height:37px}
 #dktsKeithley4200Page .dkts-fspro-tablist{display:flex;gap:0;width:max-content}
 #dktsKeithley4200Page .dkts-fspro-tablist [role=tab]{
  flex:none;
@@ -152,8 +152,6 @@
 #dktsKeithley4200Page .dkts-parameter-content > *{flex-shrink:0}
 
 #dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-header){
- display:flex;
- align-items:center;
  justify-content:space-between;
 }
 #dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-title){display:flex;align-items:center;gap:7px}
@@ -166,8 +164,7 @@
  --dkds-look:size-11;
 }
 #dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-actions){
- display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;min-width:0
-}
+ justify-content:flex-end;}
 #dktsKeithley4200Page .dkts-sweep-axis [data-dkts-fspro-head-control=port]{
  box-sizing:border-box;--dkts-sweep-terminal-width:69px;padding-inline-end:22px
 }
@@ -511,9 +508,7 @@
  grid-template-columns:minmax(98px,.75fr) minmax(94px,.7fr) minmax(160px,2fr);
  column-gap:16px;}
 #dktsKeithley4200Page .dkts-dc-reference .dkts-native-field{
- display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:8px
-}
-#dktsKeithley4200Page .dkts-dc-reference :dkds(field-label){white-space:nowrap}
+ grid-template-columns:auto minmax(0,1fr);align-items:center;}
 #dktsKeithley4200Page .dkts-parameter-issue{margin-block-end:7px;padding:5px 8px}
 #dktsKeithley4200Page .dkts-parameter-issue-box>.dkts-parameter-issue{margin-block-end:0}
 #dktsKeithley4200Page .dkts-parameter-issue-box{margin-block-end:7px}
@@ -590,7 +585,6 @@
 #dktsKeithley4200Page .dkts-dc-strategy-fields{
  grid-template-columns:repeat(auto-fit,minmax(min(100%,116px),168px))
 }
-#dktsKeithley4200Page :is(.dkts-dc-reference,.dkts-dc-editor) .dkts-native-field{min-width:0}
 @container dkts-dc-page (max-width:1100px){
  #dktsKeithley4200Page :is(.dkts-editor-tabs,.dkts-dc-terminal){--dkts-dc-columns:178px 236px minmax(0,1fr)}
 }
@@ -828,7 +822,7 @@
 /* DKTS test-type icons: one stroke set, one size; drawn with mask so they follow text colour. */
 #dktsKeithley4200Page [data-dkts-test-icon]>:dkds(list-item-leading),
 #dktsKeithley4200Page .dkts-template-icon[data-dkts-icon]{
- content:'';display:inline-block;flex:0 0 16px;width:16px;height:16px;min-width:16px;vertical-align:middle;
+ content:'';display:inline-block;flex:0 0 16px;height:16px;min-width:16px;vertical-align:middle;
  --dkds-look:icon-current;-webkit-mask:var(--dkds-unit-icon) center/16px 16px no-repeat;mask:var(--dkds-unit-icon) center/16px 16px no-repeat
 }
 #dktsKeithley4200Page [data-dkts-test-icon="iv"]>:dkds(list-item-leading),#dktsKeithley4200Page .dkts-template-icon[data-dkts-icon="iv"]{--dkds-unit-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16'/%3E%3Cpath d='M7 17L19 6'/%3E%3C/svg%3E")}
@@ -868,16 +862,16 @@
 
 /* R-20261201-015 item 7: segment fields flex; numbers shrink first, the range select keeps its text. */
 #dktsKeithley4200Page .dkts-dc-segment-fields{display:flex;flex-wrap:wrap;align-items:end;column-gap:8px;min-width:0}
-#dktsKeithley4200Page .dkts-dc-segment-fields>.dkts-native-field{flex:1 1 58px;min-width:min(100%,58px)}
+#dktsKeithley4200Page .dkts-dc-segment-fields>.dkts-native-field{flex:1 1 58px;}
 #dktsKeithley4200Page .dkts-dc-segment-fields>.dkts-native-field:has(select){flex:1 1 82px;--dkds-look:min-w-fit-82}
-#dktsKeithley4200Page .dkts-dc-segment-actions :dkds(action-button){justify-content:center;--dkds-look:pad-0 lead-100;text-align:center;--dkds-look:w-30 min-w-30}
+#dktsKeithley4200Page .dkts-dc-segment-actions :dkds(action-button){--dkds-look:pad-0 lead-100;text-align:center;--dkds-look:w-30 min-w-30}
 /* item 4: smaller keypad */
 
 /* item 8: collapsed-rail menu above plot frames */
 
 #dktsKeithley4200Page .dkts-time-signal~.dkts-time-signal :dkds(field-label-row){display:none}
 /* Port selects size to their text (the derived theme fixes 76 px; it is host-built, so override here). */
-#dktsKeithley4200Page [data-dkts-project-ports] select.dkts-terminal-field.dkts-terminal-field.dkts-terminal-field{width:auto;max-width:none;--dkds-look:pad-x-7-24;flex:none;field-sizing:content;--dkds-look:size-13}
+#dktsKeithley4200Page [data-dkts-project-ports] select.dkts-terminal-field.dkts-terminal-field.dkts-terminal-field{max-width:none;--dkds-look:pad-x-7-24;flex:none;field-sizing:content;--dkds-look:size-13}
 
 /* Unit stage 2: a Core field control already fills its field (width 100%, min-width 0, no max), so the 4200
    sweep, timing, port-row, bias-table (R-20261210-030) and terminal controls carry no width rule. The port-map popover keeps its own. */
@@ -888,7 +882,7 @@
 }
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-strategy-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,144px),1fr))}
 #dktsKeithley4200Page :is(.dkts-dc-segment-actions button,.dkts-bias-step-row>button,.dkts-time-segment>button){
- display:grid;place-items:center;align-self:end;--dkds-look:lead-100;
+ --dkds-look:lead-100;
  --dkds-field-control-min-height:28px
 }
 .dkts-dc-port-popover{inline-size:min(360px,calc(100vw - 16px));max-block-size:calc(100dvh - 16px);overflow:auto}
@@ -911,7 +905,7 @@
 
 #dktsKeithley4200Page .dkts-dc-reference-fields{padding-inline-end:var(--dkts-dc-column-padding)}
 #dktsKeithley4200Page .dkts-dc-reference :is(input,select){
- inline-size:100%;min-inline-size:0;max-inline-size:none
+ max-inline-size:none
 }
 
 #dktsKeithley4200Page .dkts-time-setup .dkts-time-grid-fields{
@@ -1013,8 +1007,7 @@
 /* R-20261202-009 */
 
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limits :dkds(panel-body){
- display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px
-}
+ display:flex;flex-wrap:wrap;align-items:center;}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row.dkts-dc-limit-row{
  display:flex;align-items:center;gap:6px;flex:1 1 84px;min-width:0
 }
@@ -1023,8 +1016,7 @@
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row>.dkts-native-field{flex:1}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields{display:flex;flex-wrap:wrap;gap:6px 16px}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields>.dkts-native-field{
- display:grid;grid-template-columns:auto minmax(48px,1fr);grid-auto-flow:column;align-items:center;column-gap:8px;flex:1 1 180px;min-width:0
-}
+ grid-template-columns:auto minmax(48px,1fr);grid-auto-flow:column;align-items:center;flex:1 1 180px;}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields :dkds(field-label-row){flex:none;margin:0}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields :dkds(field-control){flex:1;--dkds-look:min-w-48}
 #dktsKeithley4200Page :is(.dkts-bias-step-layout,.dkts-time-workspace)>.dkts-plan-plot-card{align-self:start}
@@ -1087,7 +1079,7 @@
 /* R-20261209-004: strategy and target panels — labels clear of their controls, notes clear of the row,
    equal-width controls, and the X / Y / H / P plot fields two to a row instead of one tall column. */
 #dktsKeithley4200Page .dkts-dc-strategy-fields{column-gap:14px;row-gap:10px}
-#dktsKeithley4200Page .dkts-dc-editor .dkts-dc-strategy-fields .dkts-native-field :is(input,select){width:100%;min-width:0;max-width:none}
+#dktsKeithley4200Page .dkts-dc-editor .dkts-dc-strategy-fields .dkts-native-field :is(input,select){max-width:none}
 #dktsKeithley4200Page .dkts-dc-strategy-fields~:dkds(meta){margin-top:10px}
 #dktsKeithley4200Page .dkts-dc-plot :dkds(panel-body){grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;row-gap:8px}
 #dktsKeithley4200Page .dkts-dc-editor .dkts-dc-plot .dkts-native-field :is(input,select){width:100%;min-width:0;max-width:none}
@@ -1140,14 +1132,14 @@
 }
 #dktsKeithley4200Page .dkts-dc-terminal-name{overflow:hidden;text-overflow:ellipsis}
 #dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field{
- position:relative;display:grid;grid-template-columns:minmax(0,1fr);max-width:none;inline-size:100%
+ position:relative;grid-template-columns:minmax(0,1fr);max-width:none;inline-size:100%
 }
 #dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-label-row){
- position:absolute;inset-inline-start:0;display:flex;align-items:center;margin:0;
+ position:absolute;inset-inline-start:0;margin:0;
  padding-inline:7px 5px;pointer-events:none;z-index:1
 }
 #dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-control){
- grid-column:1/-1;grid-row:1;inline-size:100%;min-inline-size:0;max-inline-size:none;text-indent:31px
+ grid-column:1/-1;grid-row:1;max-inline-size:none;text-indent:31px
 }
 @container dkts-dc-page (min-width:670px){
  #dktsKeithley4200Page [data-dkts-editor-kind] .dkts-dc-terminal{grid-template-columns:118px 226px minmax(0,1fr)}
@@ -1208,7 +1200,7 @@
 #dktsKeithley4200Page [data-dkts-legacy-field-size~="fieldSizing"][data-dkts-legacy-field-size]{field-sizing:content}
 #dktsKeithley4200Page [data-dkts-legacy-field-size~="minInlineSize"][data-dkts-legacy-field-size]{min-inline-size:calc(2ch + 2 * var(--dkds-field-control-padding-inline,8px) + 2px)}
 /* R-20261211-002: the panel-title +/− is the DC segment row button, centred in the title bar. */
-#dktsKeithley4200Page .dkts-pmu-port-button{display:inline-grid;place-items:center;align-self:center}
+#dktsKeithley4200Page .dkts-pmu-port-button{place-items:center;}
 /* R-20261211-002: the setup panels side by side share their rows (subgrid), so the 重复 title bar is as tall as
    the one beside it that holds the +/−, and the fields under both start on the same line. */
 #dktsKeithley4200Page .dkts-time-setup{grid-template-rows:auto auto;align-items:stretch;row-gap:0}
@@ -1219,14 +1211,12 @@
    No measured numbers: heights, label row and radius are Core's. */
 #dktsKeithley4200Page .dkts-dc-terminal-head{min-width:0}
 #dktsKeithley4200Page .dkts-dc-terminal-field{min-width:0}
-#dktsKeithley4200Page .dkts-dc-terminal-field>:dkds(field-label-row){justify-content:flex-start;align-items:center;gap:6px}
 /* R-20261211-007 (fig 3): Core's unlayered field-label-row is justify-content:space-between, which beats the
    flex-start above and pushed 「SMU 1」 to the right edge. An auto end margin on the label takes the free space,
    so ● SMU 1 stays together on the left on every DKDS version. */
 #dktsKeithley4200Page .dkts-dc-terminal-field>:dkds(field-label-row)>:dkds(field-label){margin-inline-end:auto}
 #dktsKeithley4200Page .dkts-dc-terminal-field>:dkds(field-control){
- --dkts-terminal-mark:calc(var(--dkds-field-control-min-height,28px) - 8px);padding-inline:3px 6px;gap:6px
-}
+ --dkts-terminal-mark:calc(var(--dkds-field-control-min-height,28px) - 8px);}
 #dktsKeithley4200Page .dkts-dc-terminal-field .dkts-dc-terminal-symbol{
  flex:none;display:grid;place-items:center;inline-size:var(--dkts-terminal-mark);block-size:var(--dkts-terminal-mark);padding:0;text-align:center
 }
@@ -1258,7 +1248,11 @@
    negative margins (the mobile title bars hide overflow and cut off a button that sticks out). Core sizes row
    buttons in title bars; the field height variable sizes the + on hosts before that. */
 #dktsKeithley4200Page .dkts-pmu-port-host{display:flex;align-items:center}
-#dktsKeithley4200Page .dkts-pmu-port-button{--dkds-field-control-min-height:20px;--dkds-row-glyph:8px;inline-size:20px;min-inline-size:20px;block-size:20px;min-block-size:20px}
+#dktsKeithley4200Page .dkts-pmu-port-button{--dkds-field-control-min-height:20px}
+/* R-20261217-012: DKDS 3.72.37+ gives a title-bar row button 20px and an 8px glyph. Only a host that does not
+   (data-dkts-legacy-row-button, set from a probe of --dkds-row-button-size) keeps the former plugin size. */
+#dktsKeithley4200Page [data-dkts-legacy-row-button~="rowGlyph"]{--dkds-row-glyph:8px}
+#dktsKeithley4200Page [data-dkts-legacy-row-button~="inlineSize"]{inline-size:20px}
 /* R-20261211-003: Ref (V) is at least two digits wide. */
 #dktsKeithley4200Page .dkts-editor-tabs [data-dkts-dc-field="referenceV"]{
  min-inline-size:calc(2ch + 2 * var(--dkds-field-control-padding-inline,8px) + 2px)
@@ -1401,7 +1395,6 @@
 @container dkts-pulse-page (max-width:440px){
  #dktsKeithley4200Page .dkts-segment-duration-controls.dkts-scan-timing-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
-#dktsKeithley4200Page .dkts-endurance-fields .dkts-native-field{min-width:0}
 #dktsKeithley4200Page .dkts-waveform-voltage-link{
  display:grid;grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));
  gap:6px 9px;min-width:0

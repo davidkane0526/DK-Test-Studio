@@ -658,6 +658,19 @@
   ['display','alignItems','minWidth','rowGap','columnGap']);
  const markShrinkBounds=(node,heightOnly=false)=>markMissing(node,'data-dkts-legacy-shrink',
   heightOnly?['minHeight']:['minWidth','minHeight']);
+ // R-20261217-012: DKDS 3.72.37+ sizes a row button in a title bar itself (--dkds-row-button-size: 20px, 8px
+ // glyph). Only a host without that keeps the former plugin size, named per property in data-dkts-legacy-row-button.
+ function markRowButtonSize(button,tries=3){
+  const read=globalThis.getComputedStyle;
+  if(!button||typeof read!=='function')return button;
+  if(!button.isConnected){
+   if(tries>0)globalThis.requestAnimationFrame?.(()=>markRowButtonSize(button,tries-1));
+   return button;
+  }
+  if(!String(read(button).getPropertyValue('--dkds-row-button-size')||'').trim())
+   button.setAttribute?.('data-dkts-legacy-row-button','rowGlyph inlineSize');
+  return button;
+ }
  // Tree parts mix stack-compact (root/branch/groups) with identity
  // (group/leaves). Only supply a layout property the individual part lacks;
  // in particular, keep 0 on compact stacks and max-content on identity rows.
@@ -688,5 +701,5 @@
   return Object.freeze({setCollapsed,toggle,collapse:()=>setCollapsed(true),expand:()=>setCollapsed(false),
    isCollapsed:()=>collapsed,setOpen:value=>setCollapsed(!value),close:()=>{},dispose:()=>{}});
  }
- window.DKDSPluginModules.define('com.dkts.keithley-4200','uiShell',Object.freeze({attach,navigationTree,markMissingPlotGeometry,markPortRow,markShrinkBounds,translate,table:Object.freeze(Object.fromEntries(Object.values(translations)))}),{replace:true});
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','uiShell',Object.freeze({attach,navigationTree,markMissingPlotGeometry,markPortRow,markShrinkBounds,markRowButtonSize,translate,table:Object.freeze(Object.fromEntries(Object.values(translations)))}),{replace:true});
 })();

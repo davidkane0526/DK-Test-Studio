@@ -189,6 +189,7 @@
      button?.setAttribute?.('data-dkts-segment-icon',kind==='add'?'plus':'minus');
      button?.setAttribute?.('aria-label',label);
      button?.classList?.add('dkts-pmu-port-button');
+     app.markRowButtonSize?.(button);
     };
     const input=panel('输入设置','Input settings',setup,portButton);
     input?.classList?.add('dkts-pmu-port-panel');

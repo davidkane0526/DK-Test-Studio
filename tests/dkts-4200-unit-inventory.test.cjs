@@ -147,3 +147,29 @@ test('row, library and data-table fallback markers are independent of the opposi
    assert.doesNotMatch(row.prop,/^(?:display|align-items|min-width|(?:row-|column-)?gap)$/);
  }
 });
+
+test('title-bar row button keeps its former plugin size only on a host without Core row-button sizing',()=>{
+ // R-20261217-012: DKDS 3.72.37+ sets --dkds-row-button-size on a title-bar row button.
+ const frames=[];let ui,size='';
+ vm.runInNewContext(fs.readFileSync(path.join(native,'ui-shell.js'),'utf8'),{
+  window:{DKDSPluginModules:{define:(_id,_part,value)=>{ui=value;}}},
+  getComputedStyle:()=>({getPropertyValue:name=>name==='--dkds-row-button-size'?size:''}),
+  requestAnimationFrame:fn=>frames.push(fn)
+ });
+ const button=connected=>{const attrs={};return {attrs,isConnected:connected,setAttribute:(n,v)=>{attrs[n]=v;}};};
+ size=' 20px';const capable=button(true);
+ assert.equal(ui.markRowButtonSize(capable),capable);
+ assert.deepEqual(capable.attrs,{});
+ size='';const legacy=button(true);ui.markRowButtonSize(legacy);
+ assert.deepEqual(legacy.attrs,{'data-dkts-legacy-row-button':'rowGlyph inlineSize'});
+ // Probed only once the button is in the page; it gives up after a few frames.
+ const late=button(false);ui.markRowButtonSize(late);
+ assert.deepEqual(late.attrs,{});
+ late.isConnected=true;frames.shift()();
+ assert.deepEqual(late.attrs,{'data-dkts-legacy-row-button':'rowGlyph inlineSize'});
+ const {css}=sourceInventory();
+ const fallbacks=css.filter(s=>s.selector.includes('data-dkts-legacy-row-button'));
+ assert.deepEqual(fallbacks.map(s=>[s.prop,s.value,s.candidate]),[['--dkds-row-glyph','8px','E'],['inline-size','20px','E']]);
+ assert.notEqual(classify(fallbacks[1].selector,'block-size','20px'),'E');
+ assert.match(fs.readFileSync(path.join(native,'panel-waveform.js'),'utf8'),/classList\?\.add\('dkts-pmu-port-button'\);\n\s*app\.markRowButtonSize\?\.\(button\);/);
+});
