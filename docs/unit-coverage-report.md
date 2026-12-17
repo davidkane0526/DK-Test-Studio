@@ -252,3 +252,28 @@ DKTS_LAYOUT_SETTLED=0 node tools/verify-4200-layout.cjs "$APK_ASSETS_DKDS" "$APK
 - `npm test` 638/638（3.72.52 与 3.72.51 各一次）。
 
 **限制。** 层级判断依据 DKDS 3.72.5x 的 `*-page.css → dkds.plugin-page`；更早的宿主没有层时，同选择器的页面样式后加载，结论相同。未测 Windows、Android 真机。撤销本节提交即回到 0.8.212。
+
+## 13. 2026-12-17 · R-20261217-010 / 4200 Unit：删除被同名规则覆盖的声明
+
+**方法。** 静态扫描 `ui-shell.css`：同一文件、相同选择器字符串、相同 `@media`/`@container` 条件，后写的规则重写了同一属性，则前一条里的该属性永远不生效。含 `--dkds-look` 的条目跳过（外观名可能在构建时合并）；多选择器规则只在每个选择器都被覆盖时删除。另外删除插件和 DKDS 都不创建的两个标识的规则。
+
+| 位置 | 删除的声明 | 为什么不可能生效 |
+|---|---|---|
+| `.dkts-main-grid`、`.dkts-work-region`、`.dkts-page-editor`、`.dkts-editor-tabs`、`.dkts-parameter-content`、`.dkts-terminal-strip` | 尺寸、`overflow`、`padding`、`position` 等 | 后面同选择器的规则重写 |
+| 990/620 媒体查询与 620 容器查询里的同名规则 | 同上，部分整条删除 | 同条件里后写的同名规则重写 |
+| 时间页 `.dkts-time-workspace`、`.dkts-time-source-modes`、`.dkts-time-event.dkts-time-signal`、600 容器 | `grid-template-columns`、`gap` | 同上 |
+| DC 页端子标签、端子说明、参考行、预设、段落字段 | `display`、`align-items`、`min-width`、`column-gap`、`grid-*` | 同上 |
+| 保持时间 `.dkts-retention-input` 的 122px 列宽 | 整条规则 | 后面同选择器给出 84px |
+| `.dkts-bias-entry`（3 条）、`[data-dkts-icon-action]`（2 处） | 整条规则或选择器项 | 页面里从不创建这两个标识 |
+| DC 策略、绘图、公式区的字段标签 `margin-bottom:3px` | 整条规则 | `.dkts-page-editor` 下的通用规则给出相同值，这些区域都在编辑器里 |
+
+保留：600 容器里 `.dkts-time-workspace` 的 1.4fr 列宽（被 1.5fr 覆盖，但测试固定了这条文本，不为通过测试改断言）；被 Core 层覆盖的旧宿主兼容声明（需按 §6.3 加能力检测，属 E 类，后续处理）。
+
+**盘点。** C 393→376，D 1274→1223，A 180→179，E 20；SDK 静态检查 0 项。
+
+**证据。**
+- DKDS 3.72.52：60 帧 DOM 与几何相同；像素差为状态栏内存读数和最大色差 4/255 的抗锯齿。
+- DKDS 3.72.51：60 帧 DOM 与几何相同；另有绘图工具条悬停出现的时机差，基线重拍同样出现。
+- `npm test` 638/638（3.72.52 与 3.72.51 各一次）。
+
+**限制。** 未测 Windows、Android 真机。撤销本节提交即回到 0.8.213。

@@ -104,7 +104,6 @@
  text-decoration:underline;text-underline-offset:4px
 }
 #dktsKeithley4200Page .dkts-terminal-toolbar .dkts-terminal-field{--dkds-look:size-13}
-#dktsKeithley4200Page .dkts-bias-entry .dkts-terminal-badge{justify-self:start}
 #dktsKeithley4200Page select[data-dkts-terminal-choice]:not([data-dkts-terminal-choice=""]){--dkds-look:text-clear plain-control}
 #dktsKeithley4200Page .dkts-terminal-choice option{--dkds-look:text}
 #dktsKeithley4200Page .dkts-terminal-choice option[data-dkts-terminal-tone]{
