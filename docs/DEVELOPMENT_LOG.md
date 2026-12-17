@@ -3493,3 +3493,14 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
   - 端子编号字段与 +/− 按钮：被同一插件里更强或更后的规则盖住的 `display`、`grid-template-columns`、`max-width`、`margin-inline-end`、`inset-block`、`align-items`，以及同一规则里被 `inline-size` 覆盖的 `width`。
 - 证据：11 视口 60 帧，DKDS 3.72.52 与 3.72.51 前后对照，DOM 与几何 60/60 相同；像素差只见内存读数和最大色差 7/255 的抗锯齿。npm test 638/638（两个源）。详见 docs/unit-coverage-report.md 第 12 节。
 - 本地验证，未发布；未在真实设备安装，无仪器操作。
+
+## 2026-12-17 · R-20261217-018 · 第 13 批：弹出框正文改由 Core 的可选 bodyGeometry 写出（4200 0.8.222，需 DKDS 3.72.53，向下兼容）
+
+- 剩下 293 条 C 类声明按卡住的原因分组后，弹出框正文这一组最整齐：8 种弹出框、22 条声明（display、gap、padding、align-content、overflow、flex、min-block-size），值都在已接受的 Layout 词汇里，但 Core 没有让插件声明弹出框正文布局的入口，只能用 CSS 改 `:dkds(popover-body-any)`（规范 §3.3 不允许插件改 Core 部件）。
+- DKDS 3.72.53（本地提交，未推送）：`popover.create` 新增可选 `bodyGeometry`、`bodyResponsiveGeometry`。Core 在挂载和第一次定位之前，用 identity Layout 变体和同一套已接受属性、取值、断点写到正文上，并标记 `data-dkds-unit-popover-body-geometry="core"`。不传新参数的弹出框不变；`header:false` 没有独立正文，传了会报错。
+- 插件：`plugin.js` 新增 `popoverWithBody(host,spec,bodyGeometry)`。新 Core 自己写正文布局；旧 Core（3.72.52 及以前）忽略新参数，正文没有标记，插件就把同样的布局写到 Core 返回的公开 `body` 句柄上，再重新定位一次。8 个创建点都改用它。
+- 删除 22 条 CSS。保留两条：端口扫描弹窗标题栏的 `flex:none`（不是正文），信号选择器正文的 `padding:6px`（6px 不在已接受的 padding 值里）。`gap:0` 写成已接受的 `0px`；`min-block-size:0` 写成 `minHeight:'0'`，横排时两者相同。
+- 盘点工具把 `popoverWithBody(` 当作 Core Unit 调用计数（它就是 `units.popover.create` 加公开句柄兜底），否则 8 个创建点会被错算成插件自有代码。
+- 盘点 C 293→271，A 176，D 1175，E 22；调用 A 298→300（新帮助函数两行）；SDK 静态检查 0 项。
+- 证据：逐个打开弹出框（流程设置、SMU 积分档、过压上限与 PMU 补偿、DC 可采集信号、图窗 X/Y、390 宽端口映射）比正文 21 项计算样式、前 60 个子元素位置和截图，DKDS 3.72.53（Core 写出）、3.72.52、3.72.51、3.72.36（插件兜底）四个版本都与改前完全相同，0 像素差。端口扫描弹窗要连上仪器才会打开，用同结构的弹窗对照：Core 写法与原 CSS 的尺寸、滚动高度、样式和截图相同，不写时正文明显变形（说明对照有效）。带标题的时序示意提示目前没有页面调用。60 帧对照（3.72.53 新路径、3.72.52 兜底路径）控件、尺寸、样式摘要全同，像素差只有内存读数、≤7/255 抗锯齿和关抽屉帧里图表工具条的显示时机。`npm test` 644/644（3.72.53、3.72.52、3.72.51 三个源），DKDS 594/594。
+- 本地验证，未发布；DKDS 3.72.53 也未推送。在 DKDS 3.72.53 发布前，已发布的宿主走兜底路径，外观相同。未在真实设备安装，无仪器操作。

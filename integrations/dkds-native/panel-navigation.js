@@ -6,7 +6,7 @@
   const {tr,t,testIconKey,popoverShouldSkip,popoverOpened,popoverClosed,state,active,persist,openRunResults,
    commitTransaction,askRunCount,compactAlert,openExecution,dcLayout,pageParameterIssue,syncRunButton,render,
    patchStore}=late;
-  const {model,units,navigationPreferences,templateGroups,userTemplates,testIcons,ICON_SPACER,newTestKinds,
+  const {popoverWithBody,model,units,navigationPreferences,templateGroups,userTemplates,testIcons,ICON_SPACER,newTestKinds,
    runButtons,measurementRuntime}=app;
   Object.assign(app,{presenceStep,presenceArrived,applyFrameLayout,updateEditorLayout,openTestType,showEditor,showPageGraphs,
    updateTreeSelection,renameDevice,addTreeMenu,useSetupTemplate,renderRoutine});
@@ -209,9 +209,9 @@
    ws.routineSettings?.close();
    const rows=state().pages.filter(page=>page.routineId===routine.id);
    const order=rows.map(page=>page.id),names=new Map(rows.map(page=>[page.id,page.name]));
-   const pop=units.popover.create(null,{variant:'picker',className:'dkts-routine-settings',anchor,placement:'bottom-start',
+   const pop=popoverWithBody(null,{variant:'picker',className:'dkts-routine-settings',anchor,placement:'bottom-start',
     title:tr('流程设置','Routine settings')+' · '+routine.name,role:'dialog',dismissOnOutside:true,
-    onClose:()=>{popoverClosed('routine');if(ws.routineSettings===pop)ws.routineSettings=null;}});
+    onClose:()=>{popoverClosed('routine');if(ws.routineSettings===pop)ws.routineSettings=null;}},{padding:'10px',display:'grid',gap:'8px'});
    ws.routineSettings=pop;popoverOpened('routine',anchor);
    const list=dcLayout(pop.body,'dkts-routine-sort-list');
    const renderRows=()=>{

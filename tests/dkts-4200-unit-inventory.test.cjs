@@ -250,3 +250,27 @@ test('batch 12: flex rows centre with placeItems and editor fields keep align-co
  assert.match(read('panel-pulse.js'),/geometry:\{flex:'1',alignContent:'start'\}/);
  assert.match(read('panel-pulse.js'),/createDisplayField\([^\n]*\n[^\n]*\n    if\(field\?\.element\)units\.layout\.apply\(field\.element,\{variant:'identity',geometry:\{alignContent:'start'\}\}\)/);
 });
+
+test('batch 13: popover bodies are laid out by Core popover bodyGeometry, with a fallback on older hosts (R-20261217-018)',()=>{
+ const read=f=>fs.readFileSync(path.join(native,f),'utf8');
+ const shell=read('ui-shell.css'),plugin=read('plugin.js');
+ // Only two body rules stay: the port-scan title bar (not the body) and the outputs picker's 6px padding,
+ // which is not in the accepted Layout values.
+ assert.deepEqual(shell.match(/[^\n]*:dkds\(popover-body-any\)[^\n]*/g),[
+  '.dkts-port-scan-popover>:not(:dkds(popover-body-any)){flex:none}',
+  '.dkts-outputs-picker>:dkds(popover-body-any){padding:6px}']);
+ assert.match(plugin,/units\.popover\.create\(host,bodyGeometry\?\{\.\.\.spec,bodyGeometry\}:spec\)/);
+ assert.match(plugin,/dkdsUnitPopoverBodyGeometry!=='core'\)\{units\.layout\.apply\(pop\.body,\{variant:'identity',geometry:bodyGeometry\}\);pop\.reposition\?\.\(\);\}/);
+ for(const f of ['panel-connection.js','panel-dc.js','panel-editor.js','panel-navigation.js','panel-plots.js','panel-preview.js'])
+  assert.doesNotMatch(read(f),/units\.popover\.create\(/,f+' creates popovers through popoverWithBody');
+ const geometry=[
+  ['panel-connection.js',"{display:'grid',alignContent:'start',gap:'8px',padding:'10px 12px',flex:'1 1 auto',minHeight:'0',overflow:'auto'}"],
+  ['panel-connection.js',"},{padding:'10px 12px'});"],
+  ['panel-dc.js',"},{display:'grid',gap:'0px'});"],
+  ['panel-editor.js',"{display:'grid',gap:'12px',padding:'12px'}"],
+  ['panel-navigation.js',"},{padding:'10px',display:'grid',gap:'8px'});"],
+  ['panel-plots.js',"},{display:'grid',gap:'10px',padding:'10px'});"],
+  ['panel-preview.js',"draw?{padding:'10px',display:'grid',gap:'8px'}:undefined"]];
+ for(const [f,text] of geometry)assert(read(f).includes(text),f+' '+text);
+ assert.equal(read('panel-connection.js').split("},{padding:'10px 12px'});").length,3,'protection and integration popovers');
+});

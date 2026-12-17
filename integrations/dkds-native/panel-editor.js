@@ -7,7 +7,7 @@
    commitTransaction,renderTerminalBadge,plannedTimingDraft,renderTiming,closeTimeTimingTip,
    refreshParameterIssue,dcDraft,renderParameterControls,renderDc,timeDraft,renderTime,renderSweep,
    renderPageInfo,renderTargetPanel,renderStrategyPanel,render}=late;
-  const {model,units,ACTIVITY,PAGE,measurementRuntime,PAGE_TABS,logicalNames}=app;
+  const {popoverWithBody,model,units,ACTIVITY,PAGE,measurementRuntime,PAGE_TABS,logicalNames}=app;
   Object.assign(app,{renderSharedPorts,mountParameterIssue,renderEditor,planSummary});
   // R-20261212-006: the plan check has one place, the last card of the editor, the same on every tab.
   // Parameter panels never carry issue lines or summaries; renderers write their summary here.
@@ -62,9 +62,10 @@
     ws.portPopover?.close?.();let draft=state();
     let stopLeave=null;
     const leave=()=>{if(!pop.element?.contains?.(document.activeElement))pop.close();};
-    const pop=units.popover.create(ws.workspace,{variant:'picker',title:t('Terminal 端口映射'),
+    const pop=popoverWithBody(ws.workspace,{variant:'picker',title:t('Terminal 端口映射'),
      className:'dkts-dc-port-popover',role:'dialog',ariaLabel:tr('S、D、G、B 端口映射','S, D, G and B port mapping'),
-     anchor,placement:'bottom-start',dismissOnOutside:true,offset:4,onClose:()=>{stopLeave?.();popoverClosed('port');if(ws.portPopover===pop)ws.portPopover=null;}});
+     anchor,placement:'bottom-start',dismissOnOutside:true,offset:4,onClose:()=>{stopLeave?.();popoverClosed('port');if(ws.portPopover===pop)ws.portPopover=null;}},
+     {display:'grid',gap:'12px',padding:'12px'});
     ws.portPopover=pop;popoverOpened('port',anchor);
     // Presses outside are handled by the Unit. Focus or the window leaving closes it too,
     // except while a native drop-down of this panel is open.

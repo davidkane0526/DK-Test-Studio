@@ -429,3 +429,26 @@ DKTS_LAYOUT_SETTLED=0 node tools/verify-4200-layout.cjs "$APK_ASSETS_DKDS" "$APK
 **证据。** DKDS 3.72.52、3.72.51、3.72.36 各 60 帧：控件位置、尺寸、颜色和样式摘要全部相同，差异只在 Unit 元数据；像素差只有内存读数、≤4/255 抗锯齿和关抽屉帧里图表工具条的显示时机；逐元素计算样式三个版本一致。`npm test` 643/643（两个源）。撤销本节提交即回到 0.8.220。
 
 **还剩的。** 无冲突、能用现有布局参数直接迁的候选已经做完。剩下 293 条 C 类声明都和窄屏规则或其他规则冲突，或者是 grid 字段的 align-items、分散在多处的 PMU 标签行 flex，要 Core 提供可选 Unit 变体（或 3.72.36 退出支持范围）后才能迁。
+
+## 21. 2026-12-17 · R-20261217-018 / 4200 Unit：Core 可选变体（弹出框正文）
+
+**为什么先做这一组。** 剩下 293 条 C 类声明里，弹出框正文是最整齐的一组：8 种弹出框、22 条声明，值都在已接受的 Layout 词汇里，卡住它们的只是 Core 没有让插件声明弹出框正文布局的入口（规范 §3.3 不允许插件改 Core 部件）。
+
+**Core（DKDS 3.72.53，本地）。** `popover.create` 新增可选 `bodyGeometry`、`bodyResponsiveGeometry`，Core 在第一次定位前用 identity Layout 写到正文上，并标记 `data-dkds-unit-popover-body-geometry="core"`；不传则不变（规范 §3.4）。
+
+**插件。** `popoverWithBody` 传入正文布局；在 3.72.52 及以前的宿主上，正文没有标记，就把同样的布局写到 Core 返回的公开 `body` 上。
+
+| 弹出框 | 原 CSS | 现在 |
+|---|---|---|
+| 流程设置、时序示意提示 | padding:10px；display:grid；gap:8px | bodyGeometry |
+| SMU 积分档、过压上限与 PMU 补偿 | padding:10px 12px | bodyGeometry |
+| 端口扫描 | display:grid；align-content:start；gap:8px；padding:10px 12px；flex:1 1 auto；min-block-size:0；overflow:auto | bodyGeometry（min-block-size 写成 minHeight:'0'） |
+| 端口映射 | display:grid；gap:12px；padding:12px | bodyGeometry |
+| 图窗 X/Y | display:grid；gap:10px；padding:10px | bodyGeometry |
+| DC 可采集信号 | gap:0（另继承 X/Y 的 display:grid） | bodyGeometry {display:grid, gap:0px}；padding:6px 仍在 CSS |
+
+**盘点。** C 293→271，A 176，D 1175，E 22；调用 A 298→300；SDK 静态检查 0 项。
+
+**证据。** 6 种弹出框实开，3.72.53、3.72.52、3.72.51、3.72.36 上正文计算样式、子元素位置和截图都与改前相同（0 像素）；端口扫描用同结构弹窗对照相同。60 帧两条路径全同，像素差只有已知噪声。`npm test` 644/644（三个源），DKDS 594/594。
+
+**还剩的。** 271 条。下一组较大的是：逻辑属性名（inline-size、block-size 等不在属性表里，约 40 条）、窄屏 @container 断点不在已接受列表里（约 50 条）、标签行在宽屏隐藏成 1px、窄屏再放开的写法（约 10 条）。各自需要一个新的可选变体。

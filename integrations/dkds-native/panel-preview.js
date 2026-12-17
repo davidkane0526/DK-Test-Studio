@@ -4,7 +4,7 @@
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
   const {tr,t,scalarField,dcLayout,dcSelect,showPageGraphs,render}=late;
-  const {units,ICON_SPACER}=app;
+  const {popoverWithBody,units,ICON_SPACER}=app;
   const PLOT_MARGIN_BOTTOM=50,TICK_GAP=8; // R-20261213-003, see spacedXTicks
   Object.assign(app,{createPlanPlot,spacedXTicks,PLOT_MARGIN_BOTTOM,arbSegmentColor,closeTimeTimingTip,timeHelp,formatSi,pmuLoadChooser,
    timeWaitHelp,reciprocal,renderSamplingField,timingTableHeader,timingTablePager,formatSampleRate});
@@ -119,10 +119,10 @@
    const show=()=>{
     if(ws.timeTimingTip?.anchor===icon)return;
     closeTimeTimingTip();
-    const popover=units.popover.create(null,{variant:'picker',anchor:icon,placement:'bottom-start',offset:4,
+    const popover=popoverWithBody(null,{variant:'picker',anchor:icon,placement:'bottom-start',offset:4,
      className:'dkts-smu-timing-popover'+(draw?'':' dkts-short-time-tip'),title:label,header:Boolean(draw),
      role:'tooltip',ariaLabel:label,close:false,dismissOnOutside:true,
-     onClose:()=>{if(ws.timeTimingTip?.popover===popover)ws.timeTimingTip=null;}});
+     onClose:()=>{if(ws.timeTimingTip?.popover===popover)ws.timeTimingTip=null;}},draw?{padding:'10px',display:'grid',gap:'8px'}:undefined);
     ws.timeTimingTip={anchor:icon,popover};
     draw?.(popover.body);
     units.note.create(popover.body,{variant:'meta',text});

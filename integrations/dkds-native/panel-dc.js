@@ -6,7 +6,7 @@
   const {tr,t,testTypeLabel,fsproField,numberField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
    terminalInputRow,dualSweepBox,timeHelp,sweepSegmentActions,segmentStepFor,nextSweepSegment,insertSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
    render}=late;
-  const {model,units,timingDrafts,dcDrafts,stressDrafts,hardware,measurementRuntime,touchNumeric}=app;
+  const {popoverWithBody,model,units,timingDrafts,dcDrafts,stressDrafts,hardware,measurementRuntime,touchNumeric}=app;
   Object.assign(app,{dcInput,dcSelect,dcDraft,redrawDc,renderParameterControls,renderDcLimitTable,renderDc});
   function dcInput(host,label,value,change,{key,terminal,path,disabled=false,kind='input',readOnly=false,help,placeholder,size}={}){
    // R-20261213-003: a stored 1e-6 reads 1E-6, as everywhere else.
@@ -180,8 +180,8 @@
    const open=()=>{
     if(pop||input.readOnly||input.disabled)return;
     const title=tr('可采集信号','Signals');
-    pop=units.popover.create(null,{variant:'picker',title,className:'dkts-axis-picker dkts-outputs-picker',role:'dialog',ariaLabel:title,
-     anchor:input,placement:'bottom-start',offset:4,dismissOnOutside:true,onClose:()=>{pop=null;buttons=[];}});
+    pop=popoverWithBody(null,{variant:'picker',title,className:'dkts-axis-picker dkts-outputs-picker',role:'dialog',ariaLabel:title,
+     anchor:input,placement:'bottom-start',offset:4,dismissOnOutside:true,onClose:()=>{pop=null;buttons=[];}},{display:'grid',gap:'0px'});
     const grid=units.layout.create(pop.body,{variant:'identity',className:'dkts-axis-column dkts-outputs-grid'});
     buttons=allowed.map(name=>[name,units.action.create(grid,{id:'outputs-'+name,label:name,variant:'quiet',direct:true,onInvoke:()=>{
      const list=parse(input.value),index=list.indexOf(name);

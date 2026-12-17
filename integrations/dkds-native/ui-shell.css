@@ -323,7 +323,6 @@
 #dktsKeithley4200Page .dkts-template-toggle[aria-expanded=true]::after{content:"▾"}
 #dktsKeithley4200Page .dkts-template-group>.dkts-test-library[hidden]{display:none}
 .dkts-routine-settings{z-index:var(--dkds-layer-global-float,2400);inline-size:min(390px,calc(100vw - 16px));max-block-size:calc(100dvh - 16px);overflow:auto}
-.dkts-routine-settings :dkds(popover-body-any){padding:10px;display:grid;gap:8px}
 .dkts-routine-sort-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px}
 .dkts-routine-sort-actions{display:flex;justify-content:space-between;gap:6px}
 #dktsKeithley4200Page .dkts-library-heading{white-space:nowrap}
@@ -409,7 +408,6 @@
  z-index:var(--dkds-layer-global-float,2400);inline-size:min(410px,calc(100vw - 16px));pointer-events:none
 }
 .dkts-short-time-tip{inline-size:min(270px,calc(100vw - 16px));padding:8px 10px}
-.dkts-smu-timing-popover :dkds(popover-body-any){padding:10px;display:grid;gap:8px}
 .dkts-smu-timing-diagram{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
 .dkts-smu-timing-phase{
  display:grid;align-content:start;gap:3px;padding:0 3px 5px;text-align:center;
@@ -668,7 +666,6 @@
  z-index:var(--dkds-layer-global-float,2400);inline-size:min(320px,calc(100vw - 16px));
  max-block-size:calc(100dvh - 16px);overflow-y:auto
 }
-.dkts-smu-integration-popover>:dkds(popover-body-any){padding:10px 12px}
 
 #dktsKeithley4200Page .dkts-time-setup{
  display:grid;grid-template-columns:minmax(0,1fr) minmax(96px,.17fr);gap:8px
@@ -792,10 +789,6 @@
 }
 /* R-20261209-016: the title bar stays put; only the body scrolls. */
 .dkts-port-scan-popover>:not(:dkds(popover-body-any)){flex:none}
-.dkts-port-scan-popover>:dkds(popover-body-any){
- display:grid;align-content:start;gap:8px;padding:10px 12px;
- flex:1 1 auto;min-block-size:0;overflow:auto
-}
 .dkts-port-scan-popover p{margin:0}
 .dkts-port-scan-popover details pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
 .dkts-port-scan-row{
@@ -874,7 +867,6 @@
  --dkds-field-control-min-height:28px
 }
 .dkts-dc-port-popover{inline-size:min(360px,calc(100vw - 16px));max-block-size:calc(100dvh - 16px);overflow:auto}
-.dkts-dc-port-popover>:dkds(popover-body-any){display:grid;gap:12px;padding:12px}
 .dkts-mobile-port-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
 .dkts-port-map-row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
 .dkts-port-map-row .dkts-terminal-badge{justify-self:start}
@@ -922,7 +914,6 @@
 }
 
 .dkts-axis-picker{inline-size:min(320px,calc(100vw - 16px));max-block-size:min(460px,calc(100dvh - 40px));overflow:auto}
-.dkts-axis-picker>:dkds(popover-body-any){display:grid;gap:10px;padding:10px}
 .dkts-axis-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .dkts-axis-column{display:grid;align-content:start;gap:2px}
 .dkts-axis-title{padding:2px 8px;--dkds-look:weight-600}
@@ -1095,7 +1086,7 @@
 /* R-20261209-012 · Outputs signal picker (same look as the axis picker). */
 /* R-20261210-011: a tighter, even grid of signal chips; the compact 32 px header comes from the DKDS picker popover. */
 .dkts-outputs-picker{inline-size:min(208px,calc(100vw - 16px))}
-.dkts-outputs-picker>:dkds(popover-body-any){padding:6px;gap:0}
+.dkts-outputs-picker>:dkds(popover-body-any){padding:6px}
 .dkts-outputs-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
 /* R-20261210-025: one bias column per PMU terminal. */
 #dktsKeithley4200Page .dkts-bias-pair-table{--dkts-pmu-segment-columns:22px repeat(6,minmax(0,1fr)) var(--dkts-row-action-column,30px)}
@@ -1434,7 +1425,6 @@
  z-index:var(--dkds-layer-global-float,2400);inline-size:min(340px,calc(100vw - 16px));
  max-block-size:calc(100dvh - 16px);overflow-y:auto
 }
-.dkts-instrument-protection-popover>:dkds(popover-body-any){padding:10px 12px}
 
 /* R-20261216-009: legacy clocks expose up to four cadence fields, not two.
    Keep the waits and units legible; wrap the source rows before squeezing. */

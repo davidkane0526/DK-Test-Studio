@@ -5,7 +5,7 @@
  function attach({ctx,app,late,ws}){
   const {tr,t,popoverShouldSkip,popoverOpened,popoverClosed,shutdownWarning,fsproField,state,active,
    commitTransaction,smuIntegrationPresets,render,syncInstrumentButtons}=late;
-  const {model,units,wiringPreferences,instrumentProtection,timeDrafts,connectionSettings,measurementRuntime,manifest}=app;
+  const {popoverWithBody,model,units,wiringPreferences,instrumentProtection,timeDrafts,connectionSettings,measurementRuntime,manifest}=app;
   Object.assign(app,{updateInstrument,disconnectInstrument,scanPorts,connectFromToolbar,openSmuIntegration,openInstrumentProtection,
    runStatusPresentation,stopOrReviewShutdown});
   const sameHost=(left,right)=>String(left||'').trim().toLowerCase()===String(right||'').trim().toLowerCase();
@@ -189,9 +189,10 @@
    if(!ws.portScanPending&&(!instrumentIdle()||ws.runConfirmationPending||ws.executionDialogOpen||ws.connectionDialogOpen))return;
    if(!ws.portScanPopover){
     const title=tr('4200A 端口扫描','4200A port scan');
-    const pop=units.popover.create(null,{variant:'picker',className:'dkts-port-scan-popover',
+    const pop=popoverWithBody(null,{variant:'picker',className:'dkts-port-scan-popover',
      title,anchor,point:fallbackPoint(anchor),placement:'bottom-start',offset:4,dismissOnOutside:true,
-     onClose:()=>{popoverClosed('port-scan');if(ws.portScanPopover===pop)ws.portScanPopover=null;}});
+     onClose:()=>{popoverClosed('port-scan');if(ws.portScanPopover===pop)ws.portScanPopover=null;}},
+     {display:'grid',alignContent:'start',gap:'8px',padding:'10px 12px',flex:'1 1 auto',minHeight:'0',overflow:'auto'});
     ws.portScanPopover=pop;popoverOpened('port-scan',anchor);
     pop.element.addEventListener('keydown',event=>{if(event.key==='Escape')pop.close();});
    }
@@ -285,8 +286,8 @@
    if(popoverShouldSkip('instrument-protection',anchor,ws.protectionPopover))return;
    ws.protectionPopover?.close?.();
    const title=tr('过压上限与 PMU 补偿','Overvoltage limit and PMU compensation');
-   const pop=units.popover.create(null,{variant:'picker',className:'dkts-instrument-protection-popover',title,role:'dialog',ariaLabel:title,anchor,point:fallbackPoint(anchor),placement:'bottom-start',
-    dismissOnOutside:true,offset:4,onClose:()=>{popoverClosed('instrument-protection');if(ws.protectionPopover===pop)ws.protectionPopover=null;}});
+   const pop=popoverWithBody(null,{variant:'picker',className:'dkts-instrument-protection-popover',title,role:'dialog',ariaLabel:title,anchor,point:fallbackPoint(anchor),placement:'bottom-start',
+    dismissOnOutside:true,offset:4,onClose:()=>{popoverClosed('instrument-protection');if(ws.protectionPopover===pop)ws.protectionPopover=null;}},{padding:'10px 12px'});
    ws.protectionPopover=pop;popoverOpened('instrument-protection',anchor);
    // R-20261213-007: laid out like the SMU 积分档 popover (same width and padding): the SMU limits in Core's
    // two-column form grid, the compensation switches on one row, the PMU measurements on the next. No note text
@@ -340,8 +341,8 @@
    if(popoverShouldSkip('smu-integration',anchor,ws.smuIntegrationPopover))return;
    ws.smuIntegrationPopover?.close?.();
    const title=tr('SMU 积分档','SMU integration'),s=state(),p=s.pages.find(row=>row.id===s.activeId);
-   const pop=units.popover.create(null,{variant:'picker',className:'dkts-smu-integration-popover',title,role:'dialog',ariaLabel:title,anchor,point:fallbackPoint(anchor),placement:'bottom-start',
-    dismissOnOutside:true,offset:4,onClose:()=>{popoverClosed('smu-integration');if(ws.smuIntegrationPopover===pop)ws.smuIntegrationPopover=null;}});
+   const pop=popoverWithBody(null,{variant:'picker',className:'dkts-smu-integration-popover',title,role:'dialog',ariaLabel:title,anchor,point:fallbackPoint(anchor),placement:'bottom-start',
+    dismissOnOutside:true,offset:4,onClose:()=>{popoverClosed('smu-integration');if(ws.smuIntegrationPopover===pop)ws.smuIntegrationPopover=null;}},{padding:'10px 12px'});
    ws.smuIntegrationPopover=pop;popoverOpened('smu-integration',anchor);
    const form=units.layout.create(pop.body,{variant:'stack-compact'});
    const change=(apply,event,previous)=>{

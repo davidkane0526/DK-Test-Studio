@@ -5,7 +5,7 @@
  function attach({ctx,app,late,ws}){
   const {tr,t,xyName,xyTitle,isTargetPlot,state,active,artifactMetadata,acquisition,sources,selectedIds,
    followsRun,sourceWith,runInScope,historyRuns,frameSources,curves,saveGraphSetting,exportOriginalCsv}=late;
-  const {model,units,targetPlotKeys,measurementRuntime,LATEST}=app;
+  const {popoverWithBody,model,units,targetPlotKeys,measurementRuntime,LATEST}=app;
   Object.assign(app,{scopedSource,targetPlotKey,createFramePlot,frameCsv,copyFrameText,openAxisPicker,
    exportFrameImage,frameDataMenu});
   // R-20261209-024: a plot window keeps the log / linear Y axis the user chose when it is redrawn
@@ -221,9 +221,9 @@
    const legacy={transfer:['gateVoltageV','drainCurrentA'],it:['timeS','drainCurrentA'],vt:['timeS','drainVoltageV'],rt:['timeS','retentionResistanceOhm']}[ws.frameKinds[index]]||['drainVoltageV','drainCurrentA'];
    let x=current?.x||(keys.includes(legacy[0])?legacy[0]:keys[0]);
    const ys=new Set(current?.y||(keys.includes(legacy[1])?[legacy[1]]:[]));
-   const pop=units.popover.create(null,{variant:'picker',title:tr('图窗 ','Plot ')+(index+1)+' · X / Y',className:'dkts-axis-picker',
+   const pop=popoverWithBody(null,{variant:'picker',title:tr('图窗 ','Plot ')+(index+1)+' · X / Y',className:'dkts-axis-picker',
     role:'dialog',ariaLabel:tr('选择 X / Y 数据','Choose X / Y data'),anchor,placement:'bottom-end',offset:4,dismissOnOutside:true,
-    onClose:()=>{if(axisPicker===pop)axisPicker=null;}});
+    onClose:()=>{if(axisPicker===pop)axisPicker=null;}},{display:'grid',gap:'10px',padding:'10px'});
    axisPicker=pop;
    const grid=units.layout.create(pop.body,{variant:'identity',className:'dkts-axis-grid'});
    const column=(title,multiple)=>{

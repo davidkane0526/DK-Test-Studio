@@ -71,11 +71,12 @@ function sourceInventory(){
    let hits=0;
    for(const [index,line] of source.split(/\r?\n/).entries()){
     if(/^\s*\/\//.test(line))continue;
-    const sites=line.match(/\b(?:units\.\w+(?:\.\w+)?|(?:ctx\.ui\.parts|uiParts)\.\w+|dcLayout|dcPanel|dcSelect|dcInput|dcField|fsproField|numericField|validatedField|markRowButton|spacedXTicks|yLabelRoom|tickLabelWidth)\b/g)||[];
+    const sites=line.match(/\b(?:units\.\w+(?:\.\w+)?|(?:ctx\.ui\.parts|uiParts)\.\w+|popoverWithBody(?=\()|dcLayout|dcPanel|dcSelect|dcInput|dcField|fsproField|numericField|validatedField|markRowButton|spacedXTicks|yLabelRoom|tickLabelWidth)\b/g)||[];
     const classes=[...new Set(line.match(/\b(?:data-)?dkts-[a-z][a-z0-9-]*/g)||[])];
     if(!sites.length&&!classes.length)continue;
     const candidate=sites.some(s=>['spacedXTicks','yLabelRoom','tickLabelWidth'].includes(s))?'E':
-     sites.some(s=>/^(?:units\.|uiParts\.|ctx\.ui\.parts\.)/.test(s))?'A':'D';
+     // popoverWithBody is units.popover.create with Core bodyGeometry (R-20261217-018).
+     sites.some(s=>/^(?:units\.|uiParts\.|ctx\.ui\.parts\.|popoverWithBody$)/.test(s))?'A':'D';
     calls.push({name,line:index+1,sites,classes,candidate});hits++;
    }
    item.sourceHints=hits;
