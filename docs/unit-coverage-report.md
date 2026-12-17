@@ -179,3 +179,23 @@ DKTS_LAYOUT_SETTLED=0 node tools/verify-4200-layout.cjs "$APK_ASSETS_DKDS" "$APK
 - `npm test` 638/638（3.72.52 源）。`dkts-plot-axis.test.cjs` 原先断言 Outputs 的插件 `field-sizing` 规则，改为断言 widthPolicy 与旧宿主标记规则。
 
 **边界与回退。** 只动顶栏字段宽度；flex 权重、不换行与横向滚动未改。未测 Windows、Android 真机。撤销本节提交即回到 0.8.209。
+
+## 10. 2026-12-17 · R-20261217-007 / 4200 Unit：字段控件“填满宽度”交还 Field
+
+**范围。** 基线 DKTS `6583b5c`（4200 0.8.210）。Core Field 控件本身已是 `width:100%;min-width:0`，没有上限。插件里有 6 处规则对标准字段控件再写一次 `inline-size:100%`、`max-inline-size:none`、`min-inline-size:0`（扫描段、时间网格、时间源与段、事件、脉冲通道、限流、计时字段，ARB 预览筛选，DC 段下拉，PMU 端口行与偏置表，时间端子，页内计时字段）。这些声明已删除，控件宽度由 Field 决定。
+
+| 规则 | 处理 | 依据 |
+|---|---|---|
+| 上述 6 处填满宽度声明（15 条） | 删除 | 11 视口 60 帧中命中元素的几何前后相同 |
+| `.dkts-dc-editor .dkts-dc-strategy-fields … :is(input,select)` | 保留（C） | 删除后 940 宽 stress/BTI/HCI 的三项输入从 123.4 px 变为 118 px，说明仍有实际作用 |
+| `.dkts-port-map-row select`、`.dkts-dc-plot`、`.dkts-segment-footer select`、`.dkts-waveform-voltage-link`、`[data-dkts-bias-row]` 容器查询 | 保留（C） | 截图流程中没有命中元素，无法验证，不改 |
+| 顶栏 `.dkts-dc-reference :is(input,select)`、端子编号字段 | 保留（C） | 与内容宽度和端子标签叠放相关，另批处理 |
+
+**盘点。** C 439→424，A/D/E 不变；SDK 静态检查 0 项。
+
+**证据。** 先用覆盖探针确认每条待删规则在哪些帧命中可见元素，再做前后对照：
+- DKDS 3.72.52：60 帧 DOM 与几何相同；像素差为状态栏内存读数、390 时间页过渡态和少量抗锯齿，A/A 重拍同类。
+- DKDS 3.72.51：60 帧 DOM 与几何相同；像素差同上。
+- `npm test` 638/638。
+
+**边界与回退。** 只删与 Core 默认相同的声明，未加新 API。未测 Windows、Android 真机。撤销本节提交即回到 0.8.210。

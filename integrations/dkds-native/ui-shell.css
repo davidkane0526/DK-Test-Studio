@@ -861,7 +861,6 @@
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:6px 10px
 }
 #dktsKeithley4200Page .dkts-arb-preview-filters .dkts-native-field{min-width:0}
-#dktsKeithley4200Page .dkts-arb-preview-filters select{inline-size:100%;max-inline-size:none}
 #dktsKeithley4200Page .dkts-arb-step-table{--dkts-pmu-segment-columns:22px repeat(6,minmax(0,1fr)) var(--dkts-row-action-column,30px)}
 #dktsKeithley4200Page .dkts-arb-step-table .dkts-bias-step-header{align-items:end}
 #dktsKeithley4200Page :is(.dkts-arb-step-table,.dkts-dc-terminal) :dkds(field-label){min-width:0}
@@ -951,7 +950,6 @@
 #dktsKeithley4200Page .dkts-dc-segment-fields{display:flex;flex-wrap:wrap;align-items:end;column-gap:8px;min-width:0}
 #dktsKeithley4200Page .dkts-dc-segment-fields>.dkts-native-field{flex:1 1 58px;min-width:min(100%,58px)}
 #dktsKeithley4200Page .dkts-dc-segment-fields>.dkts-native-field:has(select){flex:1 1 82px;--dkds-look:min-w-fit-82}
-#dktsKeithley4200Page .dkts-dc-segment-fields>.dkts-native-field select{max-inline-size:none;inline-size:100%}
 #dktsKeithley4200Page .dkts-dc-segment-actions :dkds(action-button){display:inline-flex;align-items:center;justify-content:center;--dkds-look:pad-0 lead-100;text-align:center;--dkds-look:w-30 min-w-30}
 /* item 4: smaller keypad */
 
@@ -961,8 +959,8 @@
 /* Port selects size to their text (the derived theme fixes 76 px; it is host-built, so override here). */
 #dktsKeithley4200Page [data-dkts-project-ports] select.dkts-terminal-field.dkts-terminal-field.dkts-terminal-field{width:auto;max-width:none;--dkds-look:pad-x-7-24;flex:none;field-sizing:content;--dkds-look:size-13}
 
-/* Keep the same field rhythm across the sweep, timing and mapping surfaces. */
-#dktsKeithley4200Page :is(.dkts-dc-segment-fields,.dkts-time-grid-fields,.dkts-time-source-modes,.dkts-time-segment,.dkts-time-event,.dkts-pulse-channel,.dkts-dc-limits,.dkts-timing-fields) .dkts-native-field :is(input,select),
+/* Unit stage 2: a Core field control already fills its field (width 100%, min-width 0, no max), so the 4200
+   sweep, timing, port-row, bias-table (R-20261210-030) and terminal controls carry no width rule. The port-map popover keeps its own. */
 .dkts-port-map-row select{inline-size:100%;max-inline-size:none;min-inline-size:0}
 #dktsKeithley4200Page .dkts-time-grid-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,124px),1fr))}
 #dktsKeithley4200Page .dkts-time-source-modes{
@@ -1277,8 +1275,6 @@
 }
 /* R-20261210-029: a time sweep's 类型 names its method, so it gets the room the method needs. */
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference{grid-template-columns:minmax(210px,1fr) minmax(0,2.6fr)}
-/* R-20261210-030: port-row and bias-table controls fill their columns; the +/− is the DC segment row button. */
-#dktsKeithley4200Page :is(.dkts-pmu-port-row,.dkts-bias-step-row) .dkts-native-field :is(input,select){inline-size:100%;max-inline-size:none;min-inline-size:0}
 /* Older hosts only (no Core display field): R-20261211-001 measured numbers, 17.4px label row and 28px block.
    Remove when DKTS requires a DKDS with createDisplayField. */
 #dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-dc-terminal-label{align-self:stretch;grid-template-rows:17.4px auto;align-content:start}
@@ -1454,7 +1450,6 @@
  #dktsKeithley4200Page .dkts-time-terminal:has(>:nth-child(3)){grid-template-columns:repeat(2,minmax(0,1fr))}
  #dktsKeithley4200Page .dkts-time-terminal>:nth-child(3){grid-column:1/-1}
 }
-#dktsKeithley4200Page .dkts-time-terminal :is(input,select){min-inline-size:0;inline-size:100%;max-inline-size:none}
 #dktsKeithley4200Page .dkts-preset-fields{
  grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,134px),1fr));gap:6px 9px;align-items:end;min-width:0
 }

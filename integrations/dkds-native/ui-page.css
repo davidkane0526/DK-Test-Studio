@@ -254,7 +254,6 @@
 @container dkts-dc-page (min-width:890px){
  #dktsKeithley4200Page .dkts-pmu-setup .dkts-pmu-time-settings.dkts-pmu-time-settings:has(> :nth-child(8):last-child){grid-template-columns:minmax(128px,1.45fr) minmax(104px,1.15fr) .72fr .78fr .92fr minmax(100px,1.05fr) .78fr minmax(98px,1fr);gap:5px}
 }
-#dktsKeithley4200Page .dkts-page-editor .dkts-timing-fields>.dkts-native-field :is(input,select){max-inline-size:none;inline-size:100%}
 :dkds(action-group):has(>button[data-action-id="mobile-port-map"]){--dkds-look:edge-clear clear flat}
 /* R-20261209-004: the field reached from 「跳到该设置」 is tinted for a moment. */
 #dktsKeithley4200Page .dkts-parameter-jump-flash :is(input,select){--dkds-look:edge-danger accent-soft}

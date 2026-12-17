@@ -3371,3 +3371,9 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 基线 DKTS 030e93e（0.8.209）。`panel-dc.js` 新增 `legacyFieldSize`：Field 未被宿主标成内容宽度时，才给控件写 `data-dkts-legacy-field-size`；`ui-shell.css` 原来无条件作用于顶栏控件的 `field-sizing:content` 与 Outputs `min-inline-size` 只作用于该标记。盘点 C 442→439，E 18→20。
 - 证据：11 视口 60 帧，在 DKDS 3.72.52 与 3.72.51 上各做前后对照及 A/A 重拍，DOM 与几何 60/60 相同，像素差只见内存读数、按钮过渡态和抗锯齿噪声。npm test 638/638；更新 dkts-plot-axis 中针对旧实现的断言。详见 docs/unit-coverage-report.md 第 9 节。
 - 本地验证，未发布；未在真实设备安装，无仪器操作。
+
+## 2026-12-17 · R-20261217-007 · 字段控件填满宽度交还 Core Field（4200 0.8.211）
+
+- 基线 DKTS 6583b5c（0.8.210）。删除 6 处对标准字段控件重复 Core 默认值的 `inline-size:100%` / `max-inline-size:none` / `min-inline-size:0` 规则（15 条声明）。策略字段那条删后 stress/BTI/HCI 三项输入变窄 5.4 px，已保留；截图流程覆盖不到的规则不改。盘点 C 439→424。
+- 证据：覆盖探针 + 11 视口 60 帧，DKDS 3.72.52 与 3.72.51 前后对照，DOM 与几何 60/60 相同，像素差只见内存读数、过渡态和抗锯齿。npm test 638/638。详见 docs/unit-coverage-report.md 第 10 节。
+- 本地验证，未发布；未在真实设备安装，无仪器操作。
