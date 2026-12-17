@@ -42,9 +42,11 @@
    ws.terminalRegion?.setAttribute?.('data-dkts-terminal-strip','true');
    ws.terminalRegion?.setAttribute?.('data-dkts-project-ports','true');
    ws.terminalRegion?.setAttribute?.('aria-label',tr('工程共享端口映射','Project-wide port mapping'));
-   const terminalGroup=units.layout.create(ws.terminalRegion,{variant:'row',className:'dkts-terminal-control-group'});
-   const terminalToolbar=units.layout.create(terminalGroup,{variant:'row',className:'dkts-terminal-toolbar'});
-   app.markPortRow(terminalGroup);app.markPortRow(terminalToolbar);
+   // The port rows already center vertically. Request it from Core's accepted
+   // place-items slot; the flex main axis/port contents and original gap stay unchanged.
+   const centeredRow={variant:'row',geometry:{placeItems:'center'}};
+   const terminalGroup=units.layout.create(ws.terminalRegion,{...centeredRow,className:'dkts-terminal-control-group'});
+   const terminalToolbar=units.layout.create(terminalGroup,{...centeredRow,className:'dkts-terminal-toolbar'});
    terminalToolbar?.setAttribute?.('data-dkts-port-desktop','true');
    for(const logical of logicals){
     const resource=project.portMapping[logical],terminal=units.layout.create(terminalToolbar,{variant:'identity',className:'dkts-terminal-item'});
@@ -54,7 +56,10 @@
      controlOnly:true,controlClassName:'dkts-terminal-field',value:resource,
      attributes:{'aria-label':portLabel(logical),title:tooltip,style:'min-width:'+fitText(portOptions(resource,logical).find(option=>option.value===resource)?.label)},
      options:portOptions(resource,logical),onChange:event=>commitTransaction(()=>changePort(state(),logical,event.target.value))});
-    if(portField?.control)units.layout.apply(portField.control,{variant:'identity',geometry:{flex:'none'}});
+    if(portField?.control){
+     app.selectionFit(portField,'unbounded');
+     units.layout.apply(portField.control,{variant:'identity',geometry:{flex:'none'}});
+    }
    }
    let mobilePortAction=null;
    function openPortPopover(anchor){
@@ -78,21 +83,22 @@
      const resource=draft.portMapping[logical];
      const pair=units.layout.create(form,{variant:'identity',className:'dkts-port-map-row'});
      renderTerminalBadge(pair,logical);
-     fsproField(pair,{kind:'select',label:false,value:resource,options:portOptions(resource,logical),
+     // Fill the grid track but preserve the select theme's existing maximum.
+     app.fieldInlineSize(fsproField(pair,{kind:'select',label:false,value:resource,options:portOptions(resource,logical),
       attributes:{'aria-label':portLabel(logical)},onChange:event=>{try{
        draft=changePort(draft,logical,event.target.value);
       }catch(error){
        event.target.value=draft.portMapping[logical];
        ctx.status.set('端口映射无效：'+String(error.message||error));
-      }}});
+      }}}),'boundedFill');
     }
     const actions=units.layout.create(form,{variant:'identity',className:'dkts-port-map-actions'});
-    units.action.create(actions,{id:'apply-port-map',label:t('应用'),variant:'primary',onInvoke:()=>{
+    app.actionPresentation(units.action.create(actions,{id:'apply-port-map',label:t('应用'),variant:'primary',onInvoke:()=>{
      try{const next=model.validate(draft),opened=ws.portPopover;ws.portPopover=null;opened?.close?.();persist(next);}
      catch(error){ctx.status.set('端口映射无效：'+String(error.message||error));}
-    }});
-    units.action.create(actions,{id:'cancel-port-map',label:t('取消'),variant:'quiet',
-     onInvoke:()=>{pop.close();if(ws.portPopover===pop)ws.portPopover=null;}});
+    }}),'stretch');
+    app.actionPresentation(units.action.create(actions,{id:'cancel-port-map',label:t('取消'),variant:'quiet',
+     onInvoke:()=>{pop.close();if(ws.portPopover===pop)ws.portPopover=null;}}),'stretch');
     return pop;
    }
    mobilePortAction=units.action.create(terminalGroup,{id:'mobile-port-map',label:tr('映射','Port map'),
@@ -150,7 +156,10 @@
     tabsClassName:'dkts-fspro-tablist',items:tabs.map(([id,label])=>({
      id,label:t(label),selected:id===ws.editorSection,onClick:()=>selectTab(id)
     })),onChange:selectTab});
-   if(tabBar?.element)units.layout.apply(tabBar.element,{variant:'identity',geometry:{flex:'0 0 auto',width:'auto'}});
+   if(tabBar?.element){
+    units.layout.apply(tabBar.element,{variant:'identity',geometry:{flex:'0 0 auto',width:'auto'}});
+    units.tabs.chrome(tabBar,{minHeightPx:37,focusUnderlineOffsetPx:4});
+   }
    renderParameterControls(ws.editorTabs,p);
    ws.parameters.replaceChildren();
    ws.planSummary=null;

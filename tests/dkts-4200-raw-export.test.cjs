@@ -30,7 +30,7 @@ function exportsFor(tables){
   ui:{parts:{createGroupedList:()=>grouped,part:n=>n,attachBandSelect:empty},contextMenus:{open:menu=>{items=menu.items;}}},
   data:{artifacts:{get:id=>tables.find(t=>t.id===id),artifactRevision:()=>1}},
   io:{names:io.names,csv:io.csv,saveCsv:async csv=>{saved.push(csv);return true;}}};
- const app={units,model:modules.get('model'),historyChoices:new Map(),historyFilters:new Map()};
+ const app={units,actionPresentation:(action,preset)=>{assert.equal(preset,'shrink');return action;},model:modules.get('model'),historyChoices:new Map(),historyFilters:new Map()};
  const entries=tables.map(t=>({ref:{artifactId:t.id},run:{},meta:t}));
  const late={tr:(zh,en)=>en,scopeId:()=> 'page',state:()=>({}),sources:()=>[],selectedIds:()=>ids,
   scopedSource:i=>({artifactId:ids[i],name:'fixture'}),historyRuns:()=>[{name:'PMU',runs:[{name:'Test',cycles:1,entries}]}]};

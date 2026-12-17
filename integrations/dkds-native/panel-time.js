@@ -166,7 +166,8 @@
    const pageIndex=Math.max(0,Math.min(Math.ceil(settings.segments.length/32)-1,draft.timeSegmentPage||0));
    const displayCells=[];
    surface?.style?.setProperty?.('--dkts-time-segment-fields',String(2+smus.length+(detailed&&!legacy?1:0)));
-   if((2+smus.length+(detailed&&!legacy?1:0))>4)surface?.setAttribute?.('data-dkts-time-wide','');else surface?.removeAttribute?.('data-dkts-time-wide');
+   const wideColumns=(2+smus.length+(detailed&&!legacy?1:0))>4;
+   if(wideColumns)surface?.setAttribute?.('data-dkts-time-wide','');else surface?.removeAttribute?.('data-dkts-time-wide');
    let plot=null,plotData=emptyPlanPlot(),displayTerminals=[],status=null,segmentCount=null,samplePoints=null;
    const timeValue=value=>Number.isFinite(value)?String(Number(value.toPrecision(12))):'—';
    function refreshPlan(){
@@ -332,6 +333,7 @@
     for(let index=first;index<Math.min(first+32,settings.segments.length);index++){
      const segment=settings.segments[index];
      const line=dcLayout(table,'dkts-time-segment');
+     app.fieldColumnLabels(line,wideColumns?420:300);
      line?.setAttribute?.('data-dkts-time-segment',String(index+1));
      units.note.create(line,{variant:'meta',text:String(index+1)});
      starts[index]=dcInput(line,firstLabel,'0',null,{readOnly:true,key:'time-start'}).control;

@@ -24,11 +24,8 @@
 #dktsKeithley4200Page .dkts-terminal-settings{
  --dkds-look:plain line radius-5 flat;
 }
-#dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-header){
- min-height:40px;
- padding:6px 10px;
- --dkds-look:soft line-bottom;
-}
+
+#dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-header){--dkds-look:soft line-bottom}
 #dktsKeithley4200Page .dkts-input-settings>:dkds(surface-header){
  --dkds-look:accent-soft;
 }
@@ -61,8 +58,9 @@
 /* DKTS host presentation for standard Units. */
 
 #dktsKeithley4200Page .dkts-sweep-remove button{
- --dkds-look:min-w-24 w-24 min-h-24 pad-0 size-16 lead-100;text-align:center;
+ --dkds-look:min-w-24 w-24 min-h-24 pad-0 size-16 lead-100;
 }
+
 #dktsKeithley4200Page .dkts-sweep-segment-head{--dkds-look:text-muted}
 
 #dktsKeithley4200Page .dkts-terminal-toolbar select,
@@ -81,9 +79,6 @@
 #dktsKeithley4200Page [data-dkts-workspace-heading]{
  display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;margin:0
 }
-#dktsKeithley4200Page [data-dkts-workspace-heading] :dkds(surface-heading-stack){
- align-self:center;display:flex;align-items:center
-}
 #dktsKeithley4200Page [data-dkts-workspace-heading] :dkds(surface-title){
  --dkds-look:font-inherit size-14 weight-600 lead-130
 }
@@ -98,9 +93,7 @@
 #dktsKeithley4200Page .dkts-tab-bar [role=tab][aria-selected=true]{
  --dkds-look:tab-line-on
 }
-#dktsKeithley4200Page .dkts-tab-bar [role=tab]:focus-visible{
- text-decoration:underline;text-underline-offset:4px
-}
+
 #dktsKeithley4200Page .dkts-terminal-toolbar .dkts-terminal-field{--dkds-look:size-13}
 #dktsKeithley4200Page select[data-dkts-terminal-choice]:not([data-dkts-terminal-choice=""]){--dkds-look:text-clear plain-control}
 #dktsKeithley4200Page .dkts-terminal-choice option{--dkds-look:text}
@@ -121,9 +114,6 @@
 #dktsKeithley4200Page .dkts-target-panel :dkds(field-control),
 #dktsKeithley4200Page .dkts-strategy-panel :dkds(field-control){--dkds-look:min-h-34}
 #dktsKeithley4200Page .dkts-target-panel .dkts-terminal-selected{bottom:7px}
-@media(min-width:621px){
- #dktsKeithley4200Page .dkts-fspro-target-row :dkds(field-label-row){display:none}
-}
 
 :dkds(dialog-action).danger[data-dialog-action="dkts-execute"]{
  --dkds-look:danger-fill danger-edge on-fill
@@ -170,12 +160,11 @@
  z-index:1;
  --dkds-look:surface-shadow header-shadow
 }
-#dktsKeithley4200Page [data-dkts-dc-editor=sweep] .dkts-dc-bottom>*>:dkds(surface-header){
- min-block-size:35px;padding-block:4px
-}
+
 #dktsKeithley4200Page .dkts-dc-segment-actions :dkds(action-button){
- display:inline-grid;--dkds-look:w-28 min-w-28 h-28 min-h-28 pad-0 lead-100
+ --dkds-look:w-28 min-w-28 h-28 min-h-28 pad-0 lead-100
 }
+
 @container dkts-dc-page (max-width:940px){
  #dktsKeithley4200Page :is(.dkts-dc-terminal-modes,.dkts-dc-segments,.dkts-dc-preset,.dkts-dc-reference-fields){
   --dkds-look:no-line-start}
@@ -194,22 +183,14 @@
 #dktsKeithley4200Page [data-dkds-nav-rail="true"] [data-dkts-nav] [data-dkts-workspace-heading]{
  display:grid;grid-template-columns:minmax(0,1fr);justify-items:center
 }
-#dktsKeithley4200Page [data-dkds-nav-rail="true"] [data-dkts-nav] [data-dkts-workspace-heading] :dkds(surface-actions){
- grid-area:1/1;margin:0
-}
-#dktsKeithley4200Page [data-dkds-nav-rail="true"] [data-dkts-nav] [data-dkts-workspace-heading] :dkds(surface-heading-stack){display:none}
 
-#dktsKeithley4200Page .dkts-history-panel>:dkds(surface-header){
- min-height:34px;height:auto;padding:2px 9px;gap:5px;flex-wrap:wrap
-}
 #dktsKeithley4200Page .dkts-history-actions button{
- --dkds-look:h-28 min-h-28;min-width:0;--dkds-look:pad-0-6
-}
-#dktsKeithley4200Page :is(.dkts-plot-toolbar select,[data-dkts-project-ports] select.dkts-terminal-field){
- width:auto;min-width:0;--dkds-look:pad-0-22-0-7
+ --dkds-look:h-28 min-h-28;--dkds-look:pad-0-6
 }
 
-#dktsKeithley4200Page [data-dkts-plot-header] :dkds(plot-view-actions)>span:empty{display:none}
+#dktsKeithley4200Page :is(.dkts-plot-toolbar select,[data-dkts-project-ports] select.dkts-terminal-field){
+ --dkds-look:pad-0-22-0-7
+}
 
 #dktsKeithley4200Page :is(.dkts-dc-segment-actions button,.dkts-bias-step-row>button,.dkts-time-segment>button){
  --dkds-look:min-h-28 h-28 pad-0
@@ -224,25 +205,18 @@
 @media(pointer:coarse){
  #dktsKeithley4200Page [data-dkts-nav-toggle][data-action-id="close-project-drawer"]::after{content:"";position:absolute;inset:-7px 0}
 }
-@container (min-width:621px){
- #dktsKeithley4200Page .dkts-sweep-segment :dkds(field-label-row){display:none}
-}
-@container (max-width:620px){
- #dktsKeithley4200Page .dkts-sweep-segment :dkds(field-label-row){display:flex}
-}
+
 #dktsKeithley4200Page .dkts-page-editor[hidden],
 #dktsKeithley4200Page .dkts-project-plot-area[hidden]{display:none}
-#dktsKeithley4200Page [data-dkds-nav-rail="true"] :is(.dkts-library-section,.dkts-template-handle,[data-dkts-nav] :dkds(list-item-content),:dkds(tree-more),:dkds(tree-view),:dkds(tree-run),[data-dkts-nav] [data-dkts-workspace-heading] :dkds(surface-title),[data-dkts-nav] [data-dkts-workspace-heading] :dkds(meta)){display:none}
-.dkts-axis-picker:dkds(fixed-popover){z-index:2147483000}
-.dkts-axis-column button{justify-content:flex-start;text-align:start}
+#dktsKeithley4200Page [data-dkds-nav-rail="true"] :is(.dkts-library-section,.dkts-template-handle){display:none}
+
 .dkts-axis-column button[aria-pressed="true"]{--dkds-look:accent-select accent-bar square}
 /* R-20261210-011: Outputs signals sit as centred chips in two columns. */
-.dkts-axis-column.dkts-outputs-grid button{justify-content:center;text-align:center}
+
 @container dkts-dc-page (min-width:670px){
  #dktsKeithley4200Page .dkts-page-editor .dkts-dc-terminal .dkts-dc-segments{--dkds-look:no-line-top}
 }
-#dktsKeithley4200Page .dkts-page-editor :is(.dkts-time-workspace,.dkts-bias-step-layout)>:dkds(surface)>:dkds(surface-header){height:35px;min-height:35px}
-#dktsKeithley4200Page .dkts-page-editor .dkts-smu-pulse-options .dkts-timing-fields>.dkts-native-field{grid-template-columns:auto minmax(48px,1fr);grid-template-rows:auto}
+
 @container dkts-dc-page (min-width:890px){
  #dktsKeithley4200Page .dkts-pmu-setup .dkts-pmu-time-settings.dkts-pmu-time-settings:has(> :nth-child(8):last-child){grid-template-columns:minmax(128px,1.45fr) minmax(104px,1.15fr) .72fr .78fr .92fr minmax(100px,1.05fr) .78fr minmax(98px,1fr);gap:5px}
 }
@@ -275,5 +249,5 @@
 }
 /* R-20261212-006: the 类型 select keeps a compact steady width so Ref Node, Ref (V) and Outputs do not jump
    when switching tests, without leaving wide empty space or crowding tablet Outputs. */
-#dktsKeithley4200Page .dkts-page-reference .dkts-dc-preset select{min-inline-size:136px;max-inline-size:min(210px,100%)}
+
 #dktsKeithley4200Page .dkts-page-reference>.dkts-dc-preset{flex:0 0 auto}

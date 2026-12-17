@@ -147,7 +147,10 @@
     glyph.setAttribute('data-dkts-icon',iconKey);
     action.element.prepend(glyph);
    }
-   if(action?.element)units.layout.apply(action.element,{variant:'identity',geometry:{alignSelf:'stretch',justifyContent:'flex-start'}});
+   if(action?.element){
+    units.layout.apply(action.element,{variant:'identity',geometry:{alignSelf:'stretch'}});
+    units.action.listEntry(action,'single-line');
+   }
    return action;
   };
   const savedTemplates=()=>{
@@ -294,6 +297,7 @@
     selected:ws.plotScope==='routine'&&routine.id===s.activeRoutineId,
     onInvoke:()=>showRoutine(routine.id)});
    routineItem?.setAttribute?.('data-dkts-routine-item','true');
+   tree.icon(routineItem);
    // R-20261211-020: run and view first, adding a test opens a second menu by category, settings and copies
    // next, delete last.
    const addTest=kind=>{ws.projectSurface?.close();ws.editorOpen=true;ws.plotScope='page';ws.editorSection='sweep';
@@ -342,6 +346,7 @@
      selected:ws.plotScope==='page'&&page.id===s.activeId,
      onInvoke:()=>ws.projectSurface?.isCollapsed?.()?openRailMenu(page,pageItem):showPageGraphs(page.id,true)});
     pageItem?.setAttribute?.('data-dkts-page-item','true');
+    tree.icon(pageItem);
     pageItem?.addEventListener?.('dblclick',()=>showEditor(page.id,'sweep'));
     const settingsOpen=ws.editorOpen&&page.id===s.activeId;
     const viewLabel=settingsOpen?tr('数据图','Data plots'):tr('设置','Settings');

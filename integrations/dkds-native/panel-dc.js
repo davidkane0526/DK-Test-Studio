@@ -21,45 +21,25 @@
    }:undefined;
    const numeric=['start','stop','step','points','value','referenceV','hold','delay','ratio','offset'].includes(key)||/^(limits|strategy)\./.test(path||'')||key==='limitI'||key==='limitV';
    const onInput=commit?event=>commit(event.target.value,event.target):undefined;
-   // R-20261211-003: number boxes are Core number fields where the host has them (on touch the Core pad, which
-   // writes back by input). DC values may be expressions of variables, so other characters stay allowed.
-   if(numeric&&commit&&!readOnly&&!disabled&&kind==='input'){
-    const field=numberField(host,{label,value,attributes,size,onInput,numbersOnly:false});
-    if(field)return legacyFieldSize(field,size==='content'?'fieldSizing':'');
-   }
-   // Unit stage 1 (DKDS 3.72.52+): Outputs keeps a box wide enough for "Vd, Id, R" when the top bar is narrow
-   // (phone, navigation open); a wider bar still gives it the rest of the row as before.
+   // Numeric controls use the Core Field; expression-capable DC values remain unfiltered.
+   if(numeric&&commit&&!readOnly&&!disabled&&kind==='input')
+    return numberField(host,{label,value,attributes,size,onInput,numbersOnly:false});
    const widthPolicy=key==='outputs'?{mode:'content',min:'10ch'}:undefined;
-   return legacyFieldSize(fsproField(host,{kind,label,value,disabled,readOnly,attributes,size,...(widthPolicy?{widthPolicy}:{}),
+   return fsproField(host,{kind,label,value,disabled,readOnly,attributes,size,...(widthPolicy?{widthPolicy}:{}),
     ...(numeric&&commit&&!readOnly&&!disabled?{inputMode:touchNumeric?'none':'decimal',
      onFocus:event=>{const input=event.target;openNumericPad(input,label||attributes['aria-label'],next=>{input.value=next;commit(next,input);});}}:{}),
-    onInput:commit?event=>commit(event.target.value,event.target):undefined}),
-    widthPolicy?'fieldSizing minInlineSize':size==='content'?'fieldSizing':'');
+    onInput:commit?event=>commit(event.target.value,event.target):undefined});
   }
-  // Unit stage 2: a field's content width belongs to the Core Field (size 'content' since DKDS 3.72.36, widthPolicy
-  // since 3.72.52), which marks it with data-dkds-field-size. Only a host that did not mark it keeps the former
-  // plugin declarations, named per control in data-dkts-legacy-field-size; nothing overrides a Core-sized field.
-  function legacyFieldSize(field,keys){
-   const control=field?.control;
-   if(keys&&control&&field.element?.getAttribute?.('data-dkds-field-size')!=='content')
-    control.setAttribute?.('data-dkts-legacy-field-size',keys);
-   return field;
-  }
-  // R-20261217-016: 参考 in a terminal's identity column overlays its label on the select; Core writes that geometry.
   function terminalReference(field){
-   const geometry=(node,value)=>{if(node)units.layout.apply(node,{variant:'identity',geometry:value});};
-   // A second Layout write replaces the first, so the editor field's align-content goes in the same write.
-   geometry(field?.element,{position:'relative',alignContent:'start'});
-   geometry(field?.labelRow,{position:'absolute'});
-   geometry(field?.control,{gridColumn:'1/-1'});
-   return field;
+   app.fieldContainerFit(field?.element,{kind:'accessory',maxEditorWidthPx:440,basisPx:118});
+   return app.fieldInlineSize(field,'unbounded');
   }
   function dcSelect(host,label,value,options,change,{key,terminal,ariaLabel,path,disabled=false,help,className,size}={}){
    const values=options.map(option=>typeof option==='string'?{value:option,label:option}:option);
    if(!values.some(option=>option.value===value))
     values.push({value,label:value+' · '+tr('待调整','Review')});
    const reference=host?.classList?.contains?.('dkts-dc-terminal-id')?terminalReference:field=>field;
-   return reference(legacyFieldSize(fsproField(host,{kind:'select',label,value,options:values,disabled,className,size,
+   return reference(fsproField(host,{kind:'select',label,value,options:values,disabled,className,size,
     attributes:{...(key?{'data-dkts-dc-field':key}:{}),...(path?{'data-dkts-parameter-path':path}:{}),
      ...(ariaLabel||terminal?{'aria-label':ariaLabel||terminal+' '+label}:{}),
      ...(help?{'data-dkds-tooltip':help}:{})},
@@ -68,7 +48,7 @@
      if(path&&form)form.draft.issuePath=path;
      change(event.target.value);
      if(path&&form===ws.editorPlan)updateEditorPlan(path);
-    }:undefined}),size==='content'?'fieldSizing':''));
+    }:undefined}));
   }
   function dcDraft(p){
    if(!dcDrafts.has(p.id))dcDrafts.set(p.id,{settings:JSON.parse(JSON.stringify(p.dc))});
@@ -181,14 +161,14 @@
     if(pop||input.readOnly||input.disabled)return;
     const title=tr('可采集信号','Signals');
     pop=popoverWithBody(null,{variant:'picker',title,className:'dkts-axis-picker dkts-outputs-picker',role:'dialog',ariaLabel:title,
-     anchor:input,placement:'bottom-start',offset:4,dismissOnOutside:true,onClose:()=>{pop=null;buttons=[];}},{display:'grid',gap:'0px'});
+     anchor:input,placement:'bottom-start',offset:4,dismissOnOutside:true,onClose:()=>{pop=null;buttons=[];}},{display:'grid',gap:'0px'},{stack:'foreground-picker',compactBody:true});
     const grid=units.layout.create(pop.body,{variant:'identity',className:'dkts-axis-column dkts-outputs-grid'});
-    buttons=allowed.map(name=>[name,units.action.create(grid,{id:'outputs-'+name,label:name,variant:'quiet',direct:true,onInvoke:()=>{
+    buttons=allowed.map(name=>[name,app.actionPresentation(units.action.create(grid,{id:'outputs-'+name,label:name,variant:'quiet',direct:true,onInvoke:()=>{
      const list=parse(input.value),index=list.indexOf(name);
      if(index>=0)list.splice(index,1);else list.push(name);
      if(!valid(list))return; // keep at least one measured signal
      write(list);sync();
-    }}).element]);
+    }}),'choice-center').element]);
     sync();pop.reposition?.();
    };
    input.setAttribute('aria-haspopup','dialog');
@@ -526,6 +506,7 @@
     units.note.create(line,{variant:'meta',text:terminal.logical});
     for(const column of columns)renderCell(line,terminal,column);
    }
+   return limits;
   }
   function renderDcSpecs(host,p,available){
    const panel=dcPanel(host,t('Associate Spec'),'dkts-dc-specs',{sizing:'fill',bodyGeometry:{alignContent:'start',padding:'8px 10px'},actions:[{

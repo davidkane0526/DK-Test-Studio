@@ -1,9 +1,10 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path');
 const css=fs.readFileSync(path.join(__dirname,'..','integrations','dkds-native','ui-shell.css'),'utf8');
+const chrome=fs.readFileSync(require('../tools/dkds-source.cjs').file('src/styles/unit/parts-base.css'),'utf8');
 test('Android tablet layout keeps panels on one row (R-20261213-001)',()=>{
  // −/+ stay at the compact field height, not the 44 px touch minimum.
- assert.match(css,/\.dkts-row-actions\{align-self:end;justify-content:end;min-block-size:28px\}/);
+ assert.match(chrome,/\[data-dkds-row-action-chrome="cluster"\]\{align-self:end;justify-content:end;min-block-size:28px\}/);
  assert.doesNotMatch(css,/\.dkts-row-actions\{[^}]*--dkds-field-control-min-height/);
  // Switch: 26 px in the 34 px header.
  assert.match(css,/\.dkts-view-switch\{[^}]*--dkds-field-control-min-height:22px/);
@@ -13,7 +14,9 @@ test('Android tablet layout keeps panels on one row (R-20261213-001)',()=>{
  assert.match(css,/@container dkts-pulse-page \(min-width:600px\)\{\n #dktsKeithley4200Page \.dkts-arb-workspace\{grid-template-columns:minmax\(0,1\.65fr\)/);
  // Fields go down to 96 px (88 px in a program / erase card, 92 px for PMU channel settings).
  assert.match(css,/\.dkts-timing-fields:not\([^)]*\.dkts-endurance-fields\)\{grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,96px\),1fr\)\)\}/);
- assert.match(css,/>\.dkts-endurance-fields\{\n grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,88px\),1fr\)\)/);
+
+ const waveform=fs.readFileSync(path.join(__dirname,'..','integrations','dkds-native','panel-waveform.js'),'utf8');
+ assert.match(waveform,/units\.layout\.fieldGrid\(node,\{minCellPx:88,wide:\{atOrAbovePx:850,columns:'four-or-five'\}\}\)/);
  assert.match(css,/\.dkts-pulse-channel-panel \.dkts-pulse-channel-fields\{\n grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,92px\),1fr\)\)/);
  assert.doesNotMatch(css,/minmax\(min\(100%,155px\),1fr\)/);
  // The bias-step table keeps its column header until its own 330 px breakpoint.
@@ -24,18 +27,18 @@ test('cycle timing rows show disabled − / + and disabled buttons are dimmed (R
  const waveform=read('panel-waveform.js');
  assert.doesNotMatch(waveform,/if\(cycleSeries\)return;/);
  assert.equal((waveform.match(/canRemove:false,canAdd:false/g)||[]).length,2);
- assert.match(css,/\.dkts-row-action-cell:has\(>button:disabled\)\{opacity:\.4\}/);
+ assert.match(chrome,/\[data-dkds-row-action-chrome="cell"\]:has\(>button:disabled\)\{opacity:\.4\}/);
 });
 
-function segmentControls(legacy=false){
- const modules=new Map(),app={units:{
+function segmentControls(){
+ const modules=new Map(),app={actionPresentation(action,preset){action.element.attrs.chrome=preset;return action;},units:{
   layout:{create(parent,spec){
-   // An older Layout cleared the explicit alignment while removing place-items.
-   const style=Object.freeze({alignItems:legacy?'':spec.geometry?.alignItems||''});
-   const element={spec,children:[],style,dataset:{}};parent.children.push(element);return element;
+   const style=Object.freeze({alignItems:spec.geometry?.alignItems||''});
+   const element={spec,children:[],style,dataset:{},attrs:{},setAttribute(k,v){this.attrs[k]=v;}};parent.children.push(element);return element;
   },
   // Unit stage 3: geometry on an existing node (the −/+ button) also goes through public Layout.
-  apply(node,spec){node.applied=spec;return node;}},
+  apply(node,spec){node.applied=spec;return node;},
+  rowActionChrome(node,part){node.attrs['data-dkds-row-action-chrome']=part;return node;}},
   action:{create(parent,spec){
    const element={spec,attrs:{},setAttribute(k,v){this.attrs[k]=v;}};
    parent.children.push(element);return {element};
@@ -68,6 +71,7 @@ function buttonContract(row,cells){
   }
   const button=cells?child.children[0]:child;
   assert.equal(button.kind,index?'add':'remove');
+  assert.equal(button.attrs.chrome,'compact-row');
   assert.equal(button.attrs['data-dkts-segment-icon'],index?'plus':'minus');
   assert.equal(button.spec.variant,'secondary');
   assert.equal(button.spec.direct,true);
@@ -107,17 +111,16 @@ test('timing −/+ preserves the two disabled-capable cells and only enables per
   assert.equal(minus.attrs['aria-label'],'− event');assert.equal(plus.attrs['aria-label'],'+ event');
  }
 });
-test('only legacy Layout nodes which lost their alignment opt into the CSS fallback',()=>{
- for(const legacy of [false,true]){
-  const app=segmentControls(legacy);
-  const row={children:[]};
-  app.sweepSegmentActions(row,{removeId:'rm',addId:'add',index:0,rows:1,allowAdd:true,editable:true});
-  const group=app.controls4200.rowActions(row,{id:'evt',removeTitle:'−',addTitle:'+'});
-  for(const node of [row.children[0],group,...group.children]){
-   assert.equal(node.spec.geometry.alignItems,'center');
-   assert.equal(node.style.alignItems,legacy?'':'center');
-   assert.deepEqual(node.dataset,legacy?{dktsLegacySegmentAlign:''}:{});
-  }
+test('standard timing buttons attach cluster and cell Chrome only to their own Layout nodes',()=>{
+ const app=segmentControls(),row={children:[]};
+ app.sweepSegmentActions(row,{removeId:'rm',addId:'add',index:0,rows:1,allowAdd:true,editable:true});
+ const group=app.controls4200.rowActions(row,{id:'evt',removeTitle:'−',addTitle:'+'});
+ for(const node of [row.children[0],group,...group.children]){
+  assert.equal(node.spec.geometry.alignItems,'center');
+  assert.equal(node.style.alignItems,'center');
+  assert.deepEqual(node.dataset,{});
+  const part=node===row.children[0]?null:node===group?'cluster':'cell';
+  assert.deepEqual(node.attrs,part?{'data-dkds-row-action-chrome':part}:{});
  }
 });
 test('the pair has no second layout writer; retain both container gaps and the independent spec row',()=>{
@@ -127,7 +130,7 @@ test('the pair has no second layout writer; retain both container gaps and the i
   }
  }
  assert.match(css,/\.dkts-dc-segment-actions\{gap:5px\}/);
- assert.match(css,/#dktsKeithley4200Page \[data-dkts-legacy-segment-align\]\{align-items:center\}/);
+ assert.doesNotMatch(css,/data-dkts-legacy-segment-align/);
  assert.match(css,/@container dkts-dc-page \(max-width:560px\)\{[^@]*?\.dkts-dc-segment-actions\{gap:3px\}/);
  assert.match(css,/\.dkts-dc-spec-row\{[^}]*display:flex;gap:5px;align-items:center;min-width:0;justify-content:space-between/);
 });

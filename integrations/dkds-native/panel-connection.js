@@ -192,7 +192,7 @@
     const pop=popoverWithBody(null,{variant:'picker',className:'dkts-port-scan-popover',
      title,anchor,point:fallbackPoint(anchor),placement:'bottom-start',offset:4,dismissOnOutside:true,
      onClose:()=>{popoverClosed('port-scan');if(ws.portScanPopover===pop)ws.portScanPopover=null;}},
-     {display:'grid',alignContent:'start',gap:'8px',padding:'10px 12px',flex:'1 1 auto',minHeight:'0',overflow:'auto'});
+     {display:'grid',alignContent:'start',gap:'8px',padding:'10px 12px',flex:'1 1 auto',minHeight:'0',overflow:'auto'},{fixedHeader:true});
     ws.portScanPopover=pop;popoverOpened('port-scan',anchor);
     pop.element.addEventListener('keydown',event=>{if(event.key==='Escape')pop.close();});
    }

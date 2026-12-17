@@ -16,6 +16,17 @@
    if(onHeader)onHeader(panel.header?.actionHost||panel.header?.actions);
    if(bodyGeometry&&panel.body)units.layout.apply(panel.body,{variant:'identity',geometry:bodyGeometry});
    if(headerGeometry&&panel.header?.element)units.layout.apply(panel.header.element,{variant:'identity',geometry:headerGeometry});
+   app.scopedPanelHeader(panel,host);
+   const classes=className.split(/\s+/);
+   if(classes.includes('dkts-time-panel'))app.panelBodyBox(panel.body,{grid:'auto',gapPx:8,paddingPx:[8,11]});
+   else if(classes.includes('dkts-pulse-channel-panel'))app.panelBodyBox(panel.body,{grid:'auto',gapPx:8,paddingPx:[8,10]});
+   else if(classes.includes('dkts-dc-input-panel'))app.panelBodyBox(panel.body,{gapPx:0});
+   else if(classes.includes('dkts-dc-plot'))app.panelBodyBox(panel.body,{grid:2,gapPx:[8,12]});
+   else if(classes.includes('dkts-dc-quote'))app.panelBodyBox(panel.body,{grid:'auto',gapPx:4});
+   else if(classes.includes('dkts-dc-specs'))app.panelBodyBox(panel.body,{grid:'auto',gapPx:5});
+   // SMU pulse Limits uses its separately declared responsive body row flow.
+   else if(classes.includes('dkts-dc-limits')&&!host?.classList?.contains?.('dkts-smu-pulse-options'))
+    app.panelBodyBox(panel.body,{grid:'auto',gapPx:5});
    return panel.body;
   };
   function planMessage(error){

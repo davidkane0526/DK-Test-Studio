@@ -645,42 +645,12 @@
   const row=Object.hasOwn(translations,key)?translations[key]:null;
   return row?row[language==='en'?1:0]:key;
  }
- // Layout writes the accepted recipe synchronously. Older hosts may omit a
- // longhand. Preserve its former CSS only on that axis, never overwrite a Unit.
- function markMissing(node,attribute,keys){
-  const missing=keys.filter(key=>!node?.style?.[key]);
-  if(missing.length)node?.setAttribute?.(attribute,missing.join(' '));
-  return node;
- }
- const markMissingPlotGeometry=node=>markMissing(node,'data-dkts-legacy-plot-layout',
-  ['display','flexDirection','minWidth','minHeight','overflowX','overflowY','rowGap','columnGap']);
- const markPortRow=node=>markMissing(node,'data-dkts-legacy-port-layout',
-  ['display','alignItems','minWidth','rowGap','columnGap']);
- const markShrinkBounds=(node,heightOnly=false)=>markMissing(node,'data-dkts-legacy-shrink',
-  heightOnly?['minHeight']:['minWidth','minHeight']);
- // R-20261217-012: DKDS 3.72.37+ sizes a row button in a title bar itself (--dkds-row-button-size: 20px, 8px
- // glyph). Only a host without that keeps the former plugin size, named per property in data-dkts-legacy-row-button.
- function markRowButtonSize(button,tries=3){
-  const read=globalThis.getComputedStyle;
-  if(!button||typeof read!=='function')return button;
-  if(!button.isConnected){
-   if(tries>0)globalThis.requestAnimationFrame?.(()=>markRowButtonSize(button,tries-1));
-   return button;
-  }
-  if(!String(read(button).getPropertyValue('--dkds-row-button-size')||'').trim())
-   button.setAttribute?.('data-dkts-legacy-row-button','rowGlyph inlineSize');
-  return button;
- }
- // Tree parts mix stack-compact (root/branch/groups) with identity
- // (group/leaves). Only supply a layout property the individual part lacks;
- // in particular, keep 0 on compact stacks and max-content on identity rows.
  function navigationTree(parts,units){
   const tree=parts.createTree({units});
-  const wrap=part=>(...args)=>markMissing(tree[part](...args),'data-dkts-tree-layout',
-   ['display','flexDirection','minHeight','rowGap','columnGap']);
-  // The built-in library’s outer root was never a project scroll child.
-  return Object.freeze({...tree,projectRoot:wrap('root'),branch:wrap('branch'),groups:wrap('groups'),
-   group:wrap('group'),leaves:wrap('leaves')});
+  return Object.freeze({...tree,
+   icon:item=>item?units.list.leadingIcon(item,'mask-16'):item,
+   projectRoot:parent=>units.layout.treeChrome(tree.root(parent),'scroll-tree'),
+   root:parent=>units.layout.treeChrome(tree.root(parent),'folding-tree')});
  }
  // The project navigation is a permanent column. toggle() collapses it to an
  // icon rail and back; close() is kept for callers that used to dismiss the
@@ -701,5 +671,5 @@
   return Object.freeze({setCollapsed,toggle,collapse:()=>setCollapsed(true),expand:()=>setCollapsed(false),
    isCollapsed:()=>collapsed,setOpen:value=>setCollapsed(!value),close:()=>{},dispose:()=>{}});
  }
- window.DKDSPluginModules.define('com.dkts.keithley-4200','uiShell',Object.freeze({attach,navigationTree,markMissingPlotGeometry,markPortRow,markShrinkBounds,markRowButtonSize,translate,table:Object.freeze(Object.fromEntries(Object.values(translations)))}),{replace:true});
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','uiShell',Object.freeze({attach,navigationTree,translate,table:Object.freeze(Object.fromEntries(Object.values(translations)))}),{replace:true});
 })();

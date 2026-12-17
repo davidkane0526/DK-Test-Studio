@@ -47,21 +47,21 @@
   // Shared −/+ geometry belongs to the Layout Unit. Keep identity rather than row: the latter
   // writes a fixed gap that would override the 4200 editor's 560 px container breakpoint.
   function segmentLayout(parent,className,geometry={}){
-   const node=app.units.layout.create(parent,{variant:'identity',className,
+   return app.units.layout.create(parent,{variant:'identity',className,
     geometry:{display:'flex',alignItems:'center',...geometry}});
-   // Older hosts with the same Unit version clear align-items with place-items.
-   // Only opt those nodes into the compatibility rule, never override the Unit.
-   if(node.style?.alignItems==='')node.dataset.dktsLegacySegmentAlign='';
-   return node;
   }
   function segmentPair(row,{remove,add,cells=false}){
    const actions=segmentLayout(row,cells?'dkts-dc-segment-actions dkts-row-actions':'dkts-dc-segment-actions',
     {minWidth:'0',...(cells?{}:{justifyContent:'center'})});
+   if(cells)app.units.layout.rowActionChrome(actions,'cluster');
    const button=(kind,{id,title,ariaLabel=title,enabled,onInvoke})=>{
     // R-20261213-001: timing rows dim each disabled button via its cell; sweeps have no cells.
     const host=cells?segmentLayout(actions,'dkts-row-action-cell'):actions;
-    const element=app.units.action.create(host,{id,label:'',title,variant:'secondary',direct:true,enabled,onInvoke}).element;
+    if(cells)app.units.layout.rowActionChrome(host,'cell');
+    const action=app.units.action.create(host,{id,label:'',title,variant:'secondary',direct:true,enabled,onInvoke});
+    const {element}=action;
     ctx.ui.parts.markRowButton(element,kind);
+    app.actionPresentation(action,'compact-row');
     // Unit stage 3: the −/+ glyph is centred by public Layout geometry, not by plugin CSS on the Core button.
     if(element)app.units.layout.apply(element,{variant:'identity',geometry:{placeItems:'center'}});
     element?.setAttribute?.('data-dkts-segment-icon',kind==='add'?'plus':'minus');

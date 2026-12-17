@@ -27,9 +27,10 @@
   function timingTablePager(host,{count,page,onPage}){
    if(count<=32)return;
    const footer=dcLayout(host,'dkts-segment-footer');
-   dcSelect(footer,false,String(page),Array.from({length:Math.ceil(count/32)},(_,i)=>({
+   // The old Core's content-size minimum wins here; keep it while taking the track's width.
+   app.fieldInlineSize(dcSelect(footer,false,String(page),Array.from({length:Math.ceil(count/32)},(_,i)=>({
     value:String(i),label:(i*32+1)+'–'+Math.min(count,(i+1)*32)
-   })),value=>onPage(Number(value)),{key:'arb-page',ariaLabel:tr('行范围','Rows'),size:'content'});
+   })),value=>onPage(Number(value)),{key:'arb-page',ariaLabel:tr('行范围','Rows'),size:'content'}),'contentFill');
   }
   function createPlanPlot(host,page,title,xTitle,yTitle,getData,displayItems,renderControls){
    const card=units.panel.create(host,{variant:'plot-card',header:false,sizing:'content',className:'dkts-plan-plot-card'});

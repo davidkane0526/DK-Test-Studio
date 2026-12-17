@@ -189,7 +189,6 @@
      button?.setAttribute?.('data-dkts-segment-icon',kind==='add'?'plus':'minus');
      button?.setAttribute?.('aria-label',label);
      button?.classList?.add('dkts-pmu-port-button');
-     app.markRowButtonSize?.(button);
      if(button)units.layout.apply(button,{variant:'identity',geometry:{placeItems:'center'}});
     };
     const input=panel('输入设置','Input settings',setup,portButton);
@@ -264,10 +263,11 @@
      const link=byBias?secondRow:dcLayout(input,'dkts-waveform-voltage-link');
      const linkLabel=tr('电压关系','Voltage relation');
      const putFormula=formula=>put(partnerKey,{...values[partnerKey],voltageFormula:formula},pathFor('voltageFormula'));
-     dcSelect(link,linkLabel,derived?'function':'manual',[
+     const relation=dcSelect(link,linkLabel,derived?'function':'manual',[
       {value:'manual',label:tr('独立设定','Independent')},
       {value:'function',label:pc.terminal+' = f('+values.terminal+')'}
      ],value=>{putFormula(value==='function'?(draft.voltageFormula||'getx()'):'');redrawDc();},{key:'waveform-voltage-relation'});
+     if(!byBias)app.fieldInlineSize(relation,'fill');
      if(derived){
       const label=pc.terminal+' = f('+values.terminal+')';
       const apply=event=>{
@@ -277,6 +277,7 @@
       };
       const formula=fsproField(link,{kind:'input',label,value:pc.voltageFormula,
        attributes:{'data-dkts-parameter-path':pathFor('voltageFormula')},onChange:apply});
+      if(!byBias)app.fieldInlineSize(formula,'fill');
       timeHelp(formula.label,label,tr('getx() 取主端子电压，例如 0.5*getx()。按各段端点计算，段内线性过渡。',
        'getx() is the main terminal voltage, e.g. 0.5*getx(). Each endpoint is calculated, with linear ramps between endpoints.'),true);
      }
@@ -401,6 +402,13 @@
       const f=scalarField(target,label,String(e[key]??''),v=>apply(key,v),false,{'data-dkts-parameter-path':'endurance.'+key,...(placeholder?{placeholder}:{})});
       if(help)timeHelp(f.label,label,help);
      };
+     const enduranceFields=node=>{
+      if(!node)return;
+      node.classList.add('dkts-endurance-fields');
+      units.layout.apply(node,{variant:'identity',geometry:{alignContent:'start'}});
+      units.layout.fieldGrid(node,{minCellPx:88,wide:{atOrAbovePx:850,columns:'four-or-five'}});
+      node.setAttribute('data-dkts-core-endurance-grid','true');
+     };
      const count=panel('重复','Repeat',setup);
      endField(count,'cycles',app.controls4200.label('cycles'));
      const voltagePair=dcLayout(host,'dkts-endurance-pair');
@@ -415,8 +423,7 @@
      ];
      const owner=titleFor(values.terminal);
      const cycle=panel(cycleTitle[0]+owner,cycleTitle[1]+owner,voltagePair);
-     cycle?.classList?.add('dkts-endurance-fields');
-     if(cycle)units.layout.apply(cycle,{variant:'identity',geometry:{alignContent:'start'}});
+     enduranceFields(cycle);
      for(const [key,label] of voltageLabels)endField(cycle,key,label);
      if(partner){
       const owner=titleFor(partner.terminal),fixed=derived||preset!=='endurance';
@@ -425,8 +432,7 @@
         tr('电压由函数计算，见段表。','Voltage follows the function. See the segment table.'):
         tr('当前为自定义段表。请直接编辑伴随端电压。','This is a custom waveform. Edit companion voltages in the segment table.'),true);
       });
-      gate?.classList?.add('dkts-endurance-fields');
-      if(gate)units.layout.apply(gate,{variant:'identity',geometry:{alignContent:'start'}});
+      enduranceFields(gate);
       for(const [key,label] of voltageLabels)
        scalarField(gate,label,fixed?'—':(partner.enduranceBias?.[key]??'0'),value=>{
         const prior=values.arbPartner,next={...prior.enduranceBias,[key]:String(value).trim()};
@@ -436,8 +442,7 @@
        },false,{'data-dkts-parameter-path':'arbPartner.enduranceBias.'+key},fixed);
      }
      const timing=panel('共用时序','Shared timing',commonPair);
-     timing?.classList?.add('dkts-endurance-fields');
-     if(timing)units.layout.apply(timing,{variant:'identity',geometry:{alignContent:'start'}});
+     enduranceFields(timing);
      endField(timing,'widthUs',progErase?tr('编程脉宽 (µs)','Program width (µs)'):tr('正脉冲脉宽 (µs)','+ pulse width (µs)'));
      endField(timing,'widthMinusUs',progErase?tr('擦除脉宽 (µs)','Erase width (µs)'):tr('负脉冲脉宽 (µs)','− pulse width (µs)'),
       tr('留空则与正脉冲相同。','Empty uses the + width.'),String(e.widthUs??''));
@@ -454,8 +459,7 @@
         '主端子段表与设定不一致或正使用双通道，当前不计算 Pr 或电阻。',
         'Per-read Pr or resistance is unavailable with an edited primary waveform or two active channels.'),true);
       });
-      reading?.classList?.add('dkts-endurance-fields');
-     if(reading)units.layout.apply(reading,{variant:'identity',geometry:{alignContent:'start'}});
+      enduranceFields(reading);
       choose(reading,'readType',tr('读取内容','Read'),[{value:'resistance',label:tr('电阻（阻变 / 相变）','Resistance (RRAM / PCM)')},
        {value:'pund',label:tr('极化电荷（铁电）','Polarization (ferroelectric)')}]);
       choose(reading,'readMode',tr('读取之间','Between reads'),[{value:'pulse',label:tr('断电','Power off')},{value:'continuous',label:tr('不断电','Bias on')}],
@@ -669,6 +673,7 @@
      shownRows.slice(pageIndex*32,(pageIndex+1)*32).forEach(({r,i,first},index)=>{
       const displayIndex=pageIndex*32+index+1;
       const row=dcLayout(table,'dkts-bias-step-row');
+     app.fieldColumnLabels(row,330,'table');
       row?.setAttribute?.('data-dkts-level-row',String(displayIndex));
       units.note.create(row,{variant:'meta',text:String(displayIndex)});
       const labelFor=label=>tr('第 ','Row ')+(i+1)+tr(' 行 · ',' · ')+label;
@@ -796,7 +801,9 @@
     for(let position=pageIndex*32;position<Math.min(count,(pageIndex+1)*32);position++){
      const i=rowIndices[position];
      const s=arb.segments[i],row=dcLayout(table,'dkts-bias-step-row');
+     app.fieldColumnLabels(row,330,'table');
      row?.setAttribute?.(byBias?'data-dkts-bias-row':'data-dkts-arb-row',String(position+1));
+     if(byBias)app.fieldContainerFit(row,{kind:'table-row',maxTableWidthPx:330,minEditorWidthPx:600});
      const moving=!byBias&&parts[selected].ramps[i];
      const ramp=Number(s.startV)!==Number(s.stopV)?s:(derived?resolvedPartnerBlocks:partnerBlocks())[selected]?.segments[i];
      const direction=Number(ramp?.stopV)>Number(ramp?.startV)?'↑':'↓';

@@ -20,6 +20,7 @@
     sizing:'content',className:'dkts-input-settings',actionHost:true});
    // Unit stage 3: the settings body stacks its groups through public Layout geometry.
    if(input.body)units.layout.apply(input.body,{variant:'identity',geometry:{display:'flex',flexDirection:'column',gap:'8px'}});
+   app.panelBodyBox(input.body,{paddingPx:[9,10]});
    if(cv)units.note.create(input.body,{variant:'meta',text:tr(
     '仅用于离线合成。端子表示偏压轴，不代表已连接 CVU，也不会采集实测电容。',
     'Synthetic only. Terminals define bias axes, not a CVU connection. No capacitance is measured.')});
@@ -43,6 +44,7 @@
    const visible=model.visible(p).filter(isSmu);
    const panel=units.panel.create(host,{variant:'headed',title:t('Terminal Settings'),
     meta:'',sizing:'content',className:'dkts-terminal-settings'});
+   app.panelBodyBox(panel.body,{paddingPx:[9,11]});
    if(!visible.length){units.emptyState.create(panel.body,{message:'尚未分配测量 SMU。'});return;}
    panel.header?.title?.setAttribute?.('data-dkds-tooltip',tr('扫描段选 Auto 时使用本区量程设置，电流保护独立校验。',
     'The Auto segment range uses these terminal settings. Compliance is checked separately.'));
@@ -85,6 +87,7 @@
     (term.role==='CONDITION'||(!p.sweep.pEnabled&&term.role==='P')));
    const panel=units.panel.create(host,{variant:'headed',title:t('Fixed Bias'),
     meta:'',sizing:'content',className:'dkts-fixed-bias-panel'});
+   app.panelBodyBox(panel.body,{paddingPx:[9,11]});
    if(!fixed.length){units.note.create(panel.body,{variant:'meta',text:t('没有需要设置固定偏置的已分配 SMU。')});return;}
    const grid=units.layout.create(panel.body,{variant:'identity',className:'dkts-fspro-fixed-bias'});
    for(const term of fixed){
@@ -119,6 +122,7 @@
    const panel=units.panel.create(host,{variant:'headed',title:t('Measurement Target'),
     meta:'',sizing:'content',className:'dkts-target-panel',actions:[{id:'add-target',label:t('＋ Target'),
      variant:'quiet',onInvoke:()=>commitTransaction(()=>model.addTarget(state()))}]});
+   app.panelBodyBox(panel.body,{paddingPx:[12,14,14]});
    if(p.kind==='cv')units.note.create(panel.body,{variant:'meta',text:tr(
     '以下为辅助目标。离线 C–V 回放输出的是合成电容 C（F），不是实测电流或电压。',
     'These are auxiliary targets. C–V replay reports synthetic C (F), not measured current or voltage.')});
@@ -156,6 +160,7 @@
   function renderStrategyPanel(host,p){
    const panel=units.panel.create(host,{variant:'headed',title:t('Measurement Strategy'),
     meta:'',sizing:'content',className:'dkts-strategy-panel'});
+   app.panelBodyBox(panel.body,{paddingPx:[12,14,14]});
    const grid=units.layout.create(panel.body,{variant:'form-grid-4',className:'dkts-strategy-grid'});
    if(p.kind==='cv')units.note.create(panel.body,{variant:'meta',text:tr(
     '扫描模式只作标记。需要回扫时，请在“扫描”页添加反向段。',
@@ -172,6 +177,7 @@
   function renderLimitsPanel(host,p){
    const panel=units.panel.create(host,{variant:'headed',title:t('Limits'),
     meta:'',sizing:'content',className:'dkts-limits-panel'});
+   app.panelBodyBox(panel.body,{paddingPx:[8,10]});
    const grid=units.layout.create(panel.body,{variant:'form-grid-2',className:'dkts-limits-grid'});
    const voltageHelp=tr('由 4200A 实装模块能力数据库和安全策略核验。',
     'Checked against the installed 4200A module capabilities and safety policy.');
@@ -189,6 +195,9 @@
     className:'dkts-variables-panel',actions:[{id:'add-var',label:'＋',title:t('新增页面变量'),variant:'quiet',
      onInvoke:()=>commitTransaction(()=>model.addVariable(state()))}]});
    if(bodyGeometry&&panel.body)units.layout.apply(panel.body,{variant:'identity',geometry:bodyGeometry});
+   if(host?.classList?.contains?.('dkts-sweep-options'))
+    app.panelBodyBox(panel.body,{paddingPx:[8,10]});
+   app.scopedPanelHeader(panel,host);
    if(!p.variables.length){units.emptyState.create(panel.body,{message:t('尚未定义页面变量。')});return;}
    for(const [index,variable] of p.variables.entries()){
     const row=units.layout.create(panel.body,{variant:'form-grid-4',className:'dkts-page-var-row'});
@@ -218,6 +227,7 @@
    const panel=units.panel.create(host,{variant:'headed',title:t('Associate Spec'),meta:'',sizing:'content',
     className:'dkts-spec-panel',actions:[{id:'add-spec-inline',label:t('＋ Spec'),title:t('新建并关联规格'),
      variant:'quiet',onInvoke:()=>commitTransaction(()=>model.addSpec(state()))}]});
+   app.panelBodyBox(panel.body,{paddingPx:12});
    const label=tr('关联器件规格','Associate device specification');
    fsproField(panel.body,{kind:'select',label:false,value:p.associateSpecId||'',
     options:[{value:'',label:t('未关联')},...available.map(spec=>({value:spec.id,label:spec.name}))],

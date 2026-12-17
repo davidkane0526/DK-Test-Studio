@@ -223,19 +223,19 @@
    const ys=new Set(current?.y||(keys.includes(legacy[1])?[legacy[1]]:[]));
    const pop=popoverWithBody(null,{variant:'picker',title:tr('图窗 ','Plot ')+(index+1)+' · X / Y',className:'dkts-axis-picker',
     role:'dialog',ariaLabel:tr('选择 X / Y 数据','Choose X / Y data'),anchor,placement:'bottom-end',offset:4,dismissOnOutside:true,
-    onClose:()=>{if(axisPicker===pop)axisPicker=null;}},{display:'grid',gap:'10px',padding:'10px'});
+    onClose:()=>{if(axisPicker===pop)axisPicker=null;}},{display:'grid',gap:'10px',padding:'10px'},{stack:'foreground-picker'});
    axisPicker=pop;
    const grid=units.layout.create(pop.body,{variant:'identity',className:'dkts-axis-grid'});
    const column=(title,multiple)=>{
     const box=units.layout.create(grid,{variant:'identity',className:'dkts-axis-column'});
     units.note.create(box,{variant:'meta',className:'dkts-axis-title',text:title});
     return keys.map(key=>{
-     const button=units.action.create(box,{id:'axis-'+(multiple?'y-':'x-')+index+'-'+key,label:xyTitle(key),variant:'quiet',direct:true,onInvoke:()=>{
+     const button=app.actionPresentation(units.action.create(box,{id:'axis-'+(multiple?'y-':'x-')+index+'-'+key,label:xyTitle(key),variant:'quiet',direct:true,onInvoke:()=>{
       if(!multiple){x=key;ys.delete(key);}
       else if(ys.has(key))ys.delete(key);
       else if(key!==x&&ys.size<8)ys.add(key);
       sync();
-     }}).element;
+     }}),'choice-start').element;
      return [key,button];
     });
    };

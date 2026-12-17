@@ -29,10 +29,20 @@ const segmentLayouts=new Map([
  ['dkts-dc-segment-actions dkts-row-actions',{display:'flex',alignItems:'center',minWidth:'0'}],
  ['dkts-row-action-cell',{display:'flex',alignItems:'center'}]
 ]);
+const setChrome=(node,part,value,result=node)=>{
+ assert.ok(node,'expected a '+part+' unit');
+ (record.chrome??=[]).push({part,value,node});
+ return result;
+};
 const units={
+ // The façade records which actual Core capabilities the plugin requests. The separate
+ // staged-browser proof exercises the unmocked facade and computed styles.
  pageHeader:{create:()=>{record.pageHeaders++;return {actions:el()}}},page:{create:()=>({element:el()})},
- header:{create:(host,spec)=>{record.headers.push(spec);return{element:el(),title:el(),actions:el()}}},
- plotView:{adopt:(id,card,spec)=>{record.plotViews.push({id,spec});return {dispose:()=>record.disposals++}}},
+ header:{create:(host,spec)=>{record.headers.push(spec);return{element:el(),title:el(),actions:el()}},
+  panelChrome:(header,spec)=>setChrome(header.element,'panel-header',spec,header),
+  railChrome:(header,enabled)=>setChrome(header.element,'rail-header',enabled,header)},
+ plotView:{adopt:(id,card,spec)=>{record.plotViews.push({id,spec});return {dispose:()=>record.disposals++}},
+  legendChrome:(view,preset)=>setChrome(view,'plot-legend',preset)},
   table:{mount:(id,host,spec)=>{
    const row={id,spec,updates:[],setData:(columns,rows)=>row.updates.push({columns,rows}),
     dispose:()=>record.disposals++};record.tables.push(row);return row;
@@ -41,8 +51,11 @@ const units={
    adoptPlot:(id,card,config)=>{record.plotViews.push({id,spec:config});return{dispose:()=>record.disposals++}},
    setColumns:count=>{record.groupColumns=count},dispose:()=>record.disposals++};}},
  popover:{create:(host,spec)=>{record.popovers.push(spec);return {
-  body:el(),close:()=>{record.closedPads++;}}}},
- layout:{apply:(host,spec)=>{
+  body:el(),element:el(),close:()=>{record.closedPads++;}}},
+  chrome:(pop,spec)=>setChrome(pop.element,'popover',spec,pop)},
+ layout:{treeChrome:(node,role)=>setChrome(node,'tree',role),
+  rowActionChrome:(node,role)=>setChrome(node,'row-action',role),fieldGrid:(node,spec)=>setChrome(node,'field-grid',spec),
+  apply:(host,spec)=>{
   if(spec.responsiveGeometry)assert.equal(spec.responsiveGeometry[0].maxWidth,310);
   else assert.equal(spec.variant,'identity');
   return host;
@@ -74,9 +87,9 @@ const units={
     assert.equal(spec.responsiveGeometry[0].geometry.gridTemplateColumns,'minmax(0,1fr)');
    }else if(spec.variant==='sidebar-main-standard'){
     assert.equal(spec.geometry.gridTemplateColumns,'260px minmax(0,1fr)');
-   }else if(spec.className==='dkts-terminal-toolbar') {
+   }else if(['dkts-terminal-control-group','dkts-terminal-toolbar'].includes(spec.className)) {
     assert.equal(spec.variant,'row');
-    assert.equal(spec.geometry,undefined);
+    assert.deepEqual({...spec.geometry},{placeItems:'center'});
     assert.equal(spec.responsiveGeometry,undefined);
    }else if(segmentLayouts.has(spec.className)){
     assert.equal(spec.variant,'identity');
@@ -111,7 +124,8 @@ const units={
  },
  splitHandle:{create:(host,spec)=>{const element=el();element.spec=spec;host.children.push(element);return element;}},
  splitPane:{adopt:spec=>{record.splits??=[];record.splits.push(spec);return {handle:spec.handle};}},
- action:{create:(host,spec)=>{
+ action:{presentation:(action,preset)=>setChrome(action.element,'action',preset,action),
+  listEntry:(action,mode)=>setChrome(action.element,'list-entry',mode,action),create:(host,spec)=>{
   record.actions.push(spec);
   host?.children?.push(spec);
   const element=el();
@@ -119,8 +133,8 @@ const units={
   return {element};
  }},
  tabs:{create:(host,spec)=>{record.tabs=record.tabs||[];record.tabs.push(spec);
-  host?.children?.push(spec);return{element:el()}}},
- list:{create:host=>{const list=el();host.children.push(list);return {
+  host?.children?.push(spec);return{element:el()}},chrome:(handle,spec)=>setChrome(handle.element,'tabs',spec,handle)},
+ list:{leadingIcon:(row,mode)=>setChrome(row,'leading-icon',mode),create:host=>{const list=el();host.children.push(list);return {
   item:spec=>{record.listItems.push(spec);list.children.push(spec);return spec;}
  }}},
  note:{create:(host,spec)=>{const n=el();n.textContent=spec.text;record.notes.push(spec.text);host?.children?.push(n);return n}},
@@ -128,7 +142,9 @@ const units={
  emptyState:{create:(host,spec)=>{host.children.push(spec);return{element:el()}}},
  summary:{create:(host,spec)=>{record.summaries.push(spec);const element=el();host.children.push(element);return{element}}},
  metric:{create:(host,spec)=>{record.metrics.push(spec);const element=el();host.children.push(element);return{element,label:el(),value:el()}}},
- panel:{detached:spec=>({element:el(),body:el()}),create:(host,spec)=>{
+ panel:{bodyBox:(body,spec)=>setChrome(body,'panel-body',spec),
+  bodyRowFlow:(body,spec)=>setChrome(body,'panel-row-flow',spec),
+  fillColumn:(body,enabled)=>setChrome(body,'panel-fill',enabled),detached:spec=>({element:el(),body:el()}),create:(host,spec)=>{
    assert.ok(['plain','headed','portable','control-card','plot-card','accepted-portable']
      .includes(spec.variant||'plain'),'Unknown DKDS SDK panel variant: '+String(spec.variant));
    record.panels.push(spec);
@@ -136,7 +152,13 @@ const units={
    if(host?.children)host.children.push(element);return{body,element,header,actions:spec.actions||[]}
  }},
  check:{create:(host,spec)=>{const element=el(),input={checked:spec.checked};record.checks??=[];record.checks.push({spec,input});host?.children?.push(element);return{element,input}}},
- field:{create:(host,spec)=>{const control={value:spec.value,disabled:spec.disabled,attributes:{},setAttribute(k,v){this.attributes[k]=String(v);}};
+ field:{selectFit:(field,policy)=>setChrome(field.control,'select-fit',policy,field),
+  columnLabels:(row,spec)=>setChrome(row,'column-labels',spec),
+  presentation:(field,spec)=>setChrome(field.element,'field',spec,field),
+  controlInlineSize:(field,spec)=>setChrome(field.control,'field-control-inline-size',spec,field),
+  containerFit:(node,spec)=>setChrome(node,'field-container-fit',spec),
+  shellLayout:(node,spec)=>setChrome(node,'field-shell-layout',spec),
+  create:(host,spec)=>{const control={...el(),tagName:spec.kind==='select'?'SELECT':'INPUT',value:spec.value,disabled:spec.disabled};
    record.fields.push({spec,control});host?.children?.push(control);return{control,element:el(),setOptions(options,{value}={}){control.options=options;control.value=value;}}}},
  scientificPlot:{create:(host,spec)=>{record.plots.push(spec);return{
    requestRender:()=>{record.refreshCount=(record.refreshCount||0)+1;},
@@ -212,6 +234,11 @@ const ctx={
  assert.ok(record.headers.some(row=>row.title==='工程导航'));
  assert.ok(!record.headers.some(row=>row.title==='I–V 扫描'),'no test title bar');
  assert.ok(record.layoutSpecs.some(row=>row.className==='dkts-terminal-toolbar'&&row.variant==='row'));
+ assert.deepEqual(record.chrome.filter(row=>row.part==='tree').map(row=>row.value).slice(0,3),['rail','panel','viewport']);
+ assert.equal(record.chrome.filter(row=>row.part==='panel-fill'&&row.value===true).length,4);
+ assert.equal(record.chrome.filter(row=>row.part==='plot-legend'&&row.value==='fixed-items').length,4);
+ assert.ok(record.chrome.some(row=>row.part==='select-fit'&&row.value==='bounded'));
+ assert.ok(record.chrome.some(row=>row.part==='select-fit'&&row.value==='unbounded'));
  assert.ok(record.fields.some(row=>row.spec.label==='源极 · S'&&row.control.value==='GNDU'));
  assert.ok(record.fields.some(row=>row.spec.label==='漏极 · D'&&row.control.value==='SMU1'));
  assert.ok(record.fields.some(row=>row.spec.label==='栅极 · G'&&row.control.value==='SMU2'));

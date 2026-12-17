@@ -67,12 +67,7 @@
     if(!touchNumeric&&check(event.target,event.target.value)&&normalized(event.target.value).trim()!==committed)save(event.target.value);
    };
    const field=numberField(host,{label,value,attributes,disabled,onCommit:live?undefined:save,
-    numbersOnly:Boolean(ctx.ui.parts?.numericState),allowEmpty,onInput,onBlur:blurSave})||fsproField(host,{kind:'input',label,value,attributes,
-    inputMode:touchNumeric?'none':'decimal',disabled,
-    onFocus:event=>openNumericPad(event.target,label||attributes['aria-label'],next=>{
-     event.target.value=next;save(next);
-    }),onInput,onBlur:blurSave
-   });
+    numbersOnly:Boolean(ctx.ui.parts?.numericState),allowEmpty,onInput,onBlur:blurSave});
    return {...field,setValue:next=>{
     if(!validNumber(next,allowEmpty))return;
     committed=String(next??'').trim();
@@ -183,6 +178,7 @@
    const available=scanPortOptions(p,axis);
    const panel=units.panel.create(host,{variant:'headed',title:isP?'Psweep':'Xsweep',
     meta:t(isP?'Outer Sweep':'Inner Sweep'),sizing:'content',className:'dkts-sweep-axis',actionHost:true});
+   app.panelHeaderChrome(panel.header,{minHeightPx:40,paddingPx:[6,10],wrap:'viewport-620'});
    panel.element?.setAttribute?.('data-dkts-sweep-panel',axis);
    // Unit stage 3: the axis panel's header row, actions, body inset and title row are public Layout geometry.
    // R-20261217-017: DKDS 3.72.36 drops an explicit alignItems, so the flex title row centres with placeItems;
@@ -285,8 +281,7 @@
     const remove=units.action.create(removeHost,{id:'remove-'+axis+'-'+index,label:'×',title:t('删除此扫描段'),
      variant:'quiet',enabled:segments.length>1,
      onInvoke:()=>removeSweepSegment(axis,index)});
-    // R-20261217-017: the × button is centred by Core's own action button (flex, centred). The batch-9 geometry
-    // landed on the action's wrapper, not on the button, so it is gone.
+    app.actionPresentation(remove,'center-text');
    }
   }
   function renderTerminalBadge(host,logical){

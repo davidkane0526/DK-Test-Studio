@@ -1,9 +1,9 @@
 # DKTS Cloud Workspace snapshot
 
-- **Application version:** `V0.3.105`
+- **Application version:** `V0.3.106`
 - **Development identity:** `a492` (expected; official number allocated by Actions)
 - **Pinned read-only DKDS source:** see tools/dkds-pin.json for the main commit, Core version and verified source tree SHA-256.
-- **DKTS native plugin:** `0.8.222` (Plugin API 1.19; not the DKTS application version)
+- **DKTS native plugin:** `0.8.230` (Plugin API 1.19; not the DKTS application version)
 - **Provisional staged Android versionCode:** `100492` (real final number is workflow-assigned)
 
 ## This round (2026-11-14)

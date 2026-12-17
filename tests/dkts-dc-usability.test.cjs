@@ -412,9 +412,9 @@ test('R-20261211-002: terminal block is a Core display field; panel +/- is the r
 
 test('R-20261211-003: Core number fields, Outputs without the system keyboard, centred title-bar +/-, one-row bar lines', () => {
  const plugin=read('plugin.js'),fields=read('panel-fields.js'),dc=read('panel-dc.js'),shell=read('ui-shell.css');
- assert.match(plugin,/function numberField\(host,spec\)\{\s*if\(!uiParts\.createNumericField\)return null;/);
+ assert.match(plugin,/return editorField\(host,uiParts\.createNumericField\(units,host,\{\.\.\.spec,className,padHost:/);
  assert.match(fields,/const field=numberField\(host,\{label,value,attributes,disabled,onCommit:live\?undefined:save,/);
- assert.match(dc,/const field=numberField\(host,\{label,value,attributes,size,onInput,numbersOnly:false\}\);/);
+ assert.match(dc,/return numberField\(host,\{label,value,attributes,size,onInput,numbersOnly:false\}\);/);
  assert.match(dc,/if\(touchNumeric\)input\.inputMode='none';/,'Outputs is filled from the signal picker on touch');
  assert.match(read('panel-waveform.js'),/host\.classList\?\.add\?\.\('dkts-pmu-port-host'\);/);
  assert.match(shell,/\.dkts-pmu-port-host\{display:flex;align-items:center\}/);
@@ -443,7 +443,8 @@ test('R-20261212-006: unified template identity, single bottom plan check card, 
  assert.match(shell,/\.dkts-time-terminal\{\s*flex:1 1 280px;min-width:0;display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,'each terminal keeps its two fields together');
  assert.match(read('panel-time.js'),/const repeat=dcPanel\(input,tr\('重复','Repeat'\)/,'time sweep keeps separate Repeat card beside Input settings');
  assert.match(read('panel-dc.js'),/key:'retention-type',path:'readType'/,'retention keeps scheduled/timeline Type selector');
- assert.match(pageCss,/min-inline-size:136px;max-inline-size:min\(210px,100%\)/,'Type select keeps compact steady width');
+ assert.match(read('plugin.js'),/preset:Object\.freeze\(\{minPx:136,maxPx:210,capAtParent:true\}\)/,'Type select keeps compact steady width');
+ assert.match(read('plugin.js'),/fieldInlineSize\(field,control\.tagName==='SELECT'&&host\.closest\('\.dkts-page-reference \.dkts-dc-preset'\)\?'preset':'unbounded'\)/);
  assert.doesNotMatch(read('panel-pulse.js'),/mountParameterIssue\(/,'pulse/retention panels delegate issues to the single bottom card');
  assert.doesNotMatch(read('panel-time.js'),/mountParameterIssue\(/,'time panel delegates issues to the single bottom card');
  assert.doesNotMatch(read('panel-waveform.js'),/mountParameterIssue\(/,'waveform panel delegates issues to the single bottom card');

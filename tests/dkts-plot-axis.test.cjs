@@ -51,12 +51,13 @@ test('Overall review fixes (R-20261213-003)',()=>{
  // R-20261213-007: the reference bar never wraps; fields keep their own width, Outputs fits its text and the
  // bar scrolls sideways if it ever runs out of room. Ref Node shows the terminal only.
  assert.match(css,/>\.dkts-dc-reference-fields\{flex-wrap:nowrap;column-gap:10px\}/);
- assert.match(css,/>\.dkts-native-field:not\(:last-child\)\{flex:0 0 auto\}/);
- // Unit stage 2: Outputs is sized by the Core Field (widthPolicy content, min 10ch); a host that did not size it
- // keeps the former field-sizing and minimum through data-dkts-legacy-field-size only.
+ assert.match(read('plugin.js'),/parentElement\?\.parentElement\?\.classList\.contains\('dkts-editor-tabs'\)\)spec\.contentTrack='last-fills'/);
+ const look=fs.readFileSync(require('../tools/dkds-source.cjs').file('src/styles/unit/parts-look.css'),'utf8');
+ assert.match(look,/data-dkds-field-presentation~="last-fills"\]\{flex:0 0 auto\}/);
+ // Outputs is sized by the Core Field (widthPolicy content, min 10ch). Ref (V) also keeps its independent minimum.
  assert.match(read('panel-dc.js'),/key==='outputs'\?\{mode:'content',min:'10ch'\}/);
- assert.match(css,/\[data-dkts-legacy-field-size~="fieldSizing"\]\[data-dkts-legacy-field-size\]\{field-sizing:content\}/);
- assert.match(css,/\[data-dkts-legacy-field-size~="minInlineSize"\]\[data-dkts-legacy-field-size\]\{min-inline-size:calc\(2ch/);
+ assert.doesNotMatch(css,/data-dkts-legacy-field-size/);
+ assert.match(css,/\[data-dkts-dc-field="referenceV"\]\{\s*min-inline-size:calc\(2ch/);
  assert.doesNotMatch(css,/>\.dkts-native-field:last-child :is\(input,select\)\{\n field-sizing:content/);
  assert.doesNotMatch(css,/\.dkts-dc-reference-fields\{flex-wrap:wrap/);
  assert.match(read('panel-dc.js'),/timeGroundNodes\(p\)\.map\(node=>\(\{value:node,label:node\}\)\)/);

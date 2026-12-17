@@ -21,7 +21,8 @@ concurrency:
   group: >-
     ${{ github.ref == 'refs/heads/main' &&
         (github.event_name == 'workflow_dispatch' ||
-         (github.event_name == 'push' && !contains(github.event.head_commit.message, '[DKTS-STAGE]')) ||
+         (github.event_name == 'push' && !contains(github.event.head_commit.message, '[DKTS-STAGE]') &&
+           !contains(github.event.head_commit.message, '[DKTS-APP-FIRST]')) ||
          (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' &&
           github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
           contains(github.event.workflow_run.head_commit.message, '[DKTS-FINAL-BUILD]') &&
@@ -34,7 +35,8 @@ jobs:
   build:
     if: ${{ github.ref == 'refs/heads/main' &&
           (github.event_name == 'workflow_dispatch' ||
-           (github.event_name == 'push' && !contains(github.event.head_commit.message, '[DKTS-STAGE]')) ||
+           (github.event_name == 'push' && !contains(github.event.head_commit.message, '[DKTS-STAGE]') &&
+           !contains(github.event.head_commit.message, '[DKTS-APP-FIRST]')) ||
            (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' &&
             github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
             contains(github.event.workflow_run.head_commit.message, '[DKTS-FINAL-BUILD]') &&
@@ -88,6 +90,49 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node tools/publish-app-channel.cjs dist/web-ui-demo/app
+      # The release build still runs on a final marked push. Its successful
+      # callback supplies the exact source; Pages cannot expose its plugin early.
+      - name: Require the same-source signed full app for an app-first handoff
+        if: github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[DKTS-APP-FIRST]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
+          TRIGGER_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TRIGGER_SHA" =~ ^[a-f0-9]{40}$ && "$TRIGGER_REPO" == "$GITHUB_REPOSITORY" ]]
+          [[ "$TRIGGER_SHA" == "$GITHUB_SHA" && "$TRIGGER_SHA" == "$(git rev-parse HEAD)" ]]
+          [[ "$TRIGGER_SHA" == "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')" ]]
+
+          cd dist/web-ui-demo/app
+          tag="$(jq -er 'select(length == 1) | .[0].tag_name' releases.json)"
+          [[ "$tag" =~ ^dkts-v([0-9]+\.[0-9]+\.[0-9]+)-(a[0-9]+)$ ]]
+          version="${BASH_REMATCH[1]}"; revision="${BASH_REMATCH[2]}"
+          test "$version" = "$(node -p "require('../../../package.json').version")"
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          jq -e --arg tag "$tag" --arg sha "$TRIGGER_SHA" --arg revision "$revision" '
+            .tag_name == $tag and .target_commitish == $sha and .draft == false and
+            (.body | split("\n") | index("Source commit: " + $sha) != null) and
+            (.body | split("\n") | index("Build identity: " + $revision) != null) and
+            (.body | contains("both signed by the DK Studio certificate.") and contains("signed with the pinned DKTS certificate (PINNED "))
+          ' <<<"$release" >/dev/null
+
+          for name in "DKTS-Windows-V$version-$revision.exe" \
+                      "DKTS-Windows-Setup-V$version-$revision.exe" \
+                      "DKTS-Android-V$version-$revision.apk"; do
+            local_path="$tag/$name"
+            actual="sha256:$(sha256sum "$local_path" | cut -d' ' -f1)"
+            bytes="$(stat -c%s "$local_path")"
+            [[ "$actual" =~ ^sha256:[a-f0-9]{64}$ ]]
+            jq -e --arg name "$name" --arg digest "$actual" --argjson bytes "$bytes" '
+              [.[] | .assets[] | select(.name == $name and .digest == $digest and .size == $bytes)] | length == 1
+            ' releases.json >/dev/null
+            jq -e --arg name "$name" --arg digest "$actual" --argjson bytes "$bytes" '
+              [.assets[] | select(.name == $name and .digest == $digest and .size == $bytes)] | length == 1
+            ' <<<"$release" >/dev/null
+          done
+          [[ "$TRIGGER_SHA" == "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')" ]]
       - name: Reject a moved channel before uploading the site
         env:
           PLUGIN_ONLY_SHA: ${{ inputs.plugin_only_sha }}

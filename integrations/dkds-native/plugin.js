@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.222","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.230","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -269,15 +269,77 @@
   const TEST_TYPE_LABELS=Object.freeze({DC:'直流',Pulse:'脉冲',Cycle:'循环',Time:'时间',IVT:'I–V–t',CV:'C–V',Stress:'应力'});
   const testTypeLabel=value=>t(TEST_TYPE_LABELS[value]||String(value||''));
   const touchNumeric=Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
-  // R-20261211-003: a number box. On a host with Core numeric fields it only takes number characters and a tap
-  // on a touch screen opens the Core number pad; older hosts get a plain field and the plugin's own pad.
+  // The numeric Field stays a Unit in both pointer modes.
   // R-20261217-017: a field in the page editor keeps its rows at the top; Core writes that geometry.
+  const FIELD_INLINE=Object.freeze({
+   fill:Object.freeze({fill:true,minPx:0,maxPx:null}),
+   contentFill:Object.freeze({fill:true,maxPx:null}),
+   boundedFill:Object.freeze({fill:true,minPx:0}),
+   preset:Object.freeze({minPx:136,maxPx:210,capAtParent:true}),
+   unbounded:Object.freeze({maxPx:null})
+  });
+  function fieldInlineSize(field,policy){
+   return field?.control?units.field.controlInlineSize(field,FIELD_INLINE[policy]):field;
+  }
+  function fieldContainerFit(target,spec){
+   if(target)units.field.containerFit(target,spec);
+  }
+  function fieldShellLayout(field,spec){
+   if(field?.element)units.field.shellLayout(field.element,spec);
+  }
+  function fieldPresentation(host,field,{leadingDisplay=false}={}){
+   if(!field?.element||!field.control)return;
+   const has=key=>host?.classList?.contains?.(key);
+   const inside=selector=>host?.closest?.(selector);
+   const spec={},label={};
+   const overlay=has('dkts-dc-terminal-id')&&Boolean(inside('.dkts-dc-terminal'))&&Boolean(field.labelRow);
+   if(field.labelRow){
+    // Per-label policies keep the original row, label association and options.
+    if(inside('.dkts-page-editor')&&!overlay)label.marginBottomPx=3;
+    if(inside('.dkts-sweep-segment'))label.visibility='container-below-621';
+    if(inside('.dkts-fspro-target-row'))label.visibility='viewport-below-621';
+    // Repeated Time signal labels are actually visible in the standard Field.
+    if(inside('.dkts-smu-pulse-options .dkts-timing-fields'))label.resetMargin=true;
+    if(inside('.dkts-pmu-setup'))label.fixedChildren=true;
+    if(leadingDisplay)label.fillAfterLabel=true;
+    if(Object.keys(label).length)spec.label=label;
+   }
+   const input=field.control.tagName==='INPUT',select=field.control.tagName==='SELECT';
+   if(input&&inside('#'+PAGE))spec.readonlyAppearance='muted-plain';
+   if(has('dkts-terminal-setting'))spec.sharedRows='two-stack-through-620';
+   if(has('dkts-segment-footer'))Object.assign(spec,{inlineSizePx:85,minWidthPx:0});
+   if((input||select)&&inside('.dkts-dc-editor')){
+    if(inside('.dkts-dc-plot'))spec.controlWidth='native-fill';
+    else if(inside('.dkts-dc-strategy-fields'))spec.controlWidth='native-unbounded';
+   }
+   if(has('dkts-dc-reference-fields')&&host.parentElement?.classList.contains('dkts-page-reference')&&
+      host.parentElement?.parentElement?.classList.contains('dkts-editor-tabs'))spec.contentTrack='last-fills';
+   if(overlay)spec.leadingInset={blockPx:14,paddingPx:[7,5],textIndentPx:31};
+   if(Object.keys(spec).length)units.field.presentation(field,spec);
+  }
   function editorField(host,field){
+   fieldPresentation(host,field);
    if(field?.element&&host?.closest?.('.dkts-page-editor'))units.layout.apply(field.element,{variant:'identity',geometry:{alignContent:'start'}});
+   const control=field?.control;
+   if(host?.classList?.contains?.('dkts-dc-segment-fields')){
+    const select=control?.tagName==='SELECT',track={basisPx:select?82:58};
+    if(host.closest?.('[data-dkts-editor-kind="dc"]')){
+     track.atOrAbovePx=670;
+     // The stock numeric Field floor is 0px; the old 40px declaration is
+     // shadowed by the 4200 theme. Keep the existing select look tokens.
+     track.expanded=select?{grow:1.2,basisPx:84}:{basisPx:48};
+    }
+    fieldShellLayout(field,{track});
+   }
+   if(host?.classList?.contains?.('dkts-timing-fields')&&host.closest?.('.dkts-smu-pulse-options'))
+    fieldShellLayout(field,{inlineLabel:{controlMinPx:48,singleRow:true},track:{basisPx:180,atOrAbovePx:560,expanded:{basisPx:0}}});
+   if(control?.matches?.('input,select')&&host?.closest?.('.dkts-dc-reference')){
+    fieldShellLayout(field,{inlineLabel:{}});
+    return fieldInlineSize(field,control.tagName==='SELECT'&&host.closest('.dkts-page-reference .dkts-dc-preset')?'preset':'unbounded');
+   }
    return field;
   }
   function numberField(host,spec){
-   if(!uiParts.createNumericField)return null;
    const className=['dkts-native-field',spec.className].filter(Boolean).join(' ');
    return editorField(host,uiParts.createNumericField(units,host,{...spec,className,padHost:ws.editorRegion?.closest?.('#'+PAGE)||null}));
   }
@@ -472,19 +534,38 @@
    return [...rows.values()].filter(row=>row.excluded!==true&&
     inScope(acquisition(row.meta||artifactMetadata(row.artifactId))));
   }
-  const tree=uiShell.navigationTree(uiParts,units),markPortRow=uiShell.markPortRow,markRowButtonSize=uiShell.markRowButtonSize;
-  // Popover body layout (R-20261217-018): Core 3.72.53+ applies bodyGeometry itself before positioning and marks the body;
-  // an older host ignores the key, so the same accepted geometry goes on the public body handle instead.
-  const popoverWithBody=(host,spec,bodyGeometry)=>{const pop=units.popover.create(host,bodyGeometry?{...spec,bodyGeometry}:spec);
-   if(bodyGeometry&&pop?.body&&pop.body!==pop.element&&pop.body.dataset?.dkdsUnitPopoverBodyGeometry!=='core'){units.layout.apply(pop.body,{variant:'identity',geometry:bodyGeometry});pop.reposition?.();}
-   return pop;};
-  Object.assign(app,{popoverWithBody,model,measurementRuntimeModule,units,ACTIVITY,PAGE,wiringPreferences,instrumentProtection,navigationPreferences,
+  const tree=uiShell.navigationTree(uiParts,units);
+  const popoverWithBody=(host,spec,bodyGeometry,chrome)=>{
+   const pop=units.popover.create(host,bodyGeometry?{...spec,bodyGeometry}:spec);
+   if(chrome&&pop?.element)units.popover.chrome(pop,chrome);
+   return pop;
+  };
+  const actionPresentation=(action,preset)=>units.action.presentation(action,preset);
+  const selectionFit=(field,policy)=>units.field.selectFit(field,policy);
+  const fieldColumnLabels=(row,px,scope='nearest')=>{
+   if(row)units.field.columnLabels(row,{revealAtOrBelowPx:px,scope});
+   return row;
+  };
+  const panelBodyBox=(body,spec)=>{
+   if(body)units.panel.bodyBox(body,spec);
+  };
+  const panelHeaderChrome=(header,spec)=>{
+   if(header?.element)units.header.panelChrome(header,spec);
+  };
+  const scopedPanelHeader=(panel,host)=>{
+   const has=key=>host?.classList?.contains?.(key);
+   if(has('dkts-dc-bottom')&&host.closest?.('[data-dkts-dc-editor="sweep"]'))
+    panelHeaderChrome(panel.header,{minBlockSizePx:35,paddingBlockPx:4});
+   else if((has('dkts-time-workspace')||has('dkts-bias-step-layout'))&&host.closest?.('.dkts-page-editor'))
+    panelHeaderChrome(panel.header,{height:35,minHeightPx:35});
+  };
+  Object.assign(app,{panelBodyBox,panelHeaderChrome,scopedPanelHeader,fieldColumnLabels,fieldInlineSize,fieldContainerFit,fieldPresentation,popoverWithBody,model,measurementRuntimeModule,units,ACTIVITY,PAGE,wiringPreferences,instrumentProtection,navigationPreferences,
    templateGroups,userTemplates,tr,t,testIcons,testIconKey,ICON_SPACER,newTestKinds,testCategories,planOnlyKinds,
    popoverShouldSkip,popoverOpened,popoverClosed,segmentDrafts,targetPlotKeys,historyChoices,historyFilters,
    timingDrafts,dcDrafts,timeDrafts,stressDrafts,fieldIssues,runButtons,hardware,connectionSettings,shutdownWarning,
    smuProgressLabel,measurementRuntime,PAGE_TABS,pagePlots,xyName,xyTitle,sweepName,plotLabel,isTargetPlot,frameOptions,testTypeLabel,
    touchNumeric,fsproField,numberField,state,active,saveProject,persist,artifactMetadata,acquisition,scopeId,sources,
-   syncInstrumentButtons,patchStore,manifest,tree,markPortRow,markRowButtonSize});
+   syncInstrumentButtons,patchStore,manifest,tree,actionPresentation,selectionFit});
   for(const name of ['results','edit','connection','run','numericPad','fields','controls','pulse','preview','waveform',
    'planCheck','dc','time','settings','plots','history','navigation','render','editor','update'])
    ctx.modules.require(name+'Panel').attach({ctx,app,late,ws});
@@ -585,8 +666,9 @@
    className:'dkts-project-navigation'});
   ws.navigation=units.layout.create(ws.nav,{variant:'stack-compact',className:'dkts-navigation-scroll'});
   ws.librarySection=units.layout.create(ws.nav,{variant:'stack-compact',className:'dkts-library-section'});
-  uiShell.markShrinkBounds(ws.navigation);
-  uiShell.markShrinkBounds(ws.librarySection,true);
+  units.layout.treeChrome(main,'rail');
+  units.layout.treeChrome(ws.nav,'panel');
+  units.layout.treeChrome(ws.navigation,'viewport');
   ws.templateSplit=resizePanels(ws.nav,ws.librarySection,'template','y','template-height',
    tr('调整测试模板高度','Resize test templates'),{defaultSize:258,min:66,max:400,reverse:true});
   const navigationSplit=resizePanels(main,projectPanel.element,'navigation','x','project-width',
@@ -608,7 +690,6 @@
   // DKTS-owned markers let Electron validate real frames independently of
   // internal DKDS Unit attribute naming or temporary detached Page views.
   plotArea?.setAttribute?.('data-dkts-view','graph');
-  uiShell.markMissingPlotGeometry(plotArea);
   ws.workRegion=work;ws.editorRegion=ws.editor;ws.plotRegion=plotArea;
   // Four independent DKDS PlotView subwindows, each with its own host controls.
   // Never synthesize measurement samples in an offline UI.
@@ -624,6 +705,7 @@
    options:[{value:'1',label:t('单窗口')},{value:'2',label:t('双窗口')},
     {value:'4',label:t('四宫格')}],
    onChange:e=>saveGraphSetting(-1,'count',e.target.value)});
+  selectionFit(ws.layoutField,'bounded');
   const groupHost=units.layout.create(plotArea,{variant:'identity',
    className:'dkts-project-plot-group'});
   groupHost?.setAttribute?.('data-dkts-plot-group','four-independent-frames');
@@ -638,6 +720,7 @@
     header:false,sizing:'fill'});
    ws.frameCards.push(graphic.element);
    graphic.element?.setAttribute?.('data-dkts-plot-frame',String(index+1));
+   units.panel.fillColumn(graphic.body,true);
    const graphicHeader=units.header.create(graphic.body,{kind:'plot',
     variant:'plot',title:frameTitles[index],actionHost:true});
    graphicHeader.element?.setAttribute?.('data-dkts-plot-header',String(index+1));
@@ -671,7 +754,6 @@
    ws.framePlotHosts.push(plotHost);
    const rawHost=units.layout.create(graphic.body,{variant:'scroll-pane'});
    rawHost?.setAttribute?.('data-dkts-raw-host','true');
-   uiShell.markShrinkBounds(rawHost);
    ws.frameTableHosts.push(rawHost);
    ws.frameTableEmpty.push(units.emptyState.create(graphic.body,{className:'dkts-frame-raw-empty',
     message:tr('暂无可显示的数据','No data to display')}).element);
@@ -686,6 +768,7 @@
     // ratio that left a second empty-looking band below each plot on tablet.
     placements:['home','left','right','bottom','float','global'],stateVersion:'dkts-native-v5',
     ...(ws.portableLayout?{portableSpec:{layout:ws.portableLayout}}:{})});
+   units.plotView.legendChrome(view,'fixed-items');
    // Recreate only the scientific surface when this window changes axes.
    const instance=createFramePlot(index);
    plotViews.push(view);

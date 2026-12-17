@@ -63,6 +63,7 @@
     const field=ctx.ui.parts.createDisplayField(units,head,{label:resourceText,className:'dkts-native-field dkts-dc-terminal-field'});
     // R-20261217-017: an editor field keeps its rows at the top; Core writes that geometry.
     if(field?.element)units.layout.apply(field.element,{variant:'identity',geometry:{alignContent:'start'}});
+    app.fieldPresentation?.(head,field,{leadingDisplay:true});
     const dot=units.note.create(field.labelRow||head,{variant:'meta',className:'dkts-dc-terminal-dot',text:''});
     dot?.setAttribute?.('data-dkts-terminal-tone',logical);
     if(field.labelRow&&dot)field.labelRow.prepend(dot);
@@ -355,13 +356,17 @@
     }
    }
    const bottom=dcLayout(host,'dkts-dc-bottom dkts-smu-pulse-options');
-   renderDcLimitTable(bottom,terminals,[['I (A)','limitI']],(line,{logical,limitKey})=>{
+   const limits=renderDcLimitTable(bottom,terminals,[['I (A)','limitI']],(line,{logical,limitKey})=>{
     const limit=scalarField(line,false,limitKey?settings()[limitKey]:'',limitKey?value=>change(limitKey,value):null,false,
      {'data-dkts-dc-field':'limitI','data-dkts-parameter-path':limitKey?'smu.'+limitKey:undefined,
       'aria-label':logical+' I (A)',placeholder:limitKey?undefined:'—'},!limitKey,true);
     // Replaces the editor field geometry, so it carries align-content:start too (R-20261217-017).
     if(limit?.element)units.layout.apply(limit.element,{variant:'identity',geometry:{flex:'1',alignContent:'start'}});
    },{placeItems:'center'});
+   if(limits){
+    units.panel.bodyRowFlow(limits,{gapPx:5,atOrAbovePx:560,expandedGapPx:8});
+    limits.setAttribute('data-dkts-core-panel-row-flow','true');
+   }
    const timing=dcLayout(dcPanel(bottom,tr('SMU 脉冲设置','SMU Pulse Settings'),'dkts-timing-panel',{sizing:'fill',bodyGeometry:{padding:'8px 10px'}}),'dkts-timing-fields');
    // R-20261217-015: the label sits at its own width on one line and the box takes the rest, written by Core.
    const timingField=(key,zh,en)=>{
@@ -393,6 +398,7 @@
    const panel=(zh,en,target=host,onHeader)=>{
     const group=units.panel.create(target,{variant:'headed',title:tr(zh,en),sizing:'content',className:'dkts-timing-panel',...(onHeader?{actionHost:true}:{})});
     if(onHeader)onHeader(group.header?.actionHost||group.header?.actions);
+    app.scopedPanelHeader(group,target);
     return units.layout.create(group.body,{variant:'identity',className:'dkts-timing-fields'});
    };
    const fields=(target,specs)=>{

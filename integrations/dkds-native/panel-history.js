@@ -198,11 +198,14 @@
    historyChoices.set(scope,selected);
    const panel=units.panel.create(ws.historyHost,{variant:'headed',title:tr('历史数据','History'),
     meta:(all.length<everything.length?all.length+' / ':'')+everything.length+tr(' 条记录',' records')+(selected.size?' · '+tr('已选 ','selected ')+selected.size:''),sizing:'fill',actionHost:true,className:'dkts-history-panel'});
+   app.panelHeaderChrome?.(panel.header,{minHeightPx:34,height:'auto',paddingPx:[2,9],gapPx:5,wrap:'always',inlineMetaGapPx:6});
+   app.panelBodyBox?.(panel.body,{paddingPx:0,scroll:'local'});
    const actions=units.layout.create(panel.header.actionHost||panel.header.actions,
     {variant:'identity',className:'dkts-history-actions'});
-   if(selected.size)units.action.create(actions,{id:'dkts-history-clear',label:tr('取消选择','Clear selection'),variant:'quiet',direct:true,
+   const historyAction=spec=>app.actionPresentation(units.action.create(actions,spec),'shrink');
+   if(selected.size)historyAction({id:'dkts-history-clear',label:tr('取消选择','Clear selection'),variant:'quiet',direct:true,
     onInvoke:()=>chooseHistory([])});
-   if(!ctx.workspace.isAuxiliary?.())units.action.create(actions,{id:'dkts-history-data-center',
+   if(!ctx.workspace.isAuxiliary?.())historyAction({id:'dkts-history-data-center',
     label:tr('数据中心','Data Center'),variant:'quiet',direct:true,
     // Switch to the Data Center activity. Opening its page from this activity
     // left a blank, zero-size workspace on Android (bench 2026-12-01).
@@ -210,7 +213,7 @@
      const opened=await ctx.ui.parts.openActivity(ctx.ui.activities,'data-center');
      if(!opened)ctx.workspace.openPage('builtin-data-center-data-center-page');
     })()});
-   units.action.create(actions,{id:'dkts-history-plot',label:tr('显示到图窗','Show in plot'),
+   historyAction({id:'dkts-history-plot',label:tr('显示到图窗','Show in plot'),
     variant:'quiet',menu:true,enabled:selected.size>0,items:()=>ws.frameKinds.slice(0,Number(ws.frameLayout))
      .map((kind,index)=>({id:'history-frame-'+index,label:tr('图窗 ','Plot ')+(index+1)+' · '+plotLabel(kind),
       onInvoke:()=>{

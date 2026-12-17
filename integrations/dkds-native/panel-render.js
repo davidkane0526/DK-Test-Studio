@@ -89,6 +89,7 @@
    const projectHeader=units.header.create(ws.navigation,{kind:'panel',variant:'content',
     title:t('Project Explorer'),meta:'',actionHost:true});
    projectHeader.element?.setAttribute?.('data-dkts-workspace-heading','true');
+   units.header.railChrome(projectHeader,true);
    // Unit stage 3: workspace heading actions sit centred on the heading row through public Layout geometry.
    if(projectHeader.actions)units.layout.apply(projectHeader.actions,{variant:'identity',geometry:{alignSelf:'center',margin:'0'}});
    const closeNav=units.action.create(projectHeader.actions,{id:'close-project-drawer',label:'‹',
@@ -103,6 +104,7 @@
      attributes:{'data-dkts-test-icon':'device','data-dkts-device-item':item.id,title:item.name+' · '+tr('双击重命名器件','Double-click to rename device')},
      onInvoke:()=>{ws.projectSurface?.close();ws.editorOpen=false;ws.plotScope='project';
       patchStore(model.selectDevice(state(),item.id));ctx.project.capture?.();render(true);}});
+    tree.icon(deviceButton);
     deviceButton?.addEventListener?.('dblclick',()=>renameDevice(item));
     addTreeMenu(deviceRow,()=>[{id:'rename-device',label:tr('重命名器件','Rename device'),onInvoke:()=>renameDevice(item)}]);
     const routines=tree.groups(branch);
@@ -132,6 +134,7 @@
    };
    syncTemplatePanel();
    libraryHeader.element?.setAttribute?.('data-dkts-workspace-heading','true');
+   units.header.railChrome(libraryHeader,true);
    if(libraryHeader.actions)units.layout.apply(libraryHeader.actions,{variant:'identity',geometry:{alignSelf:'center',margin:'0'}});
    const library=dcLayout(ws.librarySection,'dkts-template-groups');
    library.id='dkts-test-templates';
@@ -173,6 +176,7 @@
         ...(planOnlyKinds.has(kind.id)?{title:tr('仅方案编辑','Plan editor only')}:{})},
        onInvoke:()=>openTestType(kind.id)});
       item?.classList?.add('dkts-template-entry');
+      tree.icon(item);
      };
      for(const category of testCategories){
       const groupKey='builtIn:'+category.id;

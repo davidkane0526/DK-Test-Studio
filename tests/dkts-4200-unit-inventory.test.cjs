@@ -33,114 +33,64 @@ test('browser gate fulfills only local staged files and blocks network, writes, 
  assert.equal(await socket({close:()=>true}),true);
  assert.equal(blocked.length,6);
 });
-test('authored inventory includes all 4200 panels, both styles and compatibility candidates, not a blanket clearance',()=>{
- const inventory=sourceInventory();
+const read=f=>fs.readFileSync(path.join(native,f),'utf8');
+const core=f=>fs.readFileSync(require('../tools/dkds-source.cjs').file('src/styles/unit/'+f),'utf8');
+const shell=()=>read('ui-shell.css'),page=()=>read('ui-page.css'),plugin=()=>read('plugin.js');
+const inventory=()=>sourceInventory();
+const retired=/data-dkts-(?:legacy-|tree-layout)|\b(?:markMissingPlotGeometry|markPortRow|markShrinkBounds|markRowButtonSize)\b/;
+test('the complete 4200 inventory has no parallel Core UI writer',()=>{
+ const {css,counts,files,calls,lint}=inventory();
  const names=fs.readdirSync(native).filter(name=>name.startsWith('panel-')&&name.endsWith('.js')).concat(['plugin.js','ui-page.css','ui-shell.css']).sort();
- assert.deepEqual(inventory.files.map(f=>f.name),names);
- assert.equal(inventory.css.length,inventory.files.reduce((n,file)=>n+(file.declarations||0),0));
- assert.ok(inventory.calls.some(c=>c.name==='panel-preview.js'&&c.candidate==='E'));
- const legacy='#dktsKeithley4200Page [data-dkts-legacy-segment-align]';
- assert.deepEqual(inventory.css.filter(c=>c.selector===legacy).map(c=>[c.prop,c.value,c.candidate]),[['align-items','center','E']]);
- assert.notEqual(classify(legacy,'display','flex'),'E');
+ assert.deepEqual(files.map(f=>f.name),names);
+ assert.equal(css.length,files.reduce((n,file)=>n+(file.declarations||0),0));
+ assert.deepEqual(counts.css,{A:175,D:1211});assert.deepEqual(lint,[]);
+ // Scientific tick formatting is active and may be local. It is not a fallback writer for retired Core.
+ assert.ok(calls.some(c=>c.name==='panel-preview.js'&&c.candidate==='E'));
+ for(const file of [...JSON.parse(read('plugin.json')).scripts,'ui-page.css','ui-shell.css'])
+  assert.doesNotMatch(read(file),retired,file);
  assert.equal(classify('#dktsKeithley4200Page .dkts-project-plot-area','gap','8px'),'B');
  assert.equal(classify('.dkts-a-domain-group','gap','8px'),'D');
  assert.equal(classify('.dkts-template-entry','--dkds-look','soft'),'A');
  assert.equal(classify('button','justify-content','center'),'C');
 });
-test('plot Layout owns each longhand; partial hosts only receive the missing CSS fallback',()=>{
- let ui;
- vm.runInNewContext(fs.readFileSync(path.join(native,'ui-shell.js'),'utf8'),{
-  window:{DKDSPluginModules:{define:(_id,_part,value)=>{ui=value;}}}
- });
- const recipe={display:'flex',flexDirection:'column',minWidth:'0px',minHeight:'0px',
-  overflowX:'hidden',overflowY:'hidden',rowGap:'0px',columnGap:'0px'};
- const keys=Object.keys(recipe);
- for(let mask=0;mask<2**keys.length;mask++){
-  const attrs={},style={...recipe},missing=keys.filter((k,i)=>mask&(1<<i));
-  for(const k of missing)style[k]='';
-  ui.markMissingPlotGeometry({style:Object.freeze(style),setAttribute:(key,value)=>{attrs[key]=value;}});
-  assert.deepEqual(attrs,mask?{'data-dkts-legacy-plot-layout':missing.join(' ')}:{});
- }
- const inventory=sourceInventory();
- const graph=inventory.css.filter(c=>/^#dktsKeithley4200Page (?:\.dkts-project-plot-area|\[data-dkts-view="?graph"?\])$/.test(c.selector));
+
+test('4200 requires the full presentation contract before activation',()=>{
+ const manifest=JSON.parse(read('plugin.json'));
+ assert.equal(manifest.requiresCore.filter(id=>id==='ui.unit-templates.presentation').length,1);
+ const {pin,file}=require('../tools/dkds-source.cjs');
+ assert.equal(JSON.parse(fs.readFileSync(file('package.json'),'utf8')).version,pin.version);
+ assert.match(fs.readFileSync(file('src/core/plugins/contract-runtime.js'),'utf8'),/'ui\.unit-templates\.presentation'/);
+ assert.ok(JSON.parse(fs.readFileSync(file('sdk/plugin-manifest.schema.json'),'utf8')).properties.requiresCore.items.enum.includes('ui.unit-templates.presentation'));
+});
+
+test('plot Layout owns each longhand without overriding its original graph locations',()=>{
+ const graph=inventory().css.filter(c=>/^#dktsKeithley4200Page (?:\.dkts-project-plot-area|\[data-dkts-view="?graph"?\])$/.test(c.selector));
  assert.ok(graph.length);
  assert.deepEqual(graph.filter(c=>/^(?:min-width|min-height|display|flex(?:-direction)?|(?:row-|column-)?gap|overflow(?:-[xy])?)$/.test(c.prop)),[]);
- const legacy=inventory.css.filter(c=>c.selector.includes('data-dkts-legacy-plot-layout'));
- assert.deepEqual(legacy.map(c=>[c.prop,c.value]),[
-  ['display','flex'],['flex-direction','column'],['min-width','0'],['min-height','0'],
-  ['overflow-x','hidden'],['overflow-y','hidden'],['row-gap','8px'],['column-gap','8px'],
-  ['row-gap','5px'],['column-gap','5px']]);
- for(const c of legacy){
-  assert.equal(c.candidate,'E');
-  assert.notEqual(classify(c.selector,c.prop,'initial'),'E');
-  assert.notEqual(classify(c.selector,'padding',c.value),'E');
- }
+ assert.match(plugin(),/className:'dkts-project-plot-area',geometry:\{display:'flex',flexDirection:'column',\s*minWidth:'0',minHeight:'0',flex:'1 1 auto',overflow:'hidden',gap:'0px'\}/);
 });
-test('project and library trees retain distinct roots and only supply slots released by each public tree part',()=>{
+
+test('project and library roots keep their distinct Core parts',()=>{
  let ui;
- vm.runInNewContext(fs.readFileSync(path.join(native,'ui-shell.js'),'utf8'),{
-  window:{DKDSPluginModules:{define:(_id,_part,value)=>{ui=value;}}}
- });
- const keys=['display','flexDirection','minHeight','rowGap','columnGap'];
- const layout={display:'flex',flexDirection:'column',minHeight:'0px',rowGap:'4px',columnGap:'4px'};
- const units={},host={},row=()=>{},action=()=>{};
- for(let mask=0;mask<32;mask++){
-  const style={...layout},missing=keys.filter((_,i)=>mask&(1<<i));
-  for(const key of missing)delete style[key];
-  const part=name=>(parent,arg)=>{
-   assert.equal(parent,host);assert.equal(arg,'test');
-   return {name,style:Object.freeze(style),attrs:{},setAttribute(k,v){this.attrs[k]=v;}};
-  };
-  const parts={createTree:({units:provided})=>{
-   assert.equal(provided,units);
-   return {root:part('root'),branch:part('branch'),groups:part('groups'),group:part('group'),leaves:part('leaves'),row,action};
-  }};
-  const tree=ui.navigationTree(parts,units);
-  assert.equal(tree.row,row);assert.equal(tree.action,action);
-  assert.deepEqual(tree.root(host,'test').attrs,{}); // library container, not project
-  for(const name of ['projectRoot','branch','groups','group','leaves']){
-   const element=tree[name](host,'test');
-   assert.equal(element.name,name==='projectRoot'?'root':name);
-   assert.deepEqual(element.attrs,mask?{'data-dkts-tree-layout':missing.join(' ')}:{});
-  }
- }
- const {css}=sourceInventory();
- assert.deepEqual(css.filter(s=>s.candidate==='B'),[]);
- assert.deepEqual(css.filter(s=>s.selector.includes('data-dkts-tree-layout')).map(s=>[s.prop,s.value]),[
-  ['display','flex'],['flex-direction','column'],['min-height','max-content'],
-  ['row-gap','var(--dkts-tree-gap,4px)'],['column-gap','var(--dkts-tree-gap,4px)']]);
+ vm.runInNewContext(read('ui-shell.js'),{window:{DKDSPluginModules:{define:(_id,_part,value)=>{ui=value;}}}});
+ const calls=[],host={},root=(parent)=>({parent,role:null}),branch=()=>{},groups=()=>{},group=()=>{},leaves=()=>{},row=()=>{},action=()=>{};
+ const parts={createTree:({units:provided})=>{assert.equal(provided,units);return {root,branch,groups,group,leaves,row,action};}};
+ const units={layout:{treeChrome:(node,role)=>{calls.push(role);node.role=role;return node;}},
+  list:{leadingIcon:(node,mode)=>{calls.push(mode);node.icon=mode;return node;}}};
+ const tree=ui.navigationTree(parts,units);
+ for(const [name,same] of Object.entries({branch,groups,group,leaves,row,action}))assert.equal(tree[name],same);
+ assert.deepEqual(tree.projectRoot(host),{parent:host,role:'scroll-tree'});
+ assert.deepEqual(tree.root(host),{parent:host,role:'folding-tree'});
+ const node=root(host);assert.equal(tree.icon(node),node);assert.equal(node.icon,'mask-16');
+ assert.deepEqual(calls,['scroll-tree','folding-tree','mask-16']);
+ assert.equal(tree.icon(null),null);
 });
-test('row, library and data-table fallback markers are independent of the opposite axis',()=>{
- let ui;
- vm.runInNewContext(fs.readFileSync(path.join(native,'ui-shell.js'),'utf8'),{
-  window:{DKDSPluginModules:{define:(_id,_part,value)=>{ui=value;}}}
- });
- for(const [apply,attribute,keys] of [
-  [ui.markPortRow,'data-dkts-legacy-port-layout',['display','alignItems','minWidth','rowGap','columnGap']],
-  [ui.markShrinkBounds,'data-dkts-legacy-shrink',['minWidth','minHeight']],
-  [node=>ui.markShrinkBounds(node,true),'data-dkts-legacy-shrink',['minHeight']]
- ]){
-  for(let mask=0;mask<2**keys.length;mask++){
-   const attrs={},missing=keys.filter((k,i)=>mask&(1<<i));
-   const style=Object.freeze(Object.fromEntries(keys.map(key=>[key,missing.includes(key)?'':'0px'])));
-   const node={style,setAttribute:(name,value)=>{attrs[name]=value;}};
-   assert.equal(apply(node),node);
-   assert.deepEqual(attrs,mask?{[attribute]:missing.join(' ')}:{});
-  }
- }
- const {css}=sourceInventory();
- const fallbacks=css.filter(s=>/data-dkts-legacy-(?:shrink|port-layout)/.test(s.selector));
- assert.deepEqual(fallbacks.map(s=>[s.prop,s.value]),[
-  ['min-width','0'],['min-height','0'],['display','flex'],['align-items','center'],
-  ['min-width','0'],['row-gap','7px'],['column-gap','7px']]);
- for(const s of fallbacks){
-  assert.equal(s.candidate,'E');
-  assert.notEqual(classify(s.selector,s.prop,'initial'),'E');
-  assert.notEqual(classify(s.selector,'padding',s.value),'E');
- }
- assert.notEqual(classify('#dktsKeithley4200Page [data-dkts-legacy-port-layout~="rowGap"]','row-gap','8px'),'E');
- assert.notEqual(classify('#dktsKeithley4200Page [data-dkts-legacy-shrink~="display"]','display','flex'),'E');
- for(const row of css){
+
+test('both shared-port rows request Core block alignment; no port/viewport shrink CSS writer remains',()=>{
+ const editor=read('panel-editor.js');
+ assert.match(editor,/const centeredRow=\{variant:'row',geometry:\{placeItems:'center'\}\}/);
+ for(const name of ['control-group','toolbar'])assert(editor.includes("{...centeredRow,className:'dkts-terminal-"+name+"'}"));
+ for(const row of inventory().css){
   if(/ (?:\.dkts-(?:navigation-scroll|library-section)|\[data-dkts-raw-host\])$/.test(row.selector))
    assert.doesNotMatch(row.prop,/^min-(height|width)$/);
   if(/ \.dkts-terminal-(?:control-group|toolbar)$/.test(row.selector))
@@ -148,129 +98,146 @@ test('row, library and data-table fallback markers are independent of the opposi
  }
 });
 
-test('title-bar row button keeps its former plugin size only on a host without Core row-button sizing',()=>{
- // R-20261217-012: DKDS 3.72.37+ sets --dkds-row-button-size on a title-bar row button.
- const frames=[];let ui,size='';
- vm.runInNewContext(fs.readFileSync(path.join(native,'ui-shell.js'),'utf8'),{
-  window:{DKDSPluginModules:{define:(_id,_part,value)=>{ui=value;}}},
-  getComputedStyle:()=>({getPropertyValue:name=>name==='--dkds-row-button-size'?size:''}),
-  requestAnimationFrame:fn=>frames.push(fn)
- });
- const button=connected=>{const attrs={};return {attrs,isConnected:connected,setAttribute:(n,v)=>{attrs[n]=v;}};};
- size=' 20px';const capable=button(true);
- assert.equal(ui.markRowButtonSize(capable),capable);
- assert.deepEqual(capable.attrs,{});
- size='';const legacy=button(true);ui.markRowButtonSize(legacy);
- assert.deepEqual(legacy.attrs,{'data-dkts-legacy-row-button':'rowGlyph inlineSize'});
- // Probed only once the button is in the page; it gives up after a few frames.
- const late=button(false);ui.markRowButtonSize(late);
- assert.deepEqual(late.attrs,{});
- late.isConnected=true;frames.shift()();
- assert.deepEqual(late.attrs,{'data-dkts-legacy-row-button':'rowGlyph inlineSize'});
- const {css}=sourceInventory();
- const fallbacks=css.filter(s=>s.selector.includes('data-dkts-legacy-row-button'));
- assert.deepEqual(fallbacks.map(s=>[s.prop,s.value,s.candidate]),[['--dkds-row-glyph','8px','E'],['inline-size','20px','E']]);
- assert.notEqual(classify(fallbacks[1].selector,'block-size','20px'),'E');
- assert.match(fs.readFileSync(path.join(native,'panel-waveform.js'),'utf8'),/classList\?\.add\('dkts-pmu-port-button'\);\n\s*app\.markRowButtonSize\?\.\(button\);/);
+test('the title-bar native ± button remains 20 px with the 8 px glyph',()=>{
+ assert.match(read('panel-waveform.js'),/classList\?\.add\('dkts-pmu-port-button'\);/);
+ assert.match(read('panel-waveform.js'),/ctx\.ui\.parts\.markRowButton\(button,kind\);/);
+ assert.match(core('parts-state.css'),/--dkds-row-button-size:var\(--dkds-header-row-button-size,20px\);--dkds-row-glyph:8px/);
 });
 
-test('geometry already in the public Layout vocabulary is written by Core, not by plugin CSS (R-20261217-014)',()=>{
- // Unit stage 3: these were C-class declarations whose values Core accepts through units.layout.apply.
- const read=f=>fs.readFileSync(path.join(native,f),'utf8');
- const shell=read('ui-shell.css'),page=read('ui-page.css');
- assert.doesNotMatch(shell,/\.dkts-sweep-axis :dkds\(surface-header\)\{\n justify-content/);
- assert.doesNotMatch(shell,/\.dkts-sweep-axis :dkds\((?:surface-actions|panel-body)\)\{/);
- // DKDS 3.72.36 drops an explicit alignItems from Layout geometry; the flex title row uses placeItems instead (R-20261217-017).
- assert.doesNotMatch(shell,/\.dkts-sweep-axis :dkds\(surface-title\)\{display:flex/);
- assert.match(read('panel-fields.js'),/geometry\(panel\.header\?\.title,\{display:'flex',placeItems:'center',gap:'7px'\}\)/);
- assert.doesNotMatch(shell,/\.dkts-pmu-port-button\{place-items:center/);
- assert.match(shell,/\.dkts-input-settings>:dkds\(panel-body\)\{\n padding:9px 10px\n\}/);
- assert.match(shell,/\.dkts-dc-input-panel>:dkds\(panel-body\)\{gap:0\}/);
- assert.doesNotMatch(page,/:dkds\(surface-actions\)\{align-self:center/);
- assert.match(page,/\.dkts-dc-input-panel>:dkds\(surface-header\)\{\n z-index:1;/);
- assert.match(read('panel-fields.js'),/geometry\(panel\.header\?\.element,\{justifyContent:'space-between'\}\)/);
+test('Layout and Panel own the standard header/body styling; DC stacking remains local',()=>{
+ const s=shell(),p=page(),fields=read('panel-fields.js');
+ assert.doesNotMatch(s,/\.dkts-sweep-axis :dkds\((?:surface-actions|panel-body)\)\{/);
+ assert.match(fields,/geometry\(panel\.header\?\.title,\{display:'flex',placeItems:'center',gap:'7px'\}\)/);
+ assert.match(fields,/geometry\(panel\.header\?\.element,\{justifyContent:'space-between'\}\)/);
+ assert.match(fields,/app\.panelHeaderChrome\(panel\.header,\{minHeightPx:40,paddingPx:\[6,10\],wrap:'viewport-620'\}\)/);
+ assert.match(read('panel-settings.js'),/app\.panelBodyBox\(input\.body,\{paddingPx:\[9,10\]\}\)/);
+ assert.match(p,/\.dkts-dc-input-panel>:dkds\(surface-header\)\{\s*z-index:1;/);
  assert.match(read('panel-plan-check.js'),/units\.layout\.apply\(panel\.body,\{variant:'identity',geometry:bodyGeometry\}\)/);
- for(const f of ['panel-dc.js','panel-pulse.js'])
-  assert.match(read(f),/bodyGeometry:\{display:'grid'\},headerGeometry:\{position:'relative'\}/);
- for(const f of ['panel-render.js','plugin.js'])
-  assert.match(read(f),/geometry:\{alignSelf:'center',margin:'0'\}/);
+ for(const f of ['panel-dc.js','panel-pulse.js'])assert.match(read(f),/bodyGeometry:\{display:'grid'\},headerGeometry:\{position:'relative'\}/);
+ for(const f of ['panel-render.js','plugin.js'])assert.match(read(f),/geometry:\{alignSelf:'center',margin:'0'\}/);
 });
 
-test('batch 10 moves more public Layout geometry from plugin CSS to Core (R-20261217-015)',()=>{
- const read=f=>fs.readFileSync(path.join(native,f),'utf8');
- const shell=read('ui-shell.css');
- assert.doesNotMatch(shell,/\.dkts-editor-tabs>\.dkts-tab-bar\{/);
+test('editor tabs, compact panel body, and Endurance choose standard layouts',()=>{
+ assert.doesNotMatch(shell(),/\.dkts-editor-tabs>\.dkts-tab-bar\{/);
  assert.match(read('panel-editor.js'),/units\.layout\.apply\(tabBar\.element,\{variant:'identity',geometry:\{flex:'0 0 auto',width:'auto'\}\}\)/);
- assert.match(shell,/:is\(\.dkts-dc-limits,\.dkts-dc-plot,\.dkts-dc-quote,\.dkts-dc-specs\) :dkds\(panel-body\)\{\n display:grid;gap:5px\n\}/);
- assert.equal(read('panel-dc.js').match(/bodyGeometry:\{alignContent:'start'[,}]/g)?.length,4);
- assert.doesNotMatch(shell,/select\.dkts-terminal-field\.dkts-terminal-field\.dkts-terminal-field\{[^}]*flex:none/);
- assert.match(shell,/\.dkts-smu-pulse-options \.dkts-timing-fields :dkds\(field-label-row\)\{margin:0\}/);
- assert.doesNotMatch(shell,/\.dkts-smu-pulse-options \.dkts-timing-fields :dkds\(field-label\)\{white-space:nowrap\}/);
+ const dc=read('panel-dc.js'),wave=read('panel-waveform.js');
+ assert.equal(dc.match(/bodyGeometry:\{alignContent:'start'[,}]/g)?.length,4);
+ assert.match(wave,/units\.layout\.apply\(node,\{variant:'identity',geometry:\{alignContent:'start'\}\}\)/);
+ assert.match(wave,/units\.layout\.fieldGrid\(node,\{minCellPx:88,wide:\{atOrAbovePx:850,columns:'four-or-five'\}\}\)/);
+ assert.deepEqual([...wave.matchAll(/enduranceFields\((\w+)\)/g)].map(m=>m[1]),['cycle','gate','timing','reading']);
  assert.match(read('panel-pulse.js'),/geometry:\{flex:'none',whiteSpace:'nowrap'\}/);
- assert.match(shell,/>\.dkts-endurance-fields\{\n grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,88px\),1fr\)\)\n\}/);
- assert.equal(read('panel-waveform.js').match(/geometry:\{alignContent:'start'\}/g)?.length,4);
- // The template icon is a Layout node, so Core writes its inline box; the list-item leading slot keeps CSS.
- assert.match(shell,/\[data-dkts-test-icon\]>:dkds\(list-item-leading\)\{display:inline-block\}/);
- for(const f of ['panel-navigation.js','panel-render.js'])
-  assert.match(read(f),/className:'dkts-template-icon',geometry:\{display:'inline-block'\}/);
+ assert.doesNotMatch(shell(),/select\.dkts-terminal-field\.dkts-terminal-field\.dkts-terminal-field\{[^}]*flex:none/);
+ for(const f of ['panel-navigation.js','panel-render.js'])assert.match(read(f),/className:'dkts-template-icon',geometry:\{display:'inline-block'\}/);
 });
 
-test('batch 11: DC panel padding, pulse limit fields and the terminal 参考 overlay are Core Layout geometry (R-20261217-016)',()=>{
- const read=f=>fs.readFileSync(path.join(native,f),'utf8');
- const shell=read('ui-shell.css'),dc=read('panel-dc.js');
- assert.doesNotMatch(shell,/:is\(\.dkts-dc-bottom,\.dkts-dc-target,\.dkts-dc-strategy\) :dkds\(panel-body\)\{/);
- // Every panel that sat under that selector now asks Core for the same 8px 10px.
+test('DC padding, pulse limit Field and terminal reference overlay retain their exact scoped ownership',()=>{
+ const dc=read('panel-dc.js'),pulse=read('panel-pulse.js'),s=shell();
+ assert.doesNotMatch(s,/:is\(\.dkts-dc-bottom,\.dkts-dc-target,\.dkts-dc-strategy\) :dkds\(panel-body\)\{/);
  assert.equal(dc.match(/padding:'8px 10px'/g)?.length,10);
- assert.match(read('panel-pulse.js'),/'dkts-timing-panel',\{sizing:'fill',bodyGeometry:\{padding:'8px 10px'\}\}/);
- assert.match(read('panel-settings.js'),/units\.layout\.apply\(panel\.body,\{variant:'identity',geometry:bodyGeometry\}\)/);
- assert.doesNotMatch(shell,/\.dkts-dc-limit-row>\.dkts-native-field\{flex:1\}/);
- assert.match(read('panel-pulse.js'),/units\.layout\.apply\(limit\.element,\{variant:'identity',geometry:\{flex:'1'(?:,alignContent:'start')?\}\}\)/);
- assert.match(shell,/\.dkts-dc-terminal-id>\.dkts-native-field\{\n grid-template-columns:minmax\(0,1fr\);max-width:none;inline-size:100%\n\}/);
- assert.match(shell,/>:dkds\(field-label-row\)\{\n inset-inline-start:0;margin:0;/);
- assert.match(shell,/>:dkds\(field-control\)\{\n grid-row:1;max-inline-size:none;text-indent:31px\n\}/);
- assert.match(dc,/geometry\(field\?\.element,\{position:'relative'(?:,alignContent:'start')?\}\);\n   geometry\(field\?\.labelRow,\{position:'absolute'\}\);\n   geometry\(field\?\.control,\{gridColumn:'1\/-1'\}\);/);
+ assert.match(pulse,/'dkts-timing-panel',\{sizing:'fill',bodyGeometry:\{padding:'8px 10px'\}\}/);
+ assert.doesNotMatch(s,/\.dkts-dc-limit-row>\.dkts-native-field\{flex:1\}/);
+ assert.match(pulse,/units\.layout\.apply\(limit\.element,\{variant:'identity',geometry:\{flex:'1'(?:,alignContent:'start')?\}\}\)/);
+ assert.match(page(),/\.dkts-dc-terminal-id>\.dkts-native-field>:dkds\(field-label-row\)\{--dkds-look:line-right\}/);
+ assert.match(dc,/app\.fieldContainerFit\(field\?\.element,\{kind:'accessory',maxEditorWidthPx:440,basisPx:118\}\)/);
  assert.match(dc,/host\?\.classList\?\.contains\?\.\('dkts-dc-terminal-id'\)\?terminalReference/);
+ assert.match(plugin(),/if\(overlay\)spec\.leadingInset=\{blockPx:14,paddingPx:\[7,5\],textIndentPx:31\}/);
 });
 
-test('batch 12: flex rows centre with placeItems and editor fields keep align-content in Core (R-20261217-017)',()=>{
- const read=f=>fs.readFileSync(path.join(native,f),'utf8');
- const shell=read('ui-shell.css'),page=read('ui-page.css');
- // An explicit alignItems is lost on DKDS 3.72.36, and placeItems would also centre grid columns, so only flex
- // containers move, and grid fields (参考, SMU pulse timing) keep align-items in CSS.
- assert.match(shell,/\.dkts-smu-pulse-options \.dkts-dc-limits :dkds\(panel-body\)\{\n display:flex;flex-wrap:wrap;\}/);
- assert.match(read('panel-pulse.js'),/\},\{placeItems:'center'\}\);/);
- assert.match(shell,/\.dkts-dc-terminal-id>\.dkts-native-field\{align-items:center\}/);
- assert.match(shell,/\.dkts-timing-fields>\.dkts-native-field\{\n grid-template-columns:auto minmax\(48px,1fr\);grid-auto-flow:column;align-items:center;/);
- assert.doesNotMatch(page,/\.dkts-page-editor \.dkts-native-field\{align-content:start\}/);
- assert.match(read('plugin.js'),/host\?\.closest\?\.\('\.dkts-page-editor'\)\)units\.layout\.apply\(field\.element,\{variant:'identity',geometry:\{alignContent:'start'\}\}\)/);
- // A non-direct Action's element is its wrapper, not the button: no Layout geometry on the sweep × wrapper.
- assert.doesNotMatch(read('panel-fields.js'),/units\.layout\.apply\(remove\.element/);
- // A later Layout write on the same field replaces the first, so those writes carry align-content too.
- assert.match(read('panel-dc.js'),/geometry\(field\?\.element,\{position:'relative',alignContent:'start'\}\)/);
- assert.match(read('panel-pulse.js'),/geometry:\{flex:'1',alignContent:'start'\}/);
- assert.match(read('panel-pulse.js'),/createDisplayField\([^\n]*\n[^\n]*\n    if\(field\?\.element\)units\.layout\.apply\(field\.element,\{variant:'identity',geometry:\{alignContent:'start'\}\}\)/);
+test('row and Field state use only their corresponding Layout APIs',()=>{
+ const p=plugin(),pulse=read('panel-pulse.js');
+ assert.match(pulse,/\},\{placeItems:'center'\}\);/);
+ assert.match(pulse,/bodyRowFlow\(limits,\{gapPx:5,atOrAbovePx:560,expandedGapPx:8\}\)/);
+ assert.match(pulse,/geometry:\{flex:'1',alignContent:'start'\}/);
+ assert.match(pulse,/createDisplayField\([^\n]*\n[^\n]*\n    if\(field\?\.element\)units\.layout\.apply\(field\.element,\{variant:'identity',geometry:\{alignContent:'start'\}\}\)/);
+ assert.doesNotMatch(page(),/\.dkts-page-editor \.dkts-native-field\{align-content:start\}/);
+ assert.match(p,/host\?\.closest\?\.\('\.dkts-page-editor'\)\)units\.layout\.apply\(field\.element,\{variant:'identity',geometry:\{alignContent:'start'\}\}\)/);
+ assert.match(p,/inlineLabel:\{controlMinPx:48,singleRow:true\},track:\{basisPx:180,atOrAbovePx:560,expanded:\{basisPx:0\}\}/);
+ assert.doesNotMatch(read('panel-fields.js'),/units\.layout\.apply\(remove\.element/,'non-direct action element is the wrapper');
 });
 
-test('batch 13: popover bodies are laid out by Core popover bodyGeometry, with a fallback on older hosts (R-20261217-018)',()=>{
- const read=f=>fs.readFileSync(path.join(native,f),'utf8');
- const shell=read('ui-shell.css'),plugin=read('plugin.js');
- // Only two body rules stay: the port-scan title bar (not the body) and the outputs picker's 6px padding,
- // which is not in the accepted Layout values.
- assert.deepEqual(shell.match(/[^\n]*:dkds\(popover-body-any\)[^\n]*/g),[
-  '.dkts-port-scan-popover>:not(:dkds(popover-body-any)){flex:none}',
-  '.dkts-outputs-picker>:dkds(popover-body-any){padding:6px}']);
- assert.match(plugin,/units\.popover\.create\(host,bodyGeometry\?\{\.\.\.spec,bodyGeometry\}:spec\)/);
- assert.match(plugin,/dkdsUnitPopoverBodyGeometry!=='core'\)\{units\.layout\.apply\(pop\.body,\{variant:'identity',geometry:bodyGeometry\}\);pop\.reposition\?\.\(\);\}/);
+test('exact popover body layout and ownership are specified once',()=>{
+ assert.doesNotMatch(shell(),/:dkds\(popover-body-any\)/);
+ assert.match(plugin(),/units\.popover\.create\(host,bodyGeometry\?\{\.\.\.spec,bodyGeometry\}:spec\)/);
+ assert.match(plugin(),/if\(chrome&&pop\?\.element\)units\.popover\.chrome\(pop,chrome\)/);
  for(const f of ['panel-connection.js','panel-dc.js','panel-editor.js','panel-navigation.js','panel-plots.js','panel-preview.js'])
   assert.doesNotMatch(read(f),/units\.popover\.create\(/,f+' creates popovers through popoverWithBody');
- const geometry=[
+ for(const [f,text] of [
   ['panel-connection.js',"{display:'grid',alignContent:'start',gap:'8px',padding:'10px 12px',flex:'1 1 auto',minHeight:'0',overflow:'auto'}"],
-  ['panel-connection.js',"},{padding:'10px 12px'});"],
-  ['panel-dc.js',"},{display:'grid',gap:'0px'});"],
+  ['panel-dc.js',"},{display:'grid',gap:'0px'},{stack:'foreground-picker',compactBody:true});"],
   ['panel-editor.js',"{display:'grid',gap:'12px',padding:'12px'}"],
   ['panel-navigation.js',"},{padding:'10px',display:'grid',gap:'8px'});"],
-  ['panel-plots.js',"},{display:'grid',gap:'10px',padding:'10px'});"],
-  ['panel-preview.js',"draw?{padding:'10px',display:'grid',gap:'8px'}:undefined"]];
- for(const [f,text] of geometry)assert(read(f).includes(text),f+' '+text);
- assert.equal(read('panel-connection.js').split("},{padding:'10px 12px'});").length,3,'protection and integration popovers');
+  ['panel-plots.js',"},{display:'grid',gap:'10px',padding:'10px'},{stack:'foreground-picker'});"],
+  ['panel-preview.js',"draw?{padding:'10px',display:'grid',gap:'8px'}:undefined"]])
+  assert(read(f).includes(text),f+' '+text);
+ assert.equal(read('panel-connection.js').split("},{padding:'10px 12px'});").length,3);
+});
+
+test('responsive Field labels and the size ramps keep exact numeric and container scope',()=>{
+ assert.match(plugin(),/units\.field\.columnLabels\(row,\{revealAtOrBelowPx:px,scope\}\)/);
+ assert.equal((read('panel-waveform.js').match(/app\.fieldColumnLabels\(row,330,'table'\)/g)||[]).length,2);
+ assert.match(shell(),/container:dkts-pmu-bias dkds-field-label-table dkds-field-fit-table \/ inline-size/);
+ assert.match(read('panel-time.js'),/fieldColumnLabels\(line,wideColumns\?420:300\)/);
+ assert.match(plugin(),/visibility='container-below-621'/);assert.match(plugin(),/visibility='viewport-below-621'/);
+ assert.match(plugin(),/preset:Object\.freeze\(\{minPx:136,maxPx:210,capAtParent:true\}\)/);
+ assert.match(plugin(),/has\('dkts-segment-footer'\)\)Object\.assign\(spec,\{inlineSizePx:85,minWidthPx:0\}\)/);
+ assert.match(plugin(),/units\.field\.selectFit\(field,policy\)/);
+});
+
+test('Field native queries retain original ancestor semantics and domain terminal/retention grid',()=>{
+ const s=shell();
+ assert.match(s,/\[data-dkts-editor-kind="pulse"\]\{container-name:dkts-dc-page dkts-pulse-page dkds-field-fit-editor dkds-unit-editor-flow dkds-unit-field-grid-editor\}/);
+ assert.match(read('panel-waveform.js'),/fieldContainerFit\(row,\{kind:'table-row',maxTableWidthPx:330,minEditorWidthPx:600\}\)/);
+ assert.match(s,/@container dkts-dc-page \(max-width:440px\)\{\s*#dktsKeithley4200Page \.dkts-dc-terminal\{grid-template-columns:minmax\(0,1fr\);grid-template-rows:auto\}/);
+ assert.match(s,/#dktsKeithley4200Page \.dkts-dc-terminal-modes\{grid-area:2\/1\/3\/2;grid-template-rows:none;padding-block:4px 8px\}/);
+ assert.match(s,/#dktsKeithley4200Page \.dkts-dc-segments\{grid-area:3\/1\/4\/2;padding:4px 10px 10px\}/);
+ assert.match(s,/@container \(max-width:560px\)\{\s*#dktsKeithley4200Page \.dkts-dc-bottom\{grid-template-columns:minmax\(0,1fr\)\}/);
+ assert.match(s,/@container dkts-dc-page \(max-width:620px\)\{\s*#dktsKeithley4200Page \.dkts-retention-workspace\{grid-template-columns:minmax\(0,1fr\)\}/);
+});
+
+test('Panel title/body standard APIs are opt-in; domain Psweep, DC layering and populated history stay correct',()=>{
+ const css=inventory().css,p=plugin();
+ assert.equal(css.filter(r=>r.candidate==='D'&&r.selector.includes('[data-dkts-psweep-off]>:dkds(panel-body)')&&r.prop==='display'&&r.value==='none').length,1);
+ assert.equal(css.filter(r=>r.candidate==='D'&&r.selector.includes('.dkts-dc-input-panel>:dkds(surface-header)')&&r.prop==='z-index').length,1);
+ assert.equal(css.filter(r=>r.selector.includes('data-dkts-workspace-heading] :dkds(surface-heading-stack)')).length,0);
+ assert.match(p,/host\.closest\?\.\('\[data-dkts-dc-editor="sweep"\]'\)/);
+ assert.match(p,/\.panelChrome\(header,spec\)/);assert.match(p,/\.bodyBox\(body,spec\)/);
+ assert.match(read('panel-history.js'),/panelBodyBox\?\.\(panel\.body,\{paddingPx:0,scroll:'local'\}\)/);
+});
+
+test('native navigation rail, leading mask, user template name and focus remain scoped',()=>{
+ assert.match(plugin(),/units\.layout\.treeChrome\(main,'rail'\)/);
+ assert.match(plugin(),/units\.layout\.treeChrome\(ws\.nav,'panel'\)/);
+ assert.match(read('panel-render.js'),/units\.header\.railChrome\(projectHeader,true\)/);
+ assert.match(read('panel-navigation.js'),/units\.action\.listEntry\(action,'single-line'\)/);
+ const look=core('parts-look.css');
+ assert.match(look,/\.dkds-list-item-leading:not\(\.dkds-grouped-check\)\{margin:0\}/);
+ assert.match(look,/mask:var\(--dkds-unit-icon\) center\/16px 16px no-repeat/);
+ assert.match(look,/\[data-dkds-action-list-entry="single-line"\][\s\S]{0,420}text-overflow:ellipsis/);
+ assert.match(read('panel-editor.js'),/focusUnderlineOffsetPx:4/);
+});
+
+test('Field normal labels and read-only appearance change no terminal topology or native choice badge',()=>{
+ const {css}=inventory();
+ const p=plugin();
+ assert.match(p,/spec\.sharedRows='two-stack-through-620'/);
+ assert.match(p,/if\(input&&inside\('#'\+PAGE\)\)spec\.readonlyAppearance='muted-plain'/);
+ assert.match(p,/spec\.contentTrack='last-fills'/);
+ assert.match(core('parts-look.css'),/data-dkds-field-presentation~="last-fills"\]\{flex:0 0 auto\}/);
+ assert.ok(css.some(r=>r.candidate==='D'&&r.selector.includes('dc-mode-fields')&&r.prop==='grid-column'));
+ assert.ok(css.some(r=>r.candidate==='D'&&r.selector.includes('dc-terminal-label')&&r.prop==='margin-block-start'&&r.value==='12px'));
+ assert.ok(css.some(r=>r.candidate==='D'&&r.selector.endsWith(' .dkts-input-reference')&&r.prop==='padding-inline'));
+ assert.ok(css.some(r=>r.candidate==='D'&&r.selector.includes('terminal-choice')&&r.prop==='pointer-events'));
+});
+
+test('ordinary plot/overlay/action chrome is standard; retain the exact 68-row domain audit',()=>{
+ const {css}=inventory();
+ for(const [part,prop,value] of [
+  ['.dkts-sweep-axis :dkds(surface-title)::before','content','attr(data-dkts-axis)'],
+  ['.dkts-bias-step-table .dkts-bias-step-row>.dkts-row-actions:last-child','grid-row','1/3'],
+  ['.dkts-dc-input-panel>:dkds(surface-header)','z-index','1']])
+  assert.ok(css.some(r=>r.candidate==='D'&&r.selector.endsWith(part)&&r.prop===prop&&r.value===value));
+ const text=fs.readFileSync(path.join(native,'../../docs/unit-closeout-ledger.csv'),'utf8').trim().split('\n');
+ assert.deepEqual(text.slice(1).map(s=>s.split(',')[0]),Array.from({length:68},(_,i)=>'C'+String(i+1).padStart(2,'0')));
+ assert.match(plugin(),/units\.panel\.fillColumn\(graphic\.body,true\);/);
+ assert.match(plugin(),/units\.plotView\.legendChrome\(view,'fixed-items'\);/);
 });
