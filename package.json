@@ -1,6 +1,6 @@
 {
   "name": "dk-test-studio",
-  "version": "0.3.103",
+  "version": "0.3.104",
   "private": true,
   "description": "DK Test Studio: DKDS plus the Keithley 4200A plugin",
   "scripts": {
@@ -14,6 +14,7 @@
     "node": ">=22.12.0"
   },
   "dependencies": {
-    "d3": "7.9.0"
+    "d3": "7.9.0",
+    "pdfjs-dist": "6.5.438"
   }
 }

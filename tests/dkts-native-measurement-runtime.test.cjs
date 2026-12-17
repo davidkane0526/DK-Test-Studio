@@ -1275,7 +1275,11 @@ test('one Pulse I–V resolves explicit ports and verified RPM without discardin
   project=model.editTiming(project,{loadOhms:'1000000'});
   await rpmRuntime.connectAndInspect(endpoint);
   assert.match(rpmRuntime.prepare(page()).reason,/确认 RPM 接线/);
+  assert.equal(rpmRuntime.topologyReceipt(),null);
   rpmRuntime.confirmWiring([{pmu:'PMU1-1',smu:'SMU1'}]);
+  const receipt=rpmRuntime.topologyReceipt();
+  assert.equal(receipt.source,'user-confirmed-kcon-wiring');assert.equal(receipt.links[0].smu,'SMU1');
+  assert.equal(receipt.serial,undefined);assert.equal(receipt.signature,undefined);
   const prepared=rpmRuntime.prepare(page());
   assert.equal(prepared.canExecute,true,prepared.reason);
   assert.equal(prepared.input.resource,'PMU1-1');
@@ -1814,6 +1818,7 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
  mock.ctx.data.model.createAnalysisResult=spec=>({...spec,kind:'result.analysis'});
  const stored=id=>mock.published.find(row=>row.id===id);
  const artifacts=mock.ctx.data.artifacts;
+ artifacts.artifactRevision=()=>314;
  artifacts.listMetadata=({id})=>mock.published.filter(row=>!id||id===row.id);
  artifacts.columnMetadata=id=>stored(id).columns.map(col=>({...col,id:col.key}));
  artifacts.readColumnRange=(id,key,{start,limit})=>({values:stored(id).columns.find(col=>col.key===key).values.slice(start,start+limit)});
@@ -1829,16 +1834,29 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
   assert.throws(()=>call('start',{planId:first.id}),/开启该工程/);
   workflow.authorize(2,1);
   assert.throws(()=>call('start',{planId:first.id},'mcp'),/测量隔离/);
-  const started=call('start',{planId:first.id});
+  const started=call('start',{planId:first.id,requestId:'one'});
+  const replay=call('start',{planId:first.id,requestId:'one'});
+  assert.equal(replay.runId,started.runId);assert.equal(replay.started,false);
+  assert.throws(()=>call('start',{pageId:page.id,requestId:'one'}),err=>err.code==='REQUEST_CONFLICT');
   assert.equal(call('status').run.id,started.runId);
   const done=await call('wait',{runId:started.runId});
   assert.equal(done.finished,true);
   assert.equal(done.run.shutdown,'commands-sent');
+  assert.equal(done.run.shutdownEvidence,'unknown');assert.equal(done.authorization.active,false);
+  assert.equal(call('start',{planId:first.id,requestId:'one'}).runId,started.runId);
   const frames=call('trace',{runId:started.runId,after:0,limit:6});
   assert.ok(frames.nextCursor>0&&frames.entries.some(row=>typeof row.response==='string'));
   const nextFrames=call('trace',{runId:started.runId,after:frames.nextCursor,limit:6});
   assert.ok(nextFrames.entries.every(row=>row.sequence>frames.nextCursor));
   const firstId=done.artifactIds[0];
+  const request={runId:started.runId,artifactId:firstId,limit:1,includeSettings:true};
+  const chunk=call('run_data',request);
+  assert.equal(chunk.revision,314);assert.equal(chunk.nextOffset,1);assert.equal(chunk.settings.id,page.id);
+  assert.equal(chunk.rawResponseIncluded,true);assert.ok(chunk.columns.every(c=>c.values.length===1));
+  assert.equal(chunk.quality.received,2);assert.equal(chunk.run.runState,'completed');
+  assert.equal(call('run_data',{...request,offset:1,revision:chunk.revision}).nextOffset,null);
+  for(const patch of [{offset:1},{offset:1,revision:42},{runId:'foreign'},{artifactId:'other'},{limit:129}])
+   assert.throws(()=>call('run_data',{...request,...patch}),err=>!!err.path&&err.canExecute===false);
   const analysis=call('analyze',{artifactId:firstId,columns:['retentionResistanceOhm']});
   assert.equal(Math.round(analysis.stats[0].mean),100000000);
   assert.equal(stored(analysis.resultArtifactId).lineage.parents[0],firstId);
@@ -1849,6 +1867,7 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
   assert.throws(()=>call('start',{planId:next.id}),/开启该工程/);
   assert.throws(()=>call('trace',{runId:started.runId}),/没有该测试/);
   project=owner;
+  workflow.authorize(1,1);
   const second=call('start',{planId:next.id});
   assert.equal(second.remaining,0);
   assert.equal((await call('wait',{runId:second.runId})).run.rows,1);
@@ -1872,19 +1891,22 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
   const stopped=call('start',{planId:first.id});
   runtime.stop();
   assert.equal((await call('wait',{runId:stopped.runId})).run.state,'stopped');
-  // R-20261208-012: a stopped run keeps the grant; only an unconfirmed shutdown ends it.
-  assert.equal(call('status').authorization.active,true);
+  // §11.4 supersedes automatic follow-ons: a command ACK is not physical verification.
+  assert.equal(call('status').authorization.active,false);
+  assert.throws(()=>call('start',{pageId:page.id}),/开启该工程/);
+  workflow.authorize(1,1);
   const direct=call('start',{pageId:page.id});
   await call('wait',{runId:direct.runId});
-  assert.equal(call('status').authorization.active,false,'the second run uses up a 2-run grant');
+  assert.equal(call('status').authorization.active,false,'an unverified shutdown cannot extend a grant');
   const manual=runtime.start(page,true);
   await runtime.waitForCompletion();
   const record=call('run_record',{runId:manual.runId});
   assert.equal(record.source,'manual','U5: manual runs are in the AI run record');
+  assert.equal(record.pageId,page.id);assert.equal(record.routineId,page.routineId);
   assert.ok(record.trace.length>0);
  }finally{workflow.revoke();await runtime.dispose();}
 });
-test('R-20261208-012: one grant from the MCP window covers every test; the AI touch follows plan, start and stop',async()=>{
+test('§11.4: a grant from the MCP window covers the selected routine; the AI touch follows plan, start and stop',async()=>{
  const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules);
  const pageState=model.add(model.validate(model.initial()),'retention');
  const page=pageState.pages.at(-1);
@@ -1909,7 +1931,7 @@ test('R-20261208-012: one grant from the MCP window covers every test; the AI to
   await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
   const idle=flow.authorization();
   assert.equal(idle.canAuthorize,true);
-  assert.equal(idle.target,'全部测试');
+  assert.equal(idle.target,'当前流程');
   assert.throws(()=>flow.authorize({runs:0,minutes:5}),/1–50/);
   assert.equal(flow.authorize({runs:2,minutes:5}),true);
   assert.ok(events.includes('studio:workflow-authorization'));
@@ -1925,7 +1947,7 @@ test('R-20261208-012: one grant from the MCP window covers every test; the AI to
   const started=call('start',{planId:plan.id});
   assert.deepEqual(plain(flow.presenceTarget('dkts.stop',{runId:started.runId})),{target:'run:'+page.id,press:true});
   await call('wait',{runId:started.runId});
-  assert.equal(flow.authorization().remaining,1);
+  assert.equal(flow.authorization().active,false,'unknown physical shutdown ends grant before its budget');
   assert.equal(flow.revokeAuthorization(),true);
   assert.equal(flow.authorization().active,false);
   assert.throws(()=>call('start',{planId:plan.id}),/开启该工程/);
@@ -1962,11 +1984,13 @@ test('R-20261207-005: an unlimited grant has no run count or expiry and still en
   assert.equal(granted.expiresAt,null);
   const plan=call('plan',{pageId:page.id});
   for(let i=0;i<3;i++){
-   const started=call('start',{planId:plan.id});
+   if(i>0)assert.equal(flow.authorize({runs:null,minutes:null}),true);
+   const started=call('start',{planId:plan.id,requestId:'separate-'+i});
    assert.equal(started.remaining,null);
    await call('wait',{runId:started.runId});
   }
-  assert.equal(flow.authorization().active,true);
+  assert.equal(flow.authorization().active,false);
+  assert.equal(flow.authorize({runs:null,minutes:null}),true);
   flow.revokeAuthorization();
   assert.throws(()=>call('start',{planId:plan.id}),/开启该工程/);
  }finally{workflow.revoke();await runtime.dispose();}

@@ -83,11 +83,14 @@ test('archive pin checks the copy: reject missing, dirty or additional files wit
  fs.writeFileSync(path.join(src,'src','generated','plugin-index.js'),'stale');
  fs.mkdirSync(path.join(src,'src','generated','plugins'));
  fs.writeFileSync(path.join(src,'src','generated','plugins','old.dkplugin'),'stale');
+ fs.mkdirSync(path.join(src,'src','generated','document-reader'));
+ fs.writeFileSync(path.join(src,'src','generated','document-reader','reader.js'),'stale');
  const out=path.join(tmp,'clean');
  const stage=stageSnapshot(src,out,lock);
  assert.equal(stage.fileCount,1);assert.equal(stage.verified,true);assert.equal(stage.commit,lock.commit);
  assert(!fs.existsSync(path.join(out,'src','generated','plugin-index.js')));
  assert(!fs.existsSync(path.join(out,'src','generated','plugins')));
+ assert(!fs.existsSync(path.join(out,'src','generated','document-reader')));
  fs.writeFileSync(file,'// local edit');
  assert.throws(()=>stageSnapshot(src,path.join(tmp,'dirty'),lock),/differs from pinned source/);
  fs.writeFileSync(file,'// main\n');

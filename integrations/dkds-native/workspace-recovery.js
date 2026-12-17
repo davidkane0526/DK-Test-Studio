@@ -113,6 +113,7 @@
    const same=existing.rowCount===table.rowCount&&existing.metadata?.instrumentSerial===result.serial&&
     existing.metadata?.acquisition?.timestamp===result.startedAt&&existing.metadata?.acquisition?.runId===table.metadata?.acquisition?.runId&&
     existing.metadata?.dktsPmuRaw===table.metadata?.dktsPmuRaw&&
+    JSON.stringify(existing.metadata?.dktsOmittedColumns)===JSON.stringify(table.metadata?.dktsOmittedColumns)&&
     table.columns.every(col=>{
      const found=existing.columns?.find(c=>c.key===col.key);
      return found&&found.unit===col.unit&&found.dtype===col.dtype&&found.values.length===col.values.length&&

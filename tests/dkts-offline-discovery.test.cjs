@@ -31,7 +31,7 @@ function fixture(){
 test('discovery follows all built-in editor presets, not the legacy iv model or a grant',()=>{
  const {methods,commands,call,effects,flow,memory,newTestKinds}=fixture();
  const initial=JSON.stringify(memory.state),before=JSON.stringify(flow.grantStatus());
- for(const name of ['test_types','page_schema','preview','hardware_capabilities']){
+ for(const name of ['test_types','page_schema','preview','validate','hardware_capabilities']){
   const descriptor=methods.tools().find(t=>t.id==='dkts.'+name);
   assert.equal(descriptor.readOnly,true);
   assert.equal(descriptor.inputSchema.additionalProperties,false);
@@ -49,6 +49,10 @@ test('discovery follows all built-in editor presets, not the legacy iv model or 
   assert.equal(row.hardwareVerified,false);assert.equal(row.canExecute,false);
   assert.equal(row.estimatedRunTimeS,null);assert.ok(!('planId' in row));
   assert.ok(call('page_schema',input).total>0);
+  const validation=call('validate',input);
+  assert.equal(validation.modelValid,!planOnly);assert.equal(validation.canExecute,false);
+  assert.equal(validation.instrumentCompiled,false);assert.ok(validation.hardware.execution);
+  assert.equal(validation.hardwareMatch,planOnly?'unavailable':'not-requested');
  }
  assert.equal(call('preview',{templateId:'cv'}).issue.code,'PLAN_ONLY');
  assert.equal(JSON.stringify(memory.state),initial);assert.equal(JSON.stringify(flow.grantStatus()),before);
@@ -113,6 +117,9 @@ test('cached inventory follows the real parser and port catalog without scanning
  assert.equal(row.source,'session-cache');assert.equal(row.canExecute,false);assert.equal(row.available,true);
  assert.equal(row.shutdownUnknown,true);assert.equal(row.wiringVerified,null);assert.equal(row.deviceLimits,null);
  assert.equal(row.firmware,'V1.14');assert.equal(row.inventoryChecked,true);
+ assert.equal(row.modules[0].rating.electrical.ratedMaxPowerW,2.1);
+ assert.equal(row.modules[1].rating.measurement.maxSampleRateHz,200000000);
+ assert.equal(row.modules[1].rating.deviceLimit,false);assert.equal(row.outputVerified,false);
  assert.deepEqual(Array.from(row.ports,p=>p.id),['SMU1','PMU1-1','PMU1-2']);
  assert.doesNotMatch(JSON.stringify(row),/PRIVATE|SECRET|serial|sessionId|slotno:/);
  for(const bad of [{inventoryPending:true},{verificationPending:true},{identity:null},
@@ -123,10 +130,30 @@ test('cached inventory follows the real parser and port catalog without scanning
  }
  memory.device={...device,inventory:protocol.parseOptions('SMU1,PMU1')};
  const logical=call('hardware_capabilities');
- assert.equal(logical.inventoryChecked,false);assert.ok(logical.ports.every(p=>p.moduleVerified===false));
+ assert.equal(logical.inventoryChecked,false);assert.ok(logical.modules.every(m=>m.rating===null));assert.ok(logical.ports.every(p=>p.moduleVerified===false));
  assert.throws(()=>call('hardware_capabilities',{scan:true}));
  for(const input of [null,[],false]){
   for(const name of ['test_types','hardware_capabilities'])assert.throws(()=>call(name,input));
  }
  assert.equal(memory.reads,8);assert.deepEqual(effects,[]);
+});
+
+test('cache-only preflight distinguishes missing modules from candidates, never verifies the DUT',()=>{
+ const {call,memory,protocol,effects,model}=fixture();
+ const pageId=memory.state.activeId,probe=()=>call('validate',{pageId,compareHardware:true});
+ assert.equal(probe().hardwareMatch,'unknown');
+ assert.throws(()=>call('validate',{templateId:'pulse',compareHardware:true}),e=>e.code==='SAVED_PAGE_REQUIRED');
+ const inventory=count=>protocol.parseHardwareInventory(Array.from({length:count},(_,i)=>'SMU'+(i+1)).join(','),
+  Array.from({length:count},(_,i)=>'slotno:'+(i+1)+',name:SMU'+(i+1)+',model:KISMU4200,serialno:SENSITIVE'+i+',hwver:1,fwver:2').join(','),'');
+ memory.device={phase:'connected',identity:{serial:'fixture',version:'V1.14'},inventory:inventory(1)};
+ const missing=probe();assert.equal(missing.hardwareMatch,'unavailable');
+ assert.equal(missing.requirements.find(r=>r.terminal==='G').reason,'MISSING_PORT_OR_ROUTE');
+ memory.device.inventory=inventory(2);const matched=probe();
+ assert.equal(matched.hardwareMatch,'module-candidates-only');
+ assert.equal(matched.wiringVerified,false);assert.equal(matched.outputVerified,false);assert.equal(matched.canExecute,false);
+ assert.doesNotMatch(JSON.stringify(matched),/SENSITIVE/);
+ memory.state=model.add(memory.state,'pund');
+ const pulse=call('validate',{pageId:memory.state.activeId,compareHardware:true});
+ assert.equal(pulse.hardwareMatch,'unavailable');assert.equal(pulse.requirements[0].family,'PMU');
+ assert.equal(pulse.instrumentCompiled,false);assert.deepEqual(effects,[]);
 });

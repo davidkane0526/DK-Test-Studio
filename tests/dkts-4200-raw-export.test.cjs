@@ -49,6 +49,8 @@ test('PMU evidence survives a DKDS store roundtrip and both full exports, not co
   const [header,...lines]=csv.split('\n');
   assert.match(header,/Pulse Channel,Auto Load\(Ohm\),Pulse Status Raw,KXCI Raw$/);
   assert.equal(lines.length,2);
+  assert.ok(header.includes('Time(s)'),header);
+  assert.ok(lines[0].includes('1.000000042e-9'),lines[0]);
   for(const [i,line] of lines.entries())assert.ok(line.endsWith('PMU1-2,1000,'+(i?'0':'007')+',"'+raw[i]+'"'),line);
  }
  assert.equal(JSON.stringify(table),before,'export must not augment the actual DataTable');
@@ -65,7 +67,8 @@ test('mixed full export pads missing evidence and never duplicates existing raw 
  assert.equal(lines.length,4);
  assert.ok(lines[0].includes('PMU1-2,2,1000,"'+raw[0]+'",'));
  assert.ok(lines[1].includes('PMU1-2,4,1000,"'+raw[1]+'",'));
- assert.ok(lines[2].startsWith('2,')&&lines[2].endsWith(',,,,,,3'));assert.ok(lines[3].endsWith(',,,,,,5'));
+ assert.ok(lines[2].startsWith('2,')&&lines[2].endsWith(','.repeat(header.split(',').length-3)+'3'));
+ assert.ok(lines[3].endsWith(','.repeat(header.split(',').length-3)+'5'));
 });
 test('damaged evidence fails closed for full CSV only, before saving any partial file',async()=>{
  for(const corrupt of [raw=>raw.pulseStatusRaw.pop(),raw=>{raw.version=99;},raw=>{raw.rawKxciResponse=null;}]){
@@ -77,4 +80,53 @@ test('damaged evidence fails closed for full CSV only, before saving any partial
  }
  const broken=stored();broken.metadata.dktsPmuRaw='{';
  await assert.rejects(exportsFor([broken]).plot(0),/Raw evidence does not match/);
+});
+
+test('SMU Outputs do not round or discard hidden raw evidence, including across 256-row boundaries',async()=>{
+ const artifacts=model.createStore(),ctx={data:{model,artifacts}},measurement=modules.get('measurementData');
+ const rows=Array.from({length:258},(_,i)=>({
+  sequence:i+1,timeS:i===256?0.25:i/100,source:'4200A-KXCI-TI',measurementCompleteness:'complete',
+  rawKxciResponse:i===255?'C+1.2345678901234567E-09':'N+1.2345678901234567E-09',drainCurrentA:1.2345678901234567e-9,
+  measurementStatus:i===255?'C':i===256?'?':'N',measurementStatusByRole:{drain:i===255?'C':i===256?'?':'N'},
+  plannedDrainVoltageV:0.125,drainVoltageV:0.12500000125}));
+ const opts={runId:'smu',serial:'fixture',runState:'completed',rows,scope:{pageId:'page',routineId:'routine',
+  savedColumns:['drainCurrentA'],markCompliance:false}};
+ for(const flag of [{synthetic:true},{rawInstrumentResponse:false}]){
+  assert.throws(()=>measurement.publishRun(ctx,{...opts,rows:[{...rows[0],...flag}]}),/synthetic/);
+ }
+ measurement.publishRun(ctx,opts);
+ const table=model.restoreStore(JSON.parse(JSON.stringify(model.serializeStore(artifacts)))).list()[0];
+ const quality=table.metadata.dktsQuality;
+ assert.equal(quality.received,258);assert.equal(quality.compliancePoints,1);assert.equal(quality.unknownPoints,1);
+ assert.equal(quality.clockBacksteps,1);assert.equal(quality.receivedRowsComplete,true);
+ const range=measurement.originalRange(table,255,2),values=key=>Array.from(range.find(x=>x.key===key).values);
+ assert.deepEqual(values('drainStatus'),['C','unknown']);assert.deepEqual(values('measurementStatus'),['C','?']);
+ assert.deepEqual(values('rawKxciResponse'),rows.slice(255,257).map(r=>r.rawKxciResponse));
+ assert.deepEqual(values('timeS'),[2.55,0.25]);
+ const task=exportsFor([table]);await task.history('data');await task.history('raw');await task.plot(0);
+ assert.equal(task.saved.length,3);assert.ok(!task.saved[0].includes('KXCI Raw'));
+ for(const csv of task.saved.slice(1)){
+  const lines=csv.split('\n');assert.equal(lines.length,259);
+  assert.ok(lines[256].includes(String(rows[0].drainCurrentA)));
+  assert.ok(lines[256].includes('C+1.2345678901234567E-09'));assert.ok(lines[256].includes('0.12500000125'));
+ }
+ table.metadata.dktsOmittedColumns.blocks[1]='[]';
+ assert.equal(measurement.originalRange(table,0,1)[0].values.length,1,'bounded reads do not eagerly unpack later blocks');
+ assert.throws(()=>measurement.originalRange(table,255,2),/Raw evidence/);
+ const damaged=exportsFor([table]);await assert.rejects(damaged.plot(0),/Raw evidence/);assert.equal(damaged.saved.length,0);
+});
+
+test('PMU large compact records retain bounded numeric, time and literal response access',()=>{
+ const artifacts=model.createStore(),ctx={data:{model,artifacts}},measurement=modules.get('measurementData');
+ const rows=Array.from({length:260},(_,i)=>({sequence:i+1,timeS:i*1e-6,source:'4200A-KXCI-PMU',measurementCompleteness:'complete',
+  rawKxciResponse:'0.125,1.0000000004e-9,'+i+',007',pulseStatusRaw:'007',pulseMode:'waveform',pulseResource:'PMU1-2',
+  pulseVoltageV:0.125,pulseCurrentA:1.0000000004e-9,pulseAutoLoadOhms:1000}));
+ measurement.publishRun(ctx,{runId:'pulse',serial:'fixture',runState:'stopped',rows,
+  scope:{pageId:'page',routineId:'routine',pageKind:'pulse',savedColumns:['pulseCurrentA']}});
+ const meta=artifacts.listMetadata({kind:'data.table'})[0];
+ assert.equal(meta.metadata.dktsPmuRaw,undefined);assert.equal(meta.metadata.dktsQuality.receivedRowsComplete,false);
+ const range=measurement.originalRange(meta,255,4,(col,start,limit)=>artifacts.readColumnRange(meta.id,col.id,{start,limit}).values);
+ for(const key of ['timeS','pulseVoltageV','pulseStatusRaw','pulseAutoLoadOhms','rawKxciResponse']){
+  assert.deepEqual(Array.from(range.find(c=>c.key===key).values),rows.slice(255,259).map(row=>row[key]));
+ }
 });

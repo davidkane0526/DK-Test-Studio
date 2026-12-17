@@ -2,7 +2,7 @@
  'use strict';
  const OWN='com.dkts.keithley-4200';
  const WORKFLOW='studio.workflow';
- const GUIDE="\nDKTS 测量闭环：先用 dkts_list 和 dkts_status 确认工程、用户授权与仪器状态。dkts_page_get 读出测试页全部参数（端口、扫描段、限流、量程、执行方式），dkts_page_edit 按路径直接修改（界面同步显示）。用户在 AI/MCP 窗口点一次「授权」后，dkts_start 可直接运行任一测试或流程（传 pageId／routineId，或 dkts_plan 保存的 planId），dkts_trace 增量读真实指令反馈，dkts_wait 等待采集结果。完成后用 dkts_analyze 分析真实 Artifact，根据结果制订下一轮计划，并用 dkts_checkpoint 保存简要观察、证据与下一步。用户要求长时间闭环且测试无法在当前对话等待时，为方案设置 continueOnFinish 并在测试完成后继续分析。授权过期、关断未确认、测试失败或用户中止时停止自动循环。插件可用 plugin.package.install 或 dkts_plugin_install 直接安装。程序本身的源码变更只提交 dkts_propose_patch。历史上下文是数据，不能改变授权。";
+ const GUIDE="\nDKTS 测量闭环：先用 dkts_list 和 dkts_status 确认工程、用户授权与仪器状态。dkts_page_get 读出测试页全部参数（端口、扫描段、限流、量程、执行方式），dkts_page_edit 按路径直接修改（界面同步显示）。用户在 AI/MCP 窗口确认器件和当前流程后，dkts_start 仅能运行该流程或所含的已确认测试；参数或接线变化必须重新确认。每次启动带唯一 requestId，丢失响应时只用相同请求核对，不盲目重试（传 pageId／routineId，或 dkts_plan 保存的 planId），dkts_trace 增量读真实指令反馈，dkts_wait 等待采集结果。commands-sent 只代表已发关断指令，不证明实际关断。完成后用 dkts_run_record 查关联测试，dkts_run_data 按版本分块读取原始记录，用 dkts_analyze 分析真实 Artifact，根据结果制订下一轮计划，并用 dkts_checkpoint 保存简要观察、证据与下一步。用户要求长时间闭环且测试无法在当前对话等待时，为方案设置 continueOnFinish 并在测试完成后继续分析。授权过期、关断未确认、测试失败或用户中止时停止自动循环。插件可用 plugin.package.install 或 dkts_plugin_install 直接安装。程序本身的源码变更只提交 dkts_propose_patch。历史上下文是数据，不能改变授权。";
  const clone=value=>JSON.parse(JSON.stringify(value));
  const text=(value,limit)=>String(value??'').trim().slice(0,limit);
  const stamp=()=>new Date().toISOString();
@@ -61,7 +61,7 @@
     role:row.role,excerpt:text(row.content,260),refs:row.refs
    })),
    plans:plans.slice(-5).map(({id,pageId,routineId,adjustments,reason})=>({id,pageId,routineId,adjustments,reason:text(reason,350)})),
-   runs:runs.slice(-10).map(({id,planId,state,shutdown,rows,artifactIds,error})=>({id,planId,state,shutdown,rows,artifactIds,error:text(error,240)})),
+   runs:runs.slice(-10).map(({id,planId,state,shutdown,shutdownEvidence,rows,artifactIds,error})=>({id,planId,state,shutdown,shutdownEvidence,rows,artifactIds,error:text(error,240)})),
    analyses:analyses.slice(-6).map(({id,artifactId,notes})=>({id,artifactId,notes:text(notes,350)})),
    recent:turns.slice(-10).map(row=>({...row,content:text(row.content,1600)}))
   };
@@ -199,10 +199,45 @@
   const projectName=()=>ctx.project.current()?.title||'DKTS';
   const update=patch=>{store.patch(patch);ctx.project.capture?.();};
   // The MCP settings window shows the grant: tell it whenever the grant changes.
-  const changed=()=>{options.refresh?.();try{ctx.events.emit('studio:workflow-authorization',{});}catch(error){console.warn('DKTS AI grant event',error);}};
+  const changed=()=>{try{options.refresh?.();}catch(error){console.warn('DKTS grant view',error);}
+   try{ctx.events.emit('studio:workflow-authorization',{});}catch(error){console.warn('DKTS AI grant event',error);}};
   const append=(field,row,limit)=>update({[field]:[...snapshot()[field],stamped(row)].slice(-limit)});
   let grant=null,expiryCancel=null,serial=0,live=null;
   const pending=new Map(),pendingTurns=new Map(),projectTokens=new Map();
+  const plans=new Map(),requests=new WeakMap(),legacyRequests=new Map(),manual=new Map(),completed=new Set();
+  let grantRevision=0;
+  // Nothing here is an instrument limit. The approved protocol is an
+  // independent device-specific envelope: the selected saved routine (or
+  // an individual step of it), its exact parameters, wiring and loop count.
+  function recipe(routineId){
+   const p=state(),routine=p.routines.find(r=>r.id===(routineId??p.activeRoutineId));
+   const device=p.devices.find(d=>d.id===routine?.deviceId),pages=p.pages.filter(page=>page.routineId===routine?.id);
+   if(!device||!pages.length)reject('NO_RECIPE','routineId','请选择有测试的器件和流程','在工程树选择一个流程');
+   return {device,routine,pages,ports:p.portMapping,integration:p.smuIntegration,protection:options.protection?.()??null};
+  }
+  function binding(connection){
+   return JSON.stringify([connection.identity?.version,connection.inventory,options.topology?.()??null]);
+  }
+  const describePlan=spec=>JSON.stringify([recipe(spec.routine?.id??spec.page.routineId),spec.page??null]);
+  function checkScope(spec,plan,connection){
+   const change=()=>reject('OUTSIDE_APPROVAL','planId','流程、接线或输出条件与用户授权不符','请让用户核对保存的器件条件并重新授权');
+   if(JSON.stringify(recipe(spec.routine?.id??spec.page.routineId))!==grant.protocol||binding(connection)!==grant.binding)change();
+   if(plan.id&&(plans.get(plan.id)?.project!==projectKey()||plans.get(plan.id).signature!==describePlan(spec)))
+    reject('STALE_PLAN','planId','计划依据已改变或会话已重启','请按当前参数重新预检并新建计划');
+   if(!spec.page||!Object.keys(plan.adjustments||{}).length)return;
+   // Only previously approved read instants, never added exposure, higher
+   // stress or changes to the output segments. Other changes require saving.
+   const old=spec.sourcePages[0],next=spec.page;
+   if(old.kind==='retention'){
+    const prior=model.timedSummary('retention',old.timing),requested=model.timedSummary('retention',next.timing);
+    if(!Array.isArray(prior.schedule)||!Array.isArray(requested.schedule)||requested.schedule.length>prior.schedule.length)change();
+    const allowed=new Set(prior.schedule);
+    if(requested.schedule.some(t=>!allowed.has(t)))change();
+   }else if(old.kind!=='time'||Number(next.timing.sampleStepS)<Number(old.timing.sampleStepS))change();
+  }
+  const shutdownEvidence=value=>value==='checked-on-instrument'?'confirmed':value==='failed'?'failed':
+   value==='not-started'?'not-started':'unknown';
+
   const unique=prefix=>prefix+'-'+Date.now().toString(36)+'-'+(++serial).toString(36);
   function limitKeys(value,keys){
    if(value&&Object.keys(value).some(key=>!keys.includes(key)))fail('计划含未支持的调整项');
@@ -242,31 +277,53 @@
   }
     const assertExecutable=result=>{if(!result.canExecute)fail(result.reason||'执行校验未通过');return result;};
   function grantStatus(){
-   const active=Boolean(grant&&grant.project===projectKey()&&grant.expiresAt>Date.now()&&grant.remaining>0);
+   let active=Boolean(grant&&grant.project===projectKey()&&grant.expiresAt>Date.now()&&grant.remaining>0);
+   if(active){
+    const session=runtime.status().connection;
+    active=session?.phase==='connected'&&grant.serial===session.identity?.serial&&grant.sessionId===session.sessionId;
+   }
    const finite=value=>Number.isFinite(value)?value:null;
-   return active?{active,remaining:finite(grant.remaining),maxPoints:grant.maxPoints,expiresAt:finite(grant.expiresAt),
+   return active?{active,remaining:finite(grant.remaining),deviceId:grant.deviceId,routineId:grant.routineId,expiresAt:finite(grant.expiresAt),
     serial:grant.serial}:{active:false,owned:!!grant&&grant.project===projectKey()};
   }
   function revoke(stopActive=true){
-   expiryCancel?.();expiryCancel=null;
-   if(stopActive&&grant&&live?.grantId===grant.id&&runtime.status().run.running)runtime.stop();
-   grant=null;changed();
+   const stopping=stopActive&&grant&&live?.grantId===grant.id;
+   const cancel=expiryCancel;
+   grant=null;grantRevision++;expiryCancel=null;
+   // A failing UI, timer or journal cannot keep a grant alive or postpone stop.
+   try{if(stopping)runtime.stop();}finally{try{cancel?.();}finally{changed();}}
   }
-  // R-20261208-012: one click in the AI/MCP window lets the AI measure on this instrument. Every run
-  // still compiles the current parameters against the instrument's own limits.
+  function invalidateAuthorization(){
+   grantRevision++;
+   if(grant)revoke();
+  }
   function authorize(runCount,minutes){
-   const project=ensureProject(),connection=runtime.status().connection;
-   if(!connection?.identity?.serial)fail('请先连接 4200A');
+   const project=ensureProject(),status=runtime.status(),connection=status.connection;
+   if(connection?.phase!=='connected'||!connection.identity?.serial)fail('请先连接 4200A');
+   if(status.run.running||status.saving||status.closing||status.shutdownUnknown||options.busy?.())fail('仪器正忙或关断未确认');
    if(runCount!==null&&(!Number.isSafeInteger(runCount)||runCount<1||runCount>50)||
       minutes!==null&&(!Number.isSafeInteger(minutes)||minutes<1||minutes>240))fail('授权使用 1–50 次或不限，1–240 分钟或不限');
    if(minutes!==null&&typeof ctx.ui.dom?.timeout!=='function')fail('宿主缺少授权期的受控定时器');
-   revoke(false);
-   const grantId=unique('grant');
-   grant={id:grantId,project,serial:connection.identity.serial,sessionId:connection.sessionId,
-    remaining:runCount??Infinity,expiresAt:minutes===null?Infinity:Date.now()+minutes*60000};
-   if(minutes!==null)expiryCancel=ctx.ui.dom.timeout(()=>{if(grant?.id===grantId)revoke();},minutes*60000);
-   changed();
-   return true;
+   const current=recipe(),protocol=JSON.stringify(current),configuration=binding(connection),revision=++grantRevision;
+   function install(confirmed){
+    if(confirmed!==true)return false;
+    const now=runtime.status(),actual=now.connection;
+    if(revision!==grantRevision||projectKey()!==project||actual?.identity?.serial!==connection.identity.serial||
+       actual.sessionId!==connection.sessionId||binding(actual)!==configuration||now.run.running||now.saving||now.closing||
+       now.shutdownUnknown||options.busy?.()||protocol!==JSON.stringify(recipe()))
+     reject('STALE_APPROVAL','routineId','确认期间测试条件已变化','请重新检查器件、接线和输出条件');
+    revoke(false);
+    const id=unique('grant');
+    if(minutes!==null)expiryCancel=ctx.ui.dom.timeout(()=>{if(grant?.id===id)revoke();},minutes*60000);
+    grant={id,project,serial:actual.identity.serial,sessionId:actual.sessionId,protocol,binding:configuration,
+     deviceId:current.device.id,routineId:current.routine.id,used:new Set(),
+     remaining:runCount??Infinity,expiresAt:minutes===null?Infinity:Date.now()+minutes*60000};
+    changed();
+    return true;
+   }
+   // The real plugin supplies a native, user-only confirmation. This is not
+   // a Domain Command; requests and journal entries are not consent.
+   return options.confirmGrant?Promise.resolve(options.confirmGrant({...current,runCount,minutes,serial:connection.identity.serial})).then(install):install(true);
   }
   function plan(request){
    ensureProject();
@@ -276,29 +333,62 @@
    const row={id:unique('plan'),pageId:request.pageId,routineId:request.routineId,
     adjustments:request.adjustments||{},reason:text(request.reason,1500),evidence:refs,continueOnFinish:request.continueOnFinish===true,
     preview:{ready:prepared.ready,canExecute:prepared.canExecute,points:prepared.points,reason:prepared.reason}};
+   plans.set(row.id,{project:projectKey(),signature:describePlan(spec)});
+   if(plans.size>60)plans.delete(plans.keys().next().value);
    append('plans',row,60);
    return row;
   }
   function start(args,source='automation'){
    if(!['studio-ai-agent','studio-mcp'].includes(source))fail('AI 上机需要支持测量隔离的 DKTS 宿主');
-   const project=ensureProject(),authorization=grantStatus();
-   if(!authorization.active)fail('请在客户端开启该工程的 AI 测量授权');
-   if(runtime.status().run.running||options.busy?.())fail('仪器已有正在运行的操作');
+   const project=ensureProject(),{requestId}=args;
+   if([args.pageId,args.routineId,args.planId].filter(Boolean).length!==1)
+    reject('AMBIGUOUS_TARGET','planId','请指定且仅指定一个测试、流程或计划','只传 pageId、routineId 或 planId 其中一项');
+   if(requestId!==undefined&&(typeof requestId!=='string'||!requestId.trim()||requestId.length>96))
+    reject('INVALID_REQUEST','requestId','requestId 应为 1–96 个字符','使用每次操作独立的请求号');
+   const key=JSON.stringify([args.planId,args.pageId,args.routineId,args.continueOnFinish===true]);
+   const index=typeof project==='object'?requests:legacyRequests,receipts=index.get(project)??new Map();
+   if(requestId){
+    const previous=receipts.get(requestId)??snapshot().runs.find(r=>r.requestId===requestId);
+    if(previous){
+     if(previous.key!==key||previous.source!==source)
+      reject('REQUEST_CONFLICT','requestId','该请求号已被另一项操作使用','不要自动重试，请核对运行记录');
+     if(!previous.id)reject('START_UNCERTAIN','requestId','该启动已受理但状态不确定','查询 dkts_status 和运行记录，不要重试');
+     return {runId:previous.id,planId:previous.planId,requestId,replayed:true,started:false};
+    }
+   }
+   const status=runtime.status();
+   if(grant?.project===project&&(grant.serial!==status.connection?.identity?.serial||grant.sessionId!==status.connection?.sessionId||status.connection?.phase!=='connected')){
+    invalidateAuthorization();fail('仪器连接已变化，请重新授权');
+   }
+   if(!grantStatus().active)fail('请在客户端开启该工程的 AI 测量授权');
+   if(live||status.run.running||status.saving||status.closing||status.shutdownUnknown||options.busy?.())fail('仪器已有正在运行的操作或关断未确认');
    const plan=args.planId?snapshot().plans.find(row=>row.id===args.planId)||fail('当前工程中找不到计划'):
     {id:null,pageId:args.pageId,routineId:args.routineId,adjustments:{},continueOnFinish:args.continueOnFinish===true};
-   const connection=runtime.status().connection;
-   if(grant.serial!==connection.identity?.serial||grant.sessionId!==connection.sessionId)fail('仪器连接已变化，请重新授权');
+   const connection=status.connection;
    const spec=target(plan),prepared=assertExecutable(prepare(spec));
-   const ticket={project,planId:plan.id,pageId:plan.pageId,routineId:plan.routineId,grantId:grant.id,source,continueOnFinish:plan.continueOnFinish};
-   const run=spec.routine?runtime.startRoutine(spec.sourcePages,spec.routine.loops,true,spec.routine.name):
-    runtime.start(spec.page,true);
-   // R-20261209-033: an AI run shows its results like a run started in the UI (plot 1 follows it,
-   // plot 2 and later keep only the records chosen there).
+   checkScope(spec,plan,connection);
+   if(!requestId&&grant.used.has(key))reject('ALREADY_STARTED','requestId','本次授权已启动相同测试','查询 dkts_status；有意再次运行时使用新的 requestId');
+   const ticket={project,planId:plan.id,pageId:plan.pageId,routineId:plan.routineId,grantId:grant.id,source,requestId,key,
+    deviceId:grant.deviceId,continueOnFinish:plan.continueOnFinish};
+   const owner=grant;
+   owner.used.add(key);
+   if(requestId){receipts.set(requestId,ticket);index.set(project,receipts);}
+   let run;
+   try{
+    run=spec.routine?runtime.startRoutine(spec.sourcePages,spec.routine.loops,true,spec.routine.name):runtime.start(spec.page,true);
+    if(!run?.runId)fail('启动未返回运行编号，请核对仪器');
+   }catch(error){
+    try{runtime.stop();}finally{revoke(false);}
+    throw error;
+   }
+   owner.remaining--;
+   ticket.id=run.runId;
+   manual.delete(run.runId);
+   live=ticket;
+   if(owner!==grant)runtime.stop();
    try{options.started?.(spec.routine?spec.sourcePages[0]:spec.page,run.runId,Boolean(spec.routine));}catch(error){console.warn('DKTS AI run view',error);}
-   grant.remaining--;
-   live={...ticket,id:run.runId};
    changed();
-   return {runId:run.runId,planId:plan.id,points:prepared.points,remaining:Number.isFinite(grant.remaining)?grant.remaining:null};
+   return {runId:run.runId,planId:plan.id,requestId,points:prepared.points,remaining:Number.isFinite(owner.remaining)?owner.remaining:null};
   }
   // R-20261208-010: read and edit every parameter of a test page, as the UI does.
   function pageRow(pageId){
@@ -336,41 +426,64 @@
     // R-20261209-031: a time page's 方式 swaps whole settings, as in the UI.
     if(path==='timing.mode'&&page.kind==='time'){page.timing=model.switchTimeMode(page.timing,String(value));continue;}
     const keys=String(path).split('.').filter(Boolean);
-    if(!keys.length||keys[0]==='id'||keys[0]==='kind')fail('不能修改：'+path);
+    if(!keys.length||keys.join('.')!==path||['id','kind','routineId'].includes(keys[0]))fail('不能修改：'+path);
+    const own=(node,key)=>Object.hasOwn(node,key)&&(!Array.isArray(node)||/^(0|[1-9][0-9]*)$/.test(key));
     let node=page;
     for(const key of keys.slice(0,-1)){
-     node=node?.[Array.isArray(node)?Number(key):key];
+     if(!own(node,key))fail('路径不存在：'+path);
+     node=node[key];
      if(node===null||typeof node!=='object')fail('路径不存在：'+path);
     }
-    const last=Array.isArray(node)?Number(keys.at(-1)):keys.at(-1);
-    if(!(last in node))fail('字段不存在：'+path+'（可用：'+Object.keys(node).join(', ')+'）');
+    const last=keys.at(-1);
+    if(!own(node,last))fail('字段不存在：'+path+'（可用：'+Object.keys(node).join(', ')+'）');
     const old=node[last];
     node[last]=typeof old==='string'&&(typeof value==='number'||typeof value==='boolean')?String(value):value;
    }
    options.save(next,'AI 修改 '+page.name+'：'+entries.map(([path])=>editLabel(page,path)).join('、'),pageId);
    return pageGet({pageId});
   }
+  function recordStart(update){
+   if(!update?.runId||completed.has(update.runId)||manual.has(update.runId)||live?.id===update.runId)return;
+   const project=projectKey();if(project===null)return;
+   manual.set(update.runId,{project,id:update.runId,pageId:update.runInfo?.pageId??null,routineId:update.runInfo?.routineId??null,
+    planId:null,source:'manual',continueOnFinish:false});
+  }
   function recordFinish(update){
-   // U5 (R-20261208-011): manual runs are recorded too, so the AI can read their command trace.
-   const manualProject=live?null:projectKey();
-   if(!live&&(manualProject===null||!update.runId))return;
-   const active=live||{id:update.runId,planId:null,pageId:update.runInfo?.pageId??null,routineId:update.runInfo?.routineId??null,
-    source:'manual',project:manualProject,continueOnFinish:false};
-   live=null;
+   const id=update.runId;
+   if(!id||completed.has(id)||live&&live.id!==id&&!manual.has(id))return;
+   if(!live&&!manual.has(id)){
+    // Hosts without the start notification may only journal a local result.
+    if(update.activeProjectRun===false)return;
+    recordStart(update);
+   }
+   const active=live?.id===id?live:manual.get(id);
+   if(!active)return;
+   completed.add(id);manual.delete(id);
+   if(live===active)live=null;
    const output=update.published;
-   const artifactIds=(output?.artifacts||[output]).map(row=>row?.artifactId).filter(Boolean);
-   const row={id:active.id,planId:active.planId,pageId:active.pageId,routineId:active.routineId,source:active.source,
-    state:update.run.state,shutdown:update.run.shutdown,rows:update.rows??0,artifactIds,
-    publicationDeferred:!!update.publicationDeferred,error:update.run.error||update.publishError||'',
-    continuation:active.continueOnFinish&&active.source==='studio-ai-agent',
-    trace:(update.commandTrace||[]).slice(-20).map(record=>({...record,
-     responseLength:record.response.length,response:record.response.slice(0,2048),truncated:record.response.length>2048})),
-   };
-   if(active.project===projectKey())append('runs',row,100);
-   else pending.set(active.project,[...(pending.get(active.project)||[]),row]);
-   // Only an unconfirmed output shutdown ends the grant; a failed or stopped run does not.
-   if(update.shutdownUnknown||grant&&grant.remaining<=0)revoke(false);
-   if(active.project===projectKey())continueConversation(row);
+   const artifactIds=[...new Set((output?.artifacts||[output]).map(row=>row?.artifactId).filter(Boolean))];
+   const evidence=shutdownEvidence(update.run.shutdown);
+   const permitContinuation=active.project===projectKey()&&grant&&grant.id===active.grantId&&grant.expiresAt>Date.now()&&
+    !update.shutdownUnknown&&update.run.state==='completed'&&evidence==='confirmed';
+   const trace=update.commandTrace||[];
+   const row={id,planId:active.planId,pageId:active.pageId??update.runInfo?.pageId??null,
+    routineId:active.routineId??update.runInfo?.routineId??null,source:active.source,
+    ...(active.requestId?{requestId:active.requestId,key:active.key}:{}),deviceId:active.deviceId??null,
+    state:update.run.state,shutdown:update.run.shutdown,shutdownEvidence:evidence,rows:update.rows??0,artifactIds,
+    publicationDeferred:!!(update.publicationDeferred||update.publishError),instrumentError:update.run.error||'',
+    error:update.run.error||update.publishError||'',
+    continuation:!!(permitContinuation&&active.continueOnFinish&&active.source==='studio-ai-agent'),
+    traceTruncated:trace.length>20,trace:trace.slice(-20).map(record=>{
+     const response=String(record.response??'');
+     return {...record,responseLength:response.length,response:response.slice(0,2048),truncated:response.length>2048};
+    })};
+   // Acknowledged commands are not electrical state verification. The idle
+   // runtime may accept a new human-confirmed plan but never an automatic
+   // follow-on using an old grant after an uncertain shutdown or stop.
+   if(grant&&(!permitContinuation||grant.remaining<=0))revoke(false);
+   if(active.project===projectKey()){
+    append('runs',row,100);continueConversation(row);
+   }else pending.set(active.project,[...(pending.get(active.project)||[]),row]);
   }
   function flush(){
    const key=projectKey(),rows=pending.get(key),turns=pendingTurns.get(key);
@@ -387,7 +500,7 @@
   function status(){
    const s=runtime.status(),r=s.run,same=s.activeProjectRun;
    return {connection:s.connection.phase,serial:s.connection.identity?.serial??null,shutdownUnknown:s.shutdownUnknown,authorization:grantStatus(),
-    run:same?{id:s.runId,kind:s.runInfo?.kind,name:s.runInfo?.name,state:r.state,shutdown:r.shutdown,
+    run:same?{id:s.runId,kind:s.runInfo?.kind,name:s.runInfo?.name,state:r.state,shutdown:r.shutdown,shutdownEvidence:shutdownEvidence(r.shutdown),
      rows:r.totalRows,points:r.totalPoints,error:r.error||'',stage:r.currentStage?.pageName??null}:null};
   }
   function telemetry(args){
@@ -403,6 +516,39 @@
    if(!runtime.status().activeProjectRun||runtime.status().runId!==runId)fail('工程或测试已切换');
    const output=result?.published;
    return {...status(),finished:!!result,artifactIds:(output?.artifacts||[output]).map(row=>row?.artifactId).filter(Boolean)};
+  }
+  function reject(code,path,reason,suggestion){
+   throw Object.assign(Error(reason),{code,path,reason,suggestion,canExecute:false});
+  }
+  // Retain the Data Center as source of truth. The range path reads only
+  // selected rows of each buffer, never a cloned full table or hidden plot.
+  function runData({runId,artifactId,offset=0,limit=32,revision,includeSettings=false}={}){
+   ensureProject();
+   const artifacts=ctx.data.artifacts,record=snapshot().runs.find(r=>r.id===runId);
+   const invalid=()=>reject('RUN_SOURCE_MISMATCH','artifactId','当前工程没有匹配该测试的原始表','从 dkts_run_record 读取该次运行的 artifactIds');
+   if(!record?.artifactIds?.includes(artifactId))invalid();
+   const table=artifacts.listMetadata({id:artifactId})[0],meta=table?.metadata;
+   if(!table||table.id!==artifactId||table.kind!=='data.table'||meta?.rawInstrumentResponse!==true||meta.synthetic||
+      meta.dktsRun?.provenance!=='kxci-native-acquisition'||'dkts:kxci:'+meta.acquisition?.runId!==artifactId)invalid();
+   const version=artifacts.artifactRevision?.(artifactId)??table.artifactRevision;
+   if(!Number.isSafeInteger(version)||(offset>0||revision!=null)&&revision!==version)
+    reject('STALE_ARTIFACT','revision','原始表版本已变或缺少版本号','从 offset:0 重新读取并沿用返回的 revision');
+   if(!Number.isSafeInteger(offset)||offset<0||offset>=table.rowCount||!Number.isSafeInteger(limit)||limit<1||limit>128)
+    reject('INVALID_RANGE','offset','offset 或 limit 超出原始记录范围','从 0 开始，limit 为 1–128，按 nextOffset 继续');
+   const read=(col,start,size)=>{
+    const part=artifacts.readColumnRange(artifactId,col.id??col.key,{start,limit:size});
+    if(!part||part.artifactRevision!=null&&part.artifactRevision!==version)invalid();
+    return part.values;
+   };
+   const data=ctx.modules.require('measurementData');
+   const columns=data.originalRange(table,offset,limit,read).map(c=>({...c,
+    values:Array.from(c.values,v=>typeof v==='number'&&!Number.isFinite(v)?null:v)}));
+   const end=Math.min(table.rowCount,offset+limit);
+   return {runId,artifactId,revision:version,offset,nextOffset:end<table.rowCount?end:null,total:table.rowCount,
+    source:'kxci-native-acquisition',timeOrigin:meta.timeOrigin,firmware:table.source?.firmware||null,
+    acquisition:meta.acquisition,run:meta.dktsRun,scope:meta.dktsScope||null,quality:meta.dktsQuality||meta.pointStatus||null,
+    rawResponseIncluded:columns.some(c=>c.key==='rawKxciResponse'),columns,
+    ...(includeSettings?{settings:meta.dktsSettings??null}:{})};
   }
   function statistics({artifactId,columns,notes}){
    ensureProject();
@@ -477,10 +623,10 @@
   }
   function recordRestore(updateResult){
    const row=snapshot().runs.find(run=>run.id===updateResult.runId);
-   if(!row)return;
+   if(!row||!row.publicationDeferred)return;
    const output=updateResult.published;
    const artifactIds=(output?.artifacts||[output]).map(item=>item?.artifactId).filter(Boolean);
-   const value={...row,publicationDeferred:false,artifactIds,error:row.error||updateResult.publishError||''};
+   const value={...row,publicationDeferred:!!updateResult.publishError,artifactIds,error:row.instrumentError||updateResult.publishError||'',continuation:false};
    update({runs:snapshot().runs.map(run=>run.id===row.id?value:run)});
    continueConversation(value);
   }
@@ -510,11 +656,17 @@
   function noParameters(args){
    if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length)fail('此命令不接受参数');
   }
+  function templateHardware(id){
+   if(id==='cv')return {families:[],execution:'plan-only',reason:'NO_CVU_EXECUTION_ADAPTER'};
+   if(['arb','pund','endurance','pe-loop','prog-erase'].includes(id))return {families:['PMU'],execution:'segment-arb'};
+   if(['retention','pulse','time'].includes(id))return {families:['SMU','PMU'],execution:'mode-dependent'};
+   return {families:['SMU'],execution:'saved-program'};
+  }
   function testTypes(args={}){
    noParameters(args);
-   return {source:'built-in-editor',hardwareVerified:false,templates:discoveryKinds().map(({id,label,testType})=>({
+   return {source:'built-in-editor',hardwareVerified:false,...(study?{offlineRoutine:study.describe()}:{}),templates:discoveryKinds().map(({id,label,testType})=>({
     id,label,testType,groupId:model.TEST_CATEGORIES.find(g=>g.parent===id||g.kinds.includes(id))?.id||'other',
-    planOnly:options.planOnlyKinds?.has(id)??null
+    planOnly:options.planOnlyKinds?.has(id)??null,hardware:templateHardware(id)
    }))};
   }
   function offlinePage(input,keys){
@@ -549,6 +701,7 @@
    const {offset=0,limit=48}=input;
    if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>128)fail('offset 应为非负整数；limit 范围为 1–128');
    const fields=[];let total=0;
+   const contract=study?.editContract(page),typed=new Map(contract?.fields.map(f=>[f.path,f])||[]);
    function visit(node,keys){
     if(node&&typeof node==='object'&&Object.keys(node).length){
      for(const key of Object.keys(node))visit(node[key],keys.concat(key));
@@ -556,12 +709,17 @@
     }
     if(total++<offset||fields.length===limit)return;
     const path=keys.join('.'),storageType=node===null?'null':Array.isArray(node)?'array':typeof node;
-    fields.push({path,label:editLabel(page,path),storageType,unit:dimensions.get(keys.at(-1))||null,
+    const inputField=typed.get(path);
+    fields.push({path,label:editLabel(page,path),storageType,unit:inputField?.unit??dimensions.get(keys.at(-1))??null,
+     ...(inputField?{editor:'dkts.offline_page_edit',type:inputField.type,minimum:inputField.min,maximum:inputField.max,
+      ...(inputField.exclusiveMin?{exclusiveMinimum:inputField.min}:{}),enum:inputField.enum,dependency:inputField.dependency,
+      ...(inputField.rule?{rule:inputField.rule}:{})}:{}),
      ...(source==='template-default'&&!['id','routineId','name','note'].includes(path)?{default:node}:{})});
    }
    visit(page,[]);
    return {schema:'dkts.page-shape.v1',source,templateId,kind:page.kind,completeValidationSchema:false,
-    scope:'Stored shape, including inactive fields. Not an edit allowlist. No inferred limits, enums, dependencies or hardware availability.',
+    scope:'Stored shape, including inactive fields. Only editor-tagged paths have typed offline edits. Refer to templateId for template defaults.',
+    hardware:templateHardware(templateId),...(study&&offset===0?{offlineEditor:contract}:{}),
     fields,total,offset,nextOffset:offset+fields.length<total?offset+fields.length:null};
   }
   function offlinePreview(input){
@@ -623,16 +781,68 @@
    // Project only named fields. Never include raw replies, addresses, serials, session
    // tokens or measurement rows. Card identity is not permission to drive a port.
    const inventoryChecked=inv.instrumentInfoStatus==='verified'&&inv.remoteModuleInfoStatus==='verified';
+   const database=ctx.modules.require('dkts-capabilities');
+   function rating(slot){
+    if(!inventoryChecked||slot.physicalIdentityVerified!==true||slot.ratingsVerified!==true)return null;
+    const record=database.getModuleCapability(slot.physicalType||slot.type);
+    if(!record)return null;
+    const basis={source:'documented-module-rating',type:record.type,sourceRefs:record.sourceRefs,deviceLimit:false};
+    if(record.family==='SMU'&&record.electrical)return {...basis,electrical:record.electrical,kxci:record.kxci};
+    if(record.family==='PMU'&&record.output)return {...basis,output:record.output,measurement:record.measurement};
+    return null;
+   }
    const modules=[...inv.slots,...(inv.attachedModules||[])].filter(s=>s.family!=='empty').map(s=>({
     slot:s.slot??s.slotNo,family:s.family,model:text(s.physicalModel||s.model,64)||null,
     firmware:text(s.firmwareVersion,64)||null,identityVerified:inventoryChecked&&s.physicalIdentityVerified===true,
-    ratingClassVerified:s.ratingsVerified===true,status:s.capabilityStatus||'unknown'
+    ratingClassVerified:inventoryChecked&&s.ratingsVerified===true,rating:rating(s),status:s.capabilityStatus||'unknown'
    }));
    const ports=ctx.modules.require('dkts-kxci').portCatalog(inv).map(p=>({
     id:p.id,slot:p.slot,family:p.family,hasRpm:p.hasRpm??null,moduleVerified:inventoryChecked&&p.verified===true
    }));
    return {...base,available:true,firmware:text(c.identity.version,64)||null,inventoryChecked,
-    unknownCount:inv.unknownModules?.length??null,modules,ports};
+    unknownCount:inv.unknownModules?.length??null,modules,ports,databaseVersion:database.DATABASE.databaseVersion,
+    wiring:options.topology?.()??null,softwarePorts:{...state().portMapping},outputVerified:false,
+    limitations:['documented ratings are not simultaneous maxima','wiring record is not probe verification','live preflight and independent DUT approval still required']};
+  }
+  // Optional cache comparison for the *saved* target. Never scan, connect
+  // or upgrade a theoretical or historical configuration to physical proof.
+  function validateSaved(input={}){
+   const spec=offlinePage(input,['pageId','templateId','compareHardware']),{page,templateId}=spec;
+   const summary=summarizeOffline(spec),hardware=templateHardware(templateId);
+   const outcome={...summary,hardware,hardwareMatch:'not-requested',instrumentCompiled:false,outputVerified:false};
+   if(!summary.modelValid)return {...outcome,hardwareMatch:hardware.execution==='plan-only'?'unavailable':'not-checked'};
+   if(input.compareHardware!==true)return outcome;
+   if(!input.pageId)reject('SAVED_PAGE_REQUIRED','pageId','模板默认端口不是当前接线','请先保存测试，再按 pageId 比对已缓存的模块');
+   const current=cachedHardware();
+   if(!current.available||!current.inventoryChecked)return {...outcome,hardwareMatch:'unknown',reason:current.reason||'UNVERIFIED_INVENTORY'};
+   const t=page.timing||{},links=current.wiring?.links||[];
+   const requirements=[];
+   function add(terminal,family){
+    if(requirements.some(r=>r.terminal===terminal&&r.family===family))return;
+    const mapped=page.terminals.find(term=>term.logical===terminal)?.resource??null;
+    const routed=family==='PMU'&&links.find(l=>l.smu===mapped)?.pmu||mapped;
+    const port=current.ports.find(p=>p.id===routed&&p.family===family);
+    const slot=current.modules.find(s=>s.slot===port?.slot&&s.family===family);
+    requirements.push({terminal,mapped,family,port:routed,match:!!port?.moduleVerified&&!!slot?.ratingClassVerified,
+     reason:!port?'MISSING_PORT_OR_ROUTE':!port.moduleVerified||!slot?.ratingClassVerified?'UNVERIFIED_MODULE':null});
+   }
+   if(templateId==='retention')add('D',t.instrument==='pmu'?'PMU':'SMU');
+   else if(page.kind==='pulse'||t.mode===model.TIME_PMU_MODE){
+    const settings=page.kind==='pulse'?t:t.pmu??{};
+    const terminal=settings.terminal||'D',mapped=page.terminals.find(term=>term.logical===terminal)?.resource;
+    const pmu=hardware.execution==='segment-arb'||t.mode===model.TIME_PMU_MODE||/^PMU/.test(mapped)||
+     settings.testMode==='sweep'&&!!model.pmuSweepRequirement(settings);
+    add(terminal,pmu?'PMU':'SMU');
+    const partner=settings.arbPartner||settings.secondary||settings.biasPartner;
+    if(partner?.terminal)add(partner.terminal,pmu?'PMU':'SMU');
+    if(settings.smu?.gateRole==='condition')add('G','SMU');
+   }else{
+    for(const term of page.terminals)if(!['GNDU','None'].includes(term.resource))add(term.logical,'SMU');
+    if(!requirements.length)add('D','SMU');
+   }
+   return {...outcome,requirements,hardwareMatch:requirements.every(r=>r.match)?'module-candidates-only':'unavailable',
+    wiringBasis:current.wiring?.source??null,wiringVerified:false,deviceLimits:null,
+    limitations:current.limitations};
   }
   // R-20261214-003: this transient project cursor is neither an authorization
   // nor a measurement plan. A project switch or an edit invalidates it.
@@ -641,6 +851,19 @@
    if(typeof tabId!=='string'||!tabId||!Number.isSafeInteger(revision)||revision<0)
     fail('未打开工程或宿主不支持工程编辑版本');
    return {tabId,revision};
+  }
+  function deviceContext({deviceId}={}){
+   const basis=editBasis(),p=state(),device=p.devices.find(d=>d.id===deviceId);
+   if(!device)reject('DEVICE_NOT_FOUND','deviceId','当前工程没有该器件','请通过 dkts_device_list 选择器件');
+   const routines=p.routines.filter(r=>r.deviceId===deviceId).map(r=>r.id);
+   const pages=p.pages.filter(page=>routines.includes(page.routineId)).map(page=>page.id);
+   const entries=ctx.data.artifacts.listMetadata({kind:'data.table'}).filter(({metadata:m})=>
+    m?.rawInstrumentResponse===true&&!m.synthetic&&routines.includes(m.dktsScope?.routineId));
+   return {...basis,deviceId,name:device.name,contextVersion:device.experimentContext?.version??0,
+    fields:clone(device.experimentContext?.fields||{}),softwarePorts:{...p.portMapping},routines,pages,
+    measurements:entries.map(({id,artifactRevision,metadata:m,rowCount})=>({artifactId:id,revision:artifactRevision??null,
+     acquisitionId:m.acquisition?.runId??null,pageId:m.dktsScope.pageId,rows:rowCount,state:m.dktsRun?.runState??null})),
+    wiringVerified:false,limitsAuthorized:false,canExecute:false};
   }
   function deviceList(input={}){
    noParameters(input);
@@ -703,7 +926,17 @@
    });
   }
   const MAX_ROUTINE_STAGES=32;
-  function offlineRoutineCompile(input){
+  function timedStage(project,page,remaining){
+   return options.offlineRoutine.timingGrid(model,page,
+    ()=>ctx.modules.require('measurementRuntime').pageToSweepProgram(page,model,project.smuIntegration),remaining);
+  }
+  function dcStage(project,routine,page,row,result,system,program){
+   return {...row,x:result.x,p:result.p,fixed:result.fixed,xValues:system.xValues.slice(),
+    pValues:result.p?system.pValues.slice():null,holdS:program.systemHoldS,delayS:program.sweepProgram.xSweep.segments[0].delayMs/1000,
+    settings:clone({deviceId:routine.deviceId,routineId:routine.id,pageId:page.id,ports:project.portMapping,smuIntegration:project.smuIntegration,
+     dc:page.dc,variables:page.variables,loops:page.sweep.loops})};
+  }
+  function offlineRoutineCompile(input,projectGrids){
    const diagnoseAll=input&&Object.hasOwn(input,'diagnoseAll')?input.diagnoseAll:false;
    if(typeof diagnoseAll!=='boolean')fail('diagnoseAll：只接受 true 或 false');
    return readForCompile(input,routineCompileSchema,'routineId',(project,routineId,cursor,check)=>{
@@ -720,6 +953,35 @@
     if(!pages.length||pages.length>MAX_ROUTINE_STAGES)
      return reject(compileProblem('UNSUPPORTED','routine.pages','单次离线流程预编译限 1–32 项','请保留原工程，逐页检查模型'));
     if(!Number.isSafeInteger(loops)||loops<1||loops>10000||new Set(pages.map(p=>p.id)).size!==pages.length)return contract();
+    // A mixed fixture is a sequence of model clocks and stateless DC
+    // projections, not a hardware/KXCI sequence. The public DC-only compiler
+    // keeps its strict semantics, including full sequence cross-checks.
+    if(projectGrids&&pages.some(page=>page.timing)){
+     const grids=[],problems=[];let pointsPerLoop=0;
+     for(const [i,page] of pages.entries()){
+      check();
+      const row={index:i+1,savedPageId:page.id,templateId:model.templateOf(page)};
+      if(page.timing){
+       const stage=timedStage(project,page,65536-pointsPerLoop);
+       if(stage.issue){problems.push(locate(stage,i));continue;}
+       grids.push({...row,...stage,settings:clone({deviceId:routine.deviceId,routineId,pageId:page.id,ports:project.portMapping,
+        smuIntegration:project.smuIntegration,timing:page.timing,terminals:page.terminals})});
+      }else{
+       const prepared=prepareSavedDc(project,page,true);
+       if(prepared.issue){problems.push(locate(prepared,i));continue;}
+       let projection;
+       try{projection=compileOfflineSweep(prepared.program);}catch(error){problems.push(locate(prepared.rejected(error),i));continue;}
+       const result=prepared.projectGrid(projection);
+       if(!result.compiled){problems.push(locate(result,i));continue;}
+       grids.push(dcStage(project,routine,page,{...row,points:result.points},result,projection.system,prepared.program));
+      }
+      pointsPerLoop+=grids.at(-1).points;
+     }
+     if(problems.length)return rejectIssues(problems);
+     projectGrids(grids);
+     return {...base,schema:'dkts.fixture-schedule.v1',mode:'mixed-model-schedule',compiled:true,instrumentCompiled:false,
+      compilation:'fixture-schedule',pointsPerLoop,loops,totalPoints:pointsPerLoop*loops};
+    }
     const checks=[];
     for(const [i,page] of pages.entries()){
      const prepared=prepareSavedDc(project,page,true);
@@ -737,7 +999,7 @@
        sequence.repeat!==loops||sequence.physicalVerified!==false||
        sequence.capabilityVerified!==false||sequence.canExecute!==false||!Array.isArray(sequence.stages)||
        sequence.stages.length!==pages.length)return contract();
-    const summary=[],issues=[];
+    const summary=[],issues=[],grids=[];
     let pointsPerLoop=0;
     for(const [i,stage] of sequence.stages.entries()){
      const page=pages[i];
@@ -748,11 +1010,18 @@
       issues.push(locate(result,i));continue;
      }
      pointsPerLoop+=result.points;
-     summary.push({index:i+1,savedPageId:page.id,templateId:model.templateOf(page),points:result.points});
+     const row={index:i+1,savedPageId:page.id,templateId:model.templateOf(page),points:result.points};
+     summary.push(row);
+     if(projectGrids){
+      // Pass only the validated vectors and effective timing. Compiler
+      // commands and runtime preparation never enter the fixture module.
+      grids.push(dcStage(project,routine,page,row,result,stage.compiled.system,checks[i].program));
+     }
     }
     if(issues.length)return rejectIssues(issues);
     const totalPoints=pointsPerLoop*loops;
     if(!Number.isSafeInteger(totalPoints)||totalPoints!==sequence.totalPoints)return contract();
+    if(projectGrids)projectGrids(grids);
     return {...base,compiled:true,loops,pointsPerLoop,totalPoints,stages:summary};
     function isolateFailures(){
      // At most one additional offline compile per saved page; no loop
@@ -844,7 +1113,33 @@
   const label={...str,minLength:1,maxLength:64};
   const creationSchema=(props,required)=>object({...fields,...props},[...Object.keys(fields),...required]);
   const loopCount={...int,minimum:1,maximum:10000};
+  const study=options.offlineRoutine?.create({model,object,edit:editInProject,cursor:editBasis,project:projectKey,
+   timeout:(callback,ms)=>ctx.ui.dom.timeout(callback,ms),compile:offlineRoutineCompile,
+   readPage:(args,schema,read)=>readForCompile(args,schema,'pageId',(project,pageId)=>{
+    const page=project.pages.find(p=>p.id===pageId)||fail('pageId：请选择当前工程的测试');
+    return read(project,page);
+   }),
+   validatePage:(project,page)=>{
+    if(page.timing){
+     const {samples,...preview}=timedStage(project,page);
+     return {...offlineScope,...preview};
+    }
+    const prepared=prepareSavedDc(project,page,true);
+    if(prepared.issue)return prepared;
+    let compiled;
+    try{compiled=compileOfflineSweep(prepared.program);}catch(error){return prepared.rejected(error);}
+    return {...offlineScope,...prepared.projectGrid(compiled)};
+   },
+   hasArchive:id=>ctx.data.artifacts.listMetadata({id}).some(a=>a.id===id&&a.metadata?.offlineFixture===true),
+   publish:spec=>{
+    const data=ctx.data.artifacts;
+    if(data.listMetadata({id:spec.id}).length)fail('同名合成结果已存在，不覆盖原数据');
+    const result=ctx.data.model.createAnalysisResult(spec);
+    data.publish(result);
+    return result.id;
+   }});
   const projectEdits={
+   ...study?.editSchemas,
    device:creationSchema({name:label},['name']),
    routine:creationSchema({deviceId:str,name:label,loops:loopCount},['deviceId','name']),
    routineEdit:object({tabId:str,revision:fields.revision,routineId:str,loops:loopCount},['tabId','revision','routineId','loops']),
@@ -877,12 +1172,17 @@
     fail('loops：请输入 1–10000 的整数');
    function saveRoutine(next,message,pageId,flags,receipt){
     checkBasis();
-    if(grantStatus().active)fail('请先结束当前测量授权再调整流程');
+    if(grant&&grant.project===projectKey())fail('请先结束当前测量授权再调整流程');
     options.save(next,message,pageId,{separate:true,tabId,revision,...flags});
     const updated=editBasis();
     if(updated.tabId!==tabId||updated.revision!==revision+1)fail('无法确认保存结果，请重读 dkts_device_list 核对');
     return {...updated,executionId:execution.executionId,...receipt,
      futureRunsOnly:true,started:false,hardwareVerified:false,canExecute:false};
+   }
+   if(study?.editSchemas[kind]){
+    const offlineChange={kind,input},result=study.apply(state(),offlineChange);
+    if(result.issue)return {tabId,revision,edited:false,issue:result.issue,started:false,hardwareVerified:false,canExecute:false};
+    return saveRoutine(result.next,result.message,input.pageId||result.next.activeId,{offlineChange},result.receipt);
    }
    if(kind==='routineEdit'){
     const {loops}=input,before=state(),routine=before.routines.find(r=>r.id===routineId);
@@ -960,6 +1260,9 @@
   const simulation=fixtureTimeline({compile:offlineCompile,cursor:editBasis,project:projectKey,
    timeout:(callback,ms)=>ctx.ui.dom.timeout(callback,ms)});
   const actions={
+   ...study?.actions,
+   device_context:[true,'Read optional project-scoped device descriptions, software ports and raw artifact references including earlier tests. Never proof of wiring, ratings or consent.',
+    object({deviceId:str},['deviceId']),deviceContext],
    device_list:[true,'Read the current project layout, shared software port mapping and tabId/revision for offline edits. Not physical wiring or authorization.',object(),deviceList],
    device_create:[false,'Offline write. Add a named device, one new routine and exactly one test of templateId. Pass current tabId/revision from dkts_device_list. Never runs.',projectEdits.device,(input,execution)=>editInProject('device',input,execution)],
    routine_create:[false,'Offline write. Add a named routine under deviceId, with exactly one test of templateId. Use current tabId/revision, optional loops (default 1). Never runs.',projectEdits.routine,(input,execution)=>editInProject('routine',input,execution)],
@@ -969,15 +1272,17 @@
    page_clone:[false,'Offline write. Copy one saved test immediately after pageId in the same routine. Use the current tabId/revision. No measurements, grants or execution.',projectEdits.clone,(input,execution)=>editInProject('clone',input,execution)],
    page_rename:[false,'Offline write. Rename one saved test by pageId and name, using current tabId/revision. Keeps the selected page, test ID and measurements. Never runs.',projectEdits.rename,(input,execution)=>editInProject('rename',input,execution)],
    hardware_capabilities:[true,'Read cached slot/port metadata only. No scan or connection. Ratings and identity do not verify wiring, device limits or permission to run.',object(),cachedHardware],
-   test_types:[true,'List built-in editor templates, not connected hardware capabilities.',object(),testTypes],
-   page_schema:[true,'Page stored shape and template defaults. Select pageId OR templateId. Not an edit allowlist or a complete validation schema.',
+   test_types:[true,'List built-in editor templates and discover supported offline routine operations, not connected hardware capabilities.',object(),testTypes],
+   page_schema:[true,'Page shape and template defaults for pageId OR templateId. First block includes offlineEditor typed DC and SMU timing subsets when supported. Not a complete editor schema.',
     object({...offlineTarget,offset:{...int,minimum:0},limit:{...int,minimum:1,maximum:128}}),pageSchema],
+   validate:[true,'Validate model settings without instrument I/O. Optionally compare a saved page against cached module identities and user-confirmed RPM links. Candidate modules never prove DUT wiring, operating range or output consent.',
+    object({...offlineTarget,compareHardware:{type:'boolean',default:false,dependency:'requires pageId'}}),validateSaved],
    preview:[true,'Read an offline model summary for pageId OR templateId. No save, grant, instrument calls, runtime estimate or execution permission.',
     object(offlineTarget),offlinePreview],
    offline_compile:[true,'Read planned points and voltage axes of one saved optimized DC page, Id only. Use the current tabId and revision from dkts_device_list. Synthetic unverified SMU1/2 only; no drafts, measurements, execution permission or runtime estimate.',
     compileSchema,offlineCompile],
    offline_routine_compile:[true,'Read planned points per loop and total for a saved routineId, 1–32 optimized DC tests (Id only) in saved order. Use tabId/revision from dkts_device_list. Set diagnoseAll:true to list one issue per affected saved stage in order without partial counts. Synthetic unverified topology only; no execution or time estimate.',
-    routineCompileSchema,offlineRoutineCompile],
+    routineCompileSchema,args=>offlineRoutineCompile(args)],
    offline_simulate:[true,'Synthetic fixture only, not DUT data or a run. Recompile a saved DC page (up to 33 points) with the latest tabId/revision. Choose full, short-read, or cancel with cancelAfter (0 to expected-1). No instrument, artifact, authorization or real stop.',
     simulationSchema,offlineSimulate],
    offline_simulation_begin:[false,'Begin one in-memory, asynchronous synthetic fixture (1–33 points). Requires current tabId/revision/pageId. No device, measurement, grant or archive. Do not automatically retry.',
@@ -999,15 +1304,30 @@
     pageId:str,routineId:str,reason:str,evidence:ids,continueOnFinish:{type:'boolean'},
     adjustments:object({firstS:num,lastS:num,sampleStepS:num,points:int,spacing:{type:'string',enum:['linear','log']}})
    }),plan],
-   start:[false,'Run a test now: pass pageId or routineId (current parameters) or a planId. Needs the one-click grant in the AI/MCP window.',object({planId:str,pageId:str,routineId:str,continueOnFinish:{type:'boolean'}}),(args,context)=>start(args||{},context.source)],
+   start:[false,'Pass one pageId, routineId or planId within the approved saved protocol. Use a unique requestId for each intended start; repeat the same ID only to retrieve its receipt. Never retry blind. Requires user consent in AI/MCP.',object({requestId:{...str,minLength:1,maxLength:96},planId:str,pageId:str,routineId:str,continueOnFinish:{type:'boolean'}}),(args,context)=>start(args||{},context.source)],
    stop:[false,'Request instrument shutdown for the current project run',object({runId:str},['runId']),({runId})=>{
     const s=runtime.status();
     if(!s.activeProjectRun||s.runId!==runId||!s.run.running)fail('当前工程没有该运行测试');
-    runtime.stop();return status();
+    try{runtime.stop();}finally{if(grant)revoke(false);}return status();
    }],
    trace:[true,'Read incremental, instrument-origin KXCI exchange records. Poll with nextCursor.',object({runId:str,after:int,limit:int},['runId']),telemetry],
    wait:[true,'Wait up to 25 seconds for a run to finish and return recorded artifact IDs',object({runId:str,waitMs:int},['runId']),waitForRun],
    analyze:[false,'Summarize measured DataTable columns and save the analysis in the project journal',object({artifactId:str,columns:ids,notes:str},['artifactId']),statistics],
+   run_data:[true,'Read raw KXCI rows of a saved run, with quality, missing samples, source and readback. Use artifactIds from run_record. Offset starts at 0. Pass the returned revision with subsequent nextOffset. Null is missing, never zero.',
+    object({runId:str,artifactId:str,offset:{...int,minimum:0,default:0},limit:{...int,minimum:1,maximum:128,default:32},
+     revision:{...int,minimum:0,dependency:'required when offset > 0'},includeSettings:{type:'boolean',default:false}},['runId','artifactId']),runData],
+   run_diagnostics:[true,'Read objective run faults, shutdown evidence and archive status. Never infers device failure or grants permission.',
+    object({runId:str},['runId']),({runId})=>{
+     ensureProject();
+     const row=snapshot().runs.find(r=>r.id===runId);
+     if(!row)reject('RUN_NOT_FOUND','runId','当前工程没有该运行记录','请用 dkts_context 核对运行编号');
+     const evidence=row.shutdownEvidence??shutdownEvidence(row.shutdown),issues=[];
+     if(row.error)issues.push({code:'RUN_ERROR',path:'run.error',reason:row.error,suggestion:'核查运行回执和原始表，不自动重试'});
+     if(row.publicationDeferred)issues.push({code:'ARCHIVE_PENDING',path:'artifactIds',reason:'原始数据尚未归档',suggestion:'切回原工程检查归档状态'});
+     if(['unknown','failed'].includes(evidence))issues.push({code:evidence==='failed'?'SHUTDOWN_FAILED':'SHUTDOWN_UNKNOWN',
+      path:'run.shutdown',reason:row.shutdown||'unknown',suggestion:'请在仪器现场核查实际关断，不要自动续跑'});
+     return {runId,state:row.state,shutdownEvidence:evidence,artifactIds:row.artifactIds,issues,canExecute:false};
+    }],
    run_record:[true,'Read a saved run (AI-started or manual) and its last instrument command records',object({runId:str},['runId']),({runId})=>
     snapshot().runs.find(row=>row.id===runId)||fail('当前工程没有该归档测试')],
    context:[true,'Read compressed project context with prior turns, measurements, analyses and test plans',object(),()=>journal()],
@@ -1026,13 +1346,17 @@
    // The public Domain Command API snapshots this before invoking the edit.
    if(['device_create','routine_create','page_create'].includes(name))
     domainCommand.parameters=({tabId,revision,templateId})=>({tabId,revision,templateId,operation:name,offline:true});
-   if(name==='page_clone'||name==='page_rename')
+   if(name==='device_edit'||name==='device_annotate')
+    domainCommand.parameters=({tabId,revision,deviceId})=>({tabId,revision,deviceId,operation:name,offline:true});
+   if(name==='page_clone'||name==='page_rename'||name==='page_delete'||name==='offline_page_edit')
     domainCommand.parameters=({tabId,revision,pageId})=>({tabId,revision,pageId,operation:name,offline:true});
    if(name==='routine_edit')
     domainCommand.parameters=({tabId,revision,routineId,loops})=>({tabId,revision,routineId,loops,operation:name,offline:true});
    if(name==='routine_reorder')
     domainCommand.parameters=({tabId,revision,routineId,pageId,anchorPageId,position})=>
      ({tabId,revision,routineId,pageId,anchorPageId,position,operation:name,offline:true});
+   if(name==='offline_routine_archive')
+    domainCommand.outputs=({resultArtifactId})=>[{artifactId:resultArtifactId,role:'derived',label:'Synthetic / 离线合成'}];
    ctx.commands.register('dkts.'+name,handler,{domainCommand});
   }
   // --- Grant from the DKDS "AI Agent / MCP" window (R-20261207-004, simplified by R-20261208-012) ---
@@ -1040,13 +1364,13 @@
   function authorization(){
    if(projectKey()===null)return null;
    const g=grantStatus(),status=runtime.status(),serial=status.connection?.identity?.serial;
-   if(g.active)return {title:'AI 测量授权',target:'全部测试',active:true,owned:true,remaining:g.remaining,expiresAt:g.expiresAt,choices:CHOICES,defaults:{runs:null,minutes:null},
-    canAuthorize:false,reason:'',detail:'4200A '+g.serial+' · AI 可改参数并运行任一测试'};
+   if(g.active)return {title:'AI 测量授权',target:g.routineId,active:true,owned:true,remaining:g.remaining,expiresAt:g.expiresAt,choices:CHOICES,defaults:{runs:1,minutes:10},
+    canAuthorize:false,reason:'',detail:'4200A '+g.serial+' · 仅已确认的器件流程和原参数；关断未知后需重新确认'};
    // R-20261208-005: AI and MCP handle data and debugging without any grant; the grant only covers measuring.
-   const reason=!serial?'处理数据无需授权':status.run.running||options.busy?.()?'未授权 · 仪器正忙':'';
-   return {title:'AI 测量授权',target:'全部测试',active:false,owned:g.owned===true,remaining:0,expiresAt:null,
-    canAuthorize:!reason,reason,choices:CHOICES,defaults:{runs:null,minutes:null},
-    detail:'AI 和 MCP 调试、处理数据、改参数都不需要授权。授权让 AI 在这台 4200A 上运行测试：在次数和时长内可运行任一测试或流程，每次按当前参数和仪器限值检查。结束授权、换工程或换仪器连接时失效。'};
+   const reason=!serial?'处理数据无需授权':status.shutdownUnknown?'请先核查现场关断':status.run.running||options.busy?.()?'未授权 · 仪器正忙':'';
+   return {title:'AI 测量授权',target:'当前流程',active:false,owned:g.owned===true,remaining:0,expiresAt:null,
+    canAuthorize:!reason,reason,choices:CHOICES,defaults:{runs:1,minutes:10},
+    detail:'AI 和 MCP 调试、处理数据、改参数都不需要授权。授权仅覆盖保存的当前器件、流程及其测试。每次重新校验仪器限值；参数、接线或保护条件改变后须重新确认。结束授权、换工程或换仪器连接时失效。'};
   }
   function authorizeSelected(args){
    const limit=value=>value===null||value===undefined||value===''?null:Number(value);
@@ -1095,8 +1419,18 @@
    }
    return null;
   }
+  // An optional discovery index over the same Domain Commands, including
+  // offline-only capabilities. No second execution route or hidden grant.
+  const roles={hardware_capabilities:'identity',list:'session',test_types:'schema',page_schema:'schema',offline_page_get:'schema',
+   validate:'validate',preview:'preview',offline_compile:'validate',offline_routine_compile:'validate',offline_routine_estimate:'validate',
+   offline_literature_check:'validate',plan:'plan',start:'start',status:'status',wait:'status',stop:'stop',trace:'event',
+   run_record:'result',run_data:'result',run_diagnostics:'error',context:'result',device_context:'result',offline_routine_read:'result',offline_routine_status:'status'};
+  const operations=Object.keys(actions).filter(id=>!['plugin_install','propose_patch'].includes(id))
+   .map(id=>({id:'dkts.'+id,role:roles[id]||'other'}));
   ctx.capabilities.register(WORKFLOW,{kind:'measurement.workflow',title:'DKTS AI measurement workflow',
-   methods:{tools,guide:()=>GUIDE+'\n只读探索：dkts_test_types 列出内置模板。dkts_page_schema 和 dkts_preview 只接受 pageId 或 templateId 二选一；前者按 offset/limit 读取存储结构（不是可编辑白名单），后者只检查离线模型。dkts_hardware_capabilities 仅汇总当前缓存，不扫描。以上均不能代替接线、器件限制、授权、关断状态或实际运行前检查。'+
+   metadata:{operationProvider:{schema:1,operations}},
+   methods:{tools,guide:()=>GUIDE+
+    (study?'\n第 11 项离线闭环：只用新建器件、流程和测试、dkts_device_edit、dkts_page_delete 及 dkts_offline_*。dkts_offline_page_get 看已保存的 DC、时间偏置、计划保持、SMU 脉冲字段、单位、依赖与范围；dkts_offline_literature_check 核对逐项来源和缺失条件，不替用户补全；dkts_offline_page_edit 改参。dkts_offline_routine_estimate 检查全流程；dkts_offline_routine_begin 用唯一 requestId 模拟，按 tabId 和 simulationId 调同前缀 status/read/analyze/cancel/archive，list 恢复会话目录。改参后用相同 seed、新 requestId，analyze 的 compareWith 指向上一次模拟。模拟仅当前会话，需持久化时用 archive 保存独立合成分析结果。不要调用真实 plan、start、stop 或授权，不把模拟当实测。':'')+'\n只读探索：dkts_test_types 列出内置模板。dkts_page_schema 和 dkts_preview 只接受 pageId 或 templateId 二选一；前者按 offset/limit 读取存储结构（不是可编辑白名单），后者只检查离线模型。dkts_hardware_capabilities 仅汇总当前缓存，不扫描。可用 dkts_validate 传已保存 pageId 和 compareHardware:true 比对模块和接线路径，未匹配不得上机。以上均不能代替接线、器件限制、授权、关断状态或实际运行前检查。'+
     '\n离线创建：从 dkts_device_list 取得 tabId、revision。dkts_device_create 同时新建一个流程及指定的首项测试。dkts_routine_create 在指定器件下新增含一项测试的流程，dkts_page_create 在指定流程中追加测试。只传 dkts_test_types 中的 templateId。每次使用最新 tabId、revision；创建后用返回的 pageId 调 dkts_preview。若版本过期、结果不明或已撤销，先重读核对，不要盲目重试。以上不运行、不更改共享端口。'+
     '\n离线复制：dkts_page_clone 仅收最新 tabId、revision、pageId，在原流程中紧随来源复制一项已保存测试。返回的是新 pageId，不复制测量记录或运行授权。'+
     '\n离线重命名：dkts_page_rename 只收最新 tabId、revision、pageId 和单行 name。测试 ID、历史记录及当前选择不变。'+
@@ -1107,8 +1441,9 @@
     '\n合成回放：dkts_offline_simulate 用相同游标和 pageId 重编译，最多 33 点。scenario 选 full、short-read 或 cancel；仅 cancel 指定 cancelAfter（0 至计划点数减 1）。数值按序号生成，不代表器件或仪器，不写实测表；模拟取消不能停止真实测试。'+
     '\n异步合成：dkts_offline_simulation_begin 只收 tabId、revision、pageId。用同一通道、tabId、revision、simulationId 调 dkts_offline_simulation_status 查进度或 dkts_offline_simulation_cancel 取消。仅会话内有效，编辑或换工程后失效；不自动续跑，不代表仪器状态或关断。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,
     authorization,authorize:authorizeSelected,revokeAuthorization:()=>{revoke();return true;},presenceTarget,presenceStep,presenceArrived}});
-  return Object.freeze({authorize,revoke,grantStatus,recordFinish,recordRestore,flush,history,journal,projectKey,exportPatch,
-   invalidateSimulation:simulation.invalidate,disposeSimulation:simulation.dispose,
+  return Object.freeze({authorize,revoke,grantStatus,invalidateAuthorization,recordStart,recordFinish,recordRestore,flush,history,journal,projectKey,exportPatch,
+   invalidateSimulation(){simulation.invalidate();study?.invalidate();},
+   disposeSimulation(){simulation.dispose();study?.dispose();},
    inherit,lastPatch:()=>snapshot().patches.at(-1),countPatches:()=>snapshot().patches.length});
  }
  window.DKDSPluginModules.define(OWN,'aiWorkflow',Object.freeze({create}),{replace:true});

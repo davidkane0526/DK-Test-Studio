@@ -120,26 +120,19 @@
   // Full raw CSV is an export-only projection. The DataTable, table preview and compact
   // Outputs stay untouched. Never substitute a value from another channel or a nearby row.
   function originalColumns(table){
-   const columns=table.columns.slice(),keys=new Set(columns.map(c=>c.key));
-   const packed=table.metadata?.dktsPmuRaw,samples=table.metadata?.dktsInstrumentSample;
-   const invalid=()=>Error(tr('原始数据与记录行不匹配：','Raw evidence does not match record rows: ')+(table.name||table.id));
-   const add=(key,name,values,unit='')=>{
-    if(keys.has(key))return;
-    if(!Array.isArray(values)||values.length!==table.rowCount)throw invalid();
-    columns.push({key,name,unit,values});keys.add(key);
-   };
-   if(packed!=null){
-    let raw=packed;
-    if(typeof packed==='string'){try{raw=JSON.parse(packed);}catch{throw invalid();}}
-    if(raw?.version!==1)throw invalid();
-    if(table.metadata.pulseResource)add('pulseResource','Pulse Channel',Array(table.rowCount).fill(table.metadata.pulseResource));
-    if(raw.pulseRunSequence!=null)add('pulseRunSequence','Task Index',raw.pulseRunSequence);
-    if(raw.pulseAutoLoadOhms!=null)add('pulseAutoLoadOhms','Auto Load',raw.pulseAutoLoadOhms,'Ohm');
-    add('pulseStatusRaw','Pulse Status Raw',raw.pulseStatusRaw);
-    add('rawKxciResponse','KXCI Raw',raw.rawKxciResponse);
-   }
-   if(samples!=null)add('instrumentSample','Instrument Sample',samples);
-   return columns;
+   try{return window.DKDSPluginModules.require('com.dkts.keithley-4200','measurementData').originalRange(table);}
+   catch{throw Error(tr('原始数据与记录行不匹配：','Raw evidence does not match record rows: ')+(table.name||table.id));}
+  }
+  // Keep the reference display format when it round-trips. Only extend
+  // precision where that presentation would change the recorded value.
+  function rawValues(values){
+   const formatted=model.formatDataColumn(values);
+   return Array.from(values,(v,i)=>{
+    if(typeof v!=='number')return v??'';
+    if(!Number.isFinite(v))return '';
+    if(Object.is(Number(formatted[i]),v))return formatted[i];
+    return Object.is(v,-0)?'-0':String(v);
+   });
   }
   async function exportHistory(ids,withPlot,full=false){
    const names=new Map(),runNames=new Map();
@@ -166,7 +159,7 @@
    const columns=[{key:'Record',values:picked.flatMap((row,i)=>Array(row.table.rowCount).fill(i+1))},
     ...keys.map(key=>({key:label(key),values:picked.flatMap(row=>[...(row.table.columns.find(column=>column.key===key)?.values||Array(row.table.rowCount).fill(''))])}))];
    // R-20261210-021: numbers in the file share one length (E notation, trailing zeros).
-   const csv=ctx.io.csv.table({columns:uniqueHeaders(columns).map(column=>({...column,values:model.formatDataColumn(column.values)})),rowCount});
+   const csv=ctx.io.csv.table({columns:uniqueHeaders(columns).map(column=>({...column,values:full?rawValues(column.values):model.formatDataColumn(column.values)})),rowCount});
    if(picked.some(row=>ctx.data.artifacts.artifactRevision(row.id)!==row.revision))throw Error(tr('导出时数据有变化，请重试','Data changed during export; try again'));
    const name=ctx.io.names.safe(picked.length===1?names.get(picked[0].id):runNames.get(picked[0].id)+' ('+picked.length+')','Measurement').slice(0,96);
    if(await ctx.io.saveCsv(csv,'DKTS_4200A_'+name+'.csv')===false)return;
@@ -297,7 +290,7 @@
     throw Error('原始数据过大或行数无效，请使用数据中心的完整导出功能');
    if(table.columns.some(column=>column.values?.length!==table.rowCount))
     throw Error('导出数据行数与 Data Center 原始记录不一致');
-   const columns=uniqueHeaders(originalColumns(table).map(column=>({key:headerName(column),values:model.formatDataColumn(column.values)})));
+   const columns=uniqueHeaders(originalColumns(table).map(column=>({key:headerName(column),values:rawValues(column.values)})));
    const csv=ctx.io.csv.table({columns,rowCount:table.rowCount});
    const name=ctx.io.names.safe(ref.name,'Measurement').slice(0,96);
    if(ctx.data.artifacts.artifactRevision(ref.artifactId)!==rev)

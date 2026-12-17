@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.206","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.207","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -165,6 +165,8 @@
    readSafetyMarker:()=>outputSafety.get('pending'),
    writeSafetyMarker:pending=>outputSafety.set({pending}),
    onChange:update=>{
+    if(['connected','disconnected','connection-lost'].includes(update.event))aiWorkflow?.invalidateAuthorization?.();
+    if(update.event==='measurement-started')aiWorkflow?.recordStart?.(update);
     if(update.event==='measurement-progress'){
      if(update.run.currentStage&&ws.runPageId!==update.run.currentStage.pageId){ws.runPageId=update.run.currentStage.pageId;render();}
      const received=Math.max(update.run.totalRows,update.run.liveRows?.at(-1)?.sequence||0);
@@ -281,9 +283,21 @@
   }
   const state=()=>model.validate(store.get());
   let editRevision=0,creating=false;
-  aiWorkflow=aiModule.create(ctx,{model,runtime:measurementRuntime,state,newTestKinds,planOnlyKinds,
+  const offlineRoutine=ctx.modules.require('offlineRoutine');
+  aiWorkflow=aiModule.create(ctx,{model,offlineRoutine,runtime:measurementRuntime,state,newTestKinds,planOnlyKinds,
    editRevision:()=>typeof store.subscribe==='function'?editRevision:null,
    installPlugin:(args,source)=>installPluginForAutomation(args,source),
+   topology:()=>measurementRuntime.topologyReceipt(),
+   protection:()=>({smuOv:instrumentProtection.get('smuOv'),shortComp:instrumentProtection.get('shortComp'),offsetComp:instrumentProtection.get('offsetComp')}),
+   confirmGrant:({device,routine,pages,ports,runCount,minutes,serial})=>ctx.ui.dialogs.confirm({
+    title:tr('确认器件和实际输出范围','Confirm DUT and output scope'),
+    message:[device.name+' · '+routine.name+' × '+routine.loops,
+     pages.map((page,i)=>(i+1)+'. '+page.name).join(' → '),
+     '4200A '+serial+' · '+Object.entries(ports||{}).map(([k,v])=>k+'='+v).join(' / '),
+     tr('最多启动次数：','Start budget: ')+(runCount??'∞')+' · '+(minutes??'∞')+' min'].join('\n'),
+    detail:tr('仅确认该流程或其中单项的已保存参数和接线。请先核对器件允许的电压、电流、功率、脉冲和累计应力。参数变动或实际关断未知后须重新确认。','Only the saved routine or its individual steps. Verify wiring, voltage, current, power, pulses and cumulative stress for this DUT. Changed settings or unknown shutdown require fresh approval.'),
+    confirmLabel:tr('确认器件限值和接线','Confirm limits and wiring'),cancelLabel:tr('取消','Cancel')}),
+
    busy:()=>ws.instrumentBusy||ws.runConfirmationPending||ws.executionDialogOpen||ws.connectionDialogOpen||
     [...timeDrafts].some(([id,draft])=>draft.legacyPending&&state().pages.some(p=>p.id===id&&model.isLegacyNativeTime(p.timing))),
    refresh:()=>render(),
@@ -344,7 +358,7 @@
    patchStore(value);recordEdit(before,store.get(),!!creation);ctx.project.capture?.();
   };
   const persist=value=>{saveProject(model.validate(value));render();};
-  function saveOfflineEdit(value,message,{tabId,revision,renamePageId,move,loopEdit}){
+  function saveOfflineEdit(value,message,{tabId,revision,renamePageId,move,loopEdit,offlineChange}){
    if(creating||!ctx.ui.edit?.register||!ctx.project.capture||!store.snapshot||recovery&&!recoveryReady||ws.portScanPending||ws.routineSettings||ws.routineLoopPrompt)
     throw Error('工程尚未就绪，暂不能编辑测试');
    // A field may hold an incomplete literal that never reached the store.
@@ -356,7 +370,19 @@
       app.numericDraftIssue?.(page)||fieldIssues.get(page.id)?.size||segmentDrafts.get(page.id)?.size)
     throw Error('编辑器有未完成的输入，请先完成或取消当前编辑');
    const draft=model.validate(value);
-   if(loopEdit!==undefined){
+   if(offlineChange){
+    const {kind,input}=offlineChange;
+    const expected=offlineRoutine.change(model,current,offlineChange);
+    if(!expected.next||JSON.stringify(draft)!==JSON.stringify(expected.next))
+     throw Error('本次编辑超出所选离线操作的范围');
+    if(kind!=='deviceEdit'&&kind!=='deviceNote'){
+     const selected=current.pages.find(p=>p.id===input.pageId);
+     const drafts=selected.kind==='dc'?dcDrafts:selected.kind==='time'?timeDrafts:timingDrafts;
+     const pending=drafts.get(input.pageId)?.settings;
+     if((pending&&JSON.stringify(pending)!==JSON.stringify(selected.dc||selected.timing))||fieldIssues.get(input.pageId)?.size||segmentDrafts.get(input.pageId)?.size)
+      throw Error('目标测试有未提交的编辑，请先完成或取消');
+    }
+   }else if(loopEdit!==undefined){
     // Only the selected routine's loop count may change. Preserve selection,
     // saved test order, port mapping, parameters and table ownership.
     const {routineId,loops}=loopEdit;
@@ -396,6 +422,7 @@
    creating=true;
    try{
     saveProject(draft,{before});
+    if(offlineChange?.input.pageId)for(const drafts of [dcDrafts,timeDrafts,timingDrafts])drafts.delete(offlineChange.input.pageId);
     render();ctx.status.set(message);
     if(!isCurrent(origin)||editRevision!==revision+1)throw Error('编辑期间工程发生变化');
    }catch(error){
@@ -403,6 +430,7 @@
     if(!isCurrent(origin)||editRevision>revision+1)throw Error('工程已变更，请重读 dkts_device_list 核对，勿重复提交');
     editHistory.past=past;editHistory.future=future;
     try{
+     if(offlineChange?.input.pageId)for(const drafts of [dcDrafts,timeDrafts,timingDrafts])drafts.delete(offlineChange.input.pageId);
      store.set(before,{reason:'create-rollback'});ctx.project.capture();render();
      ctx.ui.edit.changed?.({reason:'create-rollback'});
     }catch{throw Error('无法确认编辑已完整回滚，请核对工程，勿重复提交');}
@@ -692,6 +720,7 @@
    // A tab-local optimistic edit guard only. Undo/redo also invalidate old requests.
    editRevision++;
    aiWorkflow.invalidateSimulation?.();
+   if(['project-restore','project-reset'].includes(meta?.reason))aiWorkflow.invalidateAuthorization?.();
    if(!['project-restore','project-reset','undo','redo'].includes(meta?.reason))return;
    // Another project is open now: its edits start a new history.
    if(meta.reason!=='undo'&&meta.reason!=='redo'){editHistory.past.length=0;editHistory.future.length=0;ctx.ui.edit?.changed?.({reason:meta.reason});}
@@ -907,7 +936,9 @@
   // In-app plugin updates. GitHub Pages serves the channel with CORS (release
   // asset downloads do not), see tools/publish-plugin-channel.cjs. Nothing is
   // installed without confirmation, and never during a measurement.
-  const pluginUpdatesEnabled=typeof fetch==='function'&&typeof pluginInstaller()==='function';
+  // Browser previews have the public packages facade but no installer.
+  // Do not schedule an external lookup while using the offline workbench.
+  const pluginUpdatesEnabled=!ctx.runtime?.isWebClient&&typeof fetch==='function'&&typeof pluginInstaller()==='function';
   const cancelFirstPluginCheck=pluginUpdatesEnabled?ctx.ui.dom?.timeout?.(()=>void checkPluginUpdate(),8000):null;
   const stopPluginUpdateCheck=pluginUpdatesEnabled?ctx.ui.dom?.interval?.(()=>{if(instrumentIdle())void checkPluginUpdate();},30*60*1000):null;
   // R-20261209-023: 「检查更新」 on this plugin's card in DKDS Plugin Manager (hosts that show card actions).

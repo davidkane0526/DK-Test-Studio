@@ -579,6 +579,17 @@ function stressStages(page,model,{prepare,scope,token}){
    ...(prepared.input.timeProgram?.events?{timeEvents:prepared.input.timeProgram.events.map(e=>({...e})),timeEventGrid:prepared.input.timeProgram.count}:{}),
   });
   const notify=(event,details)=>{try{onChange(Object.freeze({event,...status(),...details}));}catch{}};
+  function topologyReceipt(){
+   const {inventory,identity}=controller.status();
+   if(!inventory||!identity?.serial||!topologyProfile)return null;
+   if(topologyProfile.serial!==identity.serial||topologyProfile.signature!==protocol.topologySignature(inventory,identity.serial))return null;
+   try{
+    const {links}=protocol.confirmTopology(inventory,identity.serial,topologyProfile.links);
+    // A KCon linkage confirmed by the operator is not an electrical
+    // verification of the probes, DUT or remaining interconnects.
+    return {source:'user-confirmed-kcon-wiring',links,confirmedAt:topologyProfile.confirmedAt??null};
+   }catch{return null;}
+  }
   function status(){
    const connection=controller.status(),run=runner.status(0);
    return Object.freeze({connection,run,runId:activeRunId,runInfo:runInfo||safetyMarker,closing,saving,shutdownUnknown:unknownShutdown(run),activeProjectRun:currentProject()===runProject,execution:execution.status(),
@@ -760,7 +771,7 @@ function stressStages(page,model,{prepare,scope,token}){
     }
    }finally{flushingPending=false;}
   }
-  async function monitor(runId,serial,route,scope,projectId,pump,pumpError=''){
+  async function monitor(runId,serial,route,firmware,scope,projectId,pump,pumpError=''){
    try{
     const current=await runner.waitForCompletion();
     if(['commands-sent','not-started'].includes(current.shutdown))setSafetyMarker(null);
@@ -774,11 +785,10 @@ function stressStages(page,model,{prepare,scope,token}){
     const rows=collectRows();
     let published=null,publishError='',publicationDeferred=false;
     if(rows.length){
-     const connection=controller.status();
      const result={runId,rows,serial,stageResults:current.stageResults,startedAt:current.startedAt,
       finishedAt:current.finishedAt,runState:current.state,scope,
       source:{name:'KI4200A '+serial,model:'KI4200A',serial,
-       firmware:connection.identity?.version||'',transport:'KXCI TCP',route}};
+       firmware,transport:'KXCI TCP',route}};
      if(projectId!==currentProject()){
       deferResult(projectId,result);
       publicationDeferred=true;
@@ -883,7 +893,7 @@ function stressStages(page,model,{prepare,scope,token}){
      activePump.kick();
     }catch(e){activePump=null;pumpError=String(e?.message||e);}
    }
-   monitorTask=monitor(runId,serial,connection.route,scope,projectId,activePump,pumpError);
+   monitorTask=monitor(runId,serial,connection.route,connection.identity?.version||'',scope,projectId,activePump,pumpError);
    notify('measurement-started');
    return initial;
   }
@@ -922,7 +932,7 @@ function stressStages(page,model,{prepare,scope,token}){
     const prepared=prepareStress(page);
     if(!prepared.ready||!prepared.canExecute)throw Error(prepared.reason||'测量方案未通过硬件安全校验');
     const runId='dkts-stress-'+Date.now()+'-'+(++runSequence);
-    const initial=startOwned(prepared.input,controller.status(),runId,{routineSequence:true,routineId:page.routineId,pageId:page.id},{kind:'test',name:page.name});
+    const initial=startOwned(prepared.input,controller.status(),runId,{routineSequence:true,routineId:page.routineId,pageId:page.id},{kind:'test',name:page.name,pageId:page.id,routineId:page.routineId});
     return Object.freeze({...initial,runId,prepared:{pointCount:prepared.pointCount,channels:prepared.channels,active:prepared.active}});
    }
    const prepared=prepare(page);
@@ -930,7 +940,7 @@ function stressStages(page,model,{prepare,scope,token}){
    const connection=controller.status();
    const runId='dkts-kxci-'+Date.now()+'-'+(++runSequence);
    const input=prepared.compiled.smuPulse?{...prepared.input,token:(Date.now()+runSequence)%2147483646+1}:prepared.input;
-   const initial=startOwned(input,connection,runId,measurementScope(page,prepared),{kind:'test',name:page.name});
+   const initial=startOwned(input,connection,runId,measurementScope(page,prepared),{kind:'test',name:page.name,pageId:page.id,routineId:page.routineId});
    return Object.freeze({...initial,runId,prepared:{pointCount:prepared.pointCount,channels:prepared.channels,active:prepared.active}});
   }
   function startRoutine(pages,repeat,confirmed,routineName=''){
@@ -991,7 +1001,7 @@ function stressStages(page,model,{prepare,scope,token}){
   }
   return Object.freeze({smuPreamp:resource=>smuPreamp(controller.status(),resource),flushPendingResults,prepareToClose,acknowledgeShutdown,connect,inspectModules,connectAndInspect,checkConnection,disconnect,
    currentTcp:()=>hasShared()?shared('current'):null,
-   prepare:page=>page?.stress?prepareStress(page):prepare(page),prepareRoutine,measurePmuCompensation,start,startRoutine,stop,status,telemetry,waitForCompletion,dispose,setTopologyProfile,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
+   prepare:page=>page?.stress?prepareStress(page):prepare(page),prepareRoutine,measurePmuCompensation,start,startRoutine,stop,status,telemetry,waitForCompletion,dispose,setTopologyProfile,topologyReceipt,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
    currentRanges:(resource,voltagePeaks)=>hardwareCapabilities.verifiedCurrentRanges(
     controller.status(),resource,voltagePeaks)});
  }

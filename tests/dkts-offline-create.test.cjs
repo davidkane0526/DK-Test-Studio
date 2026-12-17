@@ -622,14 +622,14 @@ test('routine_edit refuses coercion, ineffective changes, stale cursors, concurr
  assert.deepEqual(plain(memory.state),before);assert.deepEqual(writes,[]);assert.deepEqual(effects,[]);
 });
 
-test('a still active grant after disconnect cannot silently authorize editing a routine',()=>{
+test('a disconnected session never reports active output permission; a pending grant still blocks routine edits',()=>{
  const {call,basis,ctx,memory,effects,writes,flow}=fixture();
  const offline=memory.status.connection,emit=ctx.events.emit;
  memory.status.connection={phase:'connected',identity:{serial:'fixture'},sessionId:'fixture'};
  ctx.events.emit=()=>{};
  try{assert.equal(flow.authorize(1,null),true);}finally{memory.status.connection=offline;ctx.events.emit=emit;}
  const grant=plain(flow.grantStatus()),before=plain(memory.state);
- assert.equal(grant.active,true);
+ assert.equal(grant.active,false);assert.equal(grant.owned,true);
  assert.throws(()=>call('routine_edit',{...basis(),routineId:'routine-1',loops:2}),/授权/);
  assert.deepEqual(plain(flow.grantStatus()),grant);assert.deepEqual(plain(memory.state),before);
  assert.deepEqual(effects,[]);assert.deepEqual(writes,[]);

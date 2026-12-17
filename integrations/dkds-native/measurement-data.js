@@ -373,6 +373,97 @@
    values.length===1&&values[0].literal===raw[signal]&&values[0].value===row[key]&&
    values[0].status===row.measurementStatus&&values[0].status===row.measurementStatusByRole?.[role];
  }
+ // Output selection is a projection, not permission to discard the source.
+ // Keep only omitted source columns, in bounded row groups. Catalog summaries
+ // copy the small index and opaque strings, not every receipt object.
+ const CHUNK=256;
+ const smuText=(row,key)=>STATUS_ROLES[key]?pointStatus(row,STATUS_ROLES[key]):
+  ['rawKxciResponses','measurementStatusByRole','measurementOrder'].includes(key)?
+   JSON.stringify(row[key]??null):String(row[key]??'');
+ function omittedEvidence(rows,columns,scope,pulseRun){
+  const saved=new Set(columns.map(c=>c.key));
+  // PMU status and original response already have a dedicated sidecar. Keep
+  // the numeric source (including per-pulse time) even when not plotted.
+  const legacyPulse=pulseRun&&rows.length<=CHUNK;
+  if(legacyPulse)for(const key of ['pulseRunSequence','pulseAutoLoadOhms'])saved.add(key);
+  const fields=FIELDS.filter(([key,,,role])=>role!=='derived'&&!saved.has(key)&&key!=='instrumentSample'&&key!=='complianceFlag'&&
+   rows.some(r=>r[key]!=null)).map(([key,name,unit])=>({key,name:columnName(key,name,scope),unit,dtype:'float64'}));
+  for(const [key,name] of STRINGS)if(!legacyPulse&&!saved.has(key)&&(pulseRun||!key.startsWith('pulse'))&&
+    rows.some(row=>STATUS_ROLES[key]?pointStatus(row,STATUS_ROLES[key])!=='':row[key]!=null))
+   fields.push({key,name,unit:'',dtype:'string'});
+  if(!fields.length)return null;
+  const blocks=[];
+  for(let i=0;i<rows.length;i+=CHUNK){
+   const part=rows.slice(i,i+CHUNK);
+   blocks.push(JSON.stringify(fields.map(({key,dtype})=>part.map(r=>dtype==='string'?smuText(r,key):r[key]??null))));
+  }
+  return {version:1,count:rows.length,fields,blocks};
+ }
+ // The same projection is used for complete history CSV, plot CSV and
+ // bounded AI/MCP reads. A damaged sidecar never yields a plausible prefix.
+ function originalRange(table,start=0,limit=table.rowCount,readColumn){
+  const {rowCount:count,metadata:meta={}}=table,end=Math.min(count,start+limit);
+  const invalid=()=>{throw Error('Raw evidence does not match record rows: '+(table.name||table.id));};
+  if(!Number.isSafeInteger(count)||!Number.isSafeInteger(start)||start<0||start>count||
+     !Number.isSafeInteger(limit)||limit<0||!table.columns?.length)invalid();
+  const columns=[],keys=new Set();
+  function add({key,name,unit='',dtype},values,local=false){
+   if(keys.has(key))return;
+   if(!values||values.length!==(local?end-start:count))invalid();
+   columns.push({key,name,unit,dtype,values:local?values:values.slice(start,end)});keys.add(key);
+  }
+  for(const col of table.columns)add(col,readColumn?readColumn(col,start,end-start):col.values,!!readColumn);
+  const evidence=meta.dktsOmittedColumns;
+  if(evidence!=null){
+   const {version,count:n,fields,blocks}=evidence;
+   if(version!==1||n!==count||!Array.isArray(fields)||!fields.length||!Array.isArray(blocks)||
+      blocks.length!==Math.ceil(count/CHUNK))invalid();
+   const values=fields.map(()=>[]);
+   for(let block=Math.floor(start/CHUNK);block*CHUNK<end;block++){
+    let payload;
+    try{payload=JSON.parse(blocks[block]);}catch{invalid();}
+    if(!Array.isArray(payload)||payload.length!==fields.length)invalid();
+    const offset=block*CHUNK;
+    payload.forEach((v,i)=>{
+     if(!Array.isArray(v)||v.length!==Math.min(CHUNK,count-offset))invalid();
+     values[i].push(...v.slice(Math.max(0,start-offset),end-offset));
+    });
+   }
+   fields.forEach((field,i)=>{
+    if(!field||keys.has(field.key)||!(field.dtype==='string'?STRINGS:FIELDS).some(([k])=>k===field.key)||
+       !['string','float64'].includes(field.dtype)||
+       values[i].some(v=>field.dtype==='string'?typeof v!=='string':v!==null&&!Number.isFinite(v)))invalid();
+    add(field,values[i],true);
+   });
+  }
+  if(meta.dktsPmuRaw!=null){
+   let raw=meta.dktsPmuRaw;
+   if(typeof raw==='string'){try{raw=JSON.parse(raw);}catch{invalid();}}
+   if(raw?.version!==1)invalid();
+   if(meta.pulseResource)add({key:'pulseResource',name:'Pulse Channel',dtype:'string'},Array(end-start).fill(meta.pulseResource),true);
+   if(raw.pulseRunSequence!=null)add({key:'pulseRunSequence',name:'Task Index',dtype:'float64'},raw.pulseRunSequence);
+   if(raw.pulseAutoLoadOhms!=null)add({key:'pulseAutoLoadOhms',name:'Auto Load',unit:'Ohm',dtype:'float64'},raw.pulseAutoLoadOhms);
+   add({key:'pulseStatusRaw',name:'Pulse Status Raw',dtype:'string'},raw.pulseStatusRaw);
+   add({key:'rawKxciResponse',name:'KXCI Raw',dtype:'string'},raw.rawKxciResponse);
+  }
+  if(meta.dktsInstrumentSample!=null)add({key:'instrumentSample',name:'Instrument Sample',dtype:'float64'},meta.dktsInstrumentSample);
+  return columns;
+ }
+ function qualitySummary(rows,runState){
+  let partial=0,clockBacksteps=0,parseErrors=0;
+  for(const [i,r] of rows.entries()){
+   if(r.measurementCompleteness==='partial')partial++;
+   if(r.parseError||r.measurementStatus==='parse-error')parseErrors++;
+   // A routine, pulse train or retention read may start a fresh clock.
+   const previous=rows[i-1];
+   if(previous&&r.timeS<previous.timeS&&r.cycle===previous.cycle&&r.timeSegment===previous.timeSegment&&
+      r.retentionRead===previous.retentionRead&&r.stageIndex===previous.stageIndex&&r.pulseMode!=='spot'&&
+      r.xSegment===previous.xSegment)clockBacksteps++;
+  }
+  return {received:rows.length,partial,clockBacksteps,parseErrors,runState,
+   receivedRowsComplete:runState==='completed'&&!partial&&!parseErrors,
+   ...statusSummary(rows),scope:'received rows only; absent records and parser failures not in the stream are not inferred'};
+ }
  function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope,capture,recovered}={}){
   if(!ctx?.data?.model?.createTable||!ctx?.data?.artifacts?.publish)
    throw Error('DKDS Data Center model/Artifact publication is unavailable');
@@ -401,7 +492,7 @@
    const pointByPoint=row?.source==='4200A-KXCI-TI';
    const hasSmuValues=singleRd||timed||pointByPoint||row?.source==='4200A-KXCI-DO'?(partial||TIMED_SIGNALS.some(key=>Number.isFinite(row?.[key]))||Number.isFinite(row?.bodyCurrentA)):(Number.isFinite(row?.drainCurrentA)||smuPulse&&partial&&row?.drainCurrentA===null)&&
     (Number.isFinite(row?.drainVoltageV)||partial&&['4200A-KXCI-TI','4200A-KXCI-SMU-PULSE'].includes(row?.source));
-   if(!['4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD','4200A-KXCI-PMU','4200A-KXCI-SMU-PULSE','4200A-KXCI-SMU-TIMED'].includes(row?.source)||row.sequence!==i+1||
+   if(row?.synthetic===true||row?.rawInstrumentResponse===false||!['4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD','4200A-KXCI-PMU','4200A-KXCI-SMU-PULSE','4200A-KXCI-SMU-TIMED'].includes(row?.source)||row.sequence!==i+1||
       !Number.isFinite(row.timeS)||!(pulse?Number.isFinite(row.pulseVoltageV)&&Number.isFinite(row.pulseCurrentA):hasSmuValues)||!row.rawKxciResponse||
       !['complete','partial'].includes(row.measurementCompleteness))
     throw Error('Malformed/mixed/synthetic KXCI original record at '+(i+1));
@@ -463,11 +554,12 @@
   }
   // Outputs controls the visible/projected columns, not the canonical PMU evidence.
   // Store one row-aligned raw sidecar only when the corresponding raw columns were filtered.
-  const pmuRaw=pulseRun&&saved&&!windowed?{
+  const pmuRaw=pulseRun&&saved&&!windowed&&rows.length<=CHUNK?{
    version:1,rawKxciResponse:rows.map(r=>r.rawKxciResponse),pulseStatusRaw:rows.map(r=>r.pulseStatusRaw??null),
    ...(rows.some(r=>r.pulseRunSequence!=null&&r.pulseRunSequence!==r.sequence)?{pulseRunSequence:rows.map(r=>r.pulseRunSequence??null)}:{}),
    ...(rows.some(r=>r.pulseAutoLoadOhms!=null)?{pulseAutoLoadOhms:rows.map(r=>r.pulseAutoLoadOhms??null)}:{}),
   }:null;
+  const omitted=omittedEvidence(rows,columns,scope,pulseRun);
   const table=ctx.data.model.createTable({
    id:'dkts:kxci:'+id,
    name:scope?.pageName?[scope.pageName+(scope.routineCycle&&!scope.stress?' #'+scope.routineCycle:''),scope.eventLabel,scope.settingsSummary,
@@ -476,8 +568,9 @@
    transient:false,
    source:source||{name:'KI4200A '+instrument},
    metadata:{instrument:'KI4200A',instrumentSerial:instrument,...(scope?.stress?{dktsStress:{...scope.stress}}:{}),
-    // DKDS clones metadata for catalog listings. Keep the sidecar as a single opaque
-    // string; only a full raw export has to materialize the per-row arrays.
+    // Opaque payloads avoid copying per-row objects during catalog listings.
+    dktsQuality:qualitySummary(rows,runState),
+    ...(omitted?{dktsOmittedColumns:omitted}:{}),
     ...(pmuRaw?{dktsPmuRaw:JSON.stringify(pmuRaw)}:{}),
     ...(saved&&rows[0].instrumentSample!=null?{dktsInstrumentSample:rows.map(r=>r.instrumentSample)}:{}),
     rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),...(pund?{pund:pundMetadata(pund)}:{}),...(endurance?{endurance:enduranceMetadata(endurance)}:{}),...(peLoop?{peLoop:peLoopMetadata(peLoop)}:{}),timeOrigin:retention?(rows[0].timeOrigin||'host-receipt'):rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
@@ -567,6 +660,6 @@ function publishSequence(ctx,opts){
  }
  return {rows:opts.rows.length,artifacts,errors,canonical:true,unprocessed:true};
 }
- const api=Object.freeze({pundSummary,pundMetadata,enduranceSummary,enduranceMetadata,peLoopSummary,peLoopMetadata,publishRaw,publishRun,publishSequence,statusSummary,assignAxes,localStamp,owner:OWNER,fields:FIELDS.map(x=>x[0])});
+ const api=Object.freeze({originalRange,pundSummary,pundMetadata,enduranceSummary,enduranceMetadata,peLoopSummary,peLoopMetadata,publishRaw,publishRun,publishSequence,statusSummary,assignAxes,localStamp,owner:OWNER,fields:FIELDS.map(x=>x[0])});
  window.DKDSPluginModules.define(OWNER,'measurementData',api,{replace:true});
 })();

@@ -11,7 +11,8 @@ const generated=new Set(['assets/dkds-icon.png','mobile/assets/adaptive-icon.png
  'src/generated/dkds-sdk-export.zip','src/generated/plugin-index.js','src/generated/runtime/app.js',
  'src/generated/runtime/plugin-kernel.js','src/generated/runtime/ui-infrastructure.js','src/generated/sdk-authoring-reference.js']);
 const git=(root,args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',maxBuffer:16*1024*1024});
-const isGenerated=rel=>generated.has(rel)||rel==='src/generated/plugins'||rel.startsWith('src/generated/plugins/');
+const isGenerated=rel=>generated.has(rel)||rel==='src/generated/plugins'||rel.startsWith('src/generated/plugins/')||
+ rel==='src/generated/document-reader'||rel.startsWith('src/generated/document-reader/');
 const digest=rows=>crypto.createHash('sha256').update(JSON.stringify(rows.sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex');
 function committedDigest(root,commit){
  if(!/^[0-9a-f]{40}$/.test(commit))throw Error('Expected complete DKDS Git SHA');
