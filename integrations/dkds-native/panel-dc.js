@@ -27,7 +27,10 @@
     const field=numberField(host,{label,value,attributes,size,onInput,numbersOnly:false});
     if(field)return field;
    }
-   return fsproField(host,{kind,label,value,disabled,readOnly,attributes,size,
+   // Unit stage 1 (DKDS 3.72.52+): Outputs keeps a box wide enough for "Vd, Id, R" when the top bar is narrow
+   // (phone, navigation open); a wider bar still gives it the rest of the row as before.
+   const widthPolicy=key==='outputs'?{mode:'content',min:'10ch'}:undefined;
+   return fsproField(host,{kind,label,value,disabled,readOnly,attributes,size,...(widthPolicy?{widthPolicy}:{}),
     ...(numeric&&commit&&!readOnly&&!disabled?{inputMode:touchNumeric?'none':'decimal',
      onFocus:event=>{const input=event.target;openNumericPad(input,label||attributes['aria-label'],next=>{input.value=next;commit(next,input);});}}:{}),
     onInput:commit?event=>commit(event.target.value,event.target):undefined});
