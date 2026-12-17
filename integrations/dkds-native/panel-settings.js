@@ -9,13 +9,18 @@
   const {model,units,newTestKinds,fieldIssues,measurementRuntime,logicalNames}=app;
   Object.assign(app,{renderSweep,renderPageInfo,renderTargetPanel,renderStrategyPanel,renderVariablesPanel});
   function renderSweep(host,p,s){
-   if(!['iv','transfer','output'].includes(p.kind)){
+   const cv=p.kind==='cv';
+   if(!cv&&!['iv','transfer','output'].includes(p.kind)){
     units.note.create(host,{variant:'warning',
      text:tr('此测试类型的专用波形编辑器尚未接入。','The waveform editor is unavailable for this test type.')});
     return;
    }
-   const input=units.panel.create(host,{variant:'headed',title:tr('输入设置','Input settings'),
+   const input=units.panel.create(host,{variant:'headed',title:cv?
+    tr('C–V 偏压计划','C–V bias plan'):tr('输入设置','Input settings'),
     sizing:'content',className:'dkts-input-settings',actionHost:true});
+   if(cv)units.note.create(input.body,{variant:'meta',text:tr(
+    '仅用于离线合成。端子表示偏压轴，不代表已连接 CVU，也不会采集实测电容。',
+    'Synthetic only. Terminals define bias axes, not a CVU connection. No capacitance is measured.')});
    const reference=p.terminals.find(term=>term.resource==='GNDU');
    if(reference){
     const row=units.layout.create(input.header.actionHost||input.header.actions,
@@ -27,10 +32,10 @@
    renderSweepAxis(input.body,p,'P');
    renderFixedBias(input.body,p);
    const options=units.layout.create(host,{variant:'identity',className:'dkts-sweep-options'});
-   renderLimitsPanel(options,p);
+   if(!cv)renderLimitsPanel(options,p);
    renderVariablesPanel(options,p);
    renderAssociateSpecPanel(options,p,s);
-   renderTerminalSettings(host,p);
+   if(!cv)renderTerminalSettings(host,p);
   }
   function renderTerminalSettings(host,p){
    const visible=model.visible(p).filter(isSmu);
@@ -112,6 +117,9 @@
    const panel=units.panel.create(host,{variant:'headed',title:t('Measurement Target'),
     meta:'',sizing:'content',className:'dkts-target-panel',actions:[{id:'add-target',label:t('＋ Target'),
      variant:'quiet',onInvoke:()=>commitTransaction(()=>model.addTarget(state()))}]});
+   if(p.kind==='cv')units.note.create(panel.body,{variant:'meta',text:tr(
+    '以下为辅助目标。离线 C–V 回放输出的是合成电容 C（F），不是实测电流或电压。',
+    'These are auxiliary targets. C–V replay reports synthetic C (F), not measured current or voltage.')});
    const head=units.layout.create(panel.body,{variant:'identity',className:'dkts-fspro-target-head'});
    head?.setAttribute?.('aria-hidden','true');
    for(const label of ['Name','Channel','Parameter','Measurement Range',''])
@@ -147,6 +155,9 @@
    const panel=units.panel.create(host,{variant:'headed',title:t('Measurement Strategy'),
     meta:'',sizing:'content',className:'dkts-strategy-panel'});
    const grid=units.layout.create(panel.body,{variant:'form-grid-4',className:'dkts-strategy-grid'});
+   if(p.kind==='cv')units.note.create(panel.body,{variant:'meta',text:tr(
+    '扫描模式只作标记。需要回扫时，请在“扫描”页添加反向段。',
+    'Sweep mode is a label. Add a reverse segment on the Sweep tab for a return sweep.')});
    fsproField(grid,{kind:'select',label:t('扫描模式'),value:p.sweep.mode,
     options:[{value:'linear',label:t('Linear')},{value:'bidirectional',label:t('Forward / Reverse')},
      {value:'hysteresis',label:t('Hysteresis')}],

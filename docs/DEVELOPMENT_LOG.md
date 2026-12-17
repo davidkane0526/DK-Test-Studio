@@ -3348,3 +3348,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 验证：DKDS check 566、test 592、mobile 135、性能和 SDK/Unit 审计通过。DKTS 直接运行 588/589（环境拒绝枚举网卡），仅给网卡枚举提供测试进程专用本机回环地址后 589/589；连接、分帧与异常路径仍用真实本地 TCP。无运行时代码回退。Linux Electron、Chromium、TypeScript 与 Android Hermes 字节码已分别检查，不等同于 Windows 安装、真机触控、生产签名或线上更新。
 - 复验入口：先按 tools/dkds-pin.json 获取干净 Core，运行 npm test 和插件/宿主构建；tools/build-same-source-preview.cjs 生成预览后，tests/dkts-offline-{create-browser,routine-browser,replay}.cjs 传预览根目录，tests/dkts-offline-idle-browser.cjs 与 tools/verify-4200-layout.cjs 传其 host 目录。tests/dkts-external-top-electron.cjs 接收已准备的通用 Core、旧 ZIP、新 ZIP；只用空白临时配置，不接仪器。
 - 退回方式：插件管理恢复上一个外部包或清除覆盖回到内置包；应用恢复已验证的先前安装包，保留项目数据。若需再发布，使用新版本号而非覆盖同版本 ZIP。切换正式通道、签名结果和实机状态不由本条开发记录代替。
+
+## 2026-12-17 · R-20261217-004 · 17 类离线流程、参数编辑与回放归档（4200 0.8.208）
+
+- 基线 DKTS 15b3fba079ee54c87c759bed57ba6e0f94bb7502，DKDS 3.72.51 固定提交 99edffdcf2006768bb5a53e9d62dcfca4f8f22a4。只升级 4200 ZIP，应用 0.3.104 a492、Core 和 Unit 未改。
+- 在 offline-parameters.js、offline-routine.js、ai-workflow.js 及现有项目事务中接入双栅、双栅同步、PUND、耐久、P–E、编程/擦除、任意波形、C–V、应力、BTI、HCI。旧 iv 仍可读。模型修正延后首次读出时的耐久起始边沿。C–V 在现有面板直接编辑偏压段，不再显示空白编辑器或把电容写成 Id。后台渲染不再占用应力测试首次打开的“应力”标签。
+- 真实 Chromium 158 同源预览，桌面经 MCP JSON-RPC、触屏视口经 Studio Agent Kernel，17 × 2 全部通过。每端默认页分页返回 941 个字段描述（跨模板合计，含结构控制和当前不生效的字段，不代表 941 个独立参数）。逐模板改参、撤销重做、先后两次模拟、分段读数、比较、留档、保存及重开；每端合计 1,332 → 1,065 个合成位置。核验每个输出信号经 Core CSV 编解码后数值和空值一致。C–V 21 → 11 行，11 个条件相同、9 对有数值，拟合单位 F/V；仅为合成夹具。首点 1.2345678901234567 及五个细分电平有独立精度回归。C–V 双轴正反段、延迟原文 0.12345678901234567 保存重开通过。
+- 原 88 → 108、51 → 66 混合示例，取消、切换、并发、65,536 点边界和旧工程读取均保留。桌面 1591×900、触屏 940×627 对照旧 iv、DC、转移和输出：8 组控件几何无变化，7 组编辑区截图完全相同，触屏 iv 仅 26 像素有差异、最大 2/255。FS-Pro 原回归未改。
+- 638/638 测试通过。本地容器禁止网卡枚举；仅对 TCP 分帧测试在该系统调用失败时提供回环接口，仍使用真实 127.0.0.1 连接。插件、宿主、13 个内置 ZIP、DKDS 安装器规范化和更新器一致性测试通过。公开 .207 ZIP 的更新器与基线一致；离线使用其原更新器，桌面和移动桥的手动/自动共 4 路读取 .208 并交接给安装替身，另 8 项损坏/错版拒绝。候选 .208：39 源文件，1,660,887 字节，SHA-256 db93d5d5271884a2aaa15255829d6e3fa1ac39fa372dfcd7568770f23ced59de。
+- 复核见 docs/4200-OFFLINE-ROUTINE.md、docs/4200-OFFLINE-PARAMETERS.md 和 tests/dkts-17-offline-browser.cjs。此处记录本地验证，不表示已发布、已在真实设备安装或已控制硬件；没有仪器操作、在线模型调用或新安装包签名。

@@ -713,7 +713,7 @@
     fields.push({path,label:editLabel(page,path),storageType,unit:inputField?.unit??dimensions.get(keys.at(-1))??null,
      ...(inputField?{editor:'dkts.offline_page_edit',type:inputField.type,minimum:inputField.min,maximum:inputField.max,
       ...(inputField.exclusiveMin?{exclusiveMinimum:inputField.min}:{}),enum:inputField.enum,dependency:inputField.dependency,
-      ...(inputField.rule?{rule:inputField.rule}:{})}:{}),
+      active:inputField.active,...(inputField.allow?{allow:inputField.allow}:{}),...(inputField.rule?{rule:inputField.rule}:{})}:{}),
      ...(source==='template-default'&&!['id','routineId','name','note'].includes(path)?{default:node}:{})});
    }
    visit(page,[]);
@@ -722,6 +722,8 @@
     hardware:templateHardware(templateId),...(study&&offset===0?{offlineEditor:contract}:{}),
     fields,total,offset,nextOffset:offset+fields.length<total?offset+fields.length:null};
   }
+  const virtualBackGate=page=>page.kind==='dc'&&['dualgate','dualgate-sync'].includes(model.templateOf(page))&&
+   !/^SMU[1-9]$/.test(page.dc?.bodyResource);
   function offlinePreview(input){
    return summarizeOffline(offlinePage(input,['pageId','templateId']));
   }
@@ -735,6 +737,14 @@
     if(legacy)return problem('LEGACY_REVIEW',legacy.field,legacy.message,'正确保留的旧项目可以导出，或新建测试后离线核对');
     if(page.kind==='time'&&model.isLegacyNativeTime?.(page.timing))
      return ok(model.legacyTimePlan(page.timing));
+    // These pages have a valid synthetic model even without a usable
+    // physical back gate or CVU adapter. Do not upgrade either to live.
+    if(options.offlineRoutine&&(templateId==='cv'||virtualBackGate(page))){
+     const {samples,...fixture}=fixtureStage({},page);
+     const reason=templateId==='cv'?'NO_CVU_EXECUTION_ADAPTER':'VIRTUAL_BACK_GATE';
+     return {...base,fixtureOnly:true,hardwareMatch:'unavailable',instrumentCompiled:false,reason,
+      ...(fixture.compiled?{modelValid:true,plan:fixture}:{modelValid:false,issue:fixture.issue})};
+    }
     if(options.planOnlyKinds?.has(templateId))return problem('PLAN_ONLY',null,'仅支持方案编辑，未接入仪器指令','仅编辑和保存方案');
     if(page.kind==='dc'){
      scope='dc';const {x,p,outputs,preset}=model.dcSummary(page);
@@ -810,6 +820,7 @@
    const spec=offlinePage(input,['pageId','templateId','compareHardware']),{page,templateId}=spec;
    const summary=summarizeOffline(spec),hardware=templateHardware(templateId);
    const outcome={...summary,hardware,hardwareMatch:'not-requested',instrumentCompiled:false,outputVerified:false};
+   if(summary.fixtureOnly)return {...outcome,hardwareMatch:'unavailable'};
    if(!summary.modelValid)return {...outcome,hardwareMatch:hardware.execution==='plan-only'?'unavailable':'not-checked'};
    if(input.compareHardware!==true)return outcome;
    if(!input.pageId)reject('SAVED_PAGE_REQUIRED','pageId','模板默认端口不是当前接线','请先保存测试，再按 pageId 比对已缓存的模块');
@@ -926,9 +937,15 @@
    });
   }
   const MAX_ROUTINE_STAGES=32;
-  function timedStage(project,page,remaining){
+  function fixtureStage(project,page,remaining){
+   // Stored settings remain distinct from the disposable fixture projection:
+   // synthetic topology is never a transport binding or a live inventory.
    return options.offlineRoutine.timingGrid(model,page,
     ()=>ctx.modules.require('measurementRuntime').pageToSweepProgram(page,model,project.smuIntegration),remaining);
+  }
+  function fixtureOnly(project,page){
+   if(page.kind!=='dc'||page.stress||!['dc','transfer','output'].includes(model.templateOf(page)))return true;
+   return prepareSavedDc(project,page,true).issue?.code==='UNSUPPORTED';
   }
   function dcStage(project,routine,page,row,result,system,program){
    return {...row,x:result.x,p:result.p,fixed:result.fixed,xValues:system.xValues.slice(),
@@ -956,16 +973,17 @@
     // A mixed fixture is a sequence of model clocks and stateless DC
     // projections, not a hardware/KXCI sequence. The public DC-only compiler
     // keeps its strict semantics, including full sequence cross-checks.
-    if(projectGrids&&pages.some(page=>page.timing)){
+    if(projectGrids&&pages.some(page=>fixtureOnly(project,page))){
      const grids=[],problems=[];let pointsPerLoop=0;
      for(const [i,page] of pages.entries()){
       check();
       const row={index:i+1,savedPageId:page.id,templateId:model.templateOf(page)};
-      if(page.timing){
-       const stage=timedStage(project,page,65536-pointsPerLoop);
+      if(fixtureOnly(project,page)){
+       const stage=fixtureStage(project,page,65536-pointsPerLoop);
        if(stage.issue){problems.push(locate(stage,i));continue;}
        grids.push({...row,...stage,settings:clone({deviceId:routine.deviceId,routineId,pageId:page.id,ports:project.portMapping,
-        smuIntegration:project.smuIntegration,timing:page.timing,terminals:page.terminals})});
+        smuIntegration:project.smuIntegration,timing:page.timing,terminals:page.terminals,sweep:page.sweep,dc:page.dc,
+        variables:page.variables,stress:page.stress,template:page.template})});
       }else{
        const prepared=prepareSavedDc(project,page,true);
        if(prepared.issue){problems.push(locate(prepared,i));continue;}
@@ -979,7 +997,7 @@
      }
      if(problems.length)return rejectIssues(problems);
      projectGrids(grids);
-     return {...base,schema:'dkts.fixture-schedule.v1',mode:'mixed-model-schedule',compiled:true,instrumentCompiled:false,
+     return {...base,topology:'saved-model-only',schema:'dkts.fixture-schedule.v1',mode:'mixed-model-schedule',compiled:true,instrumentCompiled:false,
       compilation:'fixture-schedule',pointsPerLoop,loops,totalPoints:pointsPerLoop*loops};
     }
     const checks=[];
@@ -1111,7 +1129,8 @@
    }
   }
   const label={...str,minLength:1,maxLength:64};
-  const creationSchema=(props,required)=>object({...fields,...props},[...Object.keys(fields),...required]);
+  const creationSchema=(props,required)=>object({...fields,...props,
+   virtualBody:{type:'boolean',description:'Dual-gate only. Use a synthetic back gate for offline projection when B is not assigned. Shared ports remain unchanged.'}},[...Object.keys(fields),...required]);
   const loopCount={...int,minimum:1,maximum:10000};
   const study=options.offlineRoutine?.create({model,object,edit:editInProject,cursor:editBasis,project:projectKey,
    timeout:(callback,ms)=>ctx.ui.dom.timeout(callback,ms),compile:offlineRoutineCompile,
@@ -1120,9 +1139,9 @@
     return read(project,page);
    }),
    validatePage:(project,page)=>{
-    if(page.timing){
-     const {samples,...preview}=timedStage(project,page);
-     return {...offlineScope,...preview};
+    if(fixtureOnly(project,page)){
+     const {samples,...preview}=fixtureStage(project,page);
+     return {...offlineScope,topology:'saved-model-only',...preview};
     }
     const prepared=prepareSavedDc(project,page,true);
     if(prepared.issue)return prepared;
@@ -1239,6 +1258,11 @@
    }
    // Dual-gate defaults can assign a free body SMU across *all* pages. This
    // contract may add a test but must never rewire a project on the user's behalf.
+   const virtualBody=input.virtualBody===true;
+   if(Object.hasOwn(input,'virtualBody')&&(typeof input.virtualBody!=='boolean'||
+      virtualBody&&!['dualgate','dualgate-sync'].includes(templateId)))fail('virtualBody：仅支持双栅测试的离线预览');
+   const projectedBody=virtualBody&&next.portMapping.B!==before.portMapping.B;
+   if(projectedBody)next=model.editDcBody(next,before.portMapping.B);
    if(Object.keys(before.portMapping).some(k=>next.portMapping[k]!==before.portMapping[k]))
     fail('portMapping：模板会更改共享端口，请先在工程中明确分配体端 B');
    const rename=kind==='rename',page=next.pages.find(p=>p.id===(rename?source.id:next.activeId));
@@ -1255,7 +1279,8 @@
    if(updated.tabId!==tabId||updated.revision!==revision+1)fail('无法确认保存结果，请重读 dkts_device_list 核对');
    return {...updated,executionId:execution.executionId,deviceId:device,routineId:page.routineId,pageId:page.id,
     ...(rename?{renamed:true,name:page.name}:{created:true,...(source?{sourcePageId:source.id}:{})}),
-    templateId,kind:page.kind,planOnly:options.planOnlyKinds?.has(templateId)??null,hardwareVerified:false,canExecute:false};
+    templateId,kind:page.kind,planOnly:!!virtualBackGate(page)||templateId==='cv'||!!options.planOnlyKinds?.has(templateId),
+    ...(virtualBackGate(page)?{virtualBody:true,portsUnchanged:true}:{}),hardwareVerified:false,canExecute:false};
   }
   const simulation=fixtureTimeline({compile:offlineCompile,cursor:editBasis,project:projectKey,
    timeout:(callback,ms)=>ctx.ui.dom.timeout(callback,ms)});
@@ -1273,7 +1298,7 @@
    page_rename:[false,'Offline write. Rename one saved test by pageId and name, using current tabId/revision. Keeps the selected page, test ID and measurements. Never runs.',projectEdits.rename,(input,execution)=>editInProject('rename',input,execution)],
    hardware_capabilities:[true,'Read cached slot/port metadata only. No scan or connection. Ratings and identity do not verify wiring, device limits or permission to run.',object(),cachedHardware],
    test_types:[true,'List built-in editor templates and discover supported offline routine operations, not connected hardware capabilities.',object(),testTypes],
-   page_schema:[true,'Page shape and template defaults for pageId OR templateId. First block includes offlineEditor typed DC and SMU timing subsets when supported. Not a complete editor schema.',
+   page_schema:[true,'Page shape and template defaults for pageId OR templateId. First block includes offlineEditor typed parameters, dependencies and optional row controls. Not a complete editor schema.',
     object({...offlineTarget,offset:{...int,minimum:0},limit:{...int,minimum:1,maximum:128}}),pageSchema],
    validate:[true,'Validate model settings without instrument I/O. Optionally compare a saved page against cached module identities and user-confirmed RPM links. Candidate modules never prove DUT wiring, operating range or output consent.',
     object({...offlineTarget,compareHardware:{type:'boolean',default:false,dependency:'requires pageId'}}),validateSaved],
@@ -1430,8 +1455,8 @@
   ctx.capabilities.register(WORKFLOW,{kind:'measurement.workflow',title:'DKTS AI measurement workflow',
    metadata:{operationProvider:{schema:1,operations}},
    methods:{tools,guide:()=>GUIDE+
-    (study?'\n第 11 项离线闭环：只用新建器件、流程和测试、dkts_device_edit、dkts_page_delete 及 dkts_offline_*。dkts_offline_page_get 看已保存的 DC、时间偏置、计划保持、SMU 脉冲字段、单位、依赖与范围；dkts_offline_literature_check 核对逐项来源和缺失条件，不替用户补全；dkts_offline_page_edit 改参。dkts_offline_routine_estimate 检查全流程；dkts_offline_routine_begin 用唯一 requestId 模拟，按 tabId 和 simulationId 调同前缀 status/read/analyze/cancel/archive，list 恢复会话目录。改参后用相同 seed、新 requestId，analyze 的 compareWith 指向上一次模拟。模拟仅当前会话，需持久化时用 archive 保存独立合成分析结果。不要调用真实 plan、start、stop 或授权，不把模拟当实测。':'')+'\n只读探索：dkts_test_types 列出内置模板。dkts_page_schema 和 dkts_preview 只接受 pageId 或 templateId 二选一；前者按 offset/limit 读取存储结构（不是可编辑白名单），后者只检查离线模型。dkts_hardware_capabilities 仅汇总当前缓存，不扫描。可用 dkts_validate 传已保存 pageId 和 compareHardware:true 比对模块和接线路径，未匹配不得上机。以上均不能代替接线、器件限制、授权、关断状态或实际运行前检查。'+
-    '\n离线创建：从 dkts_device_list 取得 tabId、revision。dkts_device_create 同时新建一个流程及指定的首项测试。dkts_routine_create 在指定器件下新增含一项测试的流程，dkts_page_create 在指定流程中追加测试。只传 dkts_test_types 中的 templateId。每次使用最新 tabId、revision；创建后用返回的 pageId 调 dkts_preview。若版本过期、结果不明或已撤销，先重读核对，不要盲目重试。以上不运行、不更改共享端口。'+
+    (study?'\n第 11 项离线闭环：只用新建器件、流程和测试、dkts_device_edit、dkts_page_delete 及 dkts_offline_*。dkts_offline_page_get 按 nextOffset 读取各模板的字段、单位、依赖与范围，按 inputValue 的类型填写，改模式后重读；dkts_offline_literature_check 核对逐项来源和缺失条件，不替用户补全；dkts_offline_page_edit 改参。dkts_offline_routine_estimate 检查全流程；dkts_offline_routine_begin 用唯一 requestId 模拟，按 tabId 和 simulationId 调同前缀 status/read/analyze/cancel/archive，list 恢复会话目录。改参后用相同 seed、新 requestId，analyze 的 compareWith 指向上一次模拟。模拟仅当前会话，需持久化时用 archive 保存独立合成分析结果。不要调用真实 plan、start、stop 或授权，不把模拟当实测。':'')+'\n只读探索：dkts_test_types 列出内置模板。dkts_page_schema 和 dkts_preview 只接受 pageId 或 templateId 二选一；前者按 offset/limit 读取存储结构（不是可编辑白名单），后者只检查离线模型。dkts_hardware_capabilities 仅汇总当前缓存，不扫描。可用 dkts_validate 传已保存 pageId 和 compareHardware:true 比对模块和接线路径，未匹配不得上机。以上均不能代替接线、器件限制、授权、关断状态或实际运行前检查。'+
+    '\n离线创建：从 dkts_device_list 取得 tabId、revision。dkts_device_create 同时新建一个流程及指定的首项测试。dkts_routine_create 在指定器件下新增含一项测试的流程，dkts_page_create 在指定流程中追加测试。只传 dkts_test_types 中的 templateId。双栅测试未分配 B 时传 virtualBody:true，保留共享端口不变，仅离线模拟使用虚拟背栅。每次使用最新 tabId、revision；创建后用返回的 pageId 调 dkts_offline_page_get。若版本过期、结果不明或已撤销，先重读核对，不要盲目重试。以上不运行、不更改共享端口。'+
     '\n离线复制：dkts_page_clone 仅收最新 tabId、revision、pageId，在原流程中紧随来源复制一项已保存测试。返回的是新 pageId，不复制测量记录或运行授权。'+
     '\n离线重命名：dkts_page_rename 只收最新 tabId、revision、pageId 和单行 name。测试 ID、历史记录及当前选择不变。'+
     '\n流程循环：dkts_routine_edit 使用最新 tabId、revision、routineId 和整数 loops（1–10000）。只改已保存流程将来的循环次数，不运行、不授权；顺序另用 dkts_routine_reorder。'+

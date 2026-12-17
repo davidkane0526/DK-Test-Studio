@@ -299,6 +299,11 @@
     try{model.stressCheck(page,app.stressDrafts?.get(page.id)||page.stress);}
     catch(error){return {path:'stress.'+(error.field||''),message:planMessage(error)};}
    }
+   // Even plan-only C–V pages need field-level feedback for pending edits.
+   if(['cv','iv','transfer','output'].includes(page.kind)){
+    const segment=[...(segmentDrafts.get(page.id)?.values()||[])].find(row=>row.axis==='X'||page.sweep.pEnabled);
+    if(segment)return {path:segment.axis+'.'+segment.index+'.'+segment.key,message:segment.message};
+   }
    if(planOnlyKinds.has(page.kind))return {path:'',message:tr(
     '此测试可编辑和保存方案，尚未接入仪器指令。','This plan can be edited and saved. Instrument execution is unavailable.')};
    if(page.kind==='dc'||page.timing){
@@ -360,8 +365,6 @@
     return null;
    }
    if(!['iv','transfer','output'].includes(page.kind))return null;
-   const segment=[...(segmentDrafts.get(page.id)?.values()||[])].find(row=>row.axis==='X'||page.sweep.pEnabled);
-   if(segment)return {path:segment.axis+'.'+segment.index+'.'+segment.key,message:segment.message};
    const summary=model.summary(page);
    if(!summary.ready)return {path:'',message:summary.reason};
    try{measurementRuntimeModule.pageToSweepProgram(page);}
@@ -542,7 +545,7 @@
     if(page.kind==='time'){
      const timing=timeDrafts.get(page.id)?.settings||page.timing;
      ws.parameterOutputs.control.value=timePageOutputs(timing);
-    }else if(!page.timing)ws.parameterOutputs.control.value=page.targets.map(target=>target.name).join(', ');
+    }else if(!page.timing&&page.kind!=='cv')ws.parameterOutputs.control.value=page.targets.map(target=>target.name).join(', ');
    }
   }
   function updateEditorPlan(path=''){

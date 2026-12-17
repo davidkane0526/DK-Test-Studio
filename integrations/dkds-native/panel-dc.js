@@ -233,7 +233,7 @@
    }
    dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV',size:'content'});
    const outputs=p.kind==='time'?timePageOutputs(timing):
-    p.kind==='retention'?'Vd, Id, R':p.targets.map(target=>target.name).join(', ');
+    p.kind==='retention'?'Vd, Id, R':p.kind==='cv'?'C (F)':p.targets.map(target=>target.name).join(', ');
    if(p.kind==='time'&&timing.mode!==model.TIME_PMU_MODE){
     // R-20261209-012: Outputs and the Target tab edit the same measured signals.
     const allowed=model.visible(p).filter(term=>/^SMU/i.test(term.resource)).flatMap(term=>['I','V'].map(q=>q+term.logical.toLowerCase()));
@@ -256,7 +256,8 @@
     return;
    }
    ws.parameterOutputs=dcInput(refs,'Outputs',outputs,null,{readOnly:true,key:'outputs',
-    help:p.kind==='time'?tr('没有测量段时不采集。','Nothing is measured without a measuring segment.'):
+    help:p.kind==='cv'?tr('仅离线合成电容，未连接 CVU。','Synthetic capacitance only. No CVU connection.'):
+     p.kind==='time'?tr('没有测量段时不采集。','Nothing is measured without a measuring segment.'):
      tr('由测试类型的目标决定。','Set by the test type targets.')});
   }
   function dcMeasurementRanges(term,row,segments,terminals,variables,dc){

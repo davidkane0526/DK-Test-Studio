@@ -10,7 +10,7 @@ function fixture(){
  const registry=new Map(),commands=new Map(),ticks=[],saved=[],effects=[],artifacts=[],clock={now:500};
  const window={DKDSPluginModules:{define:(id,key,v)=>registry.set(key,v),require:(id,key)=>registry.get(key)}};
  class Clock extends Date{static now(){return clock.now;}}
- for(const file of ['hardware-capabilities','measurement-plan','kxci-protocol','model','measurement-runtime','kxci-measurement','offline-routine','ai-workflow'])
+ for(const file of ['hardware-capabilities','measurement-plan','kxci-protocol','model','measurement-runtime','kxci-measurement','offline-parameters','offline-routine','ai-workflow'])
   vm.runInNewContext(fs.readFileSync(path.join(dir,file+'.js'),'utf8'),{window,Date:Clock},{filename:file});
  const model=registry.get('model'),project={id:'tab-A',history:{}},s={project,revision:1,state:model.validate(model.initial())};
  const forbidden=key=>()=>{effects.push(key);throw Error('Forbidden '+key);};
@@ -160,7 +160,7 @@ test('I4: explicit sources, no fabricated conditions; incomplete or unverified h
  assert.equal(check([set(g+'stop',1)]).issue.code,'SOURCE');
  assert.equal(check([{...set('pmu.pulse',1),source:'Appendix'}]).issue.code,'FIELD');
  const conditions=call('offline_page_get',{...cursor(),pageId}).fields.filter(f=>f.active)
-  .map(f=>({path:f.path,value:f.enum?f.value:f.path===g+'stop'?2:Number(f.value),...(f.unit?{unit:f.unit}:{}),source:'Synthetic paper §2'}));
+  .map(f=>({path:f.path,value:f.path===g+'stop'?2:f.inputValue,...(f.unit?{unit:f.unit}:{}),source:'Synthetic paper §2'}));
  const report=check(conditions);assert.equal(report.readyForFixture,true);assert.equal(report.plan.points,21);
  assert.equal(report.hardwareMatch,'unknown');assert.equal(saved.length,1);
  const literature={pageId,conditions};
@@ -173,8 +173,11 @@ test('I4: explicit sources, no fabricated conditions; incomplete or unverified h
  assert.equal(read.literature.sourceVerified,false);
  const unsupported=call('page_create',{...cursor(),routineId,templateId:'cv'});
  assert.equal(check(conditions).readyForFixture,true);
- assert.equal(call('offline_literature_check',{...cursor(),pageId:unsupported.pageId,conditions:[]}).issue.code,'UNSUPPORTED');
- assert.equal(run(routineId,'unsupported').state,'rejected');
+ assert.equal(call('offline_literature_check',{...cursor(),pageId:unsupported.pageId,conditions:[]}).issue.code,'MISSING_CONDITIONS');
+ const cv=run(routineId,'cv');drain();
+ assert.equal(cv.expected,42);
+ const last=call('offline_routine_read',{...ref(cv),offset:41});
+ assert.ok(Number.isFinite(last.rows[0].fixtureCapacitanceF));assert.equal(last.rows[0].fixtureIdA,null);
 });
 test('I5: idempotence, late callbacks, cancellation, timeout, editing, tab isolation and interrupted prefixes',()=>{
  const {flow,create,call,s,run,ref,status,ticks,clock,cursor,drain,effects}=fixture(),a=create('output'),routineId=a.routineId;
@@ -215,10 +218,10 @@ test('unsupported scope or budgets reject the whole plan; insufficient samples n
 test('command discovery exposes the typed subset without copying saved values; large chunk reads cover all points exactly once',()=>{
  const {model,s,call,create,cursor,run,status,ref,drain,effects}=fixture();
  const discovery=call('test_types').offlineRoutine;
- assert.deepEqual(copy(discovery.templates),['dc','transfer','output','time','retention','pulse']);assert.equal(discovery.canExecute,false);
+ assert.deepEqual(copy(discovery.templates),copy(model.KINDS.filter(k=>k.id!=='iv').map(k=>k.id)));assert.equal(discovery.canExecute,false);
  assert.equal(discovery.commands.results,'dkts.offline_routine_read');
  assert.ok(call('page_schema',{templateId:'time'}).offlineEditor.fields.some(f=>f.path==='timing.sampleStepS'));
- assert.equal(call('page_schema',{templateId:'cv'}).offlineEditor,null);
+ assert.ok(call('page_schema',{templateId:'cv'}).offlineEditor.fields.some(f=>f.path==='sweep.xSegments.0.start'));
  const {pageId,routineId}=create('dc');
  const updated=call('offline_page_edit',{...cursor(),pageId,edits:[{path:d+'method',value:'points'},
   set(d+'points',256,'count'),set(d+'stop',1.2345678901234567)]});
@@ -349,5 +352,225 @@ test('mixed DC, SMU time, scheduled retention and SMU pulse use separate program
  assert.equal(history.stageSnapshot.settings.timing.sampleStepS,'0.1');
  call('offline_routine_archive',ref(runB));assert.equal(artifacts.length,1);assert.ok(artifacts[0].metadata.synthetic);
  assert.ok(artifacts[0].tables[2].rows.every(r=>r.predictedA.every(Number.isFinite)));
+ assert.deepEqual(effects,[]);
+});
+
+test('17-template saved workflow: two complete loops, exact observations by channel, comparison and synthetic-only archive',()=>{
+ const {create,call,cursor,run,ref,drain,status,effects,artifacts,s}=fixture(),a=create('dc'),routineId=a.routineId;
+ const expected={dc:11,transfer:11,output:33,dualgate:405,'dualgate-sync':81,pund:17,endurance:14,'pe-loop':12,
+  'prog-erase':2,retention:20,arb:1,time:10,pulse:10,cv:21,stress:228,bti:228,hci:228};
+ const before=copy(s.state.portMapping);
+ for(const templateId of Object.keys(expected).slice(1)){
+  const dual=templateId.startsWith('dualgate'),prior=copy(s.state.pages);
+  const req={...cursor(),routineId,templateId};
+  if(dual)assert.throws(()=>call('page_create',req),/portMapping/);
+  const receipt=call('page_create',{...req,...(dual?{virtualBody:true}:{})});
+  if(dual){assert.equal(receipt.virtualBody,true);assert.equal(receipt.portsUnchanged,true);assert.deepEqual(copy(s.state.pages.slice(0,-1)),prior);}
+  assert.deepEqual(copy(s.state.portMapping),before);
+  const info=call('offline_page_get',{...cursor(),pageId:receipt.pageId});
+  assert.equal(info.validation.points,expected[templateId],templateId+': '+JSON.stringify(info.validation.issue));
+ }
+ call('routine_edit',{...cursor(),routineId,loops:2});
+ const original=JSON.stringify(s.state);
+ const plan=call('offline_routine_estimate',{...cursor(),routineId});
+ assert.equal(plan.instrumentCompiled,false);assert.equal(plan.hardwareVerified,false);assert.equal(plan.canExecute,false);
+ assert.equal(plan.pointsPerLoop,1332);assert.equal(plan.totalPoints,2664);assert.equal(plan.stages.length,17);
+ assert.equal(plan.stages.find(r=>r.templateId==='dualgate').profile.virtualBody,true);
+ const cv=plan.stages.find(r=>r.templateId==='cv').profile;
+ assert.equal(cv.execution,'plan-only');assert.equal(cv.installedCVU,null);assert.equal(cv.frequencyHz,null);assert.equal(cv.acDriveVrms,null);
+ const clean=run(routineId,'mixed-clean',{seed:123});drain();assert.equal(status(clean).received,2664);
+ const second=run(routineId,'mixed-repeat',{seed:123});drain();assert.equal(status(second).complete,true);
+ const rows=[];let offset=0;
+ do{
+  const read=call('offline_routine_read',{...ref(second),offset,limit:127});
+  for(const r of read.rows){
+   assert.equal(r.index,rows.length+1);assert.equal(r.synthetic,true);assert.equal(r.source,'offline-fixture');
+   assert.equal(r.fixtureReadbackV,null);assert.ok(r.observations.length>0);
+   for(const signal of r.observations){
+    const unit=signal==='C'?'F':signal[0]==='V'?'V':'A',key=signal==='C'?'fixtureCapacitanceF':'fixture'+signal+unit;
+    assert.equal(read.units[key],unit);assert.ok(Number.isFinite(r[key]),key);
+   }
+   if(!r.observations.includes('Id'))assert.equal(r.fixtureIdA,null);
+   rows.push(r);
+  }
+  offset=read.nextOffset;
+ }while(offset!==null);
+ assert.equal(rows.length,2664);
+ const at=templateId=>plan.stages.find(row=>row.templateId===templateId).index;
+ const samples=templateId=>rows.filter(r=>r.loop===2&&r.stageIndex===at(templateId));
+ assert.deepEqual(samples('dualgate').filter(r=>r.xIndex===1).map(r=>r.setBV),[-10,-5,0,5,10]);
+ assert.ok(samples('dualgate-sync').every(r=>r.setBV===r.setGV));
+ assert.equal(samples('bti').filter(r=>r.phase==='stress'&&r.fixtureIdA===null&&Number.isFinite(r.fixtureIgA)).length,140);
+ assert.equal(samples('hci').filter(r=>r.phase==='stress'&&Number.isFinite(r.fixtureIdA)).length,140);
+ assert.equal(samples('cv').filter(r=>r.fixtureIdA===null&&Number.isFinite(r.fixtureCapacitanceF)).length,21);
+ const analyze=(templateId,extra={})=>call('offline_routine_analyze',{...ref(second),stageIndex:at(templateId),loop:2,compareWith:clean.simulationId,...extra});
+ for(const id of Object.keys(expected)){
+  const a=analyze(id);
+  assert.equal(a.hardwareVerified,false);assert.ok(a.sampleCount>0,id);
+  assert.equal(a.comparison.paired,a.sampleCount,id);assert.equal(a.comparison['maxAbsoluteDelta'+a.yUnit],0,id);
+  for(const signal of a.signals){
+   const c=analyze(id,{signal});assert.equal(c.signal,signal);
+   assert.equal(c.comparison.paired,c.sampleCount,id+' '+signal);
+  }
+ }
+ const sub=analyze('bti',{stageKey:'s1',signal:'Ig'});
+ assert.deepEqual([sub.xUnit,sub.yUnit,sub.sampleCount],['s','A',20]);
+ assert.equal(analyze('bti',{stageKey:'m1'}).xTerminal,'G');assert.equal(analyze('hci').sampleCount,88);
+ assert.throws(()=>analyze('bti',{stageKey:'s1',signal:'Id'}),/signals/);
+ assert.throws(()=>analyze('bti',{stageKey:'s0'}),/阶段/);
+ assert.throws(()=>analyze('cv',{signal:'Id'}),/signals/);
+ assert.equal(analyze('arb').models.length,0);
+ assert.equal(analyze('dualgate',{signal:'Ib',pIndex:5}).sampleCount,81);
+ assert.ok(analyze('cv').models.every(m=>Number.isFinite(m.rmseF)&&!('rmseA'in m)));
+ assert.ok(analyze('pund',{signal:'Vd'}).models.every(m=>Number.isFinite(m.slopeVperS)));
+ const comparison={stageIndex:at('bti'),stageKey:'s1',loop:2,signal:'Ig',compareWith:clean.simulationId};
+ const archive=()=>call('offline_routine_archive',{...ref(second),comparison});
+ assert.equal(archive().resultArtifactId,archive().resultArtifactId);
+ assert.equal(artifacts.length,1);
+ const restored=JSON.parse(JSON.stringify(artifacts[0]));
+ assert.deepEqual(restored.tables[0].rows,copy(rows));assert.equal(restored.metadata.rawInstrumentResponse,false);
+ assert.equal(restored.metadata.synthetic,true);assert.equal(restored.kind,'result.analysis');
+ assert.equal(restored.payload.analysis.comparison.paired,20);
+ assert.equal(restored.payload.plan.stages.find(s=>s.templateId==='dualgate').settings.ports.B,before.B);
+ assert.ok(restored.tables[2].rows.some(r=>r.signal==='C'&&r.predictedF.every(Number.isFinite)));
+ assert.ok(restored.tables[2].rows.some(r=>r.signal==='Ig'&&r.predictedA.every(Number.isFinite)));
+ assert.equal(JSON.stringify(s.state),original);assert.deepEqual(effects,[]);
+});
+test('virtual gate is explicit for each creation path and never silently changes project wiring',()=>{
+ const {call,cursor,s}=fixture(),ports=copy(s.state.portMapping),pages=copy(s.state.pages);
+ const create=(kind,templateId,extra)=>call(kind,{...cursor(),templateId,name:'Synthetic '+kind,virtualBody:true,...extra});
+ assert.throws(()=>create('device_create','dc'),/virtualBody/);
+ const a=create('device_create','dualgate'),b=create('routine_create','dualgate-sync',{deviceId:a.deviceId});
+ assert.deepEqual(copy(s.state.portMapping),ports);assert.deepEqual(copy(s.state.pages.slice(0,pages.length)),pages);
+ for(const {pageId,virtualBody} of [a,b]){
+  const page=s.state.pages.find(r=>r.id===pageId);
+  assert.equal(virtualBody,true);assert.equal(page.dc.bodyResource,ports.B);
+  assert.equal(call('offline_page_get',{...cursor(),pageId}).validation.profile.virtualBody,true);
+ }
+});
+test('mixed quality gaps, cancellation at 64 and interrupted partial archives retain only acquired synthetic prefixes',()=>{
+ const {create,call,cursor,run,ref,drain,status,ticks,artifacts,effects}=fixture();
+ const {routineId}=create('cv');
+ for(const templateId of ['pund','bti','hci','arb'])call('page_create',{...cursor(),templateId,routineId});
+ const job=run(routineId,'mixed-quality',{scenario:'quality'});ticks.shift().tick();
+ assert.equal(status(job).processed,64);
+ const end=call('offline_routine_cancel',ref(job));drain();assert.equal(end.state,'cancelled');assert.equal(status(job).processed,64);
+ const batch=call('offline_routine_read',{...ref(job),limit:128});
+ assert.equal(batch.rows[3].fixtureCapacitanceF,null);assert.equal(batch.rows[4].fixtureCapacitanceF,null);
+ assert.equal(batch.rows[24].fixtureIdA,null);assert.equal(batch.rows[24].fixtureVdV,null);
+ const cv=call('offline_routine_analyze',{...ref(job),stageIndex:1});
+ assert.equal(cv.sampleCount,19);assert.equal(cv.yUnit,'F');assert.ok(!('meanA'in cv));
+ const untouched=call('offline_routine_analyze',{...ref(job),stageIndex:4});
+ assert.equal(untouched.available,0);assert.equal(untouched.sampleCount,0);assert.equal(untouched.models.length,0);
+ call('offline_routine_archive',ref(job));
+ assert.deepEqual(artifacts[0].tables[0].rows,copy(batch.rows));
+ assert.ok(artifacts[0].tables[2].rows[3].residualF.every(n=>n===null));
+ const other=run(routineId,'interrupt');ticks.shift().tick();
+ call('routine_edit',{...cursor(),routineId,loops:2});drain();
+ assert.equal(status(other).state,'interrupted');assert.equal(status(other).processed,64);
+ call('offline_routine_archive',ref(other));assert.equal(artifacts[1].tables[0].rows.length,64);assert.deepEqual(effects,[]);
+});
+
+
+test('nested C–V bias segments: explicit turn, page loops, X/P repeats, duplicate endpoint and per-segment waits',()=>{
+ const {create,s,model,call,cursor,run,ref,drain,effects}=fixture();
+ const {pageId,routineId}=create('cv'),p=s.state.pages.find(r=>r.id===pageId);
+ p.terminals.find(t=>t.logical==='G').role='P';
+ Object.assign(p.sweep,{pEnabled:true,pRepeats:'2',xRepeats:'2',loops:'2'});
+ Object.assign(p.sweep.xSegments[0],{start:'1',stop:'0',step:'-0.5',delayMs:'2'});
+ p.sweep.xSegments.push({...p.sweep.xSegments[0],start:'0',stop:'1',step:'1',delayMs:'7'});
+ Object.assign(p.sweep.pSegments[0],{start:'-1',stop:'1',step:'2',delayMs:'5'});
+ s.state=model.validate(copy(s.state));s.revision++;
+ const preview=call('preview',{pageId});
+ assert.equal(preview.modelValid,true);assert.equal(preview.fixtureOnly,true);assert.equal(preview.hardwareMatch,'unavailable');
+ assert.equal(preview.plan.points,80);assert.equal(preview.plan.profile.installedCVU,null);
+ assert.equal(call('validate',{pageId,compareHardware:true}).hardwareMatch,'unavailable');
+ const plan=call('offline_routine_estimate',{...cursor(),routineId});
+ assert.equal(plan.totalPoints,80);assert.equal(plan.configuredWaitS,.36);
+ const first=run(routineId,'cv-segments');drain();
+ const read=call('offline_routine_read',{...ref(first),limit:128,settingsStage:1});
+ assert.deepEqual(copy(read.rows.slice(0,5).map(r=>r.setDV)),[1,.5,0,0,1]);
+ assert.deepEqual(copy(read.rows.slice(0,5).map(r=>r.plannedTimeS)),[.007,.009,.011,.018,.025]);
+ assert.deepEqual(copy(read.rows.filter(r=>r.xIndex===1).map(r=>r.setGV)),[-1,-1,1,1,-1,-1,1,1,-1,-1,1,1,-1,-1,1,1]);
+ assert.equal(read.stageSnapshot.p.points,16);
+ const repeat=run(routineId,'cv-same');drain();
+ const result=call('offline_routine_analyze',{...ref(repeat),stageIndex:1,pIndex:16,compareWith:first.simulationId});
+ assert.equal(result.comparison.paired,5);assert.equal(result.comparison.maxAbsoluteDeltaF,0);
+ assert.equal(result.signal,'C');assert.equal(result.sampleCount,5);assert.equal(result.yUnit,'F');
+ const updated=s.state.pages.find(r=>r.id===pageId);updated.sweep.xSegments[0].delayMs='1';
+ s.state=model.validate(copy(s.state));s.revision++;
+ const shifted=run(routineId,'cv-shifted');drain();
+ assert.equal(call('offline_routine_analyze',{...ref(shifted),stageIndex:1,compareWith:first.simulationId}).comparison.paired,0);
+ assert.deepEqual(effects,[]);
+});
+test('virtual back-gate sweep evaluates the saved expression, repeated generator points and optional monitor independently',()=>{
+ const {s,model,call,cursor,run,ref,drain,effects}=fixture();
+ const {pageId,routineId}=call('device_create',{...cursor(),templateId:'dualgate-sync',name:'Expression',virtualBody:true});
+ const p=s.state.pages.find(r=>r.id===pageId);
+ const preview=call('preview',{pageId});
+ assert.equal(preview.modelValid,true);assert.equal(preview.fixtureOnly,true);assert.equal(preview.plan.profile.virtualBody,true);
+ assert.equal(call('validate',{pageId,compareHardware:true}).hardwareMatch,'unavailable');
+ p.dc.terminals.B.segments[0].formula='-getx()/2';
+ p.dc.strategy.direction='forward-reverse';
+ p.dc.strategy.mode='local';p.dc.strategy.delay='0.125';p.dc.strategy.hold='0.5';
+ p.sweep.loops='2';s.state=model.validate(copy(s.state));s.revision++;
+ const j=run(routineId,'gates');drain();
+ const rows=[0,128,256].flatMap(offset=>call('offline_routine_read',{...ref(j),offset,limit:128}).rows);
+ assert.equal(rows.length,322);
+ for(const r of rows){assert.equal(r.setBV===-r.setGV/2,true);assert.ok(Number.isFinite(r.fixtureIbA));}
+ assert.equal(rows[80].setGV,2);assert.equal(rows[81].setGV,1.95);assert.equal(rows[160].setGV,-2);
+ assert.equal(rows[161].cycle,2);assert.equal(rows[321].plannedTimeS,41.25);
+ const fit=call('offline_routine_analyze',{...ref(j),stageIndex:1,signal:'Ib',pIndex:2});
+ assert.equal(fit.sampleCount,161);assert.equal(fit.xTerminal,'G');assert.equal(fit.yUnit,'A');
+ assert.equal(s.state.portMapping.B,'None');assert.deepEqual(effects,[]);
+});
+test('no-measure PMU trace stores no fake response and a disjoint dual-channel window stays on its own terminal',()=>{
+ const {s,model,create,call,cursor,run,ref,drain,status,artifacts,effects}=fixture();
+ const {pageId,routineId}=create('arb');
+ const seg=(v,w)=>({startV:String(v),stopV:String(v),durationUs:'50',measure:!!w,measureStartUs:String(w?.[0]??0),measureStopUs:String(w?.[1]??0)});
+ const block=(v,w)=>({blocks:[{loops:'1',segments:[{...seg(v),startV:'0'},seg(v,w),{...seg(v),stopV:'0'}]}]});
+ const update=(a,b)=>{
+  const t=s.state.pages.find(p=>p.id===pageId).timing;
+  Object.assign(t,{arb:block(1,a),arbPartner:b?{terminal:'G',channel:'2',mode:'waveform',arb:block(2,b)}:null});
+  s.state=model.validate(copy(s.state));s.revision++;
+ };
+ update(null,null);
+ const trace=run(routineId,'trace',{scenario:'quality'});drain();
+ assert.equal(status(trace).state,'completed');assert.equal(status(trace).received,0);assert.equal(status(trace).quality.nonAcquired,3);
+ const row=call('offline_routine_read',ref(trace)).rows[0];
+ assert.equal(row.fixtureStatus,'not-acquired');assert.equal(row.fixtureIdA,null);assert.deepEqual(copy(row.observations),[]);
+ assert.equal(call('offline_routine_analyze',{...ref(trace),stageIndex:1}).sampleCount,0);
+ call('offline_routine_archive',ref(trace));assert.equal(artifacts[0].tables[2].rows[0].nonAcquired,true);
+ update([1,12],[15,28]);
+ const paired=run(routineId,'dual');drain();
+ const [d,g]=call('offline_routine_read',{...ref(paired),limit:128}).rows;
+ assert.deepEqual(copy(d.observations),['Id','Vd']);assert.deepEqual(copy(g.observations),['Ig','Vg']);
+ assert.ok(Number.isFinite(d.fixtureIdA));assert.equal(g.fixtureIdA,null);
+ assert.ok(Number.isFinite(g.fixtureIgA));assert.equal(d.fixtureIgA,undefined);
+ assert.equal(call('offline_routine_analyze',{...ref(paired),stageIndex:1,signal:'Ig'}).sampleCount,1);
+ assert.equal(call('offline_routine_analyze',{...ref(paired),stageIndex:1,signal:'Vd'}).sampleCount,1);
+ assert.deepEqual(effects,[]);
+});
+
+
+test('C–V: preserve a 17-digit start and distinguish levels below twelve significant digits through JSON archival',()=>{
+ const {create,s,model,run,call,drain,ref,artifacts,effects}=fixture(),{pageId,routineId}=create('cv');
+ const a=1.2345678901234567;
+ const page=s.state.pages.find(p=>p.id===pageId),first=page.sweep.xSegments[0];
+ Object.assign(first,{start:String(a),stop:String(a+1),step:'0.25'});
+ // At one volt a 1e-13 increment cannot be subtracted from two endpoints
+ // accurately enough for the model's strict segment interval test. Use
+ // exact binary spacing instead, still below the 12-digit display precision.
+ const step=2**-44;
+ page.sweep.xSegments.push({...first,start:'1',stop:String(1+4*step),step:String(step)});
+ s.state=model.validate(copy(s.state));s.revision++;
+ const j=run(routineId,'exact-cv');drain();
+ const rows=call('offline_routine_read',ref(j)).rows;
+ const expected=[a,a+.25,a+.5,a+.75,a+1,1,1+step,1+2*step,1+3*step,1+4*step];
+ assert.deepEqual(copy(rows.map(r=>r.setDV)),expected);
+ call('offline_routine_archive',ref(j));
+ const archived=JSON.parse(JSON.stringify(artifacts[0]));
+ assert.deepEqual(archived.tables[0].rows.map(r=>r.setDV),expected);
+ assert.equal(archived.payload.plan.stages[0].settings.sweep.xSegments[0].start,String(a));
  assert.deepEqual(effects,[]);
 });

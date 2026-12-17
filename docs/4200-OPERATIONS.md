@@ -7,7 +7,7 @@
 1. 调 `dkts.device_list` 读取当前工程、器件、端口和编辑游标。调 `dkts.test_types` 读 17 个内置模板及候选模块类别；`dkts.page_schema` 传 `templateId` 查默认值，传 `pageId` 查已有结构。它不是所有合法参数的完整修改契约。仅对标明的编辑字段使用对应单位、范围与依赖。
 2. `dkts.device_annotate` 示例：`{"tabId":"<当前标签>","revision":3,"deviceId":"<器件 ID>","fields":{"structure":"双端读出","references":"图 2b"}}`。可选文本字段为 material、structure、geometry、wiring、limitsNote、references、notes，各最多 2048 字符，空值清除。操作可撤销。用 `dkts.device_context({"deviceId":"<器件 ID>"})` 回读版本、批注、软件端口与同一器件的历史引用。批注不是物理接线证明或提高输出限值的方式。
 3. 调 `dkts.preview` 做模型预览；`dkts.validate({"pageId":"<已存测试 ID>","compareHardware":true})` 不扫描、不申请令牌。缓存不足时 hardwareMatch 为 unknown，缺模块或路径时为 unavailable，匹配也仅是 module-candidates-only。模块额定值来自现有资料库；用户登记的 KCon/RPM 映射不等于探针实接。不能把仪器额定当作样品上限。
-4. 只做模拟时按[混合流程教程](4200-OFFLINE-ROUTINE.md)使用 `offline_routine_estimate` 和 `offline_routine_begin`。仅覆盖 DC、转移、输出、SMU 时间偏置、计划保持、简单 SMU 脉冲的限定模式。其他模板不能据此宣称完成模拟或上机验收。C–V 仍为计划页，未新增 CVU、PMU 分段、PUND 或 P–E 等真实指令。
+4. 只做模拟时按[流程教程](4200-OFFLINE-ROUTINE.md)使用 `offline_routine_estimate` 和 `offline_routine_begin`。17 个模板均有离线模型和[参数编辑](4200-OFFLINE-PARAMETERS.md)。C–V 仅回放偏压与合成电容，双栅可显式使用虚拟背栅。脉冲窗口不是 ADC 记录，这些结果均不代表实测、接线或上机验收。
 
 ## 实测许可与状态
 

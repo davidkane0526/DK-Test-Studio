@@ -81,7 +81,7 @@ async function proof(browser,host,source){
    const prior=await read(first);
    ok(prior.rows.length===88&&prior.rows[3].fixtureIdA===null&&prior.rows[33].pageId===pageId&&prior.rows[44].loop===2,'grid or nulls');
    const fields=await ask('offline_page_get',await pageRequest());
-   const conditions=fields.fields.filter(f=>f.active).map(f=>({path:f.path,value:f.enum?f.value:f.path===d?2:Number(f.value),
+   const conditions=fields.fields.filter(f=>f.active).map(f=>({path:f.path,value:f.path===d?2:f.inputValue,
     ...(f.unit?{unit:f.unit}:{}),source:'Synthetic §4'}));
    const literature={pageId,conditions};
    const paper=await ask('offline_literature_check',{...await pageRequest(),conditions});
@@ -192,8 +192,7 @@ async function proof(browser,host,source){
 async function main(){
  if(process.argv.length!==3)throw Error('Usage: node tests/dkts-offline-routine-browser.cjs PREVIEW_DIR');
  const host=verify(path.resolve(process.argv[2])),{chromium}=require('playwright');
- const file='offline-routine.js';
- assert.deepEqual(fs.readFileSync(path.join(host,'src/plugins/dkts-4200a',file)),fs.readFileSync(path.join(__dirname,'../integrations/dkds-native',file)));
+ for(const file of ['offline-parameters.js','offline-routine.js'])assert.deepEqual(fs.readFileSync(path.join(host,'src/plugins/dkts-4200a',file)),fs.readFileSync(path.join(__dirname,'../integrations/dkds-native',file)));
  const browser=await chromium.launch({headless:true,executablePath:process.env.DKTS_CHROMIUM||undefined,
   args:['--disable-background-networking','--disable-features=Translation','--disable-sync','--disable-breakpad','--no-first-run']});
  try{

@@ -16,7 +16,7 @@
 ### 必须遵守的边界
 
 - `storageType` 是存储类型，例如 `sampleStepS` 可能是字符串；不自动将显示值转成数值。未知或依赖模式的单位为 `null`。默认值不是硬件额定值或用户器件限值。当前 **不是** 完整编辑 schema：`completeValidationSchema:false`，未列出全部合法范围、依赖和可编辑白名单。只有 `offlineEditor` 标注的子集支持批量带单位编辑。读取模板用 `templateId` 获取默认值；不要把所有路径原样传给编辑命令。
-- `preview` 始终 `canExecute:false`、`hardwareVerified:false`、`estimatedRunTimeS:null`。模型摘要通过不表示端口、接线、实装档位、补偿、硬件许可、器件限制或现场状态通过。由模型抛出的错误返回字段路径（未知为 `null`）、原因和建议；C–V 返回 `PLAN_ONLY`。未知目标或互斥参数错误拒绝请求。
+- `preview` 始终 `canExecute:false`、`hardwareVerified:false`、`estimatedRunTimeS:null`。模型摘要通过不表示端口、接线、实装档位、补偿、硬件许可、器件限制或现场状态通过。由模型抛出的错误返回字段路径（未知为 `null`）、原因和建议；启用流程回放的工作区对 C–V 和虚拟背栅返回 `fixtureOnly:true`、`hardwareMatch:unavailable`，可核对模型但不表示有相应硬件。未知目标或互斥参数错误拒绝请求。
 - 计划时长不是实测机时。保持特性默认模板有 **10** 个读窗、**20** 个计划样本；PUND 的分段数、精确时钟、预计记录数也是不同量。`preview` 对 DC 仅返回模型已核对的轴、预设和 Outputs；不从扫描段数倒推实际采集点数。未提供的量保持未知。
 - `hardware_capabilities` 只用此前缓存的槽位类别、型号、固件、端口与接线记录，不获取新数据。仅实装标识及额定类别经既有数据库匹配时返回额定值、出处；多个额定上限不可视为同时可用。逻辑档位识别与实物核验分开；`wiringVerified:null`、`deviceLimits:null`，不承诺实际连接可达。缓存缺少关断确认时不能解释为已关断。
 - 表内命令不包括写操作、撤销及流程编排、自动运行、质量结论、云端传输或提供商兼容性验收。不能把本页标成 I1–I5 或真机通过，也不从电流突变推断击穿。后续新增的器件批注、混合流程、运行授权、归档读取和诊断见[设备操作](4200-OPERATIONS.md)。
@@ -75,4 +75,4 @@ MCP 名 `dkts_offline_simulate`。使用与预编译相同的三个必填字段�
 
 ### 新增：第 11 项整段流程
 
-[整段离线闭环](4200-OFFLINE-ROUTINE.md) 在同一工作流中另有 `offline_routine_begin` 等命令。这里原有的单页回放仍为 33 点；整段支持分批读取、改参对照和明确标记的合成分析归档。`test_types` 增加离线操作目录，`page_schema` 首批附受支持的 `offlineEditor` 子集；无完整模板或硬件支持承诺。
+[整段离线闭环](4200-OFFLINE-ROUTINE.md) 在同一工作流中另有 `offline_routine_begin` 等命令。这里原有的单页回放仍为 33 点；整段支持分批读取、改参对照和明确标记的合成分析归档。`test_types` 增加离线操作目录，`page_schema` 首批附 `offlineEditor`。17 类模板的当前参数请从 [offline_page_get](4200-OFFLINE-PARAMETERS.md) 分页读取。整段模拟用 `offline_routine_estimate`，不要把旧 `offline_routine_compile` 直流编译器的范围当作模拟清单。

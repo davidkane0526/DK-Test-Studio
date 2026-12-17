@@ -5,7 +5,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const product=require('./dkts-product.cjs');
 const allowed=new Set([
- 'acquisition-chunks.js','offline-routine.js','ai-workflow.js','hardware-capabilities.js','identity-core.js',
+ 'acquisition-chunks.js','offline-parameters.js','offline-routine.js','ai-workflow.js','hardware-capabilities.js','identity-core.js',
  'kxci-measurement.js','kxci-protocol.js','language-en.js','measurement-data.js',
  'measurement-plan.js','measurement-runtime.js','model.js','panel-connection.js',
  'panel-context.js','panel-controls.js','panel-dc.js','panel-edit.js','panel-editor.js',
@@ -18,7 +18,7 @@ const allowed=new Set([
 const dependencies=[
  ['hardware-capabilities.js','kxci-protocol.js','identity-core.js'],
  ['measurement-plan.js','kxci-measurement.js','measurement-runtime.js'],
- ['model.js','measurement-runtime.js','offline-routine.js','ai-workflow.js'],['measurement-data.js','measurement-runtime.js'],
+ ['model.js','measurement-runtime.js','offline-parameters.js','offline-routine.js','ai-workflow.js'],['measurement-data.js','measurement-runtime.js'],
  ['ui-shell.js','panel-context.js','panel-render.js','panel-editor.js'],
  ['ui-shell.css','ui-page.css']
 ];

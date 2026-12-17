@@ -227,8 +227,17 @@
    const segments=isP?sw.pSegments:sw.xSegments;
    const list=units.layout.create(panel.body,{variant:'stack-compact',className:'dkts-sweep-segments'});
    const head=units.layout.create(list,{variant:'identity',className:'dkts-sweep-segment-head'});
-   for(const label of ['#','Start (V)','Stop (V)','Step (V)','Range (A)','Speed',''])
-    units.note.create(head,{variant:'meta',text:t(label)});
+   // A C–V bias plan has no live SMU current-range readback. Reuse the
+   // saved segment editor and show the actual per-segment delay instead.
+   const cv=p.kind==='cv',delayLabel=tr('延迟 (ms)','Delay (ms)');
+   const labels=['#','Start (V)','Stop (V)','Step (V)','Range (A)','Speed',''];
+   if(cv){
+    labels[4]=delayLabel;
+    if(current?.sourceMode==='current')labels.splice(1,3,
+     tr('起始 (A)','Start (A)'),tr('终止 (A)','Stop (A)'),tr('步进 (A)','Step (A)'));
+   }
+   const axisFields=[['start',labels[1]],['stop',labels[2]],['step',labels[3]]];
+   for(const label of labels)units.note.create(head,{variant:'meta',text:t(label)});
    for(const [index,saved] of segments.entries()){
     const draft=segmentDrafts.get(p.id)?.get(axis+'-'+index);
     const segment={...saved,...draft?.values};
@@ -241,20 +250,25 @@
     row?.setAttribute?.('data-dkts-sweep-row',axis+'-'+index);
     const number=units.note.create(row,{variant:'meta',text:String(index+1),className:'dkts-sweep-index'});
     number?.setAttribute?.('data-dkts-segment-index',String(index+1));
-    for(const [key,label] of [['start','Start (V)'],['stop','Stop (V)'],['step','Step (V)']]){
+    for(const [key,label] of axisFields){
      const linked=key==='start'&&index>0;
      const attributes=fieldAttributes(key,axis+' '+label+' segment '+(index+1));
      if(linked)attributes['data-dkds-tooltip']=tr('起始值随上一段的终止值更新。','The start follows the previous segment’s stop.');
      scalarField(row,t(label),segment[key],value=>changeSegment(axis,index,key,value,true),false,
       attributes,linked,true);
     }
-    const range=rangeChoices(currentRanges(current,[peakVoltage(segment)]),segment.range);
-    fsproField(row,{kind:'select',label:t('Range (A)'),value:segment.range,
-     options:range.choices,className:'dkts-sweep-field',
-     attributes:{...fieldAttributes('range',t('Range (A)')+' '+axis+' '+(index+1)),
-      'data-dkds-tooltip':range.help+' '+tr('Auto 沿用端子量程。','Auto follows the terminal range.'),
-      ...(range.invalid?{'aria-invalid':'true'}:{})},
-     onChange:event=>changeSegment(axis,index,'range',event.target.value)});
+    if(cv){
+     scalarField(row,delayLabel,segment.delayMs,value=>changeSegment(axis,index,'delayMs',value,true),false,
+      fieldAttributes('delayMs',axis+' '+delayLabel+' '+(index+1)),false,true);
+    }else{
+     const range=rangeChoices(currentRanges(current,[peakVoltage(segment)]),segment.range);
+     fsproField(row,{kind:'select',label:t('Range (A)'),value:segment.range,
+      options:range.choices,className:'dkts-sweep-field',
+      attributes:{...fieldAttributes('range',t('Range (A)')+' '+axis+' '+(index+1)),
+       'data-dkds-tooltip':range.help+' '+tr('Auto 沿用端子量程。','Auto follows the terminal range.'),
+       ...(range.invalid?{'aria-invalid':'true'}:{})},
+      onChange:event=>changeSegment(axis,index,'range',event.target.value)});
+    }
     fsproField(row,{kind:'select',label:t('Speed'),value:segment.speed||'Normal',
      options:speedOptions(),className:'dkts-sweep-field',
      attributes:fieldAttributes('speed',axis+' Speed segment '+(index+1)),

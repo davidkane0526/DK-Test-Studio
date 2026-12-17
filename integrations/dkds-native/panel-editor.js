@@ -123,7 +123,11 @@
    // R-20261210-010 / R-20261212-012 item 4: a stress–measure test leads with its 应力 tab (the stress bias and
    // the measurement times), which is what sets it apart from a plain DC sweep; it opens there.
    const tabs=p.stress?[['stress','Stress'],...PAGE_TABS]:PAGE_TABS;
-   if(p.stress&&ws.editorSection==='sweep'&&ws.editorStressOpened!==p.id){ws.editorSection='stress';ws.editorStressOpened=p.id;}
+   // Background renders (including Agent-created tests) must not consume
+   // the first opening of the stress editor while the plot is visible.
+   if(ws.editorOpen){
+    if(p.stress&&ws.editorSection==='sweep'&&ws.editorStressOpened!==p.id){ws.editorSection='stress';ws.editorStressOpened=p.id;}
+   }
    if(ws.editorSection!=='info'&&!tabs.some(([id])=>id===ws.editorSection))ws.editorSection=p.stress?'stress':'sweep';
    ws.editorTabs.replaceChildren();
    if(p.kind==='dc'&&ws.editorSection==='info')ws.editorSection='sweep';
