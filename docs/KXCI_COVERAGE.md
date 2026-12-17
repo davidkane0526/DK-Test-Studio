@@ -1,6 +1,6 @@
-# KXCI command coverage · 2026-12-11
+# KXCI command coverage · DKTS 4200 0.8.230
 
-Source: user-supplied 4200A-KXCI-907-01F (Rev F, Sept 2026), Clarius User's Manual 4200A-914-01G, SMU manual 4200A-SMU-900-01A. The manual texts are copyrighted and are not copied into this repository. Code references are to `integrations/dkds-native/` at plugin 0.8.165. This is a source review, not physical acceptance.
+Source: user-supplied 4200A-KXCI-907-01F (Rev F, Sept 2026), Clarius User's Manual 4200A-914-01G, SMU manual 4200A-SMU-900-01A. The manual texts are copyrighted and are not copied into this repository. The command inventory was first compiled on 2026-12-11; the test-type status below is checked against plugin 0.8.230 sources in `integrations/dkds-native/`. This is a source and offline-test review, not physical acceptance.
 
 ## Used today
 
@@ -14,9 +14,19 @@ Source: user-supplied 4200A-KXCI-907-01F (Rev F, Sept 2026), Clarius User's Manu
 | PMU Segment ARB | `:PMU:INIT 1`, `SARB:SEQ:STARTV/STOPV/TIME/MEAS:TYPE/MEAS:START/MEAS:STOP` (+`:ADD`), `SARB:WFM:SEQ:LIST` (+`:ADD`) | kxci-measurement.js |
 | RPM switching | `RP PMUn-m, 0/2` | kxci-measurement.js |
 
-## Available but not used, ranked by value for this setup (SMU + PMU, no CVU)
+## Test-type coverage
 
-1. `FR 3..10` — digits returned by user-library reads. All `DKTSsmu` data comes back through `GN`; setting `FR 10` once after `UL` would rule out truncated values. Low effort.
+| Test | Current execution path | What remains unverified |
+| --- | --- | --- |
+| PUND | Compiles the plugin's PUND preset through PMU Segment ARB and derives charge from captured windows. Does not depend on the vendor `nvm/pundTest` module. | On-device waveform, read timing, charge and stop/shutdown. |
+| Endurance | The PUND / resistance and pulse / continuous variants have guarded PMU Segment ARB execution paths and recipe/analysis tests. These are not only plan views. | Physical read cadence, device response, stop/shutdown and long-run operation. |
+| C–V | Offline plan editor and synthetic bias-grid/capacitance replay only. Live validation returns `NO_CVU_EXECUTION_ADAPTER`; the recorded setup has no CVU. | No physical C–V is claimed. A live route needs supported hardware or a separately validated SMU-based method, and an execution adapter. |
+
+See [17-template offline routine](4200-OFFLINE-ROUTINE.md) and [device operations](4200-OPERATIONS.md) for the separate synthetic and live acceptance boundaries.
+
+## Candidate commands not adopted in the reviewed setup (SMU + PMU, no CVU)
+
+1. `FR 3..10` — digits returned by user-library reads. The `DKTSsmu` read path uses `GN`. Measure whether `FR 10` changes the digits returned on that exact firmware/library path before drawing conclusions. File or display precision does not establish instrument precision.
 2. `EF` — runs a user module without re-initializing instruments. Useful for endurance loops that call the same module many times. Medium.
 3. `OV` — SMU overvoltage limit. A hardware-side safety ceiling that complements the plugin's own limits. Low.
 4. `:PMU:CONNECTION:COMP` / `:PMU:MEASURE:CONNECTION:COMP` — cable compensation for PMU/RPM measurements. Medium; needs a compensation run on the instrument.
@@ -25,22 +35,21 @@ Source: user-supplied 4200A-KXCI-907-01F (Rev F, Sept 2026), Clarius User's Manu
 7. `RV`, `SR`, `RK`, `RF`, `AC` — fixed voltage range, fixed source range, preamp range skip, delay factor, autocalibration. Expose only when a user asks for them.
 8. CVU commands (`:CVU:*`) — not applicable; no CVU card.
 
-## Clarius user modules that cover missing test types
+## Optional Clarius reference modules (not DKTS execution paths)
 
 | Need | Module | Library | Notes |
 | --- | --- | --- | --- |
-| PUND (ferroelectric) | `pundTest` | nvm | 17-segment PMU waveform, returns P, U, N, D, Psw, Qsw. Call with `UL` + `EX nvm pundTest(...)`, read with `GN`/`GP`. Parameter order must be read from the instrument with `GD nvm pundTest`; the manual gives no signature. |
-| PUND fatigue / endurance | `pundEndurance` | nvm | Fatigue trains between PUND tests, log-spaced loop counts. |
+| Vendor reference for PUND | `pundTest` | nvm | 17-segment PMU waveform, returns P, U, N, D, Psw, Qsw. Call with `UL` + `EX nvm pundTest(...)`, read with `GN`/`GP`. Parameter order must be read from the instrument with `GD nvm pundTest`; the manual gives no signature. |
+| Vendor reference for PUND fatigue / endurance | `pundEndurance` | nvm | Fatigue trains between PUND tests, log-spaced loop counts. |
 | ReRAM / PRAM / Flash | `reramSweep`, `reramEndurance`, `reramForming`, `pramSweep`, `pramEndurance`, `flashEndurance`, `flashProgramErase`, `doubleSweep(Seg)` | nvm | Same calling pattern. |
 | C–V without CVU | `force_current_CV`, `meas_qscv` | QSCVulib | Quasistatic C–V with SMUs; needs 4200-PA preamplifiers. |
 | C–V without CVU | `vlfcv_measure*`, `vlfcv_measure_sweep_freq` | VLowFreqCV | Very low frequency C–V using two SMUs. |
 | Multi-segment SMU sweep | MultiSegmentSweep | MultiSegmentSweep_ulib | Up to 4 V or I segments; 4200-SMU / 4210-SMU only. |
 | PMU references | PMU_SegArb_Example*, PMU_IV_sweep_Example, PMU_ScopeShot_Example | PMU_examples_ulib | Reference implementations for checking DKTS output. |
 
-DKTS already runs its own `DKTSsmu` library through `UL`/`EX`/`GN`, so the transport for these modules exists. A built-in Clarius module is only usable after `GD` confirms it is installed and its signature matches.
+The plugin uses `UL`/`EX`/`GN` for its own `DKTSsmu` library. That does not establish that any listed reference module is installed, callable or validated. Verify each module and signature on the instrument before considering integration.
 
 ## Known gaps
 
-- PMU per-point status (`S`/`SH`) is kept raw as `pulseStatusRaw` and `measurementStatus` stays `unknown`. The KXCI manual lists the field but does not define its bits; that needs the LPT reference (`pulse_fetch`) or instrument testing.
-- PUND, endurance and C–V templates are plan-only (`planOnlyKinds` in plugin.js).
-- Every command above still needs physical acceptance on the user's 4200A.
+- PMU per-point status (`S`/`SH`) and the raw reply are preserved; `parsePulseBlock` stores `pulseStatusRaw` and leaves `measurementStatus` as `unknown`. Derived analysis withholds inference for nonzero or malformed status, without rewriting the raw data. Do not interpret an undecoded code as normal, compliance or a device state. Decode only after confirming matching LPT/firmware documentation or collecting approved instrument evidence.
+- The table describes code paths and offline assurance. Record the current 4200A hardware, settings and physical acceptance separately.

@@ -1,15 +1,13 @@
 # DK Test Studio 开发交接
 
-在另一台电脑的 Codex 中可以直接说：「按 `docs/HANDOFF.md` 在现有 InstaBox 继续 DKTS 开发。」以 GitHub `main` 及同一 SHA 的源码归档为最新同步基线。正式发行编号取同一 SHA 的 `DKTS canonical release sequence`。
+以 GitHub `main` 及其同一 SHA 的源码归档为开发基线。本轮源版本为 **DKTS 0.3.106 / 4200 插件 0.8.230**，固定 **DKDS 3.72.61**（见 [Core pin](../tools/dkds-pin.json)）。版本号以 `package.json` 和 `integrations/dkds-native/plugin.json` 为准。本地预览的 `aNNN` 不代表正式发行；正式编号以同一 SHA 的 Release、`PROVENANCE.txt` 和已发布更新索引为准。
 
-## 继续使用现有环境
+## 继续开发
 
-1. 登录同一 InstaBox 账号，复用现有 Free 实例 `box-fe583e`。开始前用 `instabox usage --json` 确认费用和超额均为 0，使用 `instabox get box-fe583e --json` 核对实例。
-2. 从 GitHub `main` 的最新提交或该提交的源码 ZIP 接续。若另有更新且已校验的未提交源码，先核对其基线和改动。每轮验证后直接提交并推送唯一的 `main`，核对 [固定网页预览](https://davidkane0526.github.io/DK-Test-Studio/core/) 的 [部署 SHA](https://davidkane0526.github.io/DK-Test-Studio/core/preview.json)，确认同一提交后把网页地址交付给用户。主线同步与网页部署在每轮验证后执行，Windows 和 Android 编译须取得明确授权。
-
-3. 使用 Node.js 22。运行 `npm install --omit=dev --ignore-scripts --no-package-lock` 安装预览所需依赖，然后运行 `npm test`、`node tests/test-dkds-native-plugin.cjs` 和 `node tests/test-dkds-native-host.cjs`。`node tools/build-dkds-native-plugin.cjs` 构建当前独立插件 0.8.53。
-4. 同源预览使用 `tools/dkds-pin.json` 所记的 DKDS `main` 提交（`node tools/dkds-source.cjs` 取得目录）。把该目录和输出目录传给 `node tools/build-same-source-preview.cjs`。本地使用输出目录内的启动脚本。GitHub Actions 按同一提交部署固定网页；InstaBox 供本地开发和验收。
-5. 最终发布由 `.github/workflows/dkts-framework-contract.yml` 执行。获得最终构建授权后，正式 `main` 提交附 `[DKTS-FINAL-BUILD]`。用 `gh run list --commit <SHA>` 对照源码归档、正式序号、Windows 原生预览／编译、Android 编译及固定签名。只有同 SHA 的发布任务成功后才交付 `dkts-v<版本>-a<序号>` 的统一 Release。核对 `PROVENANCE.txt` 的源提交，再下载资产并运行 `sha256sum -c SHA256SUMS.txt`。
+1. 从 `main` 或已校验的同 SHA 源码归档开始。复用现有 InstaBox Free 实例时，先用 `instabox usage --json` 确认没有费用或超额，再用 `instabox get box-fe583e --json` 核对实例。不要覆盖其他会话尚未提交的改动。
+2. 使用 Node.js 22.12+。运行 `npm install --omit=dev --ignore-scripts --no-package-lock`、`npm test`、`node tests/test-dkds-native-plugin.cjs` 和 `node tests/test-dkds-native-host.cjs`。用 `npm run plugin:native` 生成当前版本的 .dkplugin ZIP。
+3. 通过 `node tools/dkds-source.cjs` 取得 [Core pin](../tools/dkds-pin.json) 对应的源码目录。在独立目录运行 `node tools/build-same-source-preview.cjs "<Core 源码目录>" "<预览目录>"`。同源预览不连接仪器，不是已签名 EXE/APK。网页交付时核对 [在线预览](https://davidkane0526.github.io/DK-Test-Studio/core/) 的 [部署 SHA](https://davidkane0526.github.io/DK-Test-Studio/core/preview.json)。
+4. 仅在获准发布时用 `[DKTS-FINAL-BUILD]` 运行 [现有签名流程](../.github/workflows/dkts-framework-contract.yml)。如果新插件必须随新 Core 更新，按当前约定加 `[DKTS-APP-FIRST]`，等同一 SHA 的整包签名成功后再发布程序和插件索引，不用普通源码推送提前切插件通道。只暂存源码而不发布时使用 `[DKTS-STAGE]`，不要与正式发布标记同时使用。不要在签名 Release 完成前另行触发 Pages。交付前核对 `PROVENANCE.txt` 中的 `Build source` 与 `SHA256SUMS.txt`。另将该源码的 `tools/dkds-pin.json` 与部署清单的 `dkds.commit` 对照；同一 Release 的三项更新资产为 `DKTS-Windows-Setup-V<版本>-a<编号>.exe`、`DKTS-Windows-V<版本>-a<编号>.exe` 和 `DKTS-Android-V<版本>-a<编号>.apk`。再核对 [程序索引](https://davidkane0526.github.io/DK-Test-Studio/app/releases.json) 和 [ZIP 插件索引](https://davidkane0526.github.io/DK-Test-Studio/plugin-2/latest.json)。
 
 ## 源码位置与数据归属
 
@@ -24,9 +22,11 @@
 - Optimized DC、标准 PMU 脉冲和 Segment Arb 已开放受控实机验收，须通过模块、接线、量程及方案检查。逐点 SMU 与多通道 SMU 原生列表输出仍关闭。实机测量和安装回退分别现场核验。
 - [需求记录](USER_REQUIREMENTS.md)、[开发日志](DEVELOPMENT_LOG.md)、[发布约定](RELEASE_VERSIONING.md) 和 [4200A 参考资料目录](reference/4200a/README.md) 均随源码提交。
 
-## Windows 原生 PMU 验收插件
+## 4200 插件安装与原生宿主验收
 
-在 DKTS V0.3.53 a226 的 Windows 客户端，打开「软件管理 → 插件管理 → 安装插件」，选择本轮 `DKTS-4200A-native-v0.8.53.dkplugin` 后重启。此包以同 ID 0.8.53 覆盖 DKTS 内置的 0.8.39，软件版本仍显示 V0.3.53。通过插件管理的「恢复内置版本」可回退。Android a226 允许安装独立插件，现有安装流程不接受覆盖已内置的 DKTS 插件 ID。
+当前 4200 `.dkplugin` 是 ZIP。它声明 `ui.unit-templates.presentation`，不再为缺少该能力的宿主保留 Unit 样式回退。DKTS 旧程序须先走程序整包更新，再使用自带的插件或安装同通道更新；只安装新插件不能让旧 Core 获得该能力。DKDS 安装独立插件也须先升级到支持该契约的 Core。若之前单独安装过插件，请核对实际加载版本，再按插件管理中的「恢复内置版本」处理覆盖；不要删除项目数据。Windows、Android 的原生安装和实机接线均不由同源浏览器预览代替。
+
+### 台架检查要点
 
 连接 4200A 并完成物理模块验证，指定实际 4225-PMU 通道或已确认的 RPM 映射。标准脉冲选「类型 → Pulse I–V」，由活动端口自动匹配 SMU 或 PMU，Segment Arb 用「任意波形」或时间扫描的「分段脉冲 · PMU」。填写实际负载，Segment Arb 选择相符的固定电流档。执行前核对状态和接线确认对话框，核对仪器端的波形、时间戳、停止关断及 Data Center 原始数据。网页 Core 供离线预览。
 
@@ -42,7 +42,7 @@ SMU Pulse I–V 的「限值」沿用 DC 的端子表，D 与启用的固定偏�
 
 底栏在测试或流程执行时显示全局「停止测试／停止流程」。停止会中断轮询等待，跳过还未发送的采集请求。正在进行的 KXCI TCP 交换依旧保持请求／回包顺序。关断指令收到确认后可继续读取保存已采集的数据。关断未确认时，底栏维持告警并锁定再次执行及主动断开。解除前要在仪器上核对所有活动通道。持久标记保存在当前客户端的插件设置中。
 
-原生插件 0.8.53 提供全局停止、浏览器离开防护、正常插件卸载等待和退出检查处理器。DKTS 派生桌面宿主源码增加关闭前握手，等待结果后才走正式退出。旧桌面主程序的退出逻辑不会随插件覆盖更新；目前没有构建新的 Windows 或 Android 安装包。
+当前插件提供全局停止、浏览器离开防护、正常插件卸载等待和退出检查处理器。DKTS 桌面宿主有关闭前握手；旧桌面主程序的退出逻辑不能由插件 ZIP 更新。退出或发送停止指令不是关断成功的证据。运行记录区分已确认、失败和未知，见 [设备操作与验证边界](4200-OPERATIONS.md)。
 
 ### 阻态保持与 MCP／AI 审计
 
@@ -50,11 +50,11 @@ SMU Pulse I–V 的「限值」沿用 DC 的端子表，D 与启用的固定偏�
 - 在 4200A 工作区选择已保存测试或流程，连接并确认仪器，然后用「AI 测量 → 授权当前方案」设置次数与分钟数。内置 AI 从底栏打开并沿用 Core 的模型配置。桌面 MCP 仍使用 Core 的 Token 和 Streamable HTTP。两者共用 `dkts_list`、`dkts_plan`、`dkts_start`、`dkts_trace`、`dkts_wait`、`dkts_stop`、`dkts_analyze` 与归档工具。通用能力调用与直接插件安装不向自动化开放。
 - 授权绑定工程、已核验的仪器会话和方案。保持／SMU 固定偏置时间扫描允许在授权范围内调整读出计划。其他测试可调用已经通过执行预检的模板。底栏停止也结束该轮自动授权。`continueOnFinish` 允许内置 AI 在测量结果入档后继续，底栏手动测试仍可单独使用。
 - AI 聊天、计划、回包记录、统计和摘要写入工程，统计与原始 DataTable 在数据中心关联。「AI 测量」菜单可查看、复制并继承摘要。MCP 使用 `dkts_context`、`dkts_checkpoint` 与 `dkts_inherit`。工程文件包含结果和上下文，授权与模型密钥由客户端单独管理。
-- AI 可保存关联证据的 Git 补丁。通过「导出源码提案」得到 JSON，在对应提交的源码下运行 `node tools/stage-ai-patch.cjs <proposal.json>`，将通过检查的补丁应用到独立源码目录，供本地检查和测试。完整 MCP 和内置 AI 测量依赖本轮 DKTS 派生宿主。网页只供预览，实机、真实模型服务及桌面 MCP 网络监听尚待原生宿主验收。
+- AI 可保存关联证据的 Git 补丁。通过「导出源码提案」得到 JSON，在对应提交的源码下运行 `node tools/stage-ai-patch.cjs <proposal.json>`，将通过检查的补丁应用到独立源码目录，供本地检查和测试。完整 MCP 和内置 AI 测量依赖 DKTS 原生宿主。网页只供预览；实机、真实模型服务和桌面 MCP 网络监听应单独验收。
 
-## 平板与 4200A 台架调试流程（2026-12-01）
+## 平板与 4200A 台架调试（历史记录）
 
-- 当前正式版本 V0.3.67（[DKTS-FINAL-BUILD] 提交，2026-12-04），内置插件 0.8.107。日常迭代不编译 APK：改 `integrations/dkds-native/` → 同步升级 plugin.json、plugin.js 清单、`tools/build-dkds-native-plugin.cjs` 与两个插件测试中的版本号 → `npm run plugin:native` → `node tools/dev-plugin-install.cjs --adb <平板ADB地址>`（经 MCP 安装、ADB 重启并校验激活版本；需 `DKTS_MCP_TOKEN`）。
+- 当时使用 V0.3.67、内置插件 0.8.107。这不是目前的发行版本，也不是当前 Unit 插件的兼容基线。历史开发流程用 MCP 安装同源插件、经 ADB 重启并查实际激活版本；实机操作需另行授权。当前版本、打包与更新以文首为准。
 - 台架直连：停止平板应用后，在平板上用 root busybox nc 把本地端口转发到 4200A KXCI 1225，再 `adb forward`，用 `node tools/bench-kxci.cjs --run <场景过滤>` 运行 `tools/bench-scenarios.cjs` 中的场景（全部场景用 `--run --all`；不带 `--run` 只列出计划，不向仪器发任何指令，R-20261211-006）；结束后停止转发再启动应用。地址、端口和令牌不写入仓库。
 - 已验证的 KXCI 要点：SP 位 1=就绪、2=语法错误、16=忙；`:PMU:EXECUTE` 会锁存忙位，需用一次无输出 UL/EX/GN/DE 任务释放；系统模式只支持自动/有限自动量程，固定量程须用户模式；用户模式在 SMU1/SMU2 前先 `RP PMU1-x, 2`，结束恢复 `, 0`。接线 RPM1-1→SMU2、RPM1-2→SMU1，无 CVU，SMU1 带前置放大器。
 - 测试条件：开路、≤1 V；读数精度未验证。下一步见 [开发计划](DEVELOPMENT_PLAN_2026-11-30.md) 末节。
@@ -63,7 +63,7 @@ SMU Pulse I–V 的「限值」沿用 DC 的端子表，D 与启用的固定偏�
 
 离线预览真实 DKDS Core 和当前插件源码，不连接仪器，也不编译 EXE/APK。
 
-1. **准备**：需要 Node.js 22 或更新版本、Git，以及 Chrome 或 Edge（截图用）。缺依赖时运行 `npm install --omit=dev --ignore-scripts --no-package-lock`。首次启动会自动下载固定版本的 DKDS 到 `.dkts-cache/`，只读，不得修改或提交。
+1. **准备**：需要 Node.js 22.12 或更新版本、Git，以及 Chrome 或 Edge（截图用）。缺依赖时运行 `npm install --omit=dev --ignore-scripts --no-package-lock`。首次启动会自动下载固定版本的 DKDS 到 `.dkts-cache/`，只读，不得修改或提交。
 2. **启动**：`node tools/dev-preview.cjs [端口]`，默认 4173，保持运行。默认放入标明「演示」的多循环数据，网址加 `?demo=0` 关闭。换端口时输出目录也分开，两个对话可同时预览。Claude Code 桌面版用 `.claude/launch.json` 中的 `dkts-dev-preview`。
 3. **查看**：桌面 `http://127.0.0.1:4173/src/index.html`，建议 1440×900；平板 `http://127.0.0.1:4173/src/index.html?reactNative=1`，用 960×640。
 4. **编辑**：保存 `integrations/dkds-native/ui-shell.css` 会原地更新；保存插件 JS、JSON 或 `integrations/dkds-native/ui-page.css` 会整页刷新。修改 `tools/stage-dkds-host.cjs` 等构建脚本后须重启预览。
@@ -73,6 +73,16 @@ SMU Pulse I–V 的「限值」沿用 DC 的端子表，D 与启用的固定偏�
 8. **限制**：只截「扫描」首屏；其他标签、弹窗和滚动后的内容在浏览器中手动检查。没有安卓原生顶栏和系统键盘，不代替真机验收。派生主题在 App 内须重新编译才生效。
 9. **其他**：端口被占用时先停旧预览。截图服务地址用 `DKTS_PREVIEW_URL` 指定，浏览器路径用 `CHROME_PATH` 指定。
 
-## 整包更新的网页通道
+## 不接仪器、不调用真实云 API 时能验收什么
 
-仓库为私有，桌面端与平板端的整包更新改读 `https://davidkane0526.github.io/DK-Test-Studio/app/releases.json`。正式发布流程不变；`core-pages.yml` 自动把最新正式版 EXE、APK 放到网页。不要为更新而在 App 内放 GitHub 密钥。V0.3.63 a282 及更早版本须手动安装一次新版。细节见 [更新约定](RELEASE_UPDATE_CONTRACT.md)。
+| 原规范场景 | 可离线验证 | 仍需单独验证 |
+| --- | --- | --- |
+| §12 G1–G3（§10 通用 AI） | 用合成 CSV 和 PDF、模拟 Provider 验证导入、清洗、按列作图、可编辑派生表与来源、完整导出、页码引用，以及超时、失败、取消和切工程。复用 DKDS 的 Agent、文档、任务和 DataFlow 测试。 | 实际服务是否接收文件、执行计算、返回结果和计费，以及签名 App 内的完整路径。模拟回包只验证集成。 |
+| §12 I1–I4（§11 设备与实验） | 运行 [离线流程测试](4200-OFFLINE-ROUTINE.md#复核)，用 17 类模板演练参数编辑、估算、模拟、拟合／质量对照、归档、撤销和重开。用标明页／图和缺失字段的结构化输入验证文献条件。 | 真实 Provider 的文献提取与拟合全链；仪器模块、实际接线、PMU 状态位、实测读数、时钟和关断。`offline_literature_check` 不直接读论文。 |
+| §12 I5（§10–11 长任务） | 在模拟宿主测重复请求、取消、切工程、断线回包和数据保留。 | 真机长期前后台；获准后另验独立停止、物理关断和数据精度。 |
+| §12 V1–V2（§6–7 视觉与设置） | 对照默认布局和设置恢复，按同一渲染器比较截图、几何、交互和数据，不拿 Web 预览与真机照片逐像素对比。 | 真实 Windows／Android 尺寸、DPI、触控、输入法和签名 App 上最终呈现。 |
+| §12 P1 与 §13 交付 | 当前只验 ZIP 链：格式、签名产物标识、Core 兼容检查、SHA-256、模拟新旧程序选择和失败回退。只读核对正式 Release 和 Pages 是否指向同一源提交。 | 发布不等于客户端升级成功。Windows 安装／便携、Android 覆盖安装和真实失败恢复须各自记录。 |
+
+## 更新通道
+
+桌面和 Android 读取 [程序更新索引](https://davidkane0526.github.io/DK-Test-Studio/app/releases.json)，插件读取 [ZIP 更新索引](https://davidkane0526.github.io/DK-Test-Studio/plugin-2/latest.json)。客户端不需要 GitHub 密钥。V0.3.63 a282 及更早的迁移说明属于历史提示，不应据此把当前更新改为手动下载。细节见 [更新约定](RELEASE_UPDATE_CONTRACT.md)。
