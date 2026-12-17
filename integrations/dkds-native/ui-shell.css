@@ -152,7 +152,6 @@
  padding:5px 15px;
 }
 #dktsKeithley4200Page .dkts-terminal-item{display:flex;align-items:center;gap:5px;min-width:0}
-#dktsKeithley4200Page .dkts-terminal-item :dkds(meta){white-space:nowrap}
 #dktsKeithley4200Page .dkts-editor-tabs{
  position:static;
  overflow:auto hidden;
@@ -393,7 +392,6 @@
  display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr);gap:10px
 }
 #dktsKeithley4200Page .dkts-fixed-bias-entry .dkts-terminal-caption{flex-wrap:nowrap}
-#dktsKeithley4200Page .dkts-fixed-bias-entry .dkts-native-field{min-width:0}
 #dktsKeithley4200Page .dkts-terminal-setting-heading{grid-area:2/1;align-self:center}
 #dktsKeithley4200Page .dkts-terminal-slot{grid-area:1/1;align-self:end;white-space:nowrap}
 #dktsKeithley4200Page .dkts-terminal-setting{
@@ -572,7 +570,7 @@
 #dktsKeithley4200Page .dkts-parameter-issue-box{margin-block-end:7px}
 #dktsKeithley4200Page .dkts-parameter-issue[hidden]{display:none}
 
-#dktsKeithley4200Page .dkts-dc-input-panel>:dkds(panel-body){display:grid;gap:0;padding:0}
+#dktsKeithley4200Page .dkts-dc-input-panel>:dkds(panel-body){display:grid;gap:0}
 #dktsKeithley4200Page .dkts-dc-terminal{
  display:grid;grid-template-columns:var(--dkts-dc-columns);grid-template-rows:min-content min-content 1fr;
  align-items:start;gap:0;min-width:0
@@ -688,7 +686,7 @@
  #dktsKeithley4200Page .dkts-dc-segment-fields{grid-template-columns:none;column-gap:6px}
  #dktsKeithley4200Page .dkts-dc-segment-actions{gap:3px}
 }
-#dktsKeithley4200Page .dkts-time-panel>:dkds(panel-body){display:grid;gap:8px;padding:8px 11px;min-width:0}
+#dktsKeithley4200Page .dkts-time-panel>:dkds(panel-body){display:grid;gap:8px;padding:8px 11px}
 #dktsKeithley4200Page .dkts-time-panel .dkts-dc-strategy-fields{max-width:660px}
 #dktsKeithley4200Page .dkts-time-inputs>:dkds(panel-body)>:last-child:not(.dkts-time-table),
 #dktsKeithley4200Page .dkts-time-column-head>*{justify-self:start}
@@ -835,7 +833,6 @@
 #dktsKeithley4200Page .dkts-pulse-channel-panel .dkts-pulse-channel-fields{
  grid-template-columns:repeat(auto-fit,minmax(min(100%,92px),1fr))
 }
-#dktsKeithley4200Page :is(.dkts-dc-terminal,.dkts-pulse-channel,.dkts-bias-step-row,.dkts-arb-sequence-controls) .dkts-native-field{min-width:0}
 @container dkts-pulse-page (max-width:465px){
  #dktsKeithley4200Page .dkts-pulse-channel{grid-template-columns:minmax(0,1fr)}
  #dktsKeithley4200Page .dkts-pulse-channel-label{padding-block-end:0}
@@ -860,10 +857,8 @@
 #dktsKeithley4200Page .dkts-arb-preview-filters{
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:6px 10px
 }
-#dktsKeithley4200Page .dkts-arb-preview-filters .dkts-native-field{min-width:0}
 #dktsKeithley4200Page .dkts-arb-step-table{--dkts-pmu-segment-columns:22px repeat(6,minmax(0,1fr)) var(--dkts-row-action-column,30px)}
 #dktsKeithley4200Page .dkts-arb-step-table .dkts-bias-step-header{align-items:end}
-#dktsKeithley4200Page :is(.dkts-arb-step-table,.dkts-dc-terminal) :dkds(field-label){min-width:0}
 @container dkts-pmu-bias (max-width:330px){
  #dktsKeithley4200Page .dkts-arb-step-table .dkts-bias-step-row>:nth-child(4){grid-column:auto}
 }
@@ -966,7 +961,6 @@
 #dktsKeithley4200Page .dkts-time-source-modes{
  grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr));gap:7px 8px
 }
-#dktsKeithley4200Page .dkts-time-inputs>:dkds(panel-body){row-gap:8px}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-strategy-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,144px),1fr))}
 #dktsKeithley4200Page .dkts-arb-sequence-actions{--dkds-field-control-min-height:28px}
 #dktsKeithley4200Page :is(.dkts-dc-segment-actions button,.dkts-bias-step-row>button,.dkts-time-segment>button){
@@ -1104,7 +1098,7 @@
 }
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row.dkts-dc-limit-row:first-child{flex:none}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row:first-child>:first-child{display:none}
-#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row>.dkts-native-field{flex:1;min-width:0}
+#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row>.dkts-native-field{flex:1}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields{display:flex;flex-wrap:wrap;gap:6px 16px}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields>.dkts-native-field{
  display:grid;grid-template-columns:auto minmax(48px,1fr);grid-auto-flow:column;align-items:center;column-gap:8px;flex:1 1 180px;min-width:0
@@ -1269,7 +1263,6 @@
  grid-column:1/-1;display:grid;grid-template-columns:repeat(var(--dkts-port-fields,5),minmax(0,1fr));
  gap:6px 9px;align-items:end;min-width:0
 }
-#dktsKeithley4200Page .dkts-pmu-port-row .dkts-native-field{min-width:0}
 @container dkts-dc-page (max-width:520px){
  #dktsKeithley4200Page .dkts-timing-fields>.dkts-pmu-port-row{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
 }

@@ -86,7 +86,7 @@
  align-self:center;display:flex;align-items:center
 }
 #dktsKeithley4200Page [data-dkts-workspace-heading] :dkds(surface-title){
- --dkds-look:font-inherit size-14 weight-600 lead-130;margin:0
+ --dkds-look:font-inherit size-14 weight-600 lead-130
 }
 #dktsKeithley4200Page [data-dkts-workspace-heading] :dkds(surface-actions){align-self:center;margin:0}
 #dktsKeithley4200Page .dkts-tab-bar,
@@ -249,7 +249,7 @@
 @container dkts-dc-page (min-width:670px){
  #dktsKeithley4200Page .dkts-page-editor .dkts-dc-terminal .dkts-dc-segments{--dkds-look:no-line-top}
 }
-#dktsKeithley4200Page .dkts-page-editor :is(.dkts-time-workspace,.dkts-bias-step-layout)>:dkds(surface)>:dkds(surface-header){box-sizing:border-box;height:35px;min-height:35px}
+#dktsKeithley4200Page .dkts-page-editor :is(.dkts-time-workspace,.dkts-bias-step-layout)>:dkds(surface)>:dkds(surface-header){height:35px;min-height:35px}
 #dktsKeithley4200Page .dkts-page-editor .dkts-smu-pulse-options .dkts-timing-fields>.dkts-native-field{grid-template-columns:auto minmax(48px,1fr);grid-template-rows:auto}
 @container dkts-dc-page (min-width:890px){
  #dktsKeithley4200Page .dkts-pmu-setup .dkts-pmu-time-settings.dkts-pmu-time-settings:has(> :nth-child(8):last-child){grid-template-columns:minmax(128px,1.45fr) minmax(104px,1.15fr) .72fr .78fr .92fr minmax(100px,1.05fr) .78fr minmax(98px,1fr);gap:5px}
