@@ -225,3 +225,30 @@ DKTS_LAYOUT_SETTLED=0 node tools/verify-4200-layout.cjs "$APK_ASSETS_DKDS" "$APK
 - `npm test` 638/638。
 
 **仍保留。** 其余 81 条“不起作用”的声明涉及顶栏、端子编号叠放、+/− 按钮、端口下拉、图标或互相覆盖（单删不起作用、合删会变），需要分别判断。探针只覆盖 60 个采集状态，悬停、错误态和未采集的弹出框不在内。未测 Windows、Android 真机。撤销本节提交即回到 0.8.211。
+
+## 12. 2026-12-17 · R-20261217-009 / 4200 Unit：删除永不匹配和被覆盖的声明
+
+**方法。** 不再依赖“单删不起作用”，只删在任何状态下都不可能生效的声明：选择器永不匹配，或同一属性在相同元素上必然被另一条规则覆盖（同层更高优先级、同优先级更靠后、`plugin-page` 层高于 `plugin` 层、行内样式，或同一规则里后写的同义属性）。
+
+| 位置 | 删除的声明 | 为什么不可能生效 |
+|---|---|---|
+| `[data-dkts-iv-editor="true"]` 下的编辑器标签栏、标签、标签列表（含 940 容器查询和 620 媒体查询里的几条） | 整条规则 | 自 0.8.158 起 `panel-editor.js` 只写 `data-dkts-iv-editor="false"` |
+| `.dkts-terminal-field` | `width:auto;min-width:0` | 该类只用于 `[data-dkts-project-ports]` 里的端口下拉；`width` 由三类名规则给出，`min-width` 由行内样式给出 |
+| ≤620px `.dkts-terminal-field` | `flex-basis:auto;width:auto` | 三类名规则的 `flex:none` 与 `width:auto` |
+| `[data-dkts-project-ports] select.dkts-terminal-field` | 整条规则 | 三类名规则给出 `width`、`max-width`、`field-sizing`；`min-width` 见上 |
+| `.dkts-dc-terminal-id>.dkts-native-field` | `display`、`grid-template-columns`、`max-width:146px`（保留 `align-items`） | 端子编号只出现在 `.dkts-dc-terminal` 里，`.dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field` 给出这三项 |
+| 同上 `>field-label-row` | `margin-inline-end:8px` | 更强规则 `margin:0` |
+| `.dkts-dc-terminal … field-label-row` | `inset-block:7px 8px` | 同选择器后一条规则 `inset-block:0` |
+| `.dkts-dc-terminal … field-control` | `width:100%` | 同一规则后写 `inline-size:100%` |
+| `.dkts-dc-segment-actions` 的 +/− 按钮 | `display:inline-flex;align-items:center` | `ui-page.css` 在 `plugin-page` 层给出 `display:inline-grid;place-items:center` |
+
+保留：+/− 按钮的 `justify-content`、`text-align` 和端口按钮、图标、标签栏的同值声明，它们没有被覆盖，只是现在等于默认值，删除属于外观归属判断，留到后续。
+
+**盘点。** C 412→393，D 1293→1274，A/E 不变；SDK 静态检查 0 项。
+
+**证据。**
+- DKDS 3.72.52：60 帧 DOM 与几何相同；像素差为状态栏内存读数和最大色差 7/255 的抗锯齿。
+- DKDS 3.72.51：60 帧 DOM 与几何相同；像素差为内存读数和最大色差 2/255 的过渡噪声。
+- `npm test` 638/638（3.72.52 与 3.72.51 各一次）。
+
+**限制。** 层级判断依据 DKDS 3.72.5x 的 `*-page.css → dkds.plugin-page`；更早的宿主没有层时，同选择器的页面样式后加载，结论相同。未测 Windows、Android 真机。撤销本节提交即回到 0.8.212。

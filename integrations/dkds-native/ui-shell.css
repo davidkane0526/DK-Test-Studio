@@ -49,7 +49,6 @@
 #dktsKeithley4200Page [data-dkts-legacy-port-layout~="columnGap"]{column-gap:7px}
 #dktsKeithley4200Page .dkts-terminal-toolbar{flex:0 1 auto;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 #dktsKeithley4200Page .dkts-terminal-toolbar::-webkit-scrollbar{display:none}
-#dktsKeithley4200Page .dkts-terminal-field{width:auto;min-width:0}
 
 #dktsKeithley4200Page .dkts-sweep-segments{min-width:0;container-type:inline-size}
 #dktsKeithley4200Page .dkts-sweep-segment-head{min-width:0}
@@ -96,7 +95,6 @@
 @media(max-width:620px){
  #dktsKeithley4200Page .dkts-page-editor{padding:0 7px 9px}
  #dktsKeithley4200Page .dkts-terminal-strip{padding:5px 7px;gap:5px}
- #dktsKeithley4200Page .dkts-terminal-field{flex-basis:auto;width:auto}
  #dktsKeithley4200Page .dkts-editor-tabs{overflow-x:auto;scrollbar-width:none}
  #dktsKeithley4200Page .dkts-editor-tabs::-webkit-scrollbar{display:none}
  #dktsKeithley4200Page .dkts-parameter-content{padding:6px 1px 10px}
@@ -313,9 +311,6 @@
 #dktsKeithley4200Page .dkts-terminal-badge{display:inline-flex;align-items:center;white-space:nowrap}
 #dktsKeithley4200Page .dkts-project-toolbar .dkts-terminal-strip{
  padding:0;min-height:0;flex:1 1 0;min-width:max-content;justify-content:flex-end
-}
-#dktsKeithley4200Page [data-dkts-project-ports] select.dkts-terminal-field{
- width:auto;min-width:0;max-width:100%;field-sizing:content
 }
 #dktsKeithley4200Page .dkts-input-settings>:dkds(panel-body){
  display:flex;flex-direction:column;gap:8px;padding:9px 10px
@@ -538,15 +533,6 @@
 }
 #dktsKeithley4200Page .dkts-editor-tabs{display:flex;min-width:0;align-items:center;flex-wrap:wrap;gap:4px 8px}
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-tab-bar{flex:0 0 auto;width:auto}
-#dktsKeithley4200Page [data-dkts-iv-editor="true"] .dkts-editor-tabs{
- display:grid;grid-template-columns:var(--dkts-dc-columns);gap:0;align-items:stretch;
- padding-inline:var(--dkts-dc-inset);overflow:auto;scrollbar-gutter:stable both-edges;scrollbar-width:thin
-}
-#dktsKeithley4200Page [data-dkts-iv-editor="true"] .dkts-tab-bar{display:flex;align-items:stretch;padding:0 8px 0 0}
-#dktsKeithley4200Page [data-dkts-iv-editor="true"] .dkts-fspro-tablist{gap:2px;width:100%}
-#dktsKeithley4200Page [data-dkts-iv-editor="true"] .dkts-fspro-tablist [role="tab"]{
- flex:1 0 auto;min-height:44px;justify-content:center
-}
 #dktsKeithley4200Page .dkts-dc-reference{
  grid-column:2/-1;grid-template-columns:subgrid;gap:0;align-items:stretch
 }
@@ -614,10 +600,7 @@
  grid-template-columns:repeat(auto-fit,minmax(min(100%,68px),1fr));grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
  column-gap:12px
 }
-#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field{
- display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;max-width:146px
-}
-#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-label-row){margin-inline-end:8px}
+#dktsKeithley4200Page .dkts-dc-terminal-id>.dkts-native-field{align-items:center}
 /* R-20261212-008: every timing table ends each row with the DC − / + pair (DKDS row buttons). */
 #dktsKeithley4200Page{--dkts-row-actions-width:66px}
 #dktsKeithley4200Page :is(.dkts-bias-step-table,.dkts-time-panel,.dkts-time-inputs):has(.dkts-row-actions){--dkts-row-action-column:var(--dkts-row-actions-width)}
@@ -652,8 +635,6 @@
  #dktsKeithley4200Page :is(.dkts-editor-tabs,.dkts-dc-terminal){--dkts-dc-columns:178px 236px minmax(0,1fr)}
 }
 @container dkts-dc-page (max-width:940px){
- #dktsKeithley4200Page [data-dkts-iv-editor="true"] .dkts-editor-tabs{grid-template-columns:minmax(0,1fr)}
- #dktsKeithley4200Page [data-dkts-iv-editor="true"] .dkts-fspro-tablist [role="tab"]{flex:none;min-width:58px}
  #dktsKeithley4200Page .dkts-dc-reference{grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
  #dktsKeithley4200Page .dkts-dc-reference-fields{padding-inline-end:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
  #dktsKeithley4200Page .dkts-dc-terminal{grid-template-columns:minmax(112px,1fr) minmax(168px,1.6fr)}
@@ -796,7 +777,6 @@
 /* Phones use overlay scrollbars: the DC editor's stable both-edge gutter only
    adds unnecessary inset to compact parameter editors. */
 @media(max-width:620px){
- #dktsKeithley4200Page [data-dkts-iv-editor="true"] .dkts-editor-tabs,
  #dktsKeithley4200Page :is([data-dkts-editor-kind="dc"],[data-dkts-editor-kind="pulse"]) .dkts-parameter-content{
   scrollbar-gutter:auto;padding-inline:7px
  }
@@ -945,7 +925,7 @@
 #dktsKeithley4200Page .dkts-dc-segment-fields{display:flex;flex-wrap:wrap;align-items:end;column-gap:8px;min-width:0}
 #dktsKeithley4200Page .dkts-dc-segment-fields>.dkts-native-field{flex:1 1 58px;min-width:min(100%,58px)}
 #dktsKeithley4200Page .dkts-dc-segment-fields>.dkts-native-field:has(select){flex:1 1 82px;--dkds-look:min-w-fit-82}
-#dktsKeithley4200Page .dkts-dc-segment-actions :dkds(action-button){display:inline-flex;align-items:center;justify-content:center;--dkds-look:pad-0 lead-100;text-align:center;--dkds-look:w-30 min-w-30}
+#dktsKeithley4200Page .dkts-dc-segment-actions :dkds(action-button){justify-content:center;--dkds-look:pad-0 lead-100;text-align:center;--dkds-look:w-30 min-w-30}
 /* item 4: smaller keypad */
 
 /* item 8: collapsed-rail menu above plot frames */
@@ -1225,11 +1205,11 @@
  position:relative;display:grid;grid-template-columns:minmax(0,1fr);max-width:none;inline-size:100%
 }
 #dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-label-row){
- position:absolute;inset-block:7px 8px;inset-inline-start:0;display:flex;align-items:center;margin:0;
+ position:absolute;inset-inline-start:0;display:flex;align-items:center;margin:0;
  padding-inline:7px 5px;pointer-events:none;z-index:1
 }
 #dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-control){
- grid-column:1/-1;grid-row:1;width:100%;inline-size:100%;min-inline-size:0;max-inline-size:none;text-indent:31px
+ grid-column:1/-1;grid-row:1;inline-size:100%;min-inline-size:0;max-inline-size:none;text-indent:31px
 }
 @container dkts-dc-page (min-width:670px){
  #dktsKeithley4200Page [data-dkts-editor-kind] .dkts-dc-terminal{grid-template-columns:118px 226px minmax(0,1fr)}
@@ -1249,7 +1229,6 @@
 #dktsKeithley4200Page .dkts-editor-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference{flex:1 0 560px}
 @container dkts-dc-page (max-width:940px){
- #dktsKeithley4200Page [data-dkts-iv-editor="true"] .dkts-editor-tabs{grid-template-columns:max-content minmax(600px,1fr)}
  #dktsKeithley4200Page .dkts-dc-reference{grid-column:2/-1;grid-template-columns:minmax(170px,1fr) minmax(0,2fr)}
  #dktsKeithley4200Page .dkts-dc-reference .dkts-native-field{grid-template-columns:auto minmax(0,1fr)}
 }

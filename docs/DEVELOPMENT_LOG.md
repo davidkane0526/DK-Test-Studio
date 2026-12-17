@@ -3383,3 +3383,12 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 基线 DKTS daaf71a（0.8.211）。逐条移除探针找出 93 条在 60 个采集状态下不改变任何计算值的 C 类声明，本批删除其中 12 条（字段与标签的 `min-width:0`、几处 panel-body 的同值间距、标题 `margin:0`、标题栏 `box-sizing`、端子项说明 `white-space`）。盘点 C 424→412。
 - 证据：整批删除后 11 视口 60 帧，DKDS 3.72.52 与 3.72.51 前后对照，DOM 与几何 60/60 相同，像素差只见内存读数和抗锯齿。npm test 638/638。详见 docs/unit-coverage-report.md 第 11 节。
 - 本地验证，未发布；未在真实设备安装，无仪器操作。
+
+## 2026-12-17 · R-20261217-009 · 删除永不匹配和被覆盖的 C 类声明（4200 0.8.213）
+
+- 基线 DKTS 934baff（0.8.212）。删除三类不可能生效的声明，盘点 C 412→393、D 1293→1274：
+  - `[data-dkts-iv-editor="true"]` 的全部规则：自 0.8.158（fbf9c64）起该属性只写 `false`，选择器从不匹配。
+  - 顶栏端口下拉：`.dkts-terminal-field`（含 ≤620px 媒体）与 `[data-dkts-project-ports] select.dkts-terminal-field` 两条规则，宽度、伸缩和 `field-sizing` 由同层更高优先级的三类名规则给出，`min-width` 由行内样式给出。
+  - 端子编号字段与 +/− 按钮：被同一插件里更强或更后的规则盖住的 `display`、`grid-template-columns`、`max-width`、`margin-inline-end`、`inset-block`、`align-items`，以及同一规则里被 `inline-size` 覆盖的 `width`。
+- 证据：11 视口 60 帧，DKDS 3.72.52 与 3.72.51 前后对照，DOM 与几何 60/60 相同；像素差只见内存读数和最大色差 7/255 的抗锯齿。npm test 638/638（两个源）。详见 docs/unit-coverage-report.md 第 12 节。
+- 本地验证，未发布；未在真实设备安装，无仪器操作。
