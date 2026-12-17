@@ -18,6 +18,8 @@
    const input=units.panel.create(host,{variant:'headed',title:cv?
     tr('C–V 偏压计划','C–V bias plan'):tr('输入设置','Input settings'),
     sizing:'content',className:'dkts-input-settings',actionHost:true});
+   // Unit stage 3: the settings body stacks its groups through public Layout geometry.
+   if(input.body)units.layout.apply(input.body,{variant:'identity',geometry:{display:'flex',flexDirection:'column',gap:'8px'}});
    if(cv)units.note.create(input.body,{variant:'meta',text:tr(
     '仅用于离线合成。端子表示偏压轴，不代表已连接 CVU，也不会采集实测电容。',
     'Synthetic only. Terminals define bias axes, not a CVU connection. No capacitance is measured.')});

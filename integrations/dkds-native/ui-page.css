@@ -61,7 +61,7 @@
 /* DKTS host presentation for standard Units. */
 
 #dktsKeithley4200Page .dkts-sweep-remove button{
- display:grid;place-items:center;--dkds-look:min-w-24 w-24 min-h-24 pad-0 size-16 lead-100;text-align:center;
+ --dkds-look:min-w-24 w-24 min-h-24 pad-0 size-16 lead-100;text-align:center;
 }
 #dktsKeithley4200Page .dkts-sweep-segment-head{--dkds-look:text-muted}
 
@@ -78,7 +78,6 @@
 
 #dktsKeithley4200Page [aria-invalid="true"]{--dkds-look:line-danger outline-danger}
 
-
 #dktsKeithley4200Page [data-dkts-workspace-heading]{
  display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;margin:0
 }
@@ -88,7 +87,6 @@
 #dktsKeithley4200Page [data-dkts-workspace-heading] :dkds(surface-title){
  --dkds-look:font-inherit size-14 weight-600 lead-130
 }
-#dktsKeithley4200Page [data-dkts-workspace-heading] :dkds(surface-actions){align-self:center;margin:0}
 #dktsKeithley4200Page .dkts-tab-bar,
 #dktsKeithley4200Page .dkts-tab-bar [role=tablist],
 #dktsKeithley4200Page .dkts-tab-bar [role=tab]{
@@ -169,14 +167,14 @@
 }
 #dktsKeithley4200Page .dkts-dc-terminal-resource{--dkds-look:text-muted}
 #dktsKeithley4200Page .dkts-dc-input-panel>:dkds(surface-header){
- position:relative;z-index:1;
+ z-index:1;
  --dkds-look:surface-shadow header-shadow
 }
 #dktsKeithley4200Page [data-dkts-dc-editor=sweep] .dkts-dc-bottom>*>:dkds(surface-header){
  min-block-size:35px;padding-block:4px
 }
 #dktsKeithley4200Page .dkts-dc-segment-actions :dkds(action-button){
- display:inline-grid;place-items:center;--dkds-look:w-28 min-w-28 h-28 min-h-28 pad-0 lead-100
+ display:inline-grid;--dkds-look:w-28 min-w-28 h-28 min-h-28 pad-0 lead-100
 }
 @container dkts-dc-page (max-width:940px){
  #dktsKeithley4200Page :is(.dkts-dc-terminal-modes,.dkts-dc-segments,.dkts-dc-preset,.dkts-dc-reference-fields){

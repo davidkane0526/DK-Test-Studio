@@ -344,3 +344,27 @@ DKTS_LAYOUT_SETTLED=0 node tools/verify-4200-layout.cjs "$APK_ASSETS_DKDS" "$APK
 
 **剩余。** 整个 C 类 326 条中，约 158 条在当前 Core 上确实生效，要等 Core 提供可选的 Unit 变体（DKDS 改动）才能迁移；约 136 条截图覆盖不到；6 条被插件自己的其他声明盖住；绘图工具条下拉 `min-width:0` 仍保留。撤销本节提交即回到 0.8.216。
 
+## 17. 2026-12-17 · R-20261217-014 / 4200 Unit：改用 Core 公开的 Layout 几何参数
+
+**方法。** 第 8 批之后仍生效的 158 条 C 类声明中，64 条无条件、不在伪元素上，取值都在 Core `ACCEPTED_LAYOUT_GEOMETRY_VALUES` 内。这些其实属于 B 类：已公开的 `units.layout.apply(node,{variant:'identity',geometry})` 在 3.72.36 起的所有版本里都能由 Core StyleGate 写出同样的值，取值表、断点和 `applyLayout` 代码在 3.72.36、3.72.44、3.72.49、3.72.51、3.72.52 中相同。对每条候选检查同一元素、同一属性族在任何条件下是否还有别的插件规则，有则保留。
+
+**迁移的 14 条声明（目标节点均来自公开句柄）。**
+
+| 位置 | 原 CSS | 现在 |
+|---|---|---|
+| 扫描轴面板标题栏 / 操作区 / 正文 | justify-content:space-between；justify-content:flex-end；padding:0 | Panel 句柄 `header.element`、`header.actions`、`body` 上的 Layout geometry |
+| 输入设置面板正文 | display:flex；flex-direction:column；gap:8px | `body` 上的 Layout geometry（padding 仍在 CSS） |
+| DC / Pulse 输入设置面板 | 正文 display:grid；标题栏 position:relative | `dcPanel` 新选项 `bodyGeometry`、`headerGeometry` |
+| 扫描段删除按钮 | display:grid；place-items:center | Action `element` 上的 Layout geometry |
+| 段 −/+ 按钮、PMU 第二端子按钮 | place-items:center | 同上 |
+| 工作区项目、模板库、图形标题操作区 | align-self:center；margin:0 | `header.actions` 上的 Layout geometry |
+
+**退回的 1 处。** 扫描轴标题 `display:flex;align-items:center;gap:7px` 在 3.72.36 上迁移后“内层扫描”小字下移约 2px（该版本写入时丢掉显式 align-items），保留在 CSS，测试锁定。
+
+**Unit 元数据变化。** `apply` 只给已有节点加 Layout 装饰（`data-dkds-unit-layout-decorator`），不替换原模板；截图 JSON 里 Unit 清单 layout-v2/identity 计数增加，按钮多一个 layout 角色，标题栏按钮最近的 Layout 配方显示为 identity。挂载审计对这类节点给 WARNING UNIT_REVIEW_CUSTOM_GEOMETRY（复核提示，不阻断）。
+
+**盘点。** C 326→312，A 176，D 1176，E 22；调用 A 275→285；SDK 静态检查 0 项。
+
+**证据。** DKDS 3.72.52、3.72.51、3.72.36 各 60 帧：控件位置、尺寸、颜色和样式摘要全部相同。像素差为状态栏内存读数、最大色差 4/255 的抗锯齿，以及 940×627 关抽屉帧里图表工具条的显示时机（在截图前多做一次页面读取，新旧两版该帧逐像素相同）。`npm test` 640/640（两个源）。
+
+**剩余。** 有冲突的声明（窄屏隐藏又恢复的标签、窄屏改 display 或 gap 等）留在 CSS；其他无冲突候选的目标节点没有公开句柄或需要逐个状态核对，留待后续；其余仍需 Core 提供可选 Unit 变体（DKDS 改动）。撤销本节提交即回到 0.8.217。

@@ -89,6 +89,8 @@
    const projectHeader=units.header.create(ws.navigation,{kind:'panel',variant:'content',
     title:t('Project Explorer'),meta:'',actionHost:true});
    projectHeader.element?.setAttribute?.('data-dkts-workspace-heading','true');
+   // Unit stage 3: workspace heading actions sit centred on the heading row through public Layout geometry.
+   if(projectHeader.actions)units.layout.apply(projectHeader.actions,{variant:'identity',geometry:{alignSelf:'center',margin:'0'}});
    const closeNav=units.action.create(projectHeader.actions,{id:'close-project-drawer',label:'‹',
     title:t('收起工程导航'),variant:'quiet',direct:true,onInvoke:()=>ws.projectSurface?.toggle()});
    closeNav?.element?.setAttribute?.('data-dkts-nav-toggle','true');
@@ -130,6 +132,7 @@
    };
    syncTemplatePanel();
    libraryHeader.element?.setAttribute?.('data-dkts-workspace-heading','true');
+   if(libraryHeader.actions)units.layout.apply(libraryHeader.actions,{variant:'identity',geometry:{alignSelf:'center',margin:'0'}});
    const library=dcLayout(ws.librarySection,'dkts-template-groups');
    library.id='dkts-test-templates';
    const templates=savedTemplates();

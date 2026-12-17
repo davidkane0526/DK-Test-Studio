@@ -351,7 +351,7 @@
   }
   function renderDcSweep(host,p,s,dc,redraw){
    const terminals=model.dcTerminals(p),smus=terminals.filter(term=>term.resource!=='GNDU');
-   const panel=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
+   const panel=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel',{bodyGeometry:{display:'grid'},headerGeometry:{position:'relative'}});
    const rangeUpdates=[];
    const updateRanges=()=>rangeUpdates.forEach(update=>update());
    const affected=p.terminals.filter(term=>term.logical!=='B'&&term.resource!=='None'&&!terminals.includes(term));

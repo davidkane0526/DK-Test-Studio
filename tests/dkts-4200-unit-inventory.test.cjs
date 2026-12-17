@@ -173,3 +173,24 @@ test('title-bar row button keeps its former plugin size only on a host without C
  assert.notEqual(classify(fallbacks[1].selector,'block-size','20px'),'E');
  assert.match(fs.readFileSync(path.join(native,'panel-waveform.js'),'utf8'),/classList\?\.add\('dkts-pmu-port-button'\);\n\s*app\.markRowButtonSize\?\.\(button\);/);
 });
+
+test('geometry already in the public Layout vocabulary is written by Core, not by plugin CSS (R-20261217-014)',()=>{
+ // Unit stage 3: these were C-class declarations whose values Core accepts through units.layout.apply.
+ const read=f=>fs.readFileSync(path.join(native,f),'utf8');
+ const shell=read('ui-shell.css'),page=read('ui-page.css');
+ assert.doesNotMatch(shell,/\.dkts-sweep-axis :dkds\(surface-header\)\{\n justify-content/);
+ assert.doesNotMatch(shell,/\.dkts-sweep-axis :dkds\((?:surface-actions|panel-body)\)\{/);
+ // DKDS 3.72.36 drops an explicit alignItems from Layout geometry, so the sweep title stays in CSS.
+ assert.match(shell,/\.dkts-sweep-axis :dkds\(surface-title\)\{display:flex;align-items:center;gap:7px\}/);
+ assert.doesNotMatch(shell,/\.dkts-pmu-port-button\{place-items:center/);
+ assert.match(shell,/\.dkts-input-settings>:dkds\(panel-body\)\{\n padding:9px 10px\n\}/);
+ assert.match(shell,/\.dkts-dc-input-panel>:dkds\(panel-body\)\{gap:0\}/);
+ assert.doesNotMatch(page,/:dkds\(surface-actions\)\{align-self:center/);
+ assert.match(page,/\.dkts-dc-input-panel>:dkds\(surface-header\)\{\n z-index:1;/);
+ assert.match(read('panel-fields.js'),/geometry\(panel\.header\?\.element,\{justifyContent:'space-between'\}\)/);
+ assert.match(read('panel-plan-check.js'),/units\.layout\.apply\(panel\.body,\{variant:'identity',geometry:bodyGeometry\}\)/);
+ for(const f of ['panel-dc.js','panel-pulse.js'])
+  assert.match(read(f),/bodyGeometry:\{display:'grid'\},headerGeometry:\{position:'relative'\}/);
+ for(const f of ['panel-render.js','plugin.js'])
+  assert.match(read(f),/geometry:\{alignSelf:'center',margin:'0'\}/);
+});

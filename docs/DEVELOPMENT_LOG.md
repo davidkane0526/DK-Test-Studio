@@ -3384,6 +3384,22 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 证据：整批删除后 11 视口 60 帧，DKDS 3.72.52 与 3.72.51 前后对照，DOM 与几何 60/60 相同，像素差只见内存读数和抗锯齿。npm test 638/638。详见 docs/unit-coverage-report.md 第 11 节。
 - 本地验证，未发布；未在真实设备安装，无仪器操作。
 
+## 2026-12-17 · R-20261217-014 · 用 Core 公开的 Layout 几何参数替代 14 条插件 CSS（4200 0.8.218）
+
+- 基线 DKTS c5b55c7（0.8.217）。第 8 批之后仍生效的 158 条 C 类声明里，64 条无条件、不在伪元素上，且取值在 Core `ACCEPTED_LAYOUT_GEOMETRY_VALUES` 允许范围内。这些值通过已公开的 `units.layout.apply(node,{variant:'identity',geometry})` 就能由 Core StyleGate 写出。该 API、取值表和断点在 3.72.36、3.72.44、3.72.49、3.72.51、3.72.52 中相同，不需要改 DKDS。
+- 逐条检查同一元素、同一属性族在任何条件下是否还有别的插件规则：约 40 条没有。其中目标节点能从公开句柄拿到的先迁移（Panel 的 `header.element/title/actions`、`body`，Action 的 `element`）：
+  - 扫描轴面板：标题栏两端对齐、操作区右对齐、正文 padding 0。
+  - 输入设置面板正文：纵向 flex、8px 间距（padding 保留在 CSS）。
+  - DC/Pulse 输入设置面板：正文 grid、标题栏 position:relative（`dcPanel` 增加 `bodyGeometry`、`headerGeometry` 选项）。
+  - 扫描段与时间段的 −/+ 按钮、PMU 第二端子按钮：place-items:center。
+  - 工作区项目、模板库和图形标题的操作区：align-self:center、margin 0。
+- 扫描轴标题（flex、居中对齐、7px 间距）试迁后在 DKDS 3.72.36 上“内层扫描”小字下移约 2px：该版本的 Layout 在写入时丢掉显式 align-items。这一条改回 CSS，并加测试锁住。
+- 有冲突的声明（例如窄屏时隐藏又恢复的标签、窄屏改 display 或 gap 的规则）留在 CSS；其余需要 Core 提供可选 Unit 变体后才能迁移。
+- `apply` 只给已有节点加 Layout 装饰（`data-dkds-unit-layout-decorator`），不替换节点原有模板。截图 JSON 的差异只有这一点：Unit 清单里 layout-v2/identity 增加，按钮多一个 layout 角色，标题栏按钮最近的 Layout 配方变为 identity；位置、尺寸、颜色和样式摘要 60/60 相同。
+- 盘点 C 326→312，A 176，D 1176，E 22；调用 A 275→285；SDK 静态检查 0 项。
+- 证据：DKDS 3.72.52、3.72.51、3.72.36 各 60 帧前后对照，控件位置、尺寸、颜色、样式摘要全部相同，差异只在 Unit 元数据。像素差为状态栏内存读数、最大色差 4/255 的抗锯齿，以及 940×627 关抽屉帧里图表工具条的显示时机（加一次页面读取再截图，新旧两版逐像素相同）。npm test 640/640（3.72.52、3.72.51 两个源）。详见 docs/unit-coverage-report.md 第 17 节。
+- 本地验证，未发布；未在真实设备安装，无仪器操作。
+
 ## 2026-12-17 · R-20261217-013 · 容器查询里的 C 类声明逐条核对条件，删除 2 条被 Core 无条件盖住的声明（4200 0.8.217）
 
 - 基线 DKTS 4a07752（0.8.216）。第 7 批的探测工具判断不了容器查询和媒体查询是否成立，这类声明当时一律保留。本批给探测工具加了条件检测：在声明所在的条件规则里插一条探测声明，只统计条件真正成立的元素。

@@ -62,6 +62,8 @@
     const host=cells?segmentLayout(actions,'dkts-row-action-cell'):actions;
     const element=app.units.action.create(host,{id,label:'',title,variant:'secondary',direct:true,enabled,onInvoke}).element;
     ctx.ui.parts.markRowButton(element,kind);
+    // Unit stage 3: the −/+ glyph is centred by public Layout geometry, not by plugin CSS on the Core button.
+    if(element)app.units.layout.apply(element,{variant:'identity',geometry:{placeItems:'center'}});
     element?.setAttribute?.('data-dkts-segment-icon',kind==='add'?'plus':'minus');
     element?.setAttribute?.('aria-label',ariaLabel);
    };

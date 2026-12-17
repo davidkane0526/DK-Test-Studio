@@ -150,10 +150,6 @@
  display:flex;flex-direction:column;gap:10px;overflow:auto;scrollbar-width:thin;padding:11px
 }
 #dktsKeithley4200Page .dkts-parameter-content > *{flex-shrink:0}
-
-#dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-header){
- justify-content:space-between;
-}
 #dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-title){display:flex;align-items:center;gap:7px}
 #dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-title)::before{
  content:attr(data-dkts-axis);
@@ -163,8 +159,6 @@
  height:19px;
  --dkds-look:size-11;
 }
-#dktsKeithley4200Page .dkts-sweep-axis :dkds(surface-actions){
- justify-content:flex-end;}
 #dktsKeithley4200Page .dkts-sweep-axis [data-dkts-fspro-head-control=port]{
  box-sizing:border-box;--dkts-sweep-terminal-width:69px;padding-inline-end:22px
 }
@@ -172,7 +166,6 @@
 #dktsKeithley4200Page :lang(en) .dkts-sweep-axis [data-dkts-fspro-head-control=port]{--dkts-sweep-terminal-width:83px}
 #dktsKeithley4200Page :lang(en) .dkts-sweep-axis [data-dkts-fspro-head-control=port][data-dkts-terminal-choice=""]{--dkts-sweep-terminal-width:116px}
 #dktsKeithley4200Page .dkts-sweep-axis [data-dkts-fspro-head-control=repeat]{width:50px}
-#dktsKeithley4200Page .dkts-sweep-axis :dkds(panel-body){padding:0}
 #dktsKeithley4200Page .dkts-sweep-segments{
  gap:0;--dkts-sweep-columns:22px repeat(3,minmax(0,1fr)) minmax(98px,.43fr) minmax(98px,.43fr) 27px
 }
@@ -286,7 +279,7 @@
  padding:0;min-height:0;flex:1 1 0;min-width:max-content;justify-content:flex-end
 }
 #dktsKeithley4200Page .dkts-input-settings>:dkds(panel-body){
- display:flex;flex-direction:column;gap:8px;padding:9px 10px
+ padding:9px 10px
 }
 #dktsKeithley4200Page .dkts-fixed-bias-panel>:dkds(panel-body),
 #dktsKeithley4200Page .dkts-terminal-settings>:dkds(panel-body){padding:9px 11px}
@@ -514,7 +507,7 @@
 #dktsKeithley4200Page .dkts-parameter-issue-box{margin-block-end:7px}
 #dktsKeithley4200Page .dkts-parameter-issue[hidden]{display:none}
 
-#dktsKeithley4200Page .dkts-dc-input-panel>:dkds(panel-body){display:grid;gap:0}
+#dktsKeithley4200Page .dkts-dc-input-panel>:dkds(panel-body){gap:0}
 #dktsKeithley4200Page .dkts-dc-terminal{
  display:grid;grid-template-columns:var(--dkts-dc-columns);grid-template-rows:min-content min-content 1fr;
  align-items:start;gap:0;min-width:0
@@ -1198,8 +1191,6 @@
    the former precedence over the reference row's min-inline-size:0. */
 #dktsKeithley4200Page [data-dkts-legacy-field-size~="fieldSizing"][data-dkts-legacy-field-size]{field-sizing:content}
 #dktsKeithley4200Page [data-dkts-legacy-field-size~="minInlineSize"][data-dkts-legacy-field-size]{min-inline-size:calc(2ch + 2 * var(--dkds-field-control-padding-inline,8px) + 2px)}
-/* R-20261211-002: the panel-title +/− is the DC segment row button, centred in the title bar. */
-#dktsKeithley4200Page .dkts-pmu-port-button{place-items:center;}
 /* R-20261211-002: the setup panels side by side share their rows (subgrid), so the 重复 title bar is as tall as
    the one beside it that holds the +/−, and the fields under both start on the same line. */
 #dktsKeithley4200Page .dkts-time-setup{grid-template-rows:auto auto;align-items:stretch;row-gap:0}

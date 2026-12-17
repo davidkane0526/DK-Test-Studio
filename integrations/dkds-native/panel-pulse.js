@@ -303,7 +303,7 @@
     for(const [label,value] of rows)dcInput(fields,label,value,null,{readOnly:true});
     return;
    }
-   const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
+   const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel',{bodyGeometry:{display:'grid'},headerGeometry:{position:'relative'}});
    const terminals=[];
    for(const logical of ['D','G','S']){
     const mapped=page.terminals.find(term=>term.logical===logical)?.resource||'None';
@@ -398,7 +398,7 @@
    let retentionPlot=null,retentionData=emptyPlanPlot();
    if(ws.editorSection==='sweep'){
     if(pulse){
-     const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel');
+     const input=dcPanel(host,tr('输入设置','Input settings'),'dkts-dc-input-panel',{bodyGeometry:{display:'grid'},headerGeometry:{position:'relative'}});
      const channels=dcPanel(host,tr('PMU 通道设置','PMU channel settings'),'dkts-pulse-channel-panel');
      const shared=panel(values.secondary?'双通道脉冲设置':'脉冲设置',values.secondary?'Dual-channel pulse settings':'Pulse settings');
      fields(shared,[['periodUs','脉冲周期 (µs)','Pulse period (µs)'],['pulseCount','每点脉冲数','Pulses per point'],

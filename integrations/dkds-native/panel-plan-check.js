@@ -9,9 +9,13 @@
   Object.assign(app,{planMessage,pageParameterIssue,syncRunButton,refreshParameterIssue,updateEditorPlan,jumpToParameter,planAdvice});
   const dcLayout=(host,className)=>units.layout.create(host,{variant:'identity',className});
   // R-20261211-001/002: onHeader(host) adds controls at the right of the title (the panel +/−).
-  const dcPanel=(host,title,className,{actions,sizing='content',onHeader}={})=>{
+  // Unit stage 3: geometry the editor needs on a panel's own body or header goes through the public Layout
+  // geometry (Core StyleGate is the writer), not through plugin CSS on Core parts.
+  const dcPanel=(host,title,className,{actions,sizing='content',onHeader,bodyGeometry,headerGeometry}={})=>{
    const panel=units.panel.create(host,{variant:'headed',title,sizing,className,actions,...(onHeader?{actionHost:true}:{})});
    if(onHeader)onHeader(panel.header?.actionHost||panel.header?.actions);
+   if(bodyGeometry&&panel.body)units.layout.apply(panel.body,{variant:'identity',geometry:bodyGeometry});
+   if(headerGeometry&&panel.header?.element)units.layout.apply(panel.header.element,{variant:'identity',geometry:headerGeometry});
    return panel.body;
   };
   function planMessage(error){

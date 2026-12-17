@@ -33,7 +33,9 @@ function segmentControls(legacy=false){
    // An older Layout cleared the explicit alignment while removing place-items.
    const style=Object.freeze({alignItems:legacy?'':spec.geometry?.alignItems||''});
    const element={spec,children:[],style,dataset:{}};parent.children.push(element);return element;
-  }},
+  },
+  // Unit stage 3: geometry on an existing node (the −/+ button) also goes through public Layout.
+  apply(node,spec){node.applied=spec;return node;}},
   action:{create(parent,spec){
    const element={spec,attrs:{},setAttribute(k,v){this.attrs[k]=v;}};
    parent.children.push(element);return {element};
@@ -70,6 +72,7 @@ function buttonContract(row,cells){
   assert.equal(button.spec.variant,'secondary');
   assert.equal(button.spec.direct,true);
   assert.equal(button.spec.label,'');
+  assert.equal(JSON.stringify(button.applied),JSON.stringify({variant:'identity',geometry:{placeItems:'center'}}));
   return button;
  });
 }
