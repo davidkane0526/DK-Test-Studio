@@ -359,11 +359,19 @@
       'aria-label':logical+' I (A)',placeholder:limitKey?undefined:'—'},!limitKey,true);
    });
    const timing=dcLayout(dcPanel(bottom,tr('SMU 脉冲设置','SMU Pulse Settings'),'dkts-timing-panel',{sizing:'fill'}),'dkts-timing-fields');
-   const on=field(timing,'onMs','导通时间 (ms)','On time (ms)');
+   // R-20261217-015: the label sits at its own width on one line and the box takes the rest, written by Core.
+   const timingField=(key,zh,en)=>{
+    const handle=field(timing,key,zh,en);
+    if(handle?.labelRow)units.layout.apply(handle.labelRow,{variant:'identity',geometry:{flex:'none',whiteSpace:'nowrap'}});
+    if(handle?.label)units.layout.apply(handle.label,{variant:'identity',geometry:{whiteSpace:'nowrap'}});
+    if(handle?.control)units.layout.apply(handle.control,{variant:'identity',geometry:{flex:'1'}});
+    return handle;
+   };
+   const on=timingField('onMs','导通时间 (ms)','On time (ms)');
    timeHelp(on.label,tr('导通时间','On time'),tr(
     '本模式设为 5–20,000 整毫秒。由 4200A 的 SMU 执行，脉冲结束前读取 V/I。',
     'This mode accepts 5–20,000 whole milliseconds. The 4200A SMU measures V/I before the pulse ends.'));
-   const off=field(timing,'offMs','关断等待 (ms)','Off wait (ms)');
+   const off=timingField('offMs','关断等待 (ms)','Off wait (ms)');
    timeHelp(off.label,tr('关断等待','Off wait'),tr(
     '每个脉冲结束后漏极回到 0 V，然后等待。实际点间隔还包含仪器操作时间。',
     'The drain returns to 0 V before this wait. Spacing also includes instrument overhead.'));

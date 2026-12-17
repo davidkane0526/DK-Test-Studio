@@ -194,3 +194,22 @@ test('geometry already in the public Layout vocabulary is written by Core, not b
  for(const f of ['panel-render.js','plugin.js'])
   assert.match(read(f),/geometry:\{alignSelf:'center',margin:'0'\}/);
 });
+
+test('batch 10 moves more public Layout geometry from plugin CSS to Core (R-20261217-015)',()=>{
+ const read=f=>fs.readFileSync(path.join(native,f),'utf8');
+ const shell=read('ui-shell.css');
+ assert.doesNotMatch(shell,/\.dkts-editor-tabs>\.dkts-tab-bar\{/);
+ assert.match(read('panel-editor.js'),/units\.layout\.apply\(tabBar\.element,\{variant:'identity',geometry:\{flex:'0 0 auto',width:'auto'\}\}\)/);
+ assert.match(shell,/:is\(\.dkts-dc-limits,\.dkts-dc-plot,\.dkts-dc-quote,\.dkts-dc-specs\) :dkds\(panel-body\)\{\n display:grid;gap:5px\n\}/);
+ assert.equal(read('panel-dc.js').match(/bodyGeometry:\{alignContent:'start'\}/g)?.length,4);
+ assert.doesNotMatch(shell,/select\.dkts-terminal-field\.dkts-terminal-field\.dkts-terminal-field\{[^}]*flex:none/);
+ assert.match(shell,/\.dkts-smu-pulse-options \.dkts-timing-fields :dkds\(field-label-row\)\{margin:0\}/);
+ assert.doesNotMatch(shell,/\.dkts-smu-pulse-options \.dkts-timing-fields :dkds\(field-label\)\{white-space:nowrap\}/);
+ assert.match(read('panel-pulse.js'),/geometry:\{flex:'none',whiteSpace:'nowrap'\}/);
+ assert.match(shell,/>\.dkts-endurance-fields\{\n grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,88px\),1fr\)\)\n\}/);
+ assert.equal(read('panel-waveform.js').match(/geometry:\{alignContent:'start'\}/g)?.length,4);
+ // The template icon is a Layout node, so Core writes its inline box; the list-item leading slot keeps CSS.
+ assert.match(shell,/\[data-dkts-test-icon\]>:dkds\(list-item-leading\)\{display:inline-block\}/);
+ for(const f of ['panel-navigation.js','panel-render.js'])
+  assert.match(read(f),/className:'dkts-template-icon',geometry:\{display:'inline-block'\}/);
+});

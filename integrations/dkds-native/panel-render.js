@@ -149,7 +149,7 @@
       syncGroup();
      }}).element;
     if(button){
-     const icon=units.layout.create(null,{variant:'identity',tagName:'span',className:'dkts-template-icon'});
+     const icon=units.layout.create(null,{variant:'identity',tagName:'span',className:'dkts-template-icon',geometry:{display:'inline-block'}});
      icon?.setAttribute('aria-hidden','true');
      icon?.setAttribute('data-dkts-icon',key==='builtIn'?'library':key==='routine'?'routine':'template-test');
      button.prepend?.(icon);

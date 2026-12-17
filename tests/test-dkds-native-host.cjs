@@ -83,6 +83,11 @@ const units={
     assert.deepEqual({...spec.geometry},segmentLayouts.get(spec.className));
     assert.equal(spec.responsiveGeometry,undefined);
     assert.equal(spec.responsiveTarget,undefined);
+   }else if(spec.className==='dkts-template-icon'){
+    // R-20261217-015: the template icon's inline box is Core Layout geometry, not plugin CSS.
+    assert.equal(spec.variant,'identity');
+    assert.deepEqual({...spec.geometry},{display:'inline-block'});
+    assert.equal(spec.responsiveGeometry,undefined);
    }else if(spec.className==='dkts-project-plot-area'){
     assert.equal(spec.variant,'stack-comfortable');
     assert.deepEqual({...spec.geometry},{display:'flex',flexDirection:'column',minWidth:'0',

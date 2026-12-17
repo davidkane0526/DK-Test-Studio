@@ -50,10 +50,11 @@
     const resource=project.portMapping[logical],terminal=units.layout.create(terminalToolbar,{variant:'identity',className:'dkts-terminal-item'});
     const tooltip=portLabel(logical)+(offlinePmu.includes(resource)?' · '+resource+' · '+tr('待核验','Unverified'):'');
     renderTerminalBadge(terminal,logical);
-    fsproField(terminal,{kind:'select',label:t(logicalNames[logical])+' · '+logical,
+    const portField=fsproField(terminal,{kind:'select',label:t(logicalNames[logical])+' · '+logical,
      controlOnly:true,controlClassName:'dkts-terminal-field',value:resource,
      attributes:{'aria-label':portLabel(logical),title:tooltip,style:'min-width:'+fitText(portOptions(resource,logical).find(option=>option.value===resource)?.label)},
      options:portOptions(resource,logical),onChange:event=>commitTransaction(()=>changePort(state(),logical,event.target.value))});
+    if(portField?.control)units.layout.apply(portField.control,{variant:'identity',geometry:{flex:'none'}});
    }
    let mobilePortAction=null;
    function openPortPopover(anchor){
@@ -144,10 +145,11 @@
     if(scroll)ws.editorTabs.scrollIntoView?.({block:'nearest'});
     ws.editorTabs.querySelector?.('[aria-selected="true"]')?.focus?.({preventScroll:true});
    }
-   units.tabs.create(ws.editorTabs,{variant:'compact',className:'dkts-tab-bar',value:ws.editorSection,
+   const tabBar=units.tabs.create(ws.editorTabs,{variant:'compact',className:'dkts-tab-bar',value:ws.editorSection,
     tabsClassName:'dkts-fspro-tablist',items:tabs.map(([id,label])=>({
      id,label:t(label),selected:id===ws.editorSection,onClick:()=>selectTab(id)
     })),onChange:selectTab});
+   if(tabBar?.element)units.layout.apply(tabBar.element,{variant:'identity',geometry:{flex:'0 0 auto',width:'auto'}});
    renderParameterControls(ws.editorTabs,p);
    ws.parameters.replaceChildren();
    ws.planSummary=null;

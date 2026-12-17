@@ -368,3 +368,24 @@ DKTS_LAYOUT_SETTLED=0 node tools/verify-4200-layout.cjs "$APK_ASSETS_DKDS" "$APK
 **证据。** DKDS 3.72.52、3.72.51、3.72.36 各 60 帧：控件位置、尺寸、颜色和样式摘要全部相同。像素差为状态栏内存读数、最大色差 4/255 的抗锯齿，以及 940×627 关抽屉帧里图表工具条的显示时机（在截图前多做一次页面读取，新旧两版该帧逐像素相同）。`npm test` 640/640（两个源）。
 
 **剩余。** 有冲突的声明（窄屏隐藏又恢复的标签、窄屏改 display 或 gap 等）留在 CSS；其他无冲突候选的目标节点没有公开句柄或需要逐个状态核对，留待后续；其余仍需 Core 提供可选 Unit 变体（DKDS 改动）。撤销本节提交即回到 0.8.217。
+
+## 18. 2026-12-17 · R-20261217-015 / 4200 Unit：第 10 批 Layout 几何参数
+
+**方法。** 同第 17 节。第 9 批之后剩 50 条无条件、取值在 Core 允许范围内的 C 类候选，重新编号后逐条检查冲突，只迁移目标节点能从公开句柄拿到、且值里没有 align-items 的。
+
+**迁移的 9 条声明。**
+
+| 位置 | 原 CSS | 现在 |
+|---|---|---|
+| 编辑器标签栏 | flex:0 0 auto；width:auto | Tabs 句柄 `element` 上的 Layout geometry |
+| DC Limits / Plot / Quote Var / Associate Spec 正文 | align-content:start | `dcPanel` 的 `bodyGeometry`（display、gap 仍在 CSS） |
+| 项目端口选择框 | flex:none | 字段句柄 `control` 上的 Layout geometry |
+| SMU 脉冲导通时间、关断等待 | 标签行 flex:none；标签行与标签 white-space:nowrap；输入框 flex:1 | 字段句柄 `labelRow`、`label`、`control`（标签行 margin:0 仍在 CSS） |
+| 耐久测试四个参数面板 | align-content:start | 面板内 Layout 节点上的 geometry |
+| 模板图标 | display:inline-block | `units.layout.create` 的 geometry（列表项图标位仍在 CSS） |
+
+**没有迁的无冲突候选。** 带 align-items 的 3 条（3.72.36 会丢）；直流端子名字段的 position、grid-column 3 条；`.dkts-page-editor .dkts-native-field` 的 align-content；`.dkts-dc-bottom` 等面板正文的 padding；PMU 设置标签行子元素的 flex；SMU 脉冲 Limits 行字段的 flex。
+
+**盘点。** C 312→303，A 176，D 1175，E 22；调用 A 285→294；SDK 静态检查 0 项。
+
+**证据。** DKDS 3.72.52、3.72.51、3.72.36 各 60 帧：控件位置、尺寸、颜色和样式摘要全部相同，差异只在 Unit 元数据。像素差只有状态栏内存读数、最大色差 7/255 的抗锯齿和 3.72.36 关抽屉帧工具条的显示时机。`npm test` 641/641（两个源）。撤销本节提交即回到 0.8.218。

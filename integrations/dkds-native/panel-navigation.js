@@ -142,7 +142,7 @@
   // Template entries read as a left-aligned list, like the navigation tree.
   const alignTemplateEntry=(action,iconKey)=>{
    if(action?.element&&iconKey){
-    const glyph=units.layout.create(null,{variant:'identity',tagName:'span',className:'dkts-template-icon'});
+    const glyph=units.layout.create(null,{variant:'identity',tagName:'span',className:'dkts-template-icon',geometry:{display:'inline-block'}});
     glyph.setAttribute('aria-hidden','true');
     glyph.setAttribute('data-dkts-icon',iconKey);
     action.element.prepend(glyph);

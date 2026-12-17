@@ -502,7 +502,7 @@
    renderDcSpecs(bottom,p,s.specs.filter(spec=>spec.deviceId===s.activeDeviceId));
   }
   function renderDcLimitTable(host,terminals,columns,renderCell){
-   const limits=dcPanel(host,t('Limits'),'dkts-dc-limits',{sizing:'fill'});
+   const limits=dcPanel(host,t('Limits'),'dkts-dc-limits',{sizing:'fill',bodyGeometry:{alignContent:'start'}});
    limits.classList?.toggle('dkts-dc-limit-single',columns.length===1);
    limits.classList?.toggle('dkts-dc-limit-with-range',columns.length===3);
    const head=dcLayout(limits,'dkts-dc-limit-row');
@@ -518,7 +518,7 @@
    }
   }
   function renderDcSpecs(host,p,available){
-   const panel=dcPanel(host,t('Associate Spec'),'dkts-dc-specs',{sizing:'fill',actions:[{
+   const panel=dcPanel(host,t('Associate Spec'),'dkts-dc-specs',{sizing:'fill',bodyGeometry:{alignContent:'start'},actions:[{
     id:'dc-add-spec',label:'＋',title:t('新建并关联规格'),variant:'quiet',
     onInvoke:()=>commitTransaction(()=>model.addSpec(state()))
    }]});
@@ -540,11 +540,11 @@
    dcInput(formula,tr('目标公式','Target formula'),dc.target.formula,value=>{dc.target.formula=value;},
     {key:'formula',path:'target.formula',kind:'textarea'});
    const bottom=dcLayout(host,'dkts-dc-bottom');
-   const plot=dcPanel(bottom,tr('绘图','Plot'),'dkts-dc-plot');
+   const plot=dcPanel(bottom,tr('绘图','Plot'),'dkts-dc-plot',{bodyGeometry:{alignContent:'start'}});
    for(const key of ['x','y'])dcInput(plot,key.toUpperCase(),dc.target[key],value=>{dc.target[key]=value;},{key:'plot-'+key,path:'target.'+key});
    for(const key of ['h','p'])dcInput(plot,key.toUpperCase(),dc.target[key],value=>{dc.target[key]=value;},{key:'plot-'+key,path:'target.'+key,help:key==='p'?tr('Psweep 设定值，以逗号分隔','Comma-separated Psweep source levels'):tr('第二输出表达式，在独立 Target H 图窗显示','Secondary expression shown in a Target H plot frame')});
    renderVariablesPanel(bottom,p);
-   const quoted=dcPanel(bottom,'Quote Var','dkts-dc-quote');
+   const quoted=dcPanel(bottom,'Quote Var','dkts-dc-quote',{bodyGeometry:{alignContent:'start'}});
    for(const signal of dc.outputs.trim().split(/[\s,]+/).filter(Boolean))
     units.note.create(quoted,{variant:'meta',text:signal+' · '+tr('输出','Output')});
    for(const {logical} of model.dcTerminals(p)){

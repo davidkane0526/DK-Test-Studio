@@ -3384,6 +3384,22 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 证据：整批删除后 11 视口 60 帧，DKDS 3.72.52 与 3.72.51 前后对照，DOM 与几何 60/60 相同，像素差只见内存读数和抗锯齿。npm test 638/638。详见 docs/unit-coverage-report.md 第 11 节。
 - 本地验证，未发布；未在真实设备安装，无仪器操作。
 
+## 2026-12-17 · R-20261217-015 · 第 10 批：再用 Core 公开的 Layout 几何参数替代 9 条插件 CSS（4200 0.8.219）
+
+- 基线 DKTS e7c0101（0.8.218）。按第 9 批同样的方法，对剩下 50 条无条件、取值在 Core `ACCEPTED_LAYOUT_GEOMETRY_VALUES` 内的 C 类候选重新编号，逐条查同一元素、同一属性族在任何条件下有没有别的插件规则。
+- 迁移的 9 条（目标节点都来自公开句柄）：
+  - 编辑器标签栏：flex:0 0 auto、width:auto，改写在 `units.tabs.create` 返回的 `element` 上。
+  - DC 的 Limits、Plot、Quote Var、Associate Spec 面板正文：align-content:start，改用 `dcPanel` 的 `bodyGeometry`（display:grid 和 gap 有窄屏规则冲突，留在 CSS）。
+  - 项目端口选择框：flex:none，改写在字段句柄的 `control` 上。
+  - SMU 脉冲设置的导通时间、关断等待：标签行 flex:none 与不换行，标签不换行，输入框 flex:1，改写在字段句柄的 `labelRow`、`label`、`control` 上（标签行 margin:0 与另一条规则冲突，留在 CSS）。
+  - 耐久测试的四个参数面板：align-content:start，改写在面板里的 Layout 节点上。
+  - 模板图标：display:inline-block，作为 `units.layout.create` 的 geometry；导航列表项的图标位没有公开句柄，这一条单独留在 CSS。
+- 不迁：值里带 align-items 的（DKDS 3.72.36 写入时会丢掉）；直流端子名那组 position/grid-column（字段来自显示字段，要逐个状态核对）；`.dkts-page-editor .dkts-native-field` 的 align-content（同时命中输入框和选择框，站点太多）；`.dkts-dc-bottom` 下所有面板正文的 padding（覆盖共享面板，范围太大）。
+- 测试：test-dkds-native-host 登记模板图标的 Layout geometry（只允许 identity + display:inline-block）；inventory 测试新增一条锁定第 10 批。
+- 盘点 C 312→303，A 176，D 1175（拆出图标位那条），E 22；调用 A 285→294；SDK 静态检查 0 项。
+- 证据：DKDS 3.72.52、3.72.51、3.72.36 各 60 帧前后对照，控件位置、尺寸、颜色、样式摘要全部相同，差异只在 Unit 元数据（多出的 layout 角色和 identity 配方）。像素差为状态栏内存读数、最大色差 7/255 的抗锯齿，以及 3.72.36 上 940×627 关抽屉帧图表工具条的显示时机（第 9 批已核对）。npm test 641/641（3.72.52、3.72.51 两个源）。详见 docs/unit-coverage-report.md 第 18 节。
+- 本地验证，未发布；未在真实设备安装，无仪器操作。
+
 ## 2026-12-17 · R-20261217-014 · 用 Core 公开的 Layout 几何参数替代 14 条插件 CSS（4200 0.8.218）
 
 - 基线 DKTS c5b55c7（0.8.217）。第 8 批之后仍生效的 158 条 C 类声明里，64 条无条件、不在伪元素上，且取值在 Core `ACCEPTED_LAYOUT_GEOMETRY_VALUES` 允许范围内。这些值通过已公开的 `units.layout.apply(node,{variant:'identity',geometry})` 就能由 Core StyleGate 写出。该 API、取值表和断点在 3.72.36、3.72.44、3.72.49、3.72.51、3.72.52 中相同，不需要改 DKDS。

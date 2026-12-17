@@ -416,6 +416,7 @@
      const owner=titleFor(values.terminal);
      const cycle=panel(cycleTitle[0]+owner,cycleTitle[1]+owner,voltagePair);
      cycle?.classList?.add('dkts-endurance-fields');
+     if(cycle)units.layout.apply(cycle,{variant:'identity',geometry:{alignContent:'start'}});
      for(const [key,label] of voltageLabels)endField(cycle,key,label);
      if(partner){
       const owner=titleFor(partner.terminal),fixed=derived||preset!=='endurance';
@@ -425,6 +426,7 @@
         tr('当前为自定义段表。请直接编辑伴随端电压。','This is a custom waveform. Edit companion voltages in the segment table.'),true);
       });
       gate?.classList?.add('dkts-endurance-fields');
+      if(gate)units.layout.apply(gate,{variant:'identity',geometry:{alignContent:'start'}});
       for(const [key,label] of voltageLabels)
        scalarField(gate,label,fixed?'—':(partner.enduranceBias?.[key]??'0'),value=>{
         const prior=values.arbPartner,next={...prior.enduranceBias,[key]:String(value).trim()};
@@ -435,6 +437,7 @@
      }
      const timing=panel('共用时序','Shared timing',commonPair);
      timing?.classList?.add('dkts-endurance-fields');
+     if(timing)units.layout.apply(timing,{variant:'identity',geometry:{alignContent:'start'}});
      endField(timing,'widthUs',progErase?tr('编程脉宽 (µs)','Program width (µs)'):tr('正脉冲脉宽 (µs)','+ pulse width (µs)'));
      endField(timing,'widthMinusUs',progErase?tr('擦除脉宽 (µs)','Erase width (µs)'):tr('负脉冲脉宽 (µs)','− pulse width (µs)'),
       tr('留空则与正脉冲相同。','Empty uses the + width.'),String(e.widthUs??''));
@@ -452,6 +455,7 @@
         'Per-read Pr or resistance is unavailable with an edited primary waveform or two active channels.'),true);
       });
       reading?.classList?.add('dkts-endurance-fields');
+     if(reading)units.layout.apply(reading,{variant:'identity',geometry:{alignContent:'start'}});
       choose(reading,'readType',tr('读取内容','Read'),[{value:'resistance',label:tr('电阻（阻变 / 相变）','Resistance (RRAM / PCM)')},
        {value:'pund',label:tr('极化电荷（铁电）','Polarization (ferroelectric)')}]);
       choose(reading,'readMode',tr('读取之间','Between reads'),[{value:'pulse',label:tr('断电','Power off')},{value:'continuous',label:tr('不断电','Bias on')}],
