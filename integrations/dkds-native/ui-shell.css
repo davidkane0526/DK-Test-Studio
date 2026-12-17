@@ -78,18 +78,8 @@
 @container dkts-plot (max-width:310px){
  #dktsKeithley4200Page .dkts-frame-actions{display:contents}
 }
-#dktsKeithley4200Page [data-dkts-nav-scrim]{display:none}
 
-@container (max-width:620px){
-
-}
-@media(max-width:990px){
- #dktsKeithley4200Page .dkts-page-editor{overflow:visible}
-
-}
 @media(max-width:620px){
- #dktsKeithley4200Page .dkts-page-editor{padding:0 7px 9px}
- #dktsKeithley4200Page .dkts-editor-tabs{overflow-x:auto;scrollbar-width:none}
  #dktsKeithley4200Page .dkts-editor-tabs::-webkit-scrollbar{display:none}
  #dktsKeithley4200Page .dkts-project-plot-area{padding:5px}
  #dktsKeithley4200Page [data-dkts-legacy-plot-layout~="rowGap"]{row-gap:5px}
@@ -197,7 +187,6 @@
  min-height:29px;
 }
 
-#dktsKeithley4200Page .dkts-psweep-disabled-note{display:block;padding:11px}
 #dktsKeithley4200Page .dkts-terminal-setting{
  display:grid;grid-template-columns:minmax(52px,.25fr) repeat(4,minmax(0,1fr));
  align-items:center;gap:8px 12px;padding:8px 0
@@ -283,7 +272,6 @@
 #dktsKeithley4200Page [data-dkts-tree-layout~="rowGap"]{row-gap:var(--dkts-tree-gap,4px)}
 #dktsKeithley4200Page [data-dkts-tree-layout~="columnGap"]{column-gap:var(--dkts-tree-gap,4px)}
 
-#dktsKeithley4200Page .dkts-range-explanation{display:block;padding:3px 0 6px;white-space:normal}
 #dktsKeithley4200Page .dkts-page-info,
 #dktsKeithley4200Page .dkts-strategy-panel,
 #dktsKeithley4200Page .dkts-limits-panel,
@@ -311,7 +299,6 @@
 #dktsKeithley4200Page .dkts-sweep-options>.dkts-limits-panel,
 #dktsKeithley4200Page .dkts-sweep-options>.dkts-variables-panel,
 #dktsKeithley4200Page .dkts-sweep-options>.dkts-spec-panel{align-self:stretch;min-width:0}
-#dktsKeithley4200Page .dkts-inline-issue{display:block;padding:4px 9px 7px}
 
 #dktsKeithley4200Page .dkts-project-navigation [data-dkts-workspace-heading]{padding-inline:0}
 #dktsKeithley4200Page :is(.dkts-navigation-scroll,.dkts-project-plot-area)>[data-dkts-workspace-heading]{
@@ -427,12 +414,6 @@
  padding:0;
  --dkds-look:no-border round help-fill help-blend text help-font;cursor:help
 }
-#dktsKeithley4200Page .dkts-time-icon.dkts-pmu-load-reference{
-  inline-size:auto;
- --dkds-look:radius-4;
-  padding-inline:4px;
-  white-space:nowrap;
-}
 
 #dktsKeithley4200Page .dkts-time-switch{cursor:pointer}
 .dkts-smu-timing-popover{
@@ -469,7 +450,6 @@
 }
 #dktsKeithley4200Page .dkts-time-column-head{--dkds-look:soft}
 #dktsKeithley4200Page .dkts-bias-step-header{--dkds-look:no-line-bottom}
-#dktsKeithley4200Page .dkts-bias-step-add{justify-self:start}
 #dktsKeithley4200Page .dkts-bias-step-row :dkds(field-label-row){
  position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)
 }
@@ -481,7 +461,6 @@
  }
  #dktsKeithley4200Page .dkts-bias-step-row>:is(button,.dkts-row-actions){grid-column:2;grid-row:1;justify-self:end}
 }
-#dktsKeithley4200Page .dkts-timing-footer{justify-content:space-between;align-items:center;gap:8px;padding:5px 2px}
 #dktsKeithley4200Page .dkts-target-panel>:dkds(panel-body),
 #dktsKeithley4200Page .dkts-strategy-panel>:dkds(panel-body){padding:12px 14px 14px}
 #dktsKeithley4200Page .dkts-fspro-target-row{padding:8px 4px;align-items:end}
@@ -578,7 +557,6 @@
 #dktsKeithley4200Page .dkts-dc-terminal-symbol{
  display:grid;place-items:center;inline-size:var(--dkts-dc-terminal-marker);block-size:var(--dkts-dc-terminal-marker);padding:0;flex:none
 }
-#dktsKeithley4200Page .dkts-dc-legacy-method{grid-column:1/-1}
 #dktsKeithley4200Page .dkts-dc-segment-fields{
  grid-template-columns:repeat(auto-fit,minmax(min(100%,68px),1fr));grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
  }
@@ -617,7 +595,7 @@
  #dktsKeithley4200Page :is(.dkts-editor-tabs,.dkts-dc-terminal){--dkts-dc-columns:178px 236px minmax(0,1fr)}
 }
 @container dkts-dc-page (max-width:940px){
- #dktsKeithley4200Page .dkts-dc-reference-fields{padding-inline-end:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+ #dktsKeithley4200Page .dkts-dc-reference-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
  #dktsKeithley4200Page .dkts-dc-terminal{grid-template-columns:minmax(112px,1fr) minmax(168px,1.6fr)}
  #dktsKeithley4200Page .dkts-dc-segments{grid-area:4/1/5/-1;padding-inline-end:var(--dkts-dc-column-padding)}
 }
@@ -645,7 +623,7 @@
  #dktsKeithley4200Page :is(.dkts-dc-terminal-label,.dkts-dc-terminal-caption){gap:5px}
  #dktsKeithley4200Page .dkts-dc-terminal-modes{column-gap:8px}
  #dktsKeithley4200Page .dkts-dc-terminal{--dkts-dc-actions-width:58px;--dkts-dc-segment-gap:5px}
- #dktsKeithley4200Page .dkts-dc-segment-fields{grid-template-columns:none;column-gap:6px}
+ #dktsKeithley4200Page .dkts-dc-segment-fields{grid-template-columns:none;}
  #dktsKeithley4200Page .dkts-dc-segment-actions{gap:3px}
 }
 #dktsKeithley4200Page .dkts-time-panel>:dkds(panel-body){display:grid;gap:8px;padding:8px 11px}
@@ -808,16 +786,8 @@
 @container dkts-pulse-page (max-width:759px){
  #dktsKeithley4200Page .dkts-arb-workspace{grid-template-columns:minmax(0,1fr)}
 }
-#dktsKeithley4200Page .dkts-arb-sequence-actions{
- display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-start
-}
 #dktsKeithley4200Page .dkts-arb-preview-filters{
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:6px 10px
-}
-#dktsKeithley4200Page .dkts-arb-step-table{--dkts-pmu-segment-columns:22px repeat(6,minmax(0,1fr)) var(--dkts-row-action-column,30px)}
-#dktsKeithley4200Page .dkts-arb-step-table .dkts-bias-step-header{align-items:end}
-@container dkts-pmu-bias (max-width:330px){
- #dktsKeithley4200Page .dkts-arb-step-table .dkts-bias-step-row>:nth-child(4){grid-column:auto}
 }
 
 /* Preserve the bottom stop item when the status area gets narrow. */
@@ -917,7 +887,6 @@
  grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr));gap:7px 8px
 }
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-strategy-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,144px),1fr))}
-#dktsKeithley4200Page .dkts-arb-sequence-actions{--dkds-field-control-min-height:28px}
 #dktsKeithley4200Page :is(.dkts-dc-segment-actions button,.dkts-bias-step-row>button,.dkts-time-segment>button){
  display:grid;place-items:center;align-self:end;--dkds-look:lead-100;
  --dkds-field-control-min-height:28px
@@ -975,7 +944,7 @@
 .dkts-axis-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .dkts-axis-column{display:grid;align-content:start;gap:2px}
 .dkts-axis-title{padding:2px 8px;--dkds-look:weight-600}
-.dkts-axis-column button{justify-content:flex-start;inline-size:100%;--dkds-look:min-h-30 pad-x-10 radius-3;text-align:start}
+.dkts-axis-column button{inline-size:100%;--dkds-look:min-h-30 pad-x-10 radius-3;}
 .dkts-axis-column button[aria-pressed="true"]{
  --dkds-look:accent-select accent-bar weight-600
 }
@@ -1016,7 +985,6 @@
 }
 @container dkts-pulse-page (min-width:600px){
  #dktsKeithley4200Page .dkts-arb-workspace{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:stretch}
- #dktsKeithley4200Page .dkts-arb-step-table :is(.dkts-bias-step-row){gap:6px}
 }
 @container dkts-dc-page (min-width:560px){
  #dktsKeithley4200Page .dkts-smu-pulse-options{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
@@ -1071,8 +1039,6 @@
  .dkts-page-editor .dkts-bias-step-table .dkts-bias-step-row{
   grid-template-columns:14px repeat(var(--dkts-segment-count,5),minmax(0,1fr)) var(--dkts-row-action-column,28px);gap:4px;padding-inline:3px
  }
- .dkts-page-editor .dkts-arb-step-table{--dkts-segment-count:6}
- #dktsKeithley4200Page .dkts-arb-step-table .dkts-bias-step-row{grid-template-columns:14px repeat(6,minmax(0,1fr)) var(--dkts-row-action-column,28px);gap:4px;padding-inline:3px}
  #dktsKeithley4200Page .dkts-bias-step-row :is(input,select){--dkds-look:pad-x-5-2}
 }
 @container dkts-pmu-bias (max-width:330px){
@@ -1131,7 +1097,6 @@
 #dktsKeithley4200Page .dkts-parameter-issue-box[hidden]{display:none}
 #dktsKeithley4200Page .dkts-parameter-issue-box>.dkts-parameter-issue{flex:1 1 auto;min-width:0;white-space:pre-line}
 #dktsKeithley4200Page .dkts-parameter-issue-box>.dkts-parameter-jump{flex:none}
-#dktsKeithley4200Page .dkts-dc-range-limit-hint{margin-block-start:4px}
 #dktsKeithley4200Page .dkts-dc-dual-sweep{white-space:nowrap}
 /* R-20261209-004: timing / strategy fields of time, pulse and retention tests keep a compact width
    instead of one field stretching across the page; labels sit clear of their controls. */
@@ -1318,7 +1283,6 @@
 #dktsKeithley4200Page .dkts-test-library[data-dkts-template-tree=true]{display:flex;flex-direction:column;gap:0}
 #dktsKeithley4200Page .dkts-test-library[data-dkts-template-tree=true] :dkds(tree-leaves)[hidden]{display:none}
 #dktsKeithley4200Page .dkts-template-base{gap:2px}
-#dktsKeithley4200Page .dkts-template-leaf{min-width:0}
 #dktsKeithley4200Page :is(.dkts-template-toggle,.dkts-template-fold){position:relative}
 #dktsKeithley4200Page .dkts-template-fold{flex:0 0 22px;min-width:22px;padding-inline:0;justify-content:center}
 #dktsKeithley4200Page .dkts-template-fold::after{content:"▸"}
@@ -1361,8 +1325,6 @@
 #dktsKeithley4200Page .dkts-view-switch>.dkts-view-switch-option[aria-pressed=true]{
  --dkds-look:no-border radius-5 accent-select flat text-accent weight-600 size-12 pad-x-10
 }
-#dktsKeithley4200Page .dkts-bias-details .dkts-bias-step-row{grid-template-columns:22px repeat(4,minmax(0,1fr))}
-#dktsKeithley4200Page .dkts-bias-details.dkts-bias-pair-table .dkts-bias-step-row{grid-template-columns:22px repeat(5,minmax(0,1fr))}
 #dktsKeithley4200Page .dkts-sequence-and-edges{
  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));
  gap:8px;align-items:start;min-width:0
@@ -1373,7 +1335,7 @@
 }
 #dktsKeithley4200Page .dkts-segment-duration-controls{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
 #dktsKeithley4200Page .dkts-segment-duration-controls.dkts-scan-timing-fields{grid-template-columns:repeat(4,minmax(0,1fr))}
-#dktsKeithley4200Page :is(.dkts-waveform-edge-controls,.dkts-segment-duration-controls,.dkts-arb-rate-control,.dkts-arb-sequence-actions,.dkts-retention-stage){
+#dktsKeithley4200Page :is(.dkts-waveform-edge-controls,.dkts-segment-duration-controls,.dkts-arb-rate-control,.dkts-retention-stage){
  --dkds-field-control-min-height:28px;--dkds-workbench-button-min-height:var(--dkds-field-control-min-height)
 }
 #dktsKeithley4200Page .dkts-retention-stages{display:grid;grid-column:1/-1;gap:6px;min-width:0}
@@ -1382,7 +1344,6 @@
 #dktsKeithley4200Page .dkts-bias-manual-table{--dkts-pmu-segment-columns:22px repeat(6,minmax(0,1fr)) var(--dkts-row-action-column,30px)}
 #dktsKeithley4200Page .dkts-bias-manual-table.dkts-bias-pair-table{--dkts-pmu-segment-columns:22px repeat(7,minmax(0,1fr)) var(--dkts-row-action-column,30px)}
 #dktsKeithley4200Page .dkts-bias-return-edge{grid-column:1/-1;max-inline-size:220px}
-#dktsKeithley4200Page .dkts-retention-checks{align-items:center;text-align:center}
 /* R-20261212-008 item 2: the terminals' source mode and bias relation share one line when the card is wide
    enough (D mode, D relation, G mode, G relation); a terminal with a function keeps its three fields together. */
 #dktsKeithley4200Page .dkts-time-relations{display:flex;flex-wrap:wrap;gap:7px 10px;margin-block-start:8px;min-width:0}

@@ -3384,6 +3384,15 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 证据：整批删除后 11 视口 60 帧，DKDS 3.72.52 与 3.72.51 前后对照，DOM 与几何 60/60 相同，像素差只见内存读数和抗锯齿。npm test 638/638。详见 docs/unit-coverage-report.md 第 11 节。
 - 本地验证，未发布；未在真实设备安装，无仪器操作。
 
+## 2026-12-17 · R-20261217-011 · 删除从不出现的类名样式和被覆盖的声明（4200 0.8.215）
+
+- 基线 DKTS 8380ff3（0.8.214）。盘点 C 376→374、D 1223→1177、A 179→176：
+  - 15 个标识在插件 JS 和 DKDS 运行时里都不出现（也不是动态拼出来的），相关规则整条删除，多选择器里只删那一项：`dkts-arb-sequence-actions`、`dkts-arb-step-table`、`dkts-bias-details`、`dkts-bias-step-add`、`dkts-dc-legacy-method`、`dkts-dc-range-limit-hint`、`dkts-inline-issue`、`dkts-pmu-load-reference`、`dkts-psweep-disabled-note`、`dkts-range-explanation`、`dkts-retention-checks`、`dkts-template-leaf`、`dkts-timing-footer`、`dkts-time-preview-terminal`、`data-dkts-nav-scrim`。三个分隔条类名由 `'dkts-'+id+'-handle'` 生成，保留。
+  - 8 条声明被后写的无条件同选择器规则覆盖（990/620 媒体查询里的编辑区 `overflow`/`padding`、标签栏滚动；940/560 容器里的 DC 参考行和段落间距），或被 `ui-page.css` 同选择器覆盖（坐标轴选择按钮的 `justify-content`、`text-align`，页面层高于插件层）。清掉因此变空的两个条件块。
+- 仍保留：多选择器规则里只有一个选择器被覆盖的声明；600px 时间工作区的 1.4fr（测试固定文本）。
+- 证据：11 视口 60 帧，DKDS 3.72.52 与 3.72.51 前后对照，DOM 与几何 60/60 相同；像素差只有状态栏内存读数和最大色差 4/255 的抗锯齿。坐标轴选择弹层不在截图里，依据层级规则判断。npm test 638/638（两个源）。详见 docs/unit-coverage-report.md 第 14 节。
+- 本地验证，未发布；未在真实设备安装，无仪器操作。
+
 ## 2026-12-17 · R-20261217-010 · 删除被同名规则覆盖的声明和两组永不匹配的旧样式（4200 0.8.214）
 
 - 基线 DKTS 0621e8b（0.8.213）。只删在任何状态下都不可能生效的声明，盘点 C 393→376、D 1274→1223、A 180→179：

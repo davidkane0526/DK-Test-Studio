@@ -277,3 +277,24 @@ DKTS_LAYOUT_SETTLED=0 node tools/verify-4200-layout.cjs "$APK_ASSETS_DKDS" "$APK
 - `npm test` 638/638（3.72.52 与 3.72.51 各一次）。
 
 **限制。** 未测 Windows、Android 真机。撤销本节提交即回到 0.8.213。
+
+## 14. 2026-12-17 · R-20261217-011 / 4200 Unit：删除从不出现的类名样式和被覆盖的声明
+
+**方法。** 把 `ui-shell.css`、`ui-page.css` 里的每个 `dkts-` 类名和 `data-dkts-` 属性与插件全部 JS、DKDS 运行时源码逐一比对；不出现的再查动态拼接（`'dkts-'+…`），只有分隔条类名是拼出来的。覆盖扫描放宽到两种情况：后写的无条件同选择器规则覆盖前面任何条件里的同一属性；`ui-page.css`（`plugin-page` 层）的无条件同选择器规则覆盖 `ui-shell.css` 里的同一属性。
+
+| 位置 | 删除 | 原因 |
+|---|---|---|
+| ARB 序列按钮、步骤表、偏置详情、添加步骤按钮 | 整条规则（含 520/330/600 容器里的几条，及 `ui-page.css` 两处） | 这些类名已不再创建 |
+| DC 旧方法、量程提示、行内问题、量程说明、Psweep 禁用说明、负载参考图标、保持检查、模板叶子、时序页脚、时间预览端子、导航遮罩 | 整条规则 | 同上 |
+| 990/620 媒体查询里的 `.dkts-page-editor`、`.dkts-editor-tabs` | `overflow`、`padding`、`overflow-x`、`scrollbar-width` | 后面无条件同选择器规则重写 |
+| 940 容器 `.dkts-dc-reference-fields`、560 容器 `.dkts-dc-segment-fields` | `padding-inline-end`、`column-gap` | 同上 |
+| 坐标轴选择按钮 | `justify-content`、`text-align` | `ui-page.css` 同选择器同值，页面层优先 |
+
+**盘点。** C 376→374，D 1223→1177，A 179→176，E 20；SDK 静态检查 0 项。删掉的样式大多是 D 类（外观归属本来就清楚，只是已失效），C 类只少 2 条。
+
+**证据。**
+- DKDS 3.72.52、3.72.51：各 60 帧 DOM 与几何相同；像素差为状态栏内存读数和最大色差 4/255 的抗锯齿。
+- `npm test` 638/638（两个源）。
+
+**限制。** 坐标轴选择弹层没有截图覆盖。未测 Windows、Android 真机。撤销本节提交即回到 0.8.214。
+

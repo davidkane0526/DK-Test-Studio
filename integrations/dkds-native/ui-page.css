@@ -185,10 +185,6 @@
 }
 #dktsKeithley4200Page .dkts-time-column-head{--dkds-look:soft}
 #dktsKeithley4200Page .dkts-time-segment:not(.dkts-time-column-head){--dkds-look:line-bottom}
-#dktsKeithley4200Page .dkts-time-preview-terminal::before{
- content:"";inline-size:9px;block-size:9px;
- --dkds-look:round tone-fill
-}
 #dktsKeithley4200Page .dkts-time-status[data-dkts-time-valid="false"]{--dkds-look:text-danger}
 
 #dktsKeithley4200Page [data-dkts-resize]::after{
@@ -220,7 +216,6 @@
 #dktsKeithley4200Page :is(.dkts-dc-segment-actions button,.dkts-bias-step-row>button,.dkts-time-segment>button){
  --dkds-look:min-h-28 h-28 pad-0
 }
-#dktsKeithley4200Page .dkts-arb-sequence-actions button{--dkds-look:min-h-28 h-28 pad-y-0}
 /* What this page decides above the Core theme. */
 #dktsKeithley4200Page [data-dkts-nav-toggle]{display:inline-flex}
 #dktsKeithley4200Page [data-dkts-nav-toggle][data-action-id="close-project-drawer"]{--dkds-look:size-24 lead-100}
@@ -278,7 +273,7 @@
 /* R-20261212-006: one control height. A field keeps its label on the first line even when its card is stretched,
    so every control in a row starts at the same height; buttons that sit in a card body beside fields are 28px. */
 #dktsKeithley4200Page .dkts-page-editor .dkts-native-field{align-content:start}
-#dktsKeithley4200Page .dkts-page-editor :is(.dkts-bias-step-add,[data-action-id=dkts-arb-auto-rate],[data-action-id=dkts-reset-edge-percent],[data-action-id=dkts-arb-add],[data-action-id=add-time-segment],[data-action-id=dkts-level-add],[data-action-id=dkts-endurance-phase-add],[data-action-id=dkts-retention-stage-add]){
+#dktsKeithley4200Page .dkts-page-editor :is([data-action-id=dkts-arb-auto-rate],[data-action-id=dkts-reset-edge-percent],[data-action-id=dkts-arb-add],[data-action-id=add-time-segment],[data-action-id=dkts-level-add],[data-action-id=dkts-endurance-phase-add],[data-action-id=dkts-retention-stage-add]){
  --dkds-look:min-h-28 h-28 pad-y-0
 }
 /* R-20261212-006: the 类型 select keeps a compact steady width so Ref Node, Ref (V) and Outputs do not jump
