@@ -52,7 +52,12 @@ test('Overall review fixes (R-20261213-003)',()=>{
  // bar scrolls sideways if it ever runs out of room. Ref Node shows the terminal only.
  assert.match(css,/>\.dkts-dc-reference-fields\{flex-wrap:nowrap;column-gap:10px\}/);
  assert.match(css,/>\.dkts-native-field:not\(:last-child\)\{flex:0 0 auto\}/);
- assert.match(css,/>\.dkts-native-field:last-child :is\(input,select\)\{\n field-sizing:content/);
+ // Unit stage 2: Outputs is sized by the Core Field (widthPolicy content, min 10ch); a host that did not size it
+ // keeps the former field-sizing and minimum through data-dkts-legacy-field-size only.
+ assert.match(read('panel-dc.js'),/key==='outputs'\?\{mode:'content',min:'10ch'\}/);
+ assert.match(css,/\[data-dkts-legacy-field-size~="fieldSizing"\]\[data-dkts-legacy-field-size\]\{field-sizing:content\}/);
+ assert.match(css,/\[data-dkts-legacy-field-size~="minInlineSize"\]\[data-dkts-legacy-field-size\]\{min-inline-size:calc\(2ch/);
+ assert.doesNotMatch(css,/>\.dkts-native-field:last-child :is\(input,select\)\{\n field-sizing:content/);
  assert.doesNotMatch(css,/\.dkts-dc-reference-fields\{flex-wrap:wrap/);
  assert.match(read('panel-dc.js'),/timeGroundNodes\(p\)\.map\(node=>\(\{value:node,label:node\}\)\)/);
  // Time settings, retention and stress panels fit on one row; the protection popover uses Core's form grid.

@@ -28,10 +28,14 @@ const compatibilitySlots=new Map([
   ['display',['display','flex']],['alignItems',['align-items','center']],['minWidth',['min-width','0']],
   ['rowGap',['row-gap','7px']],['columnGap',['column-gap','7px']]
  ])],
- ['shrink',new Map([['minWidth',['min-width','0']],['minHeight',['min-height','0']]])]
+ ['shrink',new Map([['minWidth',['min-width','0']],['minHeight',['min-height','0']]])],
+ // Fields the host did not size (no Core size 'content' or widthPolicy); see panel-dc.js legacyFieldSize.
+ ['field-size',new Map([['fieldSizing',['field-sizing','content']],
+  ['minInlineSize',['min-inline-size','calc(2ch + 2 * var(--dkds-field-control-padding-inline,8px) + 2px)']]])]
 ]);
 function classify(selector,prop,value){
- const legacy=/^#dktsKeithley4200Page \[data-dkts-legacy-([a-z-]+)~="([a-zA-Z]+)"\]$/.exec(selector);
+ // A repeated plain attribute only restores precedence; it names no other slot.
+ const legacy=/^#dktsKeithley4200Page \[data-dkts-legacy-([a-z-]+)~="([a-zA-Z]+)"\](?:\[data-dkts-legacy-\1\])?$/.exec(selector);
  const fallback=legacy&&compatibilitySlots.get(legacy[1])?.get(legacy[2]);
  if(fallback&&fallback[0]===prop&&fallback.slice(1).includes(value))return 'E';
  if(['--dkds-look','--dkds-tone','--dkds-unit-icon'].includes(prop))return 'A';

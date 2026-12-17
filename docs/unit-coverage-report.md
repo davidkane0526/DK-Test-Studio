@@ -160,3 +160,22 @@ DKTS_LAYOUT_SETTLED=0 node tools/verify-4200-layout.cjs "$APK_ASSETS_DKDS" "$APK
 **离线更新通道演练。** 使用未经修改的 `publish-plugin-channel.cjs` 和本地前序描述符。拒绝改写冻结 .198，也拒绝前序仅有 .197 时直接跳至高于 .198 的版本。以 c711 复现原 .198（JSON `87289813…`，ZIP `08fd7363…`）后，在隔离副本只改 manifest 与内联版本，用 .200 作为测试占位，保留 .196/.197/.198 六个文件原字节，验证 JSON `085970ba…` / ZIP `18c6a115…` 与源码一致。没有替换用户安装或修改真实更新源。不能复用 .198，不能绕开原始双包的先行发布与留档；.200 不是指定发版号。
 
 **边界与回退。** 本阶段未验证 Windows、原生 Android / 4200 实机、全部宿主组合或其他 DKDS 插件，不表示 §06 全部完成或用户已认可新基线。390 宽展开导航后 Outputs 可用宽度的旧问题未主动更改。按相反顺序撤销本批具名注册、审计与 3 个布局提交即可回到 `c7112abb` 的插件和测试；不需要回退 Core、项目或测量记录。未推送、未正式编译、签名或发布。
+
+## 9. 2026-12-17 · R-20261217-006 / 4200 Unit：顶栏字段内容宽度交还 Field
+
+**范围。** 基线 DKTS `030e93e`（4200 0.8.209）。顶栏 类型、Ref Node、Ref (V) 已用 Core Field `size:'content'`（DKDS 3.72.36 起），Outputs 用 `widthPolicy:{mode:'content',min:'10ch'}`（3.72.52 起）。此前插件仍对这些控件无条件写 `field-sizing:content`，并对 Outputs 写 `min-inline-size:calc(2ch + …)`。现在 `panel-dc.js` 的 `legacyFieldSize` 只在 Field 外层没有 `data-dkds-field-size="content"`（宿主未接管）时给控件写 `data-dkts-legacy-field-size`，两条旧声明只作用于该标记（E 类，盘点工具已登记该槽）。宿主接管时插件不再写这几个控件的宽度。
+
+| 部位 | 当前所有者 | 插件保留 |
+|---|---|---|
+| 类型 / Ref Node / Ref (V) 内容宽度 | Field `size:'content'` | 仅旧宿主：`field-sizing:content` |
+| Outputs 最小宽度与内容宽度 | Field `widthPolicy`（3.72.52+） | 仅旧宿主：`field-sizing:content` 与原 `min-inline-size` |
+| 顶栏四项的 flex 权重与不换行 | 插件（D，待 Layout content-row 评估） | 不变 |
+
+**盘点。** CSS 声明出现项 C 442→439，E 18→20，A/D 不变；SDK 静态检查 0 项。
+
+**证据。** `verify-4200-layout.cjs` 11 种视口 60 帧，每组前后各一次，另做 A/A 重拍判噪声：
+- DKDS 3.72.52（efab5b77）：60/60 DOM、文本、选择与几何相同。像素差为状态栏内存读数（随运行变化）、390 深色时间页 + 按钮的过渡态和 ≤39 像素抗锯齿，A/A 重拍出现同类差异。
+- DKDS 3.72.51（99edffdc，旧宿主路径）：60/60 DOM 与几何相同，像素差 4 帧共 61 像素，与 A/A 噪声同类。
+- `npm test` 638/638（3.72.52 源）。`dkts-plot-axis.test.cjs` 原先断言 Outputs 的插件 `field-sizing` 规则，改为断言 widthPolicy 与旧宿主标记规则。
+
+**边界与回退。** 只动顶栏字段宽度；flex 权重、不换行与横向滚动未改。未测 Windows、Android 真机。撤销本节提交即回到 0.8.209。

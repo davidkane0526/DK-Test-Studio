@@ -1297,8 +1297,11 @@
 #dktsKeithley4200Page .dkts-editor-tabs .dkts-dc-reference-fields>*{flex:1 1 auto;min-width:0}
 #dktsKeithley4200Page .dkts-editor-tabs .dkts-dc-reference-fields>:nth-child(2){flex-grow:.6}
 #dktsKeithley4200Page .dkts-editor-tabs .dkts-dc-reference-fields>:last-child{flex-grow:1.4}
-/* Older hosts without Core size 'content'. */
-#dktsKeithley4200Page .dkts-editor-tabs .dkts-page-reference :is(.dkts-dc-preset,.dkts-dc-reference-fields>:not(:last-child)) :is(select,input){field-sizing:content}
+/* Older hosts only: a field the Core did not size to its content (no data-dkds-field-size) keeps the former
+   declarations; panel-dc.js names them per control. A Core-sized field has no plugin width rule. The repeated attribute keeps
+   the former precedence over the reference row's min-inline-size:0. */
+#dktsKeithley4200Page [data-dkts-legacy-field-size~="fieldSizing"][data-dkts-legacy-field-size]{field-sizing:content}
+#dktsKeithley4200Page [data-dkts-legacy-field-size~="minInlineSize"][data-dkts-legacy-field-size]{min-inline-size:calc(2ch + 2 * var(--dkds-field-control-padding-inline,8px) + 2px)}
 /* R-20261211-002: the panel-title +/− is the DC segment row button, centred in the title bar. */
 #dktsKeithley4200Page .dkts-pmu-port-button{display:inline-grid;place-items:center;align-self:center}
 /* R-20261211-002: the setup panels side by side share their rows (subgrid), so the 重复 title bar is as tall as
@@ -1530,9 +1533,6 @@
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields{flex-wrap:nowrap;column-gap:10px}
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields>.dkts-native-field:not(:last-child){flex:0 0 auto}
 #dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields>.dkts-native-field:last-child{flex:1 0 auto}
-#dktsKeithley4200Page .dkts-editor-tabs>.dkts-page-reference>.dkts-dc-reference-fields>.dkts-native-field:last-child :is(input,select){
- field-sizing:content;min-inline-size:calc(2ch + 2 * var(--dkds-field-control-padding-inline,8px) + 2px)
-}
 /* 时间扫描 · 输入设置: the two timing fields and each terminal's 输出模式 / 偏置关系 share one row on a tablet; a
    terminal with a function (three fields) or a narrow page wraps whole groups. */
 @container dkts-dc-page (min-width:600px){

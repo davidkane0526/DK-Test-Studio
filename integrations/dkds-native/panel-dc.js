@@ -25,21 +25,31 @@
    // writes back by input). DC values may be expressions of variables, so other characters stay allowed.
    if(numeric&&commit&&!readOnly&&!disabled&&kind==='input'){
     const field=numberField(host,{label,value,attributes,size,onInput,numbersOnly:false});
-    if(field)return field;
+    if(field)return legacyFieldSize(field,size==='content'?'fieldSizing':'');
    }
    // Unit stage 1 (DKDS 3.72.52+): Outputs keeps a box wide enough for "Vd, Id, R" when the top bar is narrow
    // (phone, navigation open); a wider bar still gives it the rest of the row as before.
    const widthPolicy=key==='outputs'?{mode:'content',min:'10ch'}:undefined;
-   return fsproField(host,{kind,label,value,disabled,readOnly,attributes,size,...(widthPolicy?{widthPolicy}:{}),
+   return legacyFieldSize(fsproField(host,{kind,label,value,disabled,readOnly,attributes,size,...(widthPolicy?{widthPolicy}:{}),
     ...(numeric&&commit&&!readOnly&&!disabled?{inputMode:touchNumeric?'none':'decimal',
      onFocus:event=>{const input=event.target;openNumericPad(input,label||attributes['aria-label'],next=>{input.value=next;commit(next,input);});}}:{}),
-    onInput:commit?event=>commit(event.target.value,event.target):undefined});
+    onInput:commit?event=>commit(event.target.value,event.target):undefined}),
+    widthPolicy?'fieldSizing minInlineSize':size==='content'?'fieldSizing':'');
+  }
+  // Unit stage 2: a field's content width belongs to the Core Field (size 'content' since DKDS 3.72.36, widthPolicy
+  // since 3.72.52), which marks it with data-dkds-field-size. Only a host that did not mark it keeps the former
+  // plugin declarations, named per control in data-dkts-legacy-field-size; nothing overrides a Core-sized field.
+  function legacyFieldSize(field,keys){
+   const control=field?.control;
+   if(keys&&control&&field.element?.getAttribute?.('data-dkds-field-size')!=='content')
+    control.setAttribute?.('data-dkts-legacy-field-size',keys);
+   return field;
   }
   function dcSelect(host,label,value,options,change,{key,terminal,ariaLabel,path,disabled=false,help,className,size}={}){
    const values=options.map(option=>typeof option==='string'?{value:option,label:option}:option);
    if(!values.some(option=>option.value===value))
     values.push({value,label:value+' · '+tr('待调整','Review')});
-   return fsproField(host,{kind:'select',label,value,options:values,disabled,className,size,
+   return legacyFieldSize(fsproField(host,{kind:'select',label,value,options:values,disabled,className,size,
     attributes:{...(key?{'data-dkts-dc-field':key}:{}),...(path?{'data-dkts-parameter-path':path}:{}),
      ...(ariaLabel||terminal?{'aria-label':ariaLabel||terminal+' '+label}:{}),
      ...(help?{'data-dkds-tooltip':help}:{})},
@@ -48,7 +58,7 @@
      if(path&&form)form.draft.issuePath=path;
      change(event.target.value);
      if(path&&form===ws.editorPlan)updateEditorPlan(path);
-    }:undefined});
+    }:undefined}),size==='content'?'fieldSizing':'');
   }
   function dcDraft(p){
    if(!dcDrafts.has(p.id))dcDrafts.set(p.id,{settings:JSON.parse(JSON.stringify(p.dc))});
