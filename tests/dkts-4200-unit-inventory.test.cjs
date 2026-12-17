@@ -201,7 +201,7 @@ test('batch 10 moves more public Layout geometry from plugin CSS to Core (R-2026
  assert.doesNotMatch(shell,/\.dkts-editor-tabs>\.dkts-tab-bar\{/);
  assert.match(read('panel-editor.js'),/units\.layout\.apply\(tabBar\.element,\{variant:'identity',geometry:\{flex:'0 0 auto',width:'auto'\}\}\)/);
  assert.match(shell,/:is\(\.dkts-dc-limits,\.dkts-dc-plot,\.dkts-dc-quote,\.dkts-dc-specs\) :dkds\(panel-body\)\{\n display:grid;gap:5px\n\}/);
- assert.equal(read('panel-dc.js').match(/bodyGeometry:\{alignContent:'start'\}/g)?.length,4);
+ assert.equal(read('panel-dc.js').match(/bodyGeometry:\{alignContent:'start'[,}]/g)?.length,4);
  assert.doesNotMatch(shell,/select\.dkts-terminal-field\.dkts-terminal-field\.dkts-terminal-field\{[^}]*flex:none/);
  assert.match(shell,/\.dkts-smu-pulse-options \.dkts-timing-fields :dkds\(field-label-row\)\{margin:0\}/);
  assert.doesNotMatch(shell,/\.dkts-smu-pulse-options \.dkts-timing-fields :dkds\(field-label\)\{white-space:nowrap\}/);
@@ -212,4 +212,21 @@ test('batch 10 moves more public Layout geometry from plugin CSS to Core (R-2026
  assert.match(shell,/\[data-dkts-test-icon\]>:dkds\(list-item-leading\)\{display:inline-block\}/);
  for(const f of ['panel-navigation.js','panel-render.js'])
   assert.match(read(f),/className:'dkts-template-icon',geometry:\{display:'inline-block'\}/);
+});
+
+test('batch 11: DC panel padding, pulse limit fields and the terminal 参考 overlay are Core Layout geometry (R-20261217-016)',()=>{
+ const read=f=>fs.readFileSync(path.join(native,f),'utf8');
+ const shell=read('ui-shell.css'),dc=read('panel-dc.js');
+ assert.doesNotMatch(shell,/:is\(\.dkts-dc-bottom,\.dkts-dc-target,\.dkts-dc-strategy\) :dkds\(panel-body\)\{/);
+ // Every panel that sat under that selector now asks Core for the same 8px 10px.
+ assert.equal(dc.match(/padding:'8px 10px'/g)?.length,10);
+ assert.match(read('panel-pulse.js'),/'dkts-timing-panel',\{sizing:'fill',bodyGeometry:\{padding:'8px 10px'\}\}/);
+ assert.match(read('panel-settings.js'),/units\.layout\.apply\(panel\.body,\{variant:'identity',geometry:bodyGeometry\}\)/);
+ assert.doesNotMatch(shell,/\.dkts-dc-limit-row>\.dkts-native-field\{flex:1\}/);
+ assert.match(read('panel-pulse.js'),/units\.layout\.apply\(limit\.element,\{variant:'identity',geometry:\{flex:'1'\}\}\)/);
+ assert.match(shell,/\.dkts-dc-terminal-id>\.dkts-native-field\{\n grid-template-columns:minmax\(0,1fr\);max-width:none;inline-size:100%\n\}/);
+ assert.match(shell,/>:dkds\(field-label-row\)\{\n inset-inline-start:0;margin:0;/);
+ assert.match(shell,/>:dkds\(field-control\)\{\n grid-row:1;max-inline-size:none;text-indent:31px\n\}/);
+ assert.match(dc,/geometry\(field\?\.element,\{position:'relative'\}\);\n   geometry\(field\?\.labelRow,\{position:'absolute'\}\);\n   geometry\(field\?\.control,\{gridColumn:'1\/-1'\}\);/);
+ assert.match(dc,/host\?\.classList\?\.contains\?\.\('dkts-dc-terminal-id'\)\?terminalReference/);
 });

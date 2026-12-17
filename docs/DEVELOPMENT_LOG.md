@@ -3384,6 +3384,19 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 - 证据：整批删除后 11 视口 60 帧，DKDS 3.72.52 与 3.72.51 前后对照，DOM 与几何 60/60 相同，像素差只见内存读数和抗锯齿。npm test 638/638。详见 docs/unit-coverage-report.md 第 11 节。
 - 本地验证，未发布；未在真实设备安装，无仪器操作。
 
+## 2026-12-17 · R-20261217-016 · 第 11 批：DC 面板内边距、脉冲限值字段和端子“参考”改由 Core 写出（4200 0.8.220）
+
+- 基线 DKTS e6c09c9（0.8.219）。处理第 10 批跳过的无冲突候选里目标节点能拿到公开句柄的三组，共 5 条声明：
+  - `:is(.dkts-dc-bottom,.dkts-dc-target,.dkts-dc-strategy) :dkds(panel-body){padding:8px 10px}`：这条规则命中的每个面板都改为在 `dcPanel` 的 `bodyGeometry` 里写 padding:'8px 10px'（Limits、Page Var、关联规格、公式、绘图、Quote Var、测量策略、应力偏置、测量时刻、SMU 脉冲设置）；`renderVariablesPanel` 增加 `bodyGeometry` 参数，只有 DC 页传入，设置页的 Page Var 不变。
+  - SMU 脉冲 Limits 行的字段 flex:1：写在 `scalarField` 返回的 `element` 上。
+  - 端子列里的“参考”选择框：字段 position:relative、标签行 position:absolute、选择框 grid-column:1/-1。`dcSelect` 在宿主是 `.dkts-dc-terminal-id` 时由新函数 `terminalReference` 写出这三项；inset、margin、grid-row、text-indent 等其余声明不在 Core 取值表或有冲突，留在 CSS。
+- 第一次截图在 940 宽的应力、BTI、HCI 三页发现“应力偏置”“测量时刻”两个面板的内边距没了：它们也带 `dkts-dc-strategy` 类，但第一次没列进去。补上后重截，三页与改前逐像素相同。
+- 不迁：PMU 设置标签行子元素的 flex（站点分散在多处字段帮助函数）；`.dkts-page-editor .dkts-native-field` 的 align-content（同时命中字段和控件）；带 align-items 的 3 条（DKDS 3.72.36 写入时会丢掉）。
+- 测试：inventory 测试新增一条锁定第 11 批，第 10 批那条对 `bodyGeometry` 的匹配放宽为允许同一对象里还有 padding。
+- 盘点 C 303→298，A 176，D 1175，E 22；调用 A 294→297；SDK 静态检查 0 项。
+- 证据：DKDS 3.72.52、3.72.51、3.72.36 各 60 帧前后对照，控件位置、尺寸、颜色、样式摘要全部相同，差异只在 Unit 元数据。像素差为状态栏内存读数、最大色差 7/255 的抗锯齿，以及图表工具条的显示时机（关抽屉帧和 3.72.36 首页，工具条在一边出现、另一边没出现，和本批改动无关）。npm test 642/642（3.72.52、3.72.51 两个源）。详见 docs/unit-coverage-report.md 第 19 节。
+- 本地验证，未发布；未在真实设备安装，无仪器操作。
+
 ## 2026-12-17 · R-20261217-015 · 第 10 批：再用 Core 公开的 Layout 几何参数替代 9 条插件 CSS（4200 0.8.219）
 
 - 基线 DKTS e7c0101（0.8.218）。按第 9 批同样的方法，对剩下 50 条无条件、取值在 Core `ACCEPTED_LAYOUT_GEOMETRY_VALUES` 内的 C 类候选重新编号，逐条查同一元素、同一属性族在任何条件下有没有别的插件规则。

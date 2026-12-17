@@ -45,11 +45,20 @@
     control.setAttribute?.('data-dkts-legacy-field-size',keys);
    return field;
   }
+  // R-20261217-016: 参考 in a terminal's identity column overlays its label on the select; Core writes that geometry.
+  function terminalReference(field){
+   const geometry=(node,value)=>{if(node)units.layout.apply(node,{variant:'identity',geometry:value});};
+   geometry(field?.element,{position:'relative'});
+   geometry(field?.labelRow,{position:'absolute'});
+   geometry(field?.control,{gridColumn:'1/-1'});
+   return field;
+  }
   function dcSelect(host,label,value,options,change,{key,terminal,ariaLabel,path,disabled=false,help,className,size}={}){
    const values=options.map(option=>typeof option==='string'?{value:option,label:option}:option);
    if(!values.some(option=>option.value===value))
     values.push({value,label:value+' · '+tr('待调整','Review')});
-   return legacyFieldSize(fsproField(host,{kind:'select',label,value,options:values,disabled,className,size,
+   const reference=host?.classList?.contains?.('dkts-dc-terminal-id')?terminalReference:field=>field;
+   return reference(legacyFieldSize(fsproField(host,{kind:'select',label,value,options:values,disabled,className,size,
     attributes:{...(key?{'data-dkts-dc-field':key}:{}),...(path?{'data-dkts-parameter-path':path}:{}),
      ...(ariaLabel||terminal?{'aria-label':ariaLabel||terminal+' '+label}:{}),
      ...(help?{'data-dkds-tooltip':help}:{})},
@@ -58,7 +67,7 @@
      if(path&&form)form.draft.issuePath=path;
      change(event.target.value);
      if(path&&form===ws.editorPlan)updateEditorPlan(path);
-    }:undefined}),size==='content'?'fieldSizing':'');
+    }:undefined}),size==='content'?'fieldSizing':''));
   }
   function dcDraft(p){
    if(!dcDrafts.has(p.id))dcDrafts.set(p.id,{settings:JSON.parse(JSON.stringify(p.dc))});
@@ -498,11 +507,11 @@
       help:key==='limitI'?tr('Compliance：SMU 输出电流到这个值就不再增大（电压会被压低），读数标 C。','Compliance: the SMU stops the current from rising past this value (its voltage is lowered); readings are flagged C.'):
        tr('Compliance：电流源两端电压到这个值就不再增大。','Compliance: the current source stops its voltage from rising past this value.')});
    });
-   renderVariablesPanel(bottom,p,'fill');
+   renderVariablesPanel(bottom,p,'fill',{padding:'8px 10px'});
    renderDcSpecs(bottom,p,s.specs.filter(spec=>spec.deviceId===s.activeDeviceId));
   }
   function renderDcLimitTable(host,terminals,columns,renderCell){
-   const limits=dcPanel(host,t('Limits'),'dkts-dc-limits',{sizing:'fill',bodyGeometry:{alignContent:'start'}});
+   const limits=dcPanel(host,t('Limits'),'dkts-dc-limits',{sizing:'fill',bodyGeometry:{alignContent:'start',padding:'8px 10px'}});
    limits.classList?.toggle('dkts-dc-limit-single',columns.length===1);
    limits.classList?.toggle('dkts-dc-limit-with-range',columns.length===3);
    const head=dcLayout(limits,'dkts-dc-limit-row');
@@ -518,7 +527,7 @@
    }
   }
   function renderDcSpecs(host,p,available){
-   const panel=dcPanel(host,t('Associate Spec'),'dkts-dc-specs',{sizing:'fill',bodyGeometry:{alignContent:'start'},actions:[{
+   const panel=dcPanel(host,t('Associate Spec'),'dkts-dc-specs',{sizing:'fill',bodyGeometry:{alignContent:'start',padding:'8px 10px'},actions:[{
     id:'dc-add-spec',label:'＋',title:t('新建并关联规格'),variant:'quiet',
     onInvoke:()=>commitTransaction(()=>model.addSpec(state()))
    }]});
@@ -536,15 +545,15 @@
    }
   }
   function renderDcTarget(host,p,dc){
-   const formula=dcPanel(host,tr('公式','Formula'),'dkts-dc-target');
+   const formula=dcPanel(host,tr('公式','Formula'),'dkts-dc-target',{bodyGeometry:{padding:'8px 10px'}});
    dcInput(formula,tr('目标公式','Target formula'),dc.target.formula,value=>{dc.target.formula=value;},
     {key:'formula',path:'target.formula',kind:'textarea'});
    const bottom=dcLayout(host,'dkts-dc-bottom');
-   const plot=dcPanel(bottom,tr('绘图','Plot'),'dkts-dc-plot',{bodyGeometry:{alignContent:'start'}});
+   const plot=dcPanel(bottom,tr('绘图','Plot'),'dkts-dc-plot',{bodyGeometry:{alignContent:'start',padding:'8px 10px'}});
    for(const key of ['x','y'])dcInput(plot,key.toUpperCase(),dc.target[key],value=>{dc.target[key]=value;},{key:'plot-'+key,path:'target.'+key});
    for(const key of ['h','p'])dcInput(plot,key.toUpperCase(),dc.target[key],value=>{dc.target[key]=value;},{key:'plot-'+key,path:'target.'+key,help:key==='p'?tr('Psweep 设定值，以逗号分隔','Comma-separated Psweep source levels'):tr('第二输出表达式，在独立 Target H 图窗显示','Secondary expression shown in a Target H plot frame')});
-   renderVariablesPanel(bottom,p);
-   const quoted=dcPanel(bottom,'Quote Var','dkts-dc-quote',{bodyGeometry:{alignContent:'start'}});
+   renderVariablesPanel(bottom,p,'content',{padding:'8px 10px'});
+   const quoted=dcPanel(bottom,'Quote Var','dkts-dc-quote',{bodyGeometry:{alignContent:'start',padding:'8px 10px'}});
    for(const signal of dc.outputs.trim().split(/[\s,]+/).filter(Boolean))
     units.note.create(quoted,{variant:'meta',text:signal+' · '+tr('输出','Output')});
    for(const {logical} of model.dcTerminals(p)){
@@ -553,7 +562,7 @@
    }
   }
   function renderDcStrategy(host,dc,redraw){
-   const panel=dcPanel(host,tr('测量策略','Measurement strategy'),'dkts-dc-strategy');
+   const panel=dcPanel(host,tr('测量策略','Measurement strategy'),'dkts-dc-strategy',{bodyGeometry:{padding:'8px 10px'}});
    const row=dcLayout(panel,'dkts-dc-strategy-fields'),settings=dc.strategy;
    dcSelect(row,tr('设置','Setting'),settings.mode,[{value:'global',label:'Global Setting'},
     {value:'local',label:'Local Setting'}],value=>{settings.mode=value;redraw();},{key:'strategy'});
@@ -602,7 +611,7 @@
     if(redraw){const offset=ws.parameters.scrollTop;render();ws.parameters.scrollTop=offset;}
    };
    const smus=model.dcTerminals(p).filter(term=>/^SMU[1-8]$/.test(term.resource)&&term.logical!=='B').map(term=>term.logical);
-   const bias=dcPanel(host,tr('应力偏置','Stress bias'),'dkts-dc-strategy dkts-stress-bias');
+   const bias=dcPanel(host,tr('应力偏置','Stress bias'),'dkts-dc-strategy dkts-stress-bias',{bodyGeometry:{padding:'8px 10px'}});
    const biasRow=dcLayout(bias,'dkts-dc-strategy-fields');
    for(const key of ['G','D','S'])
     // R-20261213-007: the stress bias labels read like the time-table columns (G · 栅极 (V)).
@@ -613,7 +622,7 @@
     change(value=>{draft.monitor=value;}),{key:'monitor',path:'stress.monitor'});
    dcInput(biasRow,tr('每段监测点数','Readings per stress'),draft.monitorPoints,change(value=>{draft.monitorPoints=value;}),
     {key:'points',path:'stress.monitorPoints'});
-   const times=dcPanel(host,tr('测量时刻','Measure at'),'dkts-dc-strategy dkts-stress-times');
+   const times=dcPanel(host,tr('测量时刻','Measure at'),'dkts-dc-strategy dkts-stress-times',{bodyGeometry:{padding:'8px 10px'}});
    const timeRow=dcLayout(times,'dkts-dc-strategy-fields');
    dcSelect(timeRow,tr('初始测量','Initial measurement'),draft.initial,[{value:'on',label:tr('应力前测一次','Before stress')},{value:'off',label:tr('不测','Off')}],
     change(value=>{draft.initial=value;}),{key:'initial',path:'stress.initial'});

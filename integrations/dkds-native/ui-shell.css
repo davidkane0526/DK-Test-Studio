@@ -563,9 +563,6 @@
 #dktsKeithley4200Page .dkts-dc-bottom{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr);align-items:stretch}
 #dktsKeithley4200Page .dkts-smu-pulse-options{grid-template-columns:minmax(0,1fr)}
 #dktsKeithley4200Page .dkts-dc-bottom>*{min-width:0;align-self:stretch}
-#dktsKeithley4200Page :is(.dkts-dc-bottom,.dkts-dc-target,.dkts-dc-strategy) :dkds(panel-body){
- padding:8px 10px
-}
 #dktsKeithley4200Page :is(.dkts-dc-limits,.dkts-dc-plot,.dkts-dc-quote,.dkts-dc-specs) :dkds(panel-body){
  display:grid;gap:5px
 }
@@ -1005,7 +1002,6 @@
 }
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row.dkts-dc-limit-row:first-child{flex:none}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row:first-child>:first-child{display:none}
-#dktsKeithley4200Page .dkts-smu-pulse-options .dkts-dc-limit-row>.dkts-native-field{flex:1}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields{display:flex;flex-wrap:wrap;gap:6px 16px}
 #dktsKeithley4200Page .dkts-smu-pulse-options .dkts-timing-fields>.dkts-native-field{
  grid-template-columns:auto minmax(48px,1fr);grid-auto-flow:column;align-items:center;flex:1 1 180px;}
@@ -1123,14 +1119,14 @@
 }
 #dktsKeithley4200Page .dkts-dc-terminal-name{overflow:hidden;text-overflow:ellipsis}
 #dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field{
- position:relative;grid-template-columns:minmax(0,1fr);max-width:none;inline-size:100%
+ grid-template-columns:minmax(0,1fr);max-width:none;inline-size:100%
 }
 #dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-label-row){
- position:absolute;inset-inline-start:0;margin:0;
+ inset-inline-start:0;margin:0;
  padding-inline:7px 5px;pointer-events:none;z-index:1
 }
 #dktsKeithley4200Page .dkts-dc-terminal .dkts-dc-terminal-id>.dkts-native-field>:dkds(field-control){
- grid-column:1/-1;grid-row:1;max-inline-size:none;text-indent:31px
+ grid-row:1;max-inline-size:none;text-indent:31px
 }
 @container dkts-dc-page (min-width:670px){
  #dktsKeithley4200Page [data-dkts-editor-kind] .dkts-dc-terminal{grid-template-columns:118px 226px minmax(0,1fr)}

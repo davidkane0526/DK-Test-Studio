@@ -389,3 +389,21 @@ DKTS_LAYOUT_SETTLED=0 node tools/verify-4200-layout.cjs "$APK_ASSETS_DKDS" "$APK
 **盘点。** C 312→303，A 176，D 1175，E 22；调用 A 285→294；SDK 静态检查 0 项。
 
 **证据。** DKDS 3.72.52、3.72.51、3.72.36 各 60 帧：控件位置、尺寸、颜色和样式摘要全部相同，差异只在 Unit 元数据。像素差只有状态栏内存读数、最大色差 7/255 的抗锯齿和 3.72.36 关抽屉帧工具条的显示时机。`npm test` 641/641（两个源）。撤销本节提交即回到 0.8.218。
+
+## 19. 2026-12-17 · R-20261217-016 / 4200 Unit：第 11 批
+
+**迁移的 5 条声明。**
+
+| 位置 | 原 CSS | 现在 |
+|---|---|---|
+| DC 底部、公式、测量策略、应力偏置、测量时刻、SMU 脉冲设置等面板正文 | padding:8px 10px | `dcPanel` 的 `bodyGeometry`；DC 页的 Page Var 通过 `renderVariablesPanel` 新参数 |
+| SMU 脉冲 Limits 行字段 | flex:1 | 字段句柄 `element` |
+| 端子列“参考”选择框 | 字段 position:relative；标签行 position:absolute；控件 grid-column:1/-1 | `dcSelect` 在 `.dkts-dc-terminal-id` 里调用 `terminalReference` |
+
+**过程中发现的问题。** 第一次漏了同样带 `dkts-dc-strategy` 类的应力偏置、测量时刻两个面板，截图在应力、BTI、HCI 三页显示内边距消失；补上后三页逐像素相同。测试按面板数锁定 10 处 padding。
+
+**盘点。** C 303→298，A 176，D 1175，E 22；调用 A 294→297；SDK 静态检查 0 项。
+
+**证据。** DKDS 3.72.52、3.72.51、3.72.36 各 60 帧：控件位置、尺寸、颜色和样式摘要全部相同，差异只在 Unit 元数据；像素差只有内存读数、≤7/255 抗锯齿和图表工具条显示时机。`npm test` 642/642（两个源）。撤销本节提交即回到 0.8.219。
+
+**还剩的无冲突候选。** 带 align-items 的 3 条（等 3.72.36 退出支持范围或 Core 修复）；PMU 设置标签行子元素 flex；编辑器字段 align-content；扫描轴标题。其余 C 类声明都与窄屏或其他规则冲突，要 Core 提供可选 Unit 变体后才能迁。

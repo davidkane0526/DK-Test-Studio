@@ -184,10 +184,11 @@
    fsproField(grid,{kind:'input',label:t('仪器输出'),value:outputState,readOnly:true,
     dataset:{dkdsTooltip:outputHelp},attributes:{'aria-description':outputHelp}});
   }
-  function renderVariablesPanel(host,p,sizing='content'){
+  function renderVariablesPanel(host,p,sizing='content',bodyGeometry){
    const panel=units.panel.create(host,{variant:'headed',title:t('Page Var'),meta:'',sizing,
     className:'dkts-variables-panel',actions:[{id:'add-var',label:'＋',title:t('新增页面变量'),variant:'quiet',
      onInvoke:()=>commitTransaction(()=>model.addVariable(state()))}]});
+   if(bodyGeometry&&panel.body)units.layout.apply(panel.body,{variant:'identity',geometry:bodyGeometry});
    if(!p.variables.length){units.emptyState.create(panel.body,{message:t('尚未定义页面变量。')});return;}
    for(const [index,variable] of p.variables.entries()){
     const row=units.layout.create(panel.body,{variant:'form-grid-4',className:'dkts-page-var-row'});

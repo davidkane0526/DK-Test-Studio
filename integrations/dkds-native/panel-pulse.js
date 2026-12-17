@@ -354,11 +354,12 @@
    }
    const bottom=dcLayout(host,'dkts-dc-bottom dkts-smu-pulse-options');
    renderDcLimitTable(bottom,terminals,[['I (A)','limitI']],(line,{logical,limitKey})=>{
-    scalarField(line,false,limitKey?settings()[limitKey]:'',limitKey?value=>change(limitKey,value):null,false,
+    const limit=scalarField(line,false,limitKey?settings()[limitKey]:'',limitKey?value=>change(limitKey,value):null,false,
      {'data-dkts-dc-field':'limitI','data-dkts-parameter-path':limitKey?'smu.'+limitKey:undefined,
       'aria-label':logical+' I (A)',placeholder:limitKey?undefined:'—'},!limitKey,true);
+    if(limit?.element)units.layout.apply(limit.element,{variant:'identity',geometry:{flex:'1'}});
    });
-   const timing=dcLayout(dcPanel(bottom,tr('SMU 脉冲设置','SMU Pulse Settings'),'dkts-timing-panel',{sizing:'fill'}),'dkts-timing-fields');
+   const timing=dcLayout(dcPanel(bottom,tr('SMU 脉冲设置','SMU Pulse Settings'),'dkts-timing-panel',{sizing:'fill',bodyGeometry:{padding:'8px 10px'}}),'dkts-timing-fields');
    // R-20261217-015: the label sits at its own width on one line and the box takes the rest, written by Core.
    const timingField=(key,zh,en)=>{
     const handle=field(timing,key,zh,en);
