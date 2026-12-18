@@ -1,6 +1,6 @@
-# KXCI command coverage · DKTS 4200 0.8.230
+# KXCI command coverage · DKTS 4200
 
-Source: user-supplied 4200A-KXCI-907-01F (Rev F, Sept 2026), Clarius User's Manual 4200A-914-01G, SMU manual 4200A-SMU-900-01A. The manual texts are copyrighted and are not copied into this repository. The command inventory was first compiled on 2026-12-11; the test-type status below is checked against plugin 0.8.230 sources in `integrations/dkds-native/`. This is a source and offline-test review, not physical acceptance.
+Source: user-supplied 4200A-KXCI-907-01F (Rev F, Sept 2026), Clarius User's Manual 4200A-914-01G, SMU manual 4200A-SMU-900-01A. The manual texts are copyrighted and are not copied into this repository. The command inventory was first compiled on 2026-12-11. The test-type status was cross-checked against 4200 plugin 0.8.231 on 2026-12-18. That version changed plot memory handling without changing the KXCI command or test-type execution paths listed here. See the [plugin manifest](../integrations/dkds-native/plugin.json) for the current source version. This is a source and offline-test review, not physical acceptance.
 
 ## Used today
 

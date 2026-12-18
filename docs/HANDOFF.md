@@ -1,6 +1,8 @@
 # DK Test Studio 开发交接
 
-以 GitHub `main` 及其同一 SHA 的源码归档为开发基线。本轮源版本为 **DKTS 0.3.106 / 4200 插件 0.8.230**，固定 **DKDS 3.72.61**（见 [Core pin](../tools/dkds-pin.json)）。版本号以 `package.json` 和 `integrations/dkds-native/plugin.json` 为准。本地预览的 `aNNN` 不代表正式发行；正式编号以同一 SHA 的 Release、`PROVENANCE.txt` 和已发布更新索引为准。
+以 GitHub `main` 及其同一 SHA 的源码归档为开发基线。当前源码版本以 [DKTS 程序清单](../package.json)、[DKDS Core 固定版本和提交](../tools/dkds-pin.json)及 [4200 插件清单](../integrations/dkds-native/plugin.json)为准。正式自动更新以 [程序索引](https://davidkane0526.github.io/DK-Test-Studio/app/releases.json)和 [插件索引](https://davidkane0526.github.io/DK-Test-Studio/plugin-2/latest.json)为准。本地预览的 `aNNN` 不代表正式发行；正式编号以对应的 Release 和 `PROVENANCE.txt` 核对。
+
+**2026-12-18 已核验的发布快照：** [DKTS 0.3.109 a506](https://github.com/davidkane0526/DK-Test-Studio/releases/tag/dkts-v0.3.109-a506)，固定 **DKDS Core 3.72.64**，内置 **4200 插件 0.8.231**。
 
 ## 继续开发
 
