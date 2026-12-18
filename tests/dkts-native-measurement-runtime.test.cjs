@@ -2100,7 +2100,7 @@ test('owned virtual PMU runs archive real fixture bytes, rejected diagnostics an
     const command=Buffer.from(p.base64,'base64').toString('ascii').slice(0,-1);observed.push({command,capture:p.captureRejectedFrame});
     if(dead)throw Error('TCP session closed before send');
     if(command.startsWith(':PMU:DATA:GET')){
-     assert.equal(p.captureRejectedFrame,'kxci-prefix-v1');assert.match(command,/VH,IH,TH,SH,VL,IL,TL,SL$/);count++;
+     assert.equal(p.captureRejectedFrame,'rejected-prefix-v1');assert.match(command,/VH,IH,TH,SH,VL,IL,TL,SL$/);count++;
      if(mode==='fatal'){
       dead=true;return {rejectedFrame:{kind:'dkds.tcp.rejected-frame.v1',error:'Mock truncated fatal frame',wrote:true,bytesRead:fatal.length,base64:fatal.toString('base64')}};
      }

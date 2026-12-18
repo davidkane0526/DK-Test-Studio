@@ -289,7 +289,7 @@
       try{
        const answer=await tcp.exchange({sessionId:id,base64:btoa(cmd+'\0'),responseTerminator:'nul',
          noReply:false,readTimeoutMs:settings?.timeoutMs||5000,idleTimeoutMs:expectReply?120:30,maxBytes:systemRead?262144:8192,
-         ...(capture?{captureRejectedFrame:'kxci-prefix-v1'}:{})});
+         ...(capture?{captureRejectedFrame:'rejected-prefix-v1'}:{})});
        const fault=capture&&answer?.rejectedFrame;
        if(fault){
         if(fault.kind!=='dkds.tcp.rejected-frame.v1')throw Error('未知 TCP 诊断回执');
