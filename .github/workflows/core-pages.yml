@@ -86,6 +86,26 @@ jobs:
           set -euo pipefail
           node tools/build-dkds-native-plugin.cjs
           node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin-2 "$GITHUB_SHA" dist/previous-plugin.json
+      # DKDS's original bundled 4200 v0.8.106 has a catalog-pinned bootstrap.
+      # Pages deployments replace the whole site; keep that exact ZIP at its
+      # original URL without changing latest.json or newer clients' selection.
+      - name: Check out the immutable DKDS migration package source
+        uses: actions/checkout@v4
+        with:
+          ref: 185170b62a63c4bd73ba2eef3813364fc9a3646f
+          path: compat/dkts-bootstrap-206
+          persist-credentials: false
+      - name: Preserve the exact DKDS 0.8.106 to 0.8.206 migration ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The historical builder fetches its own original DKDS Core pin.
+          env -u DKTS_DKDS_SOURCE -u DKTS_LOCAL_CORE_PREVIEW node compat/dkts-bootstrap-206/tools/build-dkds-native-plugin.cjs
+          file=DKTS-4200A-native-v0.8.206.dkplugin
+          archive="compat/dkts-bootstrap-206/dist/$file"
+          test "$(wc -c < "$archive")" -eq 1502122
+          echo "59187efc28be8d90a0fdb83e053be6679bc57db8782d7a287c4c9c46dc06fc83  $archive" | sha256sum --check -
+          install -m 0644 "$archive" "dist/web-ui-demo/plugin-2/$file"
       - name: Publish the full-package update channel
         env:
           GH_TOKEN: ${{ github.token }}
