@@ -2,7 +2,7 @@
 
 以 GitHub `main` 及其同一 SHA 的源码归档为开发基线。当前源码版本以 [DKTS 程序清单](../package.json)、[DKDS Core 固定版本和提交](../tools/dkds-pin.json)及 [4200 插件清单](../integrations/dkds-native/plugin.json)为准。正式自动更新以 [程序索引](https://davidkane0526.github.io/DK-Test-Studio/app/releases.json)和 [插件索引](https://davidkane0526.github.io/DK-Test-Studio/plugin-2/latest.json)为准。本地预览的 `aNNN` 不代表正式发行；正式编号以对应的 Release 和 `PROVENANCE.txt` 核对。
 
-**2026-12-18 已核验的发布快照：** [DKTS 0.3.109 a506](https://github.com/davidkane0526/DK-Test-Studio/releases/tag/dkts-v0.3.109-a506)，固定 **DKDS Core 3.72.64**，内置 **4200 插件 0.8.231**。
+**固定复核样例，不代表最新版本：** [DKTS 0.3.110 a508 的正式发行](https://github.com/davidkane0526/DK-Test-Studio/releases/tag/dkts-v0.3.110-a508)使用 [该次构建的 Core pin（3.72.65，`ebb58782`）](https://github.com/davidkane0526/DK-Test-Studio/blob/a6bcd89158afb1cb126091200ac8e56b18c238f6/tools/dkds-pin.json)和[该次构建的 4200 插件清单（0.8.232）](https://github.com/davidkane0526/DK-Test-Studio/blob/a6bcd89158afb1cb126091200ac8e56b18c238f6/integrations/dkds-native/plugin.json)。查询“我的客户端现在应收到哪一版”时，看上方程序和插件两个在线索引；本段的固定链接只用于复核 a508。
 
 ## 继续开发
 
