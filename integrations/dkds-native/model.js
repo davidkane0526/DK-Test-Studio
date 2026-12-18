@@ -100,7 +100,7 @@
   pulse:Object.freeze({terminal:'D',channel:'1',rangeV:'10',loadOhms:'1000000',sweep:'amplitude',fixedV:'0',basePeakV:'',
    start:'0.1',stop:'1',step:'0.1',widthUs:'500',periodUs:'1000',riseUs:'10',fallUs:'10',
    delayUs:'0',holdUs:'0',baseDelayUs:'0',windowStartUs:'100',windowTimeUs:'300',
-   pulseCount:'1',outputs:'',mode:'spot',rateHz:'1000000',sampleStepUs:'',currentRangeA:'',rangePolicy:'fixed',llec:'off',prePercent:'0',postPercent:'0',
+   pulseCount:'1',outputs:'',mode:'spot',spotWindows:'high',rateHz:'1000000',sampleStepUs:'',currentRangeA:'',rangePolicy:'fixed',llec:'off',prePercent:'0',postPercent:'0',
    secondary:null,arb:null,arbPartner:null,sequenceDrainBias:null,arbEdgeMode:'',arbEdgePercent:'',arbEdgeRequest:'',biasSteps:null,biasPartner:null,smu:null,xSegments:Object.freeze([]),
    sweepMode:'sweep',testMode:'sweep',direction:'forward',pund:null,endurance:null,peLoop:null})
  });
@@ -1276,7 +1276,7 @@
   if(Array.isArray(v.xSegments)&&v.xSegments.some(row=>Number(row?.fixedV)!==0))return 'shape';
   if(v.terminal!=='D')return 'terminal';
   if(v.secondary&&(v.secondary.terminal!=='G'||v.secondary.role!=='condition'))return 'companion';
-  if(v.sweep!=='amplitude'||v.mode!=='spot'||Number(v.fixedV)!==0||Number(v.pulseCount)!==1)return 'shape';
+  if(v.sweep!=='amplitude'||v.mode!=='spot'||(v.spotWindows??'high')!=='high'||Number(v.fixedV)!==0||Number(v.pulseCount)!==1)return 'shape';
   const defaults=TIMED_DEFAULTS.pulse;
   const timing=['widthUs','periodUs','riseUs','fallUs','delayUs','holdUs','baseDelayUs','windowStartUs','windowTimeUs',
    'rateHz','sampleStepUs','prePercent','postPercent'];
@@ -1308,7 +1308,7 @@
    xSegments:[],
    basePeakV:secondary?.basePeakV??'',rangePolicy:secondary?.rangePolicy??'fixed',llec:secondary?.llec??'off',
    periodUs:v.periodUs,pulseCount:v.pulseCount,widthUs:v.widthUs,riseUs:v.riseUs,fallUs:v.fallUs,delayUs:v.delayUs,
-   windowStartUs:v.windowStartUs,windowTimeUs:v.windowTimeUs,prePercent:v.prePercent??'0',postPercent:v.postPercent??'0'};
+   windowStartUs:v.windowStartUs,windowTimeUs:v.windowTimeUs,spotWindows:v.spotWindows??'high',prePercent:v.prePercent??'0',postPercent:v.postPercent??'0'};
   if(secondary?.role==='condition')Object.assign(settings,{
    sweep:'amplitude',fixedV:secondary.conditionV,start:'0',stop:'0',step:'0'
   });
@@ -1540,8 +1540,14 @@
   const pre=n('prePercent'),post=n('postPercent'),duration=rise+width+fall;
   if(pre<0||pre>1||post<0||post>1)throw Error('Waveform pre/post fraction must be between 0 and 1');
   if(v.mode==='waveform'&&(pre*duration>delay+1e-9||post*duration>period-delay-duration+1e-9))throw Error('Waveform pre/post capture exceeds available base time');
-  const captureWindowS=v.mode==='waveform'?duration*(1+pre+post)*1e-6:windowUs*1e-6;
-  const result={points,pulseCount,rateHz,rangeV,peakV,basePeakV,captureWindowS,windowS:windowUs*1e-6,
+  if(!['high','both'].includes(v.spotWindows??'high'))invalidField('spotWindows','Select high or high + low pulse levels');
+  const both=v.mode==='spot'&&v.spotWindows==='both';
+  // Rev F 7-34/35: the same fractional window applies to the flat amplitude and base levels.
+  const lowWindowUs=both?(period-duration)*windowUs/width:0;
+  if(both&&!(lowWindowUs>0))invalidField('periodUs','Dual-window capture needs a nonzero flat base');
+  const captureWindowS=v.mode==='waveform'?duration*(1+pre+post)*1e-6:(windowUs+lowWindowUs)*1e-6;
+  const shortestWindowS=both?Math.min(windowUs,lowWindowUs)*1e-6:captureWindowS;
+  const result={points,pulseCount,rateHz,rangeV,peakV,basePeakV,captureWindowS,shortestWindowS,windowS:windowUs*1e-6,
    // R-20261212-012 item 9: an automatic load plans against 1 MΩ; the run measures the real value first.
    loadOhms:v.loadOhms===''?null:v.loadOhms==='auto'?1000000:n('loadOhms'),autoLoad:v.loadOhms==='auto'};
   if(v.secondary!==null){

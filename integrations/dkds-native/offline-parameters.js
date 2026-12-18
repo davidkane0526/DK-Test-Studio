@@ -356,6 +356,7 @@
   for(const key of ['widthUs','periodUs','riseUs','fallUs'])num(p+key,'µs',0,null,positive);
   num(p+'delayUs','µs',0,null);
   for(const key of ['holdUs','baseDelayUs'])num(p+key,'µs',0,0,{rule:'Legacy delay: only clearing is supported. Set delayUs instead.'});
+  select(p+'spotWindows',['high','both'],{dependency:get(p+'mode','spot'),fallback:'high'});
   num(p+'windowStartUs','µs',0,null,optional);
   num(p+'windowTimeUs','µs',0,null,{...optional,...positive});
   for(const key of ['prePercent','postPercent'])num(p+key,null,0,1,{dependency:get(p+'mode','waveform'),rule:'Fraction, 0–1.'});

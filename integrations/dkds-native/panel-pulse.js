@@ -21,7 +21,7 @@
    return {resource,match,slot,pmuVerified,withRpm};
   }
   const captureBudget=(result,rate)=>hardware.getPmuCaptureBudget((result.captureWindowS??result.windowS)*(result.totalSweepPoints||result.points)*result.pulseCount,
-   result.captureWindowS??result.windowS,rate,{pulseCount:result.pulseCount,sweepPoints:result.points,stepPoints:result.secondary?.points||1});
+   result.shortestWindowS??result.captureWindowS??result.windowS,rate,{pulseCount:result.pulseCount,sweepPoints:result.points,stepPoints:result.secondary?.points||1});
   const pulseParts=result=>result.segments?.map(item=>item.summary)||[result];
   function pulseCaptureChecks(result){
    const x=pulseParts(result),psweep=result.secondary?.segments;
@@ -428,6 +428,8 @@
        redrawDc();
       }});
      });
+     if(values.mode==='spot')select(advanced,'spotWindows',tr('采集电平','Acquisition levels'),[
+      ['high',tr('仅高电平','High only')],['both',tr('高＋低电平','High + low')]]);
      fields(advanced,[['delayUs','首脉冲延迟 (µs)','First-pulse delay (µs)'],['windowStartUs','测量延迟 (µs)','Measure delay (µs)'],
       ['windowTimeUs','测量时间 (µs)','Measure time (µs)']]);
      const channelRow=(target,logical,resource)=>{

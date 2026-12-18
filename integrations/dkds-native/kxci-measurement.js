@@ -584,7 +584,12 @@ function compilePulse(input,hardware){
  const pre=v.prePercent==null?0:n('prePercent'),post=v.postPercent==null?0:n('postPercent');
  check(pre>=0&&pre<=1&&post>=0&&post<=1,'波形前后采样比例为 0–1');
  check(!waveform||pre*duration<=delay+1e-15&&post*duration<=period-delay-duration+1e-15,'前后采样窗口超出基线时间');
- const dur=waveform?duration*(1+pre+post):window,budget=h.getPmuCaptureBudget(dur*totalSweep*bursts,dur,rate,{pulseCount:bursts,sweepPoints:points,stepPoints:multiplier});
+ check(['high','both'].includes(v.spotWindows??'high'),'请选择采集电平');
+ const dualWindow=!waveform&&v.spotWindows==='both';
+ // High- and low-window means share an index, not a timestamp or ADC sample budget.
+ const lowWindow=dualWindow?(period-duration)*window/flat:0;
+ const dur=waveform?duration*(1+pre+post):window+lowWindow;
+ const budget=h.getPmuCaptureBudget(dur*totalSweep*bursts,dualWindow?Math.min(window,lowWindow):dur,rate,{pulseCount:bursts,sweepPoints:points,stepPoints:multiplier});
  check(budget.kxciBoundaryStatus==='within-published-range','采样容量越界');
  const expected=waveform?null:totalSweep*bursts;check(expected===null||expected<=65536,'记录数越界');
  const ir=v.currentRangeA===''?null:n('currentRangeA');check(ir===null||h.getPmuCurrentRanges(range,rpm).some(z=>Math.abs(z-ir)<=z*1e-12),'电流量程不受支持');
@@ -597,9 +602,9 @@ function compilePulse(input,hardware){
  const setup=['SS','ZE',':PMU:INIT 0'];
  if(rpm)setup.push(cmd('RPM:CONFIGURE',input.resource,0));
  setup.push(cmd('LOAD',ch,load),cmd('LLEC:CONFIGURE',ch,llecOn?1:0),cmd('SOURCE:RANGE',ch,range),cmd('MEASURE:RANGE',ch,ir===null?0:policy==='limited-auto'?1:2,...(ir===null?[]:[ir])),cmd('MEASURE:MODE',waveform?2:1),cmd('SAMPLE:RATE',rate),cmd('PULSE:BURST:COUNT',bursts),points===1?cmd('PULSE:TRAIN',ch,base,topA):v.sweep==='base'?cmd('SWEEP:PULSE:BASE',ch,a,b,step,topA,0):cmd('SWEEP:PULSE:AMPLITUDE',ch,topA,topB,step,base,0),cmd('PULSE:TIMES',ch,period,width,rise,fall,delay));
- if(waveform)setup.push(cmd('TIMES:WAVEFORM',ch,pre,post));else setup.push(cmd('MEASURE:PIV',ch,1,0),cmd('TIMES:PIV',ch,begin/flat,(begin+window)/flat));
+ if(waveform)setup.push(cmd('TIMES:WAVEFORM',ch,pre,post));else setup.push(cmd('MEASURE:PIV',ch,1,dualWindow?1:0),cmd('TIMES:PIV',ch,begin/flat,(begin+window)/flat));
  setup.push(cmd('OUTPUT:STATE',ch,1));
- const countQuery=cmd('DATA:COUNT?',ch),statusQuery=':PMU:TEST:STATUS?',fields=waveform?'V,I,T,S':'VH,IH,TH,SH',offCommand=cmd('OUTPUT:STATE',ch,0);
+ const countQuery=cmd('DATA:COUNT?',ch),statusQuery=':PMU:TEST:STATUS?',fields=waveform?'V,I,T,S':dualWindow?'VH,IH,TH,SH,VL,IL,TL,SL':'VH,IH,TH,SH',offCommand=cmd('OUTPUT:STATE',ch,0);
  // R-20261210-020: the set level of every sweep point (absolute pulse top for an amplitude sweep,
  // the base for a base sweep), so each spot record carries its X even when V is not read.
  const sweepLevels=Array.from({length:points},(_,k)=>{const level=k===points-1?b:gridLevel(a+k*step,step);
@@ -619,9 +624,18 @@ function plannedPulseLevels(p,index){
 function parsePulseBlock(raw,p,offset){
  const src=String(raw??'').trim().replace(/;\s*$/,'');if(!src)return [];
  return src.split(';').map((record,i)=>{
- const f=record.split(',').map(x=>x.trim());if(f.length!==4||f.some(x=>!x))throw Error('PMU 字段错误');
- const [voltage,current,time]=f.slice(0,3).map(s=>{if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?$/i.test(s))throw Error('PMU 数值格式错误');const n=Number(s);if(!Number.isFinite(n)||Math.abs(n)>=9e37)throw Error('PMU 读数无效');return n});if(time<0)throw Error('PMU 时间戳无效');
- return {...plannedPulseLevels(p,offset+i),sequence:offset+i+1,cycle:1,point:offset+i+1,timeS:time,source:'4200A-KXCI-PMU',measurementCompleteness:'complete',measurementStatus:'unknown',pulseStatusRaw:f[3],pulseResource:p.resource,pulseMode:p.waveform?'waveform':'spot',pulseProgram:p.arb?'segment-arb':'pulse-sweep',pulseVoltageV:voltage,pulseCurrentA:current,[p.role+'VoltageV']:voltage,[p.role+'CurrentA']:current,rawKxciResponse:record,rawKxciResponses:{[p.resource]:record}};
+ const f=record.split(',').map(x=>x.trim()),dual=p.fields==='VH,IH,TH,SH,VL,IL,TL,SL';
+ if(f.length!==(dual?8:4)||f.slice(0,4).some(x=>!x))throw Error('PMU 字段错误');
+ const number=s=>{if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?$/i.test(s))throw Error('PMU 数值格式错误');const n=Number(s);if(!Number.isFinite(n)||Math.abs(n)>=9e37)throw Error('PMU 读数无效');return n};
+ const [voltage,current,time]=f.slice(0,3).map(number);if(time<0)throw Error('PMU 时间戳无效');
+ let complete=true;
+ const optionalLow=(literal,isTime=false)=>{
+   try{const value=number(literal);if(!isTime||value>=0)return value;}catch{}
+   complete=false;return null;
+ };
+ const low=dual?{pulseLowVoltageV:optionalLow(f[4]),pulseLowCurrentA:optionalLow(f[5]),pulseLowTimeS:optionalLow(f[6],true),pulseLowStatusRaw:f[7]}:{};
+ if(dual&&!f[7])complete=false;
+ return {...plannedPulseLevels(p,offset+i),...low,sequence:offset+i+1,cycle:1,point:offset+i+1,timeS:time,source:'4200A-KXCI-PMU',measurementCompleteness:complete?'complete':'partial',measurementStatus:'unknown',pulseStatusRaw:f[3],pulseResource:p.resource,pulseMode:p.waveform?'waveform':'spot',pulseProgram:p.arb?'segment-arb':'pulse-sweep',pulseVoltageV:voltage,pulseCurrentA:current,[p.role+'VoltageV']:voltage,[p.role+'CurrentA']:current,rawKxciResponse:record,rawKxciResponses:{[p.resource]:record}};
  });
 }
 // P1-03: SMU fixed bias held while a PMU pulse task runs. Only SMUs wired
@@ -731,6 +745,7 @@ async function executePulseTask(p,io){
  const status=async()=>integerReply(await command(p.statusQuery,true),1);
  const verify=async()=>{const s=parseStatusByte(await command('SP',true));if(s.syntaxError)throw Error('仪器指令错误：'+(kxciLastError(await command(':ERROR:LAST:GET',true))||'请查看仪器 KXCI Console'));return s};
  let touched=false,started=false,acknowledged=false,state='completed',error='',shutdown='not-started',sequence=0,biasTouched=false,biasReadback=[];
+ let incompleteWindowRows=0;
  const channels=p.channels||[p],closed=new Set(),cursors=new Map(channels.map(c=>[c.pulseChannel,0])),counts=new Map();
  // TEST STATUS is the PMU task state; SP busy is the KXCI command state.
  // Neither proves physical output-off. Keep the existing commands-sent contract.
@@ -789,6 +804,7 @@ async function executePulseTask(p,io){
      const n=Math.min(live?512:1024,count-cursor),rows=parsePulseBlock(await command(':PMU:DATA:GET '+c.pulseChannel+','+cursor+','+n+','+c.fields,true),c,cursor);
      if(rows.length>n||!rows.length){if(live&&!rows.length)break;throw Error('PMU 缓冲区计数不一致')}
      if(!live||!cancelled())await verify();
+     incompleteWindowRows+=rows.filter(row=>row.measurementCompleteness==='partial').length;
      onBatch(rows.map(row=>({...row,pulseChannelSequence:row.sequence,sequence:++sequence,measurementCompleteness:!live&&c.expected!==null&&count!==c.expected?'partial':row.measurementCompleteness})));
      cursor+=rows.length;cursors.set(c.pulseChannel,cursor);
    }
@@ -858,6 +874,7 @@ async function executePulseTask(p,io){
          if(cancelled())state='stopped';
          if(state==='completed'){
            const warnings=channels.filter(c=>!c.skipRead).filter(c=>cursors.get(c.pulseChannel)===0||(c.expected!==null&&cursors.get(c.pulseChannel)!==c.expected)).map(c=>c.resource+' 实测 '+cursors.get(c.pulseChannel)+' 点，计划 '+(c.expected??'非空')+' 点');
+           if(incompleteWindowRows)warnings.push('PMU 低电平回读不完整：'+incompleteWindowRows+' 行；可用字段与原始回包已保留');
            if(warnings.length)throw Error(warnings.join('；'));
          }
        }catch(e){state='failed';appendError(e)}
