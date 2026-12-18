@@ -213,7 +213,11 @@
     onInvoke:()=>bench.save(ctx,benchRunId,{selected:picked,record:app.benchRunRecord?.(benchRunId)})
      .then(coverage=>{if(coverage)ctx.status.set(tr('现场证据已保存：','Bench evidence saved: ')+coverage.rowsExported+
        tr(' 行原始数据',' raw rows')+(coverage.diagnosticStatus==='captured'?'':tr('；诊断证据不完整，见文件说明','; see the report for missing diagnostics')));})
-     .catch(error=>ctx.status.set(tr('导出现场证据失败：','Bench evidence export failed: ')+String(error.message||error)))});
+     .catch(error=>{
+      const message=String(error.message||error);
+      ctx.status.set(tr('导出现场证据失败：','Bench evidence export failed: ')+(message.startsWith('Evidence exceeds the local size limit')?
+       tr('整包超过 16 MiB 或 250,000 行。请在历史数据中按记录分别导出完整原始 CSV。',message):message));
+     })});
 
    if(!ctx.workspace.isAuxiliary?.())historyAction({id:'dkts-history-data-center',
     label:tr('数据中心','Data Center'),variant:'quiet',direct:true,

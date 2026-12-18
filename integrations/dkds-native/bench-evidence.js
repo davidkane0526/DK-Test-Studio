@@ -6,6 +6,14 @@
  const artifactId=runId=>PREFIX+runId;
  const offCommands=/^(?:DV[1-9]|AB|ME4|ZE|:PMU:ABORT|:PMU:OUTPUT:STATE [1-8],0)$/;
  const MAX_EVENTS=32768,RECENT=128,MAX_PRIORITY=64,RAW_BUDGET=8*1024*1024,PRIORITY_BUDGET=2*1024*1024;
+ const MAX_EXPORT_BYTES=16*1024*1024,MAX_EXPORT_ROWS=250000;
+ const utf8Bytes=text=>/[^\u0000-\u007f]/.test(text)?new TextEncoder().encode(text).byteLength:text.length;
+ const limitMessage='Evidence exceeds the local size limit (16 MiB or 250,000 rows). In History, export full raw CSV separately for each record.';
+ function exportBudget(maxBytes){
+  const maximum=Math.min(MAX_EXPORT_BYTES,integer(maxBytes)??MAX_EXPORT_BYTES);
+  let remaining=maximum;
+  return {add(value){remaining-=utf8Bytes(JSON.stringify(value));if(remaining<0)throw Error(limitMessage);},maximum};
+ }
  const integer=n=>Number.isSafeInteger(n)&&n>=0?n:null;
  function createRecorder({rawBudget=RAW_BUDGET,eventBudget=MAX_EVENTS,priorityBudget=PRIORITY_BUDGET}={}){
   let total=0,raw=0,criticalRaw=0,rejected=0,latest=null;
@@ -126,7 +134,7 @@
   return runs.length&&runs.every(r=>validId(r)&&r===runs[0])?runs[0]:null;
  }
  function header(col){return (col.name||col.key)+(col.unit?'('+col.unit+')':'');}
- function tableCsv(ctx,store,info,reader){
+ function tableCsv(ctx,store,info,reader,budget){
   const revision=store.artifactRevision?.(info.id)??info.artifactRevision;
   if(!Number.isSafeInteger(revision))throw Error('Archived Artifact revision unavailable: '+info.id);
   const read=(col,start,limit)=>{
@@ -135,26 +143,30 @@
    return part.values;
   };
   const chunks=[],columns=[],cell=ctx.io.csv.cell;
+  const append=line=>{budget.add(line);chunks.push(line);};
   for(let offset=0;offset<info.rowCount;offset+=256){
    const range=reader.originalRange(info,offset,256,read);
    if(!offset){
     columns.push(...range.map(({key,name,unit,dtype})=>({key,name,unit,dtype})));
-    chunks.push(columns.map(col=>cell(header(col))).join(','));
+    append(columns.map(col=>cell(header(col))).join(','));
    }
-   for(let i=0;i<range[0].values.length;i++)chunks.push(range.map(c=>{
+   for(let i=0;i<range[0].values.length;i++)append(range.map(c=>{
     const v=c.values[i];return cell(v==null||typeof v==='number'&&!Number.isFinite(v)?'':Object.is(v,-0)?'-0':v);
    }).join(','));
   }
   if((store.artifactRevision?.(info.id)??info.artifactRevision)!==revision)throw Error('Archived Artifact changed: '+info.id);
   const meta=info.metadata;
-  return {artifactId:info.id,name:info.name,revision,rowCount:info.rowCount,
+  const result={artifactId:info.id,name:info.name,revision,rowCount:info.rowCount,
    scope:meta.dktsScope||null,settings:meta.dktsSettings||null,timeOrigin:meta.timeOrigin||null,rawSource:info.source,
    pulse:meta.pulseResource?{resource:meta.pulseResource,mode:meta.pulseMode,program:meta.pulseProgram,
     highOrWaveformStatusColumn:'pulseStatusRaw',lowStatusColumn:columns.some(c=>c.key==='pulseLowStatusRaw')?'pulseLowStatusRaw':null,
     statusInterpretation:'unverified'}:null,
-   acquisition:meta.acquisition,quality:meta.dktsQuality||meta.pointStatus||null,columns,rawCsv:chunks.join('\n')};
+   acquisition:meta.acquisition,quality:meta.dktsQuality||meta.pointStatus||null,columns,rawCsv:''};
+  // Each CSV line has already been counted as a JSON string. Its two quote
+  // bytes cover its escaped LF inside rawCsv, so this remains a safe upper bound.
+  budget.add(result);return {...result,rawCsv:chunks.join('\n')};
  }
- function bundle(ctx,runId,{selected=[],record=null}={}){
+ function bundle(ctx,runId,{selected=[],record=null,maxBytes}={}){
   if(!validId(runId))throw Error('Select one original measurement run');
   const store=ctx.data.artifacts;
   if(selected.length&&runForSelection(store,selected)!==runId)throw Error('Selected artifacts do not belong to this run');
@@ -167,31 +179,37 @@
   const matches=sources.filter(t=>ids.has(t.id));
   if(!receipt&&!matches.length)throw Error('No evidence from this project for this run');
   const total=matches.reduce((n,t)=>n+t.rowCount,0);
-  if(total>250000)throw Error('Evidence exceeds 250,000 stored rows; use original raw CSV export in parts for this run');
-  for(const id of ids){
-   const table=matches.find(t=>t.id===id);
-   if(!table){missingArtifacts.push(id);continue;}
-   tables.push(tableCsv(ctx,store,table,reader));
-  }
+  if(total>MAX_EXPORT_ROWS)throw Error(limitMessage);
+  for(const id of ids)if(!matches.some(t=>t.id===id))missingArtifacts.push(id);
   const details={...(receipt||{})};delete details.schema;delete details.runId;delete details.artifactIds;
   const diagnostics=details.diagnostics??null;delete details.diagnostics;
   const run=details.run||{state:record?.state||matches[0]?.metadata?.dktsRun?.runState||'unknown',
    startedAt:matches[0]?.metadata?.acquisition?.timestamp??null,finishedAt:matches[0]?.metadata?.dktsRun?.finishedAt??null,
    collectedRows:integer(record?.rows),plannedOrEstimatedRows:null};
-  return {schema,runId,createdAt:new Date().toISOString(),...details,run,legacyEvidence:!receipt,
+  const envelope={schema,runId,createdAt:new Date().toISOString(),...details,run,legacyEvidence:!receipt,
    shutdown:details.shutdown||{state:record?.shutdown||'unknown',physicalConfidence:'unknown'},
-   coverage:{rowsExported:total,missingArtifacts,rawTables:tables.length,
+   coverage:{rowsExported:total,missingArtifacts,rawTables:matches.length,
     diagnosticStatus:!diagnostics?'legacy-or-unavailable':diagnostics.complete?'captured':'partial',
     missingCardFirmware:details.equipment?.cards.filter(card=>card.firmware==null).map(({family,channel,slot})=>({family,channel,slot}))??null,
-    captureStatus:run.state==='completed'&&!tables.some(t=>t.quality?.receivedRowsComplete===false)&&!missingArtifacts.length&&tables.length&&!details.archiveError?'completed':
+    captureStatus:run.state==='completed'&&!matches.some(t=>t.metadata?.dktsQuality?.receivedRowsComplete===false)&&!missingArtifacts.length&&matches.length&&!details.archiveError?'completed':
      run.state==='stopped'||run.state==='failed'||run.state==='interrupted'?'partial-or-no-data':'unknown'},
    diagnostics,tables};
+  const budget=exportBudget(maxBytes);
+  budget.add(envelope);
+  // Bound total materialization before making a whole CSV string or a native
+  // bridge payload. One separator per table is included in the byte budget.
+  for(const id of ids){
+   const table=matches.find(t=>t.id===id);
+   if(table){budget.add(',');tables.push(tableCsv(ctx,store,table,reader,budget));}
+  }
+  return envelope;
  }
  async function save(ctx,runId,opts){
-  const payload=bundle(ctx,runId,opts),summary=payload.coverage;
+  const payload=bundle(ctx,runId,opts),summary=payload.coverage,content=JSON.stringify(payload);
+  if(utf8Bytes(content)>MAX_EXPORT_BYTES)throw Error(limitMessage);
   const saved=await ctx.io.saveText({defaultName:'DKTS_4200A_'+runId.replace(/:/g,'-')+'_evidence.json',
-   content:JSON.stringify(payload,null,2),filters:[{name:'4200A Bench Evidence',extensions:['json']}]});
-  return saved===false?null:summary;
+   content,filters:[{name:'4200A Bench Evidence',extensions:['json']}]});
+  return saved?summary:null;
  }
  const api=Object.freeze({schema,createRecorder,equipment,finish,publish,reports,runForSelection,bundle,save,artifactId});
  if(typeof module!=='undefined'&&module.exports)module.exports=api;

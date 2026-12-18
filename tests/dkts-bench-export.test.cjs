@@ -68,3 +68,19 @@ test('diagnostic budgets admit critical beginnings and the last failure without 
  assert.equal(out.complete,false);assert.equal(out.rejectedExchanges,1);assert.equal(out.stopRequests.length,1);
  assert.equal(out.entries.at(-1).responseBase64,'//4AAA==');assert.match(out.entries.at(-1).rejection.message,/bad frame/);
 });
+
+test('oversize detection is incremental, tells the user about full raw CSV, and never calls native save',async()=>{
+ const {result,id}=fixture({count:2500}),real=result.data.artifacts,reads=[];
+ const ctx={...result,data:{...result.data,artifacts:{...real,readColumnRange:(id,key,range)=>{
+  reads.push(range.start);return real.readColumnRange(id,key,range);
+ }}},io:{...result.io,saveText:()=>{assert.fail('Oversize must not invoke native save');}}};
+ await assert.rejects(bench.save(ctx,'legacy-maybe',{selected:[id],maxBytes:4500}),/export full raw CSV separately/);
+ assert.ok(reads.length>0);assert.equal(Math.max(...reads),0,'does not collect later CSV chunks or allocate a whole export');
+ assert.equal(real.listMetadata({id})[0].rowCount,2500,'refusal does not touch original data');
+});
+
+test('native save cancellation returns no successful export receipt',async()=>{
+ const {result,id}=fixture({count:1}),io={...result.io,saveText:()=>null};
+ const info=await bench.save({...result,io},'legacy-maybe',{selected:[id]});
+ assert.equal(info,null);
+});
