@@ -4,9 +4,12 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const {file}=require('../tools/dkds-source.cjs');
 const read=name=>fs.readFileSync(file(name),'utf8');
 const source=read('src/core/host/ai-presence.js');
+// Core 3.72.64 listens to window blur and dispatches operation status events.
+const browserWindow=(properties={})=>Object.assign(new EventTarget(),{matchMedia:()=>({matches:false})},properties);
+const browserGlobals={CustomEvent,URLSearchParams,location:{pathname:'/',search:''}};
 function load(){
- const seen=[],window={matchMedia:()=>({matches:false})};
- const context={window,document:{addEventListener(){},visibilityState:'hidden'},setTimeout,clearTimeout,console};
+ const seen=[],window=browserWindow();
+ const context={...browserGlobals,window,document:{addEventListener(){},visibilityState:'hidden'},setTimeout,clearTimeout,console};
  vm.runInNewContext(read('src/core/host/studio-kernel-runtime.js'),context);
  vm.runInNewContext(source,context);
  const real=window.DKDSAiPresence;
@@ -45,13 +48,13 @@ test('the light cannot take input',()=>{
  assert.match(stage,/\.\.\.StyleSheet\.absoluteFill/);
 });
 test('in the Android app a stop does not wait for the touch point',async()=>{
- const window={matchMedia:()=>({matches:false}),DKDSAiNative:true,ReactNativeWebView:{postMessage(){}}};
+ const window=browserWindow({DKDSAiNative:true,ReactNativeWebView:{postMessage(){}}});
  const document={addEventListener(){},visibilityState:'visible',querySelectorAll:()=>[],querySelector:()=>null};
- vm.runInNewContext(source,{window,document,setTimeout:(work,ms)=>{const t=setTimeout(work,ms);t.unref();return t;},clearTimeout,console,
-  CSS:{escape:value=>value},innerWidth:800,innerHeight:600,location:{search:''},URLSearchParams});
+ vm.runInNewContext(source,{...browserGlobals,window,document,setTimeout:(work,ms)=>{const t=setTimeout(work,ms);t.unref();return t;},clearTimeout,console,
+  CSS:{escape:value=>value},innerWidth:800,innerHeight:600});
  let ran=false;
- const call=window.DKDSAiPresence.run('dkts.stop',{},false,()=>{ran=true;});
+ const call=window.DKDSAiPresence.run('dkts.stop',{},false,()=>{ran=true;return 'stop-result';});
  await Promise.resolve();
  assert.equal(ran,true);
- await call;
+ assert.equal(await call,'stop-result');
 });
