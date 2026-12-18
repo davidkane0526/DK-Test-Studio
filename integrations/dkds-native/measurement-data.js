@@ -22,6 +22,7 @@
   ['plannedXVoltageV','Xsweep V set','V','raw'],['plannedPVoltageV','Psweep V set','V','raw'],
   ['plannedPBaseV','Psweep Base set','V','raw'],['plannedPPeakV','Psweep Peak set','V','raw'],
   ['pulseChannelSequence','Channel Index','','index'],['pulseRunSequence','Task Index','','index'],
+  ['pulseLowVoltageV','V pulse low','V','raw'],['pulseLowCurrentA','I pulse low','A','raw'],['pulseLowTimeS','Time in Pulse Low','s','raw'],
   ['pulseVoltageV','Vpulse','V','x'],['pulseCurrentA','Ipulse','A','y'],
   ['drainVoltageV','Vd','V','x'],['drainCurrentA','Id','A','y'],
   ['gateVoltageV','Vg','V','group'],['gateCurrentA','Ig','A','y'],
@@ -34,7 +35,7 @@
   ['complianceFlag','Compliance','','raw'],['instrumentSample','Instrument Sample','','index'],['eventIndex','Event','','index']
  ];
  const STRINGS=[
-  ['pulseResource','Pulse Channel'],['pulseMode','Pulse Mode'],['pulseProgram','Pulse Program'],['pulseStatusRaw','Pulse Status Raw'],
+  ['pulseResource','Pulse Channel'],['pulseMode','Pulse Mode'],['pulseProgram','Pulse Program'],['pulseStatusRaw','Pulse Status Raw'],['pulseLowStatusRaw','Pulse Low Status Raw'],
   ['timeOrigin','Time Origin'],['source','Source'],['measurementStatus','Status'],['measurementCompleteness','Completeness'],
   ['complianceRole','Compliance Port'],['rawKxciResponse','KXCI Raw'],
   ['rawKxciResponses','KXCI Raw by Port JSON'],
@@ -387,8 +388,8 @@
   const legacyPulse=pulseRun&&rows.length<=CHUNK;
   if(legacyPulse)for(const key of ['pulseRunSequence','pulseAutoLoadOhms'])saved.add(key);
   const fields=FIELDS.filter(([key,,,role])=>role!=='derived'&&!saved.has(key)&&key!=='instrumentSample'&&key!=='complianceFlag'&&
-   rows.some(r=>r[key]!=null)).map(([key,name,unit])=>({key,name:columnName(key,name,scope),unit,dtype:'float64'}));
-  for(const [key,name] of STRINGS)if(!legacyPulse&&!saved.has(key)&&(pulseRun||!key.startsWith('pulse'))&&
+   rows.some(r=>r[key]!=null||key.startsWith('pulseLow')&&key in r)).map(([key,name,unit])=>({key,name:columnName(key,name,scope),unit,dtype:'float64'}));
+  for(const [key,name] of STRINGS)if((!legacyPulse||key==='pulseLowStatusRaw')&&!saved.has(key)&&(pulseRun||!key.startsWith('pulse'))&&
     rows.some(row=>STATUS_ROLES[key]?pointStatus(row,STATUS_ROLES[key])!=='':row[key]!=null))
    fields.push({key,name,unit:'',dtype:'string'});
   if(!fields.length)return null;
@@ -520,7 +521,7 @@
   // Optional provenance columns that are empty for this run (routine indices of
   // a single test, unused planned levels …) are omitted instead of being stored
   // as all-NaN columns; core acquisition columns are always kept.
-  const columns=FIELDS.filter(([key])=>!key.startsWith('retention')||retention).filter(([key])=>pulseRun?key!=='complianceFlag'&&rows.some(row=>row[key]!=null):
+  const columns=FIELDS.filter(([key])=>!key.startsWith('retention')||retention).filter(([key])=>pulseRun?key!=='complianceFlag'&&rows.some(row=>row[key]!=null||key.startsWith('pulseLow')&&key in row):
    !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)&&(key==='complianceFlag'?markCompliance:ALWAYS_KEPT.has(key)&&rows.some(row=>key in row)||rows.some(row=>row[key]!=null))).map(([key,name,unit,role])=>({
    key,unit,dtype:'float64',
    // U7: PMU spot readings carry the sample time inside each pulse, not when the pulse ran.
@@ -545,7 +546,7 @@
   const plannedX=pulseRun&&columns.find(c=>c.key==='plannedXVoltageV'&&c.values.some(Number.isFinite));
   if(plannedX){for(const c of columns)if(c.role==='x')c.role='raw';plannedX.role='x';}
   assignAxes(columns,{kind:scope?.pageKind,retention,pulseRun,scope});
-  for(const [key,name] of STRINGS.filter(([key])=>(pulseRun||!key.startsWith('pulse'))&&!(pulseRun&&STATUS_ROLES[key])&&(markCompliance||!COMPLIANCE_COLUMNS.has(key))&&(!saved||windowed&&['rawKxciResponse','rawKxciResponses','pulseStatusRaw'].includes(key)||markCompliance&&COMPLIANCE_COLUMNS.has(key)))){
+  for(const [key,name] of STRINGS.filter(([key])=>(key!=='pulseLowStatusRaw'||rows.some(row=>row[key]!=null))&&(pulseRun||!key.startsWith('pulse'))&&!(pulseRun&&STATUS_ROLES[key])&&(markCompliance||!COMPLIANCE_COLUMNS.has(key))&&(!saved||(key==='pulseLowStatusRaw'||key==='pulseStatusRaw')&&saved.has(key)||windowed&&['rawKxciResponse','rawKxciResponses','pulseStatusRaw'].includes(key)||markCompliance&&COMPLIANCE_COLUMNS.has(key)))){
    if(STATUS_ROLES[key]){columns.push({key,name,unit:'',role:'raw',dtype:'string',values:rows.map(row=>pointStatus(row,STATUS_ROLES[key]))});continue;}
    columns.push({key,name,unit:'',role:'raw',dtype:'string',
     values:rows.map(row=>

@@ -518,6 +518,8 @@ function stressStages(page,model,{prepare,scope,token}){
    if(pulse){
     const keep=model.pulseOutputQuantities(pulse),smu=page.kind==='pulse'&&pulse.testMode==='smu-sweep';
     return [...(keep.V?[smu?'drainVoltageV':'pulseVoltageV']:[]),...(keep.I?[smu?'drainCurrentA':'pulseCurrentA']:[]),...(keep.N?['point']:[]),
+     ...(!smu&&pulse.testMode==='sweep'&&pulse.mode==='spot'&&pulse.spotWindows==='both'?
+      [...(keep.V?['pulseLowVoltageV']:[]),...(keep.I?['pulseLowCurrentA']:[]),'timeS','pulseLowTimeS','pulseStatusRaw','pulseLowStatusRaw']:[]),
      ...(pulse.sequenceDrainBias?[...(keep.V?['gateVoltageV','bodyVoltageV']:[]),...(keep.I?['gateCurrentA','bodyCurrentA']:[])]:[]),
      // R-20261210-020: the set level is always kept, so a record without V still has its X.
      ...(smu?['plannedDrainVoltageV']:['plannedXVoltageV','plannedPVoltageV','plannedPBaseV','plannedPPeakV']),

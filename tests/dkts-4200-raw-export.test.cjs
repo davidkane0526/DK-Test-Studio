@@ -130,3 +130,31 @@ test('PMU large compact records retain bounded numeric, time and literal respons
   assert.deepEqual(Array.from(range.find(c=>c.key===key).values),rows.slice(255,259).map(row=>row[key]));
  }
 });
+
+test('dual-window spot preserves independent high/low original words, times, precision and missing values in real store + both CSV paths',async()=>{
+ const k=require('../integrations/dkds-native/kxci-measurement.js'),measurement=modules.get('measurementData');
+ const p={fields:'VH,IH,TH,SH,VL,IL,TL,SL',resource:'PMU1-2',role:'gate',waveform:false};
+ for(const count of [2,258])for(const visible of [false,true]){
+  const artifacts=model.createStore(),ctx={data:{model,artifacts}},rows=Array.from({length:count},(_,i)=>{
+   const record='+.12345678901234567,+1.0000000000000003E-9,'+i+'e-6,00007,-1.0000000000000002,'+
+    (i===count-1?'9.9E37':'-1.0000000000000003E-9')+','+(i+.25)+'e-6,0x0000000A';
+   return k.parsePulseBlock(record,p,i)[0];});
+  const savedColumns=visible?['pulseVoltageV','pulseCurrentA','timeS','pulseLowVoltageV','pulseLowCurrentA','pulseLowTimeS','pulseStatusRaw','pulseLowStatusRaw']:['pulseCurrentA'];
+  measurement.publishRun(ctx,{runId:'dual-'+count+'-'+visible,serial:'simulated-readback',runState:'failed',rows,scope:{
+   pageId:'page',routineId:'routine',pageKind:'pulse',savedColumns}});
+  const table=model.restoreStore(JSON.parse(JSON.stringify(model.serializeStore(artifacts)))).list()[0];
+  const off=count-2,range=measurement.originalRange(table,off,2);
+  for(const key of ['pulseCurrentA','pulseVoltageV','timeS','pulseLowTimeS','pulseLowVoltageV','pulseLowCurrentA','pulseStatusRaw','pulseLowStatusRaw','rawKxciResponse']){
+   const matches=range.filter(c=>c.key===key);assert.equal(matches.length,1,key);
+   const values=Array.from(matches[0].values);for(const [j,v] of values.entries()){
+    const wanted=rows[off+j][key];if(wanted===null)assert.ok(v===null||Number.isNaN(v),key+' never zero');
+    else assert.equal(v,wanted,key+' '+j);
+   }
+  }
+  const exp=exportsFor([table]);await exp.history('data');await exp.history('raw');await exp.plot(0);
+  assert.equal(exp.saved.length,3,exp.status.join(';'));assert.equal(exp.saved[0].includes('Pulse Low Status Raw'),visible);
+  for(const csv of exp.saved.slice(1)){const [header,...lines]=csv.split('\n');assert.equal(lines.length,count);
+   for(const name of ['Pulse Low Status Raw','Pulse Status Raw','KXCI Raw'])assert.ok(header.includes(name),name);
+   for(let i=0;i<lines.length;i++)assert.ok(lines[i].includes('"'+rows[i].rawKxciResponse+'"'),'raw record '+i);}
+ }
+});

@@ -7,7 +7,7 @@
    commitTransaction,askRunCount,compactAlert,openExecution,dcLayout,pageParameterIssue,syncRunButton,render,
    patchStore}=late;
   const {popoverWithBody,model,units,navigationPreferences,templateGroups,userTemplates,testIcons,ICON_SPACER,newTestKinds,
-   runButtons,measurementRuntime}=app;
+   runButtons,measurementRuntime,ACTIVITY}=app;
   Object.assign(app,{presenceStep,presenceArrived,applyFrameLayout,updateEditorLayout,openTestType,showEditor,showPageGraphs,
    updateTreeSelection,renameDevice,addTreeMenu,useSetupTemplate,renderRoutine});
   // Phones stack the frames: two 170px columns clipped titles and hid the Data menu.
@@ -350,8 +350,15 @@
     pageItem?.addEventListener?.('dblclick',()=>showEditor(page.id,'sweep'));
     const settingsOpen=ws.editorOpen&&page.id===s.activeId;
     const viewLabel=settingsOpen?tr('数据图','Data plots'):tr('设置','Settings');
-    const view=tree.action(pageHost,'view',{id:'dkts-page-view-'+page.id,label:viewGlyph(settingsOpen),title:viewLabel,
-     onInvoke:()=>ws.editorOpen&&active().id===page.id?showPageGraphs(page.id):showEditor(page.id,'sweep')});
+    const view=tree.action(pageHost,'view',{id:'dkts-page-view-'+page.id,activity:ACTIVITY,label:viewGlyph(settingsOpen),title:viewLabel,
+     windowAutomation:{effect:'presentation',items:[{id:'settings',label:tr('设置','Settings')},{id:'plots',label:tr('数据图','Data plots')}]},
+     onInvoke:({itemId}={})=>{
+      const same=active()?.id===page.id,editing=same&&ws.editorOpen;
+      const destination=itemId||(editing?'plots':'settings');
+      if(destination==='settings'&&!editing)showEditor(page.id,'sweep');
+      else if(destination==='plots'&&(ws.editorOpen||!same||ws.plotScope!=='page'))showPageGraphs(page.id);
+      return {pageId:active()?.id||'',view:ws.editorOpen?'settings':'plots'};
+     }});
     view?.element?.setAttribute?.('aria-label',viewLabel+' · '+page.name);
     const stopping=measurementRuntime.status().run.running&&ws.runPageId===page.id&&measurementRuntime.status().activeProjectRun;
     const issue=pageParameterIssue(page);
