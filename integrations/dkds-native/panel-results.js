@@ -147,12 +147,18 @@
    persist(s);
   }
   // Revision-aware caching prevents full column clones on plot repaints.
-  const plotCache=new Map();
+  // Four frames can revisit their last selections without retaining every history overlay.
+  // These are display points only: eviction never drops a source column or changes decimation.
+  const plotCache=new Map(),maxCachedPlots=8,maxCachedPoints=65536;
+  let cachedPoints=0;
+  function clearPlotCache(){plotCache.clear();cachedPoints=0;}
+  app.clearPlotCache=clearPlotCache;
   function curves(axis='iv',rows=sources()){
    let target=null;if(isTargetPlot(axis)){try{target=model.targetForAxis(model.dcTargetColumns(active()),axis);}catch{return [];}}
    const key=JSON.stringify([axis,target,...rows.map(row=>[row.artifactId,row.name,
     ctx.data.artifacts.artifactRevision?.(row.artifactId)||0])]);
-   if(plotCache.has(key))return plotCache.get(key);
+   const cached=plotCache.get(key);
+   if(cached){plotCache.delete(key);plotCache.set(key,cached);return cached.curves;}
    const available=target?.needsVector?rows.filter(row=>{const state=acquisition(row.meta||artifactMetadata(row.artifactId)).runState;return !state||state==='completed';}):rows;
    const refs=['it','vt'].includes(axis)?available.map(row=>({...row,
     timeSignals:acquisition(row.meta||artifactMetadata(row.artifactId)).timeSignals})):available;
@@ -167,7 +173,14 @@
     if(new Set(rows.map(row=>names.get(row.artifactId))).size>1)
      next=next.map(curve=>names.has(curve.artifactId)?{...curve,seriesRun:ws.plotScope==='page'?names.get(curve.artifactId).match(/#\d+$/)?.[0]||names.get(curve.artifactId):names.get(curve.artifactId)}:curve);
    }
-   plotCache.set(key,next);
+   const points=next.reduce((count,curve)=>count+curve.points.length,0);
+   if(points<=maxCachedPoints){
+    while(plotCache.size>=maxCachedPlots||cachedPoints+points>maxCachedPoints){
+     const oldest=plotCache.keys().next().value;
+     cachedPoints-=plotCache.get(oldest).points;plotCache.delete(oldest);
+    }
+    plotCache.set(key,{curves:next,points});cachedPoints+=points;
+   }
    return next;
   }
   function graphSettings(s){
@@ -243,7 +256,7 @@
    }
   }
   function refreshData(){
-   plotCache.clear();
+   clearPlotCache();
    refreshRawTables();
    if(ws.historyHost)renderHistory(state());
    for(const item of ws.plots)item?.requestRender?.('data-artifacts');

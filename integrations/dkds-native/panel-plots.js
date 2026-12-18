@@ -25,8 +25,11 @@
   // R-20261201-015: axis titles carry one SI prefix ("电流 (fA)") so ticks are
   // plain numbers; the view gets 5 % margin around the data. Display only — data untouched.
   const SI_PREFIXES=[[1e9,'G'],[1e6,'M'],[1e3,'k'],[1,''],[1e-3,'m'],[1e-6,'µ'],[1e-9,'n'],[1e-12,'p'],[1e-15,'f'],[1e-18,'a']];
-  function siScale(values){
-   const max=Math.max(0,...values.filter(Number.isFinite).map(Math.abs));
+  // Scan the existing display points directly; never concatenate all traces just to find limits.
+  const extent=()=>({lo:Infinity,hi:-Infinity});
+  function include(range,value){if(Number.isFinite(value)){range.lo=Math.min(range.lo,value);range.hi=Math.max(range.hi,value);}}
+  function siScale(range){
+   const max=range.lo<=range.hi?Math.max(Math.abs(range.lo),Math.abs(range.hi)):0;
    if(!max)return [1,''];
    return SI_PREFIXES.find(([k])=>max>=k*0.9995)||SI_PREFIXES.at(-1);
   }
@@ -52,9 +55,9 @@
     const digits=step>0?Math.min(12,Math.max(4,Math.floor(Math.log10(Math.abs(x)))-Math.floor(Math.log10(step))+2)):4;
     return String(Number(x.toPrecision(digits)));};
   }
-  function paddedDomain(values,share=0.05){
-   const v=values.filter(Number.isFinite);if(!v.length)return null;
-   let lo=Math.min(...v),hi=Math.max(...v);const span=hi-lo||Math.abs(hi)||1;
+  function paddedDomain({lo,hi},share=0.05){
+   if(lo>hi)return null;
+   const span=hi-lo||Math.abs(hi)||1;
    return [lo-span*share,hi+span*share];
   }
   function createFramePlot(index){
@@ -75,9 +78,14 @@
    const unitsOf=keys=>[...new Set(keys.map(key=>model.XY_SIGNALS[key][1]))];
    const curvesWithAxes=()=>{
     const list=(frameCurves(index)||[]).map(curve=>onRight(curve)?{...curve,yAxis:'right',dash:curve.dash??'6 3',label:curve.label+tr('（右轴）',' (right axis)')}:curve);
-    const valuesOf=rows=>rows.flatMap(curve=>(curve.points||[]).map(p=>p.y));
-    const left=rightNames.size?list.filter(curve=>!onRight(curve)):list,right=rightNames.size?list.filter(onRight):[];
-    const xs=list.flatMap(curve=>(curve.points||[]).map(p=>p.x)),ys=valuesOf(left.length?left:list),y2s=left.length?valuesOf(right):[];
+    const xs=extent(),left=extent(),right=extent();
+    let hasLeft=false,hasPoints=false;
+    for(const curve of list){
+     const rightAxis=onRight(curve),range=rightAxis?right:left;
+     if(!rightAxis)hasLeft=true;
+     for(const point of curve.points||[]){hasPoints=true;include(xs,point.x);include(range,point.y);}
+    }
+    const ys=hasLeft?left:right,y2s=hasLeft?right:extent();
     const leftUnits=rightNames.size?unitsOf(xy.y.slice(0,1)):xyUnits;
     const [sx,px]=siScale(xs),[sy,py]=leftUnits.length>1?[1,'']:siScale(ys),[sy2,py2]=unitsOf(rightKeys).length===1?siScale(y2s):[1,''];scale.x=sx;scale.y=sy;scale.y2=sy2;
     scale.logY=(instance?.displayYAxisType||instance?.target?.dataset?.dkdsYScale)==='log';scale.units={y:baseUnit(baseTitles.y),y2:baseUnit(baseTitles.y2||'')};
@@ -89,7 +97,8 @@
     const following=followsRun(index),runKey=following?String(ws.foregroundRun?.id||''):'';
     if(following&&runKey!==viewRun){viewRun=runKey;userView=null;}
     const plan=following&&xy&&/^plannedX/.test(xy.x)?model.dcXRange(active()):null;
-    const xd=paddedDomain(plan&&xs.length?[...xs,...plan]:xs),yd=paddedDomain(ys,share),y2d=y2s.length?paddedDomain(y2s,share):null;padded=xd&&yd?{xDomain:xd,yDomain:yd,...(y2d?{y2Domain:y2d}:{})}:{};
+    if(plan&&hasPoints)for(const value of plan)include(xs,value);
+    const xd=paddedDomain(xs),yd=paddedDomain(ys,share),y2d=paddedDomain(y2s,share);padded=xd&&yd?{xDomain:xd,yDomain:yd,...(y2d?{y2Domain:y2d}:{})}:{};
     return list;
    };
    const xyUnits=xy?unitsOf(xy.y):[];
