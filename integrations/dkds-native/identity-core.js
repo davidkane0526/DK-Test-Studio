@@ -27,7 +27,7 @@
     if(!frame.endsWith('\0')||frame.slice(0,-1).includes('\0'))throw Error('KXCI 响应不是单个完整 NUL 帧');
     return frame.slice(0,-1).trim();
   }
-  function createIdentityController(tcp,protocol,{delay}={}){
+  function createIdentityController(tcp,protocol,{delay,onExchange,captureRejectedFrame}={}){
     if(!tcp||typeof tcp.open!=='function'||typeof tcp.exchange!=='function'||typeof tcp.close!=='function')throw Error('必须提供宿主 TCP open/exchange/close 适配器');
     if(!protocol||typeof protocol.parseIdentity!=='function'||protocol.IDN_REQUEST!=='*IDN?\0')throw Error('缺少已验证的 KXCI 身份协议');
     let connection=null,phase='disconnected',identity=null,diagnostic='',settings=null,pending=null,inventory=null,inventoryError='',inventoryTrace=[],inventoryPending=null,verificationPending=null;
@@ -284,12 +284,24 @@
       // Always consume it; otherwise ACK from DV/US/RI/RG can poison the next TI.
       const item={sequence:++exchangeSequence,command:cmd,sentAt:new Date().toISOString(),response:'',error:'',durationMs:0},started=Date.now();
       inFlight=item;
+      const capture=captureRejectedFrame?.()===true;
+      let wire=null,byteCount=null,transport='host-error',hostWrote=false;
       try{
        const answer=await tcp.exchange({sessionId:id,base64:btoa(cmd+'\0'),responseTerminator:'nul',
-         noReply:false,readTimeoutMs:settings?.timeoutMs||5000,idleTimeoutMs:expectReply?120:30,maxBytes:systemRead?262144:8192});
+         noReply:false,readTimeoutMs:settings?.timeoutMs||5000,idleTimeoutMs:expectReply?120:30,maxBytes:systemRead?262144:8192,
+         ...(capture?{captureRejectedFrame:'kxci-prefix-v1'}:{})});
+       const fault=capture&&answer?.rejectedFrame;
+       if(fault){
+        if(fault.kind!=='dkds.tcp.rejected-frame.v1')throw Error('未知 TCP 诊断回执');
+        transport='rejected-prefix';hostWrote=fault.wrote===true;byteCount=fault.bytesRead;
+        if(typeof fault.base64==='string'&&fault.base64){atob(fault.base64);wire=fault.base64;}
+        throw Error(String(fault.error||'TCP response rejected; session closed.'));
+       }
        const frame=atob(answer.base64||'');item.response=frame;
+       transport='unvalidated-frame';wire=answer.base64??null;byteCount=frame.length;hostWrote=true;
        if(connection?.sessionId!==id)throw Error('测量期间仪器连接发生变化');
        const raw=decodeKxciFrame(answer.base64);
+       transport='frame';
        if(expectReply){
         if(cmd!==':ERROR:LAST:GET'&&(raw.toUpperCase()==='ACK'||!raw&&!blockAllowed))throw Error('查询未返回数据');
         return raw;
@@ -297,8 +309,11 @@
        if(raw.toUpperCase()!=='ACK'&&!(cmd===systemProgram?.moduleExecute&&/^[+-]?(?:0+(?:\.0*)?|\.0+)(?:E[+-]?\d+)?$/i.test(raw)))
         throw Error('未收到 ACK 或成功状态：'+raw);
        return '';
-      }catch(error){item.error=String(error?.message||error);throw Error(cmd+'：'+item.error);}
-      finally{inFlight=null;item.durationMs=Date.now()-started;trace.push(item);if(trace.length>256)trace.shift();}
+      }catch(error){item.error=String(error?.message||error);if(transport==='frame')transport='protocol-rejected';throw Error(cmd+'：'+item.error);}
+      finally{
+       inFlight=null;item.durationMs=Date.now()-started;trace.push(item);if(trace.length>256)trace.shift();
+       if(capture)try{onExchange?.({...item,wire,byteCount,transport,hostWrote});}catch{}
+      }
     }
     async function disconnect(){if(inventoryPending)await inventoryPending.catch(()=>{});if(pending)await pending.catch(()=>{});if(verificationPending)await verificationPending.catch(()=>{});await closeCurrent();phase='disconnected';diagnostic='';settings=null;return status();}
     async function dispose(){await disconnect();tcp.closeAll?.();}

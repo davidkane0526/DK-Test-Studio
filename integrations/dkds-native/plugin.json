@@ -12,6 +12,7 @@
     "kxci-measurement.js",
     "model.js",
     "measurement-data.js",
+    "bench-evidence.js",
     "measurement-runtime.js",
     "offline-parameters.js",
     "offline-routine.js",

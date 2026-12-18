@@ -621,6 +621,7 @@
    const token=projectTokens.get(projectKey());
    if(token)ctx.events?.emit?.('studio:ai-run-finished',{token,runId:row.id,planId:row.planId,artifactIds:row.artifactIds});
   }
+  function readRunRecord(runId){return snapshot().runs.find(row=>row.id===runId)||null;}
   function recordRestore(updateResult){
    const row=snapshot().runs.find(run=>run.id===updateResult.runId);
    if(!row||!row.publicationDeferred)return;
@@ -1351,10 +1352,13 @@
      if(row.publicationDeferred)issues.push({code:'ARCHIVE_PENDING',path:'artifactIds',reason:'原始数据尚未归档',suggestion:'切回原工程检查归档状态'});
      if(['unknown','failed'].includes(evidence))issues.push({code:evidence==='failed'?'SHUTDOWN_FAILED':'SHUTDOWN_UNKNOWN',
       path:'run.shutdown',reason:row.shutdown||'unknown',suggestion:'请在仪器现场核查实际关断，不要自动续跑'});
-     return {runId,state:row.state,shutdownEvidence:evidence,artifactIds:row.artifactIds,issues,canExecute:false};
+     const bench=ctx.data?.artifacts?.listMetadata?.({id:'dkts:bench:'+runId})?.[0];
+    const diagnosticCoverage=bench?.kind==='annotation'&&bench.metadata?.dktsBenchRunId===runId?bench.metadata.dktsBenchDiagnosticStatus:null;
+    return {runId,state:row.state,shutdownEvidence:evidence,artifactIds:row.artifactIds,issues,canExecute:false,
+     ...(diagnosticCoverage?{benchEvidence:{coverage:diagnosticCoverage,export:'History → Export bench evidence (local user action only)'}}:{})};
     }],
    run_record:[true,'Read a saved run (AI-started or manual) and its last instrument command records',object({runId:str},['runId']),({runId})=>
-    snapshot().runs.find(row=>row.id===runId)||fail('当前工程没有该归档测试')],
+    readRunRecord(runId)||fail('当前工程没有该归档测试')],
    context:[true,'Read compressed project context with prior turns, measurements, analyses and test plans',object(),()=>journal()],
    checkpoint:[false,'Save a concise contextual checkpoint including observations, evidence and the next plan',object({summary:str},['summary']),journal],
    inherit:[false,'Copy a context summary into this project. Hardware consent is local and never copied.',object({summary:str,source:str},['summary']),inherit],
@@ -1466,7 +1470,7 @@
     '\n合成回放：dkts_offline_simulate 用相同游标和 pageId 重编译，最多 33 点。scenario 选 full、short-read 或 cancel；仅 cancel 指定 cancelAfter（0 至计划点数减 1）。数值按序号生成，不代表器件或仪器，不写实测表；模拟取消不能停止真实测试。'+
     '\n异步合成：dkts_offline_simulation_begin 只收 tabId、revision、pageId。用同一通道、tabId、revision、simulationId 调 dkts_offline_simulation_status 查进度或 dkts_offline_simulation_cancel 取消。仅会话内有效，编辑或换工程后失效；不自动续跑，不代表仪器状态或关断。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,
     authorization,authorize:authorizeSelected,revokeAuthorization:()=>{revoke();return true;},presenceTarget,presenceStep,presenceArrived}});
-  return Object.freeze({authorize,revoke,grantStatus,invalidateAuthorization,recordStart,recordFinish,recordRestore,flush,history,journal,projectKey,exportPatch,
+  return Object.freeze({authorize,revoke,grantStatus,invalidateAuthorization,recordStart,recordFinish,recordRestore,readRunRecord,flush,history,journal,projectKey,exportPatch,
    invalidateSimulation(){simulation.invalidate();study?.invalidate();},
    disposeSimulation(){simulation.dispose();study?.dispose();},
    inherit,lastPatch:()=>snapshot().patches.at(-1),countPatches:()=>snapshot().patches.length});

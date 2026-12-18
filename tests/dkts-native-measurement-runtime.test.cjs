@@ -2078,3 +2078,74 @@ test('dual-gate Segment ARB verifies drain bias before pulsing and releases it a
   assert.deepEqual(Array.from(result.run.rows.filter(row=>row.pulseResource==='PMU1-2'),row=>row.bodyVoltageV),[1.01,1.02]);
  }finally{await runtime.dispose();}
 });
+
+test('owned virtual PMU runs archive real fixture bytes, rejected diagnostics and raw table separately, even with no acquired row',async()=>{
+ const bench=require('../integrations/dkds-native/bench-evidence.js'),core={};
+ vm.runInNewContext(fs.readFileSync(require('../tools/dkds-source.cjs').file('src/core/data/model.js'),'utf8'),{window:core,structuredClone});
+ const modelData=core.DKDSData,goodA='+.12345678901234567,+1.0000000000000003E-9,0,00007,-.001,-1E-9,0.000001,0x00000002';
+ const goodB='+.2,-2E-9,0.000002,00008,.002,1E-9,0.000003,004';
+ const exactGood=Buffer.from(goodA+';'+goodB+String.fromCharCode(0),'ascii');
+ const malformed=Buffer.from('1,2,3;DROP_FRAME'+String.fromCharCode(0),'ascii');
+ const fatal=Buffer.from([1,2,0,67,255]);
+ for(const mode of ['ok','parser','fatal','old-host','prefix-only']){
+  const {modules}=loadModules(),model=modules.get('model'),mock=makeInstrumentContext(modules,{pmu:true});
+  const {ctx}=mock,artifacts=modelData.createStore();ctx.data={model:modelData,artifacts};ctx.io={csv:{cell:v=>/[",\r\n]/.test(String(v))?'"'+String(v).replace(/"/g,'""')+'"':String(v)}};
+  let project=model.setIvType(model.initial(),'pulse');
+  project=model.edit(project,'D',{resource:'PMU1-1'});
+  project=model.editTiming(project,{start:'0.5',step:'0.5',loadOhms:'1000000',currentRangeA:'0.01',spotWindows:'both'});
+  const runtime=modules.get('measurementRuntime').createRuntime(ctx,{benchEvidence:bench,benchPluginVersion:'fixture'});
+  const observed=[];let dead=false,count=0;
+  const exchange=ctx.capabilities.invoke;ctx.capabilities.invoke=async(id,method,p)=>{
+   if(method==='exchange'){
+    const command=Buffer.from(p.base64,'base64').toString('ascii').slice(0,-1);observed.push({command,capture:p.captureRejectedFrame});
+    if(dead)throw Error('TCP session closed before send');
+    if(command.startsWith(':PMU:DATA:GET')){
+     assert.equal(p.captureRejectedFrame,'kxci-prefix-v1');assert.match(command,/VH,IH,TH,SH,VL,IL,TL,SL$/);count++;
+     if(mode==='fatal'){
+      dead=true;return {rejectedFrame:{kind:'dkds.tcp.rejected-frame.v1',error:'Mock truncated fatal frame',wrote:true,bytesRead:fatal.length,base64:fatal.toString('base64')}};
+     }
+     if(mode==='old-host')throw Error('Host closed before reply, no prefix forwarded');
+     if(mode==='prefix-only'&&count===1)return {base64:Buffer.from(goodA+String.fromCharCode(0)).toString('base64')};
+     return {base64:(mode==='parser'||mode==='prefix-only'?malformed:exactGood).toString('base64')};
+    }
+   }
+   return exchange(id,method,p);
+  };
+  await runtime.connectAndInspect({host:'169.254.111.118',expectedSerial:'1498377'});
+  const start=runtime.start(project.pages.find(page=>page.id===project.activeId),true),fin=await runtime.waitForCompletion();
+  assert.equal(fin.benchError,'');assert.equal(fin.run.state,mode==='ok'?'completed':'failed',fin.run.error);
+  assert.equal(fin.rows,mode==='ok'?2:mode==='prefix-only'?1:0);
+  const restored=modelData.restoreStore(JSON.parse(JSON.stringify(modelData.serializeStore(artifacts))));
+  const payload=bench.bundle({...ctx,data:{...ctx.data,artifacts:restored}},start.runId);
+  const annotation=restored.listMetadata({kind:'annotation'});assert.equal(annotation.length,1);
+  assert.equal(annotation[0].kind,'annotation');assert.equal(payload.software.pluginVersion,'fixture');
+  assert.equal(payload.equipment.chassis.idnVersion,'V1.14');
+  assert.equal(payload.equipment.cards.find(card=>card.family==='PMU').firmware,'1.0');
+  assert.match(payload.equipment.cards.find(card=>card.family==='PMU').firmwareSource,/instrumentinfo\/fwver/);
+  assert.equal(payload.settings.settings.timing.spotWindows,'both');
+  assert.equal(payload.shutdown.physicalConfidence,'unknown');
+  assert.ok(payload.shutdown.commandExchangeIds.length);
+  assert.deepEqual(Array.from(payload.diagnostics.entries,entry=>entry.command),observed.filter(e=>e.capture).map(e=>e.command));
+  assert.ok(observed.filter(e=>e.command==='*IDN?'||e.command==='*OPT?').every(e=>!e.capture));
+  const replies=payload.diagnostics.entries.filter(r=>r.command.startsWith(':PMU:DATA:GET'));
+  assert.equal(payload.tables.length,fin.rows?1:0);assert.equal(payload.coverage.rowsExported,fin.rows);
+  if(mode==='ok'){
+   assert.deepEqual(Buffer.from(replies[0].responseBase64,'base64'),exactGood);
+   assert.equal(payload.coverage.diagnosticStatus,'captured');assert.equal(payload.coverage.captureStatus,'completed');
+   assert.match(payload.tables[0].rawCsv,/Pulse Low Status Raw/);
+   for(const literal of [goodA,goodB])assert.ok(payload.tables[0].rawCsv.includes('"'+literal+'"'));
+   assert.equal(payload.tables[0].pulse.statusInterpretation,'unverified');
+  }else if(mode==='parser'||mode==='prefix-only'){
+   const bad=replies.at(-1);assert.equal(bad.rejection.phase,'pmu-data-parse');
+   assert.deepEqual(Buffer.from(bad.responseBase64,'base64'),malformed);
+   assert.ok(payload.tables.every(t=>!t.rawCsv.includes('DROP_FRAME')));
+  }else if(mode==='fatal'){
+   assert.equal(replies[0].rawDisposition,'received-prefix');
+   assert.deepEqual(Buffer.from(replies[0].responseBase64,'base64'),fatal);
+   assert.equal(payload.coverage.diagnosticStatus,'partial');
+  }else{
+   assert.equal(replies[0].rawDisposition,'not-forwarded');assert.equal(replies[0].responseBase64,null);
+  }
+  if(mode!=='fatal')await runtime.dispose();
+ }
+});

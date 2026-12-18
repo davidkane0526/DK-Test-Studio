@@ -6,6 +6,7 @@
   const {tr,plotLabel,state,scopeId,sources,selectedIds,sourceWith,historyRuns,saveGraphSetting,scopedSource,
    exportFrameImage}=late;
   const {units,ICON_SPACER,historyChoices,historyFilters,model}=app;
+  const bench=app.benchEvidence;
   Object.assign(app,{renderHistory,exportOriginalCsv});
   const uiParts=ctx.ui.parts,{attachBandSelect}=uiParts,grouped=uiParts.createGroupedList({units:app.units});
   // After a reload the check boxes follow what plot window 1 still shows.
@@ -205,6 +206,15 @@
    const historyAction=spec=>app.actionPresentation(units.action.create(actions,spec),'shrink');
    if(selected.size)historyAction({id:'dkts-history-clear',label:tr('取消选择','Clear selection'),variant:'quiet',direct:true,
     onInvoke:()=>chooseHistory([])});
+   const picked=[...selected];
+   const benchRunId=bench?.runForSelection(ctx.data.artifacts,picked);
+   if(benchRunId)historyAction({id:'dkts-history-bench-evidence',label:picked.length?
+    tr('导出现场证据','Export bench evidence'):tr('导出最近一次现场证据','Export latest bench evidence'),variant:'quiet',direct:true,
+    onInvoke:()=>bench.save(ctx,benchRunId,{selected:picked,record:app.benchRunRecord?.(benchRunId)})
+     .then(coverage=>{if(coverage)ctx.status.set(tr('现场证据已保存：','Bench evidence saved: ')+coverage.rowsExported+
+       tr(' 行原始数据',' raw rows')+(coverage.diagnosticStatus==='captured'?'':tr('；诊断证据不完整，见文件说明','; see the report for missing diagnostics')));})
+     .catch(error=>ctx.status.set(tr('导出现场证据失败：','Bench evidence export failed: ')+String(error.message||error)))});
+
    if(!ctx.workspace.isAuxiliary?.())historyAction({id:'dkts-history-data-center',
     label:tr('数据中心','Data Center'),variant:'quiet',direct:true,
     // Switch to the Data Center activity. Opening its page from this activity

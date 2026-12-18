@@ -293,6 +293,9 @@ function systemRows(program,columns,cycle,offset,startIndex=0){
  }
  return rows;
 }
+function parseWithEvidence(raw,decode,onRejectedReply,command,phase){
+ try{return decode(raw);}catch(error){try{onRejectedReply?.(command,phase,error);}catch{}throw error;}
+}
 async function executeSystemTask(program,io){
  const {command,wait,cancelled,onBatch,onPreview}=io;
  const waitForPoll=io.waitForPoll||wait;
@@ -330,13 +333,16 @@ async function executeSystemTask(program,io){
      // RD is optional preview, not measurement scheduling. A zero timestamp
      // is ambiguous; never invent a data point. Final DO is authoritative.
      previewReads: for(let k=0;k<8&&cursor<=program.count&&!cancelled();k++){
-      const raw=String(await command("RD '"+program.rdNames.at(-1)+"',"+cursor,true)).trim();
+      const query="RD '"+program.rdNames.at(-1)+"',"+cursor;
+      const raw=String(await command(query,true)).trim();
       if(!raw||raw==='0'||/^UNAVAILABLE$/i.test(raw))break;
-      const time=parseSystemValues(raw);
+      const time=parseWithEvidence(raw,parseSystemValues,io.onRejectedReply,query,'smu-rd-time');
       if(time.length!==1||time[0].value<=0)break;
       const columns={[program.timestamp]:time};
       let missing=false;
-      for(const s of program.signals){if(cancelled())break previewReads;const raw=String(await command("RD '"+s.name+"',"+cursor,true)).trim();if(!raw||/^UNAVAILABLE$/i.test(raw)){missing=true;break;}columns[s.name]=parseSystemValues(raw);}
+      for(const s of program.signals){if(cancelled())break previewReads;const query="RD '"+s.name+"',"+cursor;
+       const raw=String(await command(query,true)).trim();if(!raw||/^UNAVAILABLE$/i.test(raw)){missing=true;break;}
+       columns[s.name]=parseWithEvidence(raw,parseSystemValues,io.onRejectedReply,query,'smu-rd-data');}
       if(missing)break;
       if(Object.values(columns).some(v=>v.length!==1))throw Error('RD returned multiple points');
       const row=systemRows(program,columns,cycle,offset+cursor-1,cursor-1)[0];
@@ -352,7 +358,8 @@ async function executeSystemTask(program,io){
    const columns={};
    for(const name of [...program.signals.map(s=>s.name),program.timestamp]){
     if(cancelled())break;
-    columns[name]=parseSystemValues(await command("DO '"+name+"'",true));
+    const query="DO '"+name+"'";
+    columns[name]=parseWithEvidence(await command(query,true),parseSystemValues,io.onRejectedReply,query,'smu-do-data');
    }
    if(cancelled()&&Object.keys(columns).length!==program.signals.length+1)break;
    // Trim only an unmeasured suffix before checking timestamp monotonicity.
@@ -794,15 +801,20 @@ async function executePulseTask(p,io){
  async function drain(c,live){
    if(c.skipRead)return;
    let cursor=cursors.get(c.pulseChannel);
-   const count=integerReply(await command(c.countQuery,true),c.count);
+   const count=parseWithEvidence(await command(c.countQuery,true),raw=>integerReply(raw,c.count),io.onRejectedReply,c.countQuery,'pmu-count');
    if(count<cursor||count<(counts.get(c.pulseChannel)||0))throw Error('PMU 缓冲区点数意外减少');
    counts.set(c.pulseChannel,count);
    // Rev F: non-destructive reads; short blocks permitted. Bound live work for cancellation fairness.
    for(let blocks=0;cursor<count&&(!live||blocks<2);blocks++){
      if(cancelled()&&live)break;
      // 2048 per block is allowed; smaller blocks while measuring keep Stop responsive.
-     const n=Math.min(live?512:1024,count-cursor),rows=parsePulseBlock(await command(':PMU:DATA:GET '+c.pulseChannel+','+cursor+','+n+','+c.fields,true),c,cursor);
-     if(rows.length>n||!rows.length){if(live&&!rows.length)break;throw Error('PMU 缓冲区计数不一致')}
+     const n=Math.min(live?512:1024,count-cursor),query=':PMU:DATA:GET '+c.pulseChannel+','+cursor+','+n+','+c.fields;
+     const reply=await command(query,true);
+     let rows;
+     try{
+      rows=parsePulseBlock(reply,c,cursor);
+      if(rows.length>n||!rows.length){if(live&&!rows.length)break;throw Error('PMU 缓冲区计数不一致');}
+     }catch(error){try{io.onRejectedReply?.(query,'pmu-data-parse',error);}catch{}throw error;}
      if(!live||!cancelled())await verify();
      incompleteWindowRows+=rows.filter(row=>row.measurementCompleteness==='partial').length;
      onBatch(rows.map(row=>({...row,pulseChannelSequence:row.sequence,sequence:++sequence,measurementCompleteness:!live&&c.expected!==null&&count!==c.expected?'partial':row.measurementCompleteness})));
@@ -1273,7 +1285,7 @@ async function executeSmuPulseTask(p,io){
     const columns=[];
     for(const [i,query] of p.columns.entries()){
      if(cancelled()&&!p.timed)break;
-     columns.push(smuPulseValues(await command(query,true),p.columnCounts?.[i]??p.count));
+     columns.push(parseWithEvidence(await command(query,true),raw=>smuPulseValues(raw,p.columnCounts?.[i]??p.count),io.onRejectedReply,query,'smu-library-data'));
     }
     if(columns.length===p.columns.length&&p.timed)onBatch(smuTimedRows(p,columns,skipped));
     else if(columns.length===p.columns.length){
@@ -1420,7 +1432,7 @@ async function executeNativeSequence(compiled,io){
     if(!program)result=await io.executeUser(stage.compiled,rows=>io.onBatch(rows.map(row=>({...row,...rowScope,stageSequence:++local,sequence:++sequence}))));
     else{
     io.beginProgram(program);entered=true;
-    result=await (stage.compiled.pulse?executePulseTask:stage.compiled.smuPulse?executeSmuPulseTask:executeSystemProgram)(program,{command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
+    result=await (stage.compiled.pulse?executePulseTask:stage.compiled.smuPulse?executeSmuPulseTask:executeSystemProgram)(program,{onRejectedReply:io.onRejectedReply,command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
      onBatch:rows=>io.onBatch(rows.map(row=>({...row,...rowScope,stageSequence:++local,sequence:++sequence}))),
      onModuleStarted:timer=>io.onModuleStarted?.(timer),
      onPreview:rows=>io.onPreview(rows.map((row,i)=>({...row,...rowScope,stageSequence:local+i+1,sequence:sequence+i+1})))});
@@ -1755,6 +1767,7 @@ function parseStatusByte(raw){
     }
     function recordShutdown(job,status){
       job.shutdown=status;
+      try{options.onShutdownEvidence?.(status);}catch{}
       if(job.cancelled||status==='unconfirmed')progress();
     }
     async function executeNative(j,lease){
@@ -1763,7 +1776,7 @@ function parseStatusByte(raw){
         const program=smuPulse||pulse||system;
         controller.beginSystemProgram(program);
         const task=smuPulse?executeSmuPulseTask:pulse?executePulseTask:executeSystemProgram;
-        const result=await task(program,{command,wait,waitForPoll:delay=>waitForPoll(j,delay),cancelled:()=>j.cancelled,
+        const result=await task(program,{onRejectedReply:options.onRejectedReply,command,wait,waitForPoll:delay=>waitForPoll(j,delay),cancelled:()=>j.cancelled,
           onShutdown:status=>recordShutdown(j,status),
           onBatch:rows=>{j.rows.push(...rows);progress();},
           onAutoLoad:list=>{j.autoLoad=list;progress();},
@@ -1776,7 +1789,7 @@ function parseStatusByte(raw){
     }
     async function executeRoutine(j,lease){
      try{j.stageResults=[];
-      const result=await executeNativeSequence(j.compiled,{command,wait,waitForPoll:delay=>waitForPoll(j,delay),onShutdown:status=>recordShutdown(j,status),cancelled:()=>j.cancelled,beginProgram:p=>controller.beginSystemProgram(p),executeUser:(compiled,onBatch)=>executeUserStage(j,compiled,onBatch),endProgram:()=>controller.endSystemProgram(),onStage:s=>{j.currentStage=s;j.moduleTimer=null;j.shutdown='pending';progress();},onModuleStarted:timer=>{j.moduleTimer=timer;progress();},onStageResult:r=>{j.stageResults.push(r);progress();},onBatch:rows=>{j.rows.push(...rows);progress();},onPreview:rows=>{j.previewRows=rows;progress();}});Object.assign(j,result);
+      const result=await executeNativeSequence(j.compiled,{onRejectedReply:options.onRejectedReply,command,wait,waitForPoll:delay=>waitForPoll(j,delay),onShutdown:status=>recordShutdown(j,status),cancelled:()=>j.cancelled,beginProgram:p=>controller.beginSystemProgram(p),executeUser:(compiled,onBatch)=>executeUserStage(j,compiled,onBatch),endProgram:()=>controller.endSystemProgram(),onStage:s=>{j.currentStage=s;j.moduleTimer=null;j.shutdown='pending';progress();},onModuleStarted:timer=>{j.moduleTimer=timer;progress();},onStageResult:r=>{j.stageResults.push(r);progress();},onBatch:rows=>{j.rows.push(...rows);progress();},onPreview:rows=>{j.previewRows=rows;progress();}});Object.assign(j,result);
      }catch(e){j.state='failed';j.error=String(e.message||e);j.shutdown='unconfirmed';}
      finally{j.previewRows=[];j.finishedAt=new Date().toISOString();lease.end();}return publicState(0);
     }
@@ -1920,14 +1933,16 @@ function parseStatusByte(raw){
             try{
              readings[role]={currentA:null,rawResponse:null,status:null,voltageV:null,voltageRaw:null,voltageStatus:null};
              if(current){
-              const sample=parseTi(await command('TI'+channel,true),channel);
+              const query='TI'+channel;
+              const sample=parseWithEvidence(await command(query,true),raw=>parseTi(raw,channel),options.onRejectedReply,query,'smu-ti-data');
               Object.assign(readings[role],sample);
               if(sample.status==='C')complianceRole=complianceRole||role;
              }
              if(j.cancelled)break;
              // R-20261209-006: only Outputs are read; the extra voltage read at compliance belongs to the optional C flag.
              if(readVoltage){
-              const voltage=parseTv(await command('TV'+voltageTrigger(channel),true),channel);
+              const query='TV'+voltageTrigger(channel);
+              const voltage=parseWithEvidence(await command(query,true),raw=>parseTv(raw,channel),options.onRejectedReply,query,'smu-tv-data');
               Object.assign(readings[role],{voltageV:voltage.voltageV,voltageRaw:voltage.rawResponse,voltageStatus:voltage.status});
               if(voltage.status==='C')complianceRole=complianceRole||role;
              }

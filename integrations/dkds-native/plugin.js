@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.232","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.232","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","panel-plots.js","panel-history.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -151,7 +151,11 @@
   journalOpening?.catch(error=>console.warn('DKTS acquisition journal',error));
   const journal=journalOpening&&Object.freeze(Object.fromEntries(['begin','append','finalize','recover','listPending','markArchived','pruneArchived']
    .map(name=>[name,async(...args)=>(await journalOpening)[name](...args)])));
+  const benchEvidence=ctx.modules.require('benchEvidence');
+  app.benchEvidence=benchEvidence;
+  app.benchRunRecord=id=>aiWorkflow?.readRunRecord(id);
   const measurementRuntime=measurementRuntimeModule.createRuntime(ctx,{
+   benchEvidence,benchPluginVersion:manifest.version,
    onPublished:entry=>recordPublication(entry),
    ...(journal?{durableProjectId:()=>JOURNAL_SCOPE,
     createAcquisitionPump:(meta,read)=>{
@@ -215,6 +219,7 @@
       ctx.status.set('测量 '+run.state+'；'+update.rows+' 行 KXCI 原始数据已写入 DKDS Data Center'+hit+pundNote(update.pund)+enduranceNote(update.endurance)+peNote(update.peLoop)+journalNote);
      }
      else ctx.status.set('测量 '+run.state+'；没有可发布的仪器原始读数');
+     if(update.benchError&&!update.shutdownUnknown)ctx.status.set(tr('现场证据归档未完成：','Bench evidence not fully archived: ')+update.benchError);
      refreshData();
     }else if(update.event==='measurement-data-restored'){
      try{aiWorkflow?.recordRestore(update);}catch(error){console.warn('DKTS AI journal',error);}
@@ -839,7 +844,7 @@
   recovery=recoveryStorage?recoveryModule.create(recoveryStorage):null;
   const recoveryLog=error=>console.warn('DKTS recovery',error);
   const dktsArtifactIds=()=>(ctx.data.artifacts.listMetadata?.()||[]).map(row=>String(row?.id||'')).filter(id=>id.startsWith('dkts:kxci:'));
-  const freshWorkspace=()=>JSON.stringify(state())===JSON.stringify(model.validate(model.initial()))&&!dktsArtifactIds().length;
+  const freshWorkspace=()=>JSON.stringify(state())===JSON.stringify(model.validate(model.initial()))&&!dktsArtifactIds().length&&!benchEvidence.reports(ctx.data.artifacts).length;
   function saveRecoverySnapshot(){
    if(!recovery||!recoveryReady)return;
    // An empty new project (fresh launch, "+" tab) must not replace the last
@@ -913,6 +918,7 @@
        try{
         const published=(run.kind==='sequence'?measurementData.publishSequence:measurementData.publishRun)(ctx,{...run.result,capture:false});
         if(published?.errors?.length)throw Error(published.errors.join('；'));
+        if(run.result.benchEvidence)try{benchEvidence.publish(ctx,run.result.benchEvidence,(published?.artifacts||[published]).map(a=>a?.artifactId),{capture:false});}catch(error){recoveryLog(error);}
         runs++;
        }
        catch(error){recoveryLog(error);}
@@ -991,6 +997,9 @@
        }
        replay=recoveryModule.restoreTables(ctx,measurementData,result,{write:true});
       }
+      if(result.benchEvidence)try{
+       benchEvidence.publish(ctx,result.benchEvidence,(replay.published?.artifacts||[replay.published]).map(a=>a?.artifactId),{capture:false});
+      }catch(error){recoveryLog(error);}
       if(replay.inserted){ctx.project.capture?.();refreshData();}
       await persistPublication({result,kind,published:replay.published},original,!run.final);
       if(replay.inserted){imported++;rows+=run.rows.length;}

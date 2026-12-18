@@ -465,7 +465,7 @@
    receivedRowsComplete:runState==='completed'&&!partial&&!parseErrors,
    ...statusSummary(rows),scope:'received rows only; absent records and parser failures not in the stream are not inferred'};
  }
- function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope,capture,recovered}={}){
+ function publishRaw(ctx,{runId,rows,serial,startedAt,finishedAt,runState,source,scope,capture,recovered,benchRunId}={}){
   if(!ctx?.data?.model?.createTable||!ctx?.data?.artifacts?.publish)
    throw Error('DKDS Data Center model/Artifact publication is unavailable');
   // R-20261211-008: 'interrupted' is only for rows recovered from the device journal after a crash.
@@ -568,7 +568,7 @@
    semanticType:'science.transport.iv',
    transient:false,
    source:source||{name:'KI4200A '+instrument},
-   metadata:{instrument:'KI4200A',instrumentSerial:instrument,...(scope?.stress?{dktsStress:{...scope.stress}}:{}),
+   metadata:{instrument:'KI4200A',instrumentSerial:instrument,...(benchRunId?{benchRunId}:{}),...(scope?.stress?{dktsStress:{...scope.stress}}:{}),
     // Opaque payloads avoid copying per-row objects during catalog listings.
     dktsQuality:qualitySummary(rows,runState),
     ...(omitted?{dktsOmittedColumns:omitted}:{}),

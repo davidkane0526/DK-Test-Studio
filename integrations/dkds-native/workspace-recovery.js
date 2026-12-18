@@ -45,7 +45,8 @@
    stageResults=[...stages.values()];
   }
   return {runId:run.runId,rows:run.rows,serial:run.serial,startedAt:run.startedAt,finishedAt:final?.finishedAt||'',
-   runState:final?.state||'interrupted',scope,source:run.source,stageResults,recovered:true};
+   runState:final?.state||'interrupted',scope,source:run.source,stageResults,recovered:true,
+   ...(final?.benchEvidence?{benchRunId:run.runId,benchEvidence:final.benchEvidence}:{})};
  }
  function receipt(ctx,result,published){
   if(published?.errors?.length)throw Error(published.errors.join('；'));

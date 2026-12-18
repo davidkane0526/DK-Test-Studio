@@ -434,7 +434,10 @@ function stressStages(page,model,{prepare,scope,token}){
     ctx.capabilities.invoke('network.tcp','close',payload),
    release:async payload=>{sharedSessions.delete(payload.sessionId);return shared('release',payload);}
   });
-  const controller=identity.createIdentityController(tcp,protocol,{delay:createHostWait(ctx.ui?.dom)});
+  const bench=options.benchEvidence;
+  let benchCapture=null;
+  const controller=identity.createIdentityController(tcp,protocol,{delay:createHostWait(ctx.ui?.dom),
+   captureRejectedFrame:()=>Boolean(benchCapture),onExchange:row=>benchCapture?.recorder.observe(row)});
   const execution=plan.createExecutionCoordinator();
   let topologyProfile=null;
   function setTopologyProfile(profile){if(runner.status(0).running)throw Error('测量期间不能更改接线');topologyProfile=profile||null;}
@@ -486,6 +489,8 @@ function stressStages(page,model,{prepare,scope,token}){
   // measurement loop never awaits disk I/O or depends on the visible page.
   let activePump=null;
   const runner=measurement.createRunner({controller,execution,wait,
+   onRejectedReply:(command,phase,error)=>benchCapture?.recorder.rejectedReply(command,phase,error),
+   onShutdownEvidence:state=>benchCapture?.recorder.transition(state),
    onProgressSignal:()=>{activePump?.kick();notify('measurement-progress');}});
   const onChange=typeof options.onChange==='function'?options.onChange:()=>{};
   let monitorTask=null,monitorActive=false,disposed=false,closing=false,runSequence=0,runProject=null,runInfo=null,activeRunId=null,saving=false;
@@ -742,13 +747,19 @@ function stressStages(page,model,{prepare,scope,token}){
   }
   function publishResult(result){
    const {scope}=result;
-   try{
-    const sequence=Boolean(scope?.routineSequence);
-    const published=(sequence?measurementData.publishSequence:measurementData.publishRun)(ctx,result);
-    // Workspace recovery keeps the exact publication input outside the project.
-    try{options.onPublished?.({result,published,kind:sequence?'sequence':'run'});}catch(error){console.warn('DKTS recovery',error);}
-    return {published,publishError:published?.errors?.join('；')||''};
-   }catch(error){return {published:null,publishError:String(error?.message||error)};}
+   const sequence=Boolean(scope?.routineSequence);
+   let published=null,publishError='',benchError='';
+   // A broken receipt must not suppress already-acquired rows or attempt more I/O.
+   if(result.rows.length)try{
+    published=(sequence?measurementData.publishSequence:measurementData.publishRun)(ctx,result);
+    publishError=published?.errors?.join('；')||'';
+   }catch(error){publishError=String(error?.message||error);}
+   if(result.benchEvidence&&bench)try{
+    const ids=(published?.artifacts||[published]).map(t=>t?.artifactId).filter(Boolean);
+    bench.publish(ctx,result.benchEvidence,ids,{archiveError:publishError||null});
+   }catch(error){benchError=String(error?.message||error);}
+   if(published)try{options.onPublished?.({result,published,kind:sequence?'sequence':'run'});}catch(error){console.warn('DKTS recovery',error);}
+   return {published,publishError,benchError};
   }
   // Publication is retried only in the originating project. Keep failures
   // in the queue; deterministic artifact IDs allow an idempotent retry.
@@ -768,26 +779,33 @@ function stressStages(page,model,{prepare,scope,token}){
     for(const result of results){
      if(currentProject()!==id){deferResult(id,result);continue;}
      const outcome=publishResult(result);
-     if(outcome.publishError||!outcome.published)deferResult(id,result);
-     notify('measurement-data-restored',{runId:result.runId,rows:result.rows.length,...outcome});
+     if(outcome.publishError||outcome.benchError||result.rows.length&&!outcome.published)deferResult(id,result);
+     notify('measurement-data-restored',{runId:result.runId,rows:result.rows.length,benchRunId:result.benchEvidence?.runId??null,...outcome});
     }
    }finally{flushingPending=false;}
   }
   async function monitor(runId,serial,route,firmware,scope,projectId,pump,pumpError=''){
    try{
     const current=await runner.waitForCompletion();
+    let benchReport=null,benchError='';
+    const capture=benchCapture;benchCapture=null;
+    if(capture)try{
+     capture.recorder.transition(current.shutdown||'unknown');
+     benchReport=bench.finish({...capture,runId,run:current,pluginVersion:options.benchPluginVersion});
+    }catch(error){benchError=String(error?.message||error);}
+
     if(['commands-sent','not-started'].includes(current.shutdown))setSafetyMarker(null);
     saving=current.totalRows>0||Boolean(pump);
     if(saving)notify('measurement-saving');
     // Never turn a storage failure into a fictitious instrument failure or
     // suppress Data Center publication of rows already held in memory.
     let journalError=pumpError;
-    if(pump){try{await pump.finish({state:current.state,shutdown:current.shutdown,totalRows:current.totalRows,finishedAt:current.finishedAt,stageResults:current.stageResults});}catch(e){journalError=String(e?.message||e);}}
+    if(pump){try{await pump.finish({state:current.state,shutdown:current.shutdown,totalRows:current.totalRows,finishedAt:current.finishedAt,stageResults:current.stageResults,...(benchReport?{benchEvidence:benchReport}:{})});}catch(e){journalError=String(e?.message||e);}}
     activePump=null;
     const rows=collectRows();
     let published=null,publishError='',publicationDeferred=false;
-    if(rows.length){
-     const result={runId,rows,serial,stageResults:current.stageResults,startedAt:current.startedAt,
+    if(rows.length||benchReport){
+     const result={runId,rows,serial,...(benchReport?{benchRunId:runId,benchEvidence:benchReport}:{}),stageResults:current.stageResults,startedAt:current.startedAt,
       finishedAt:current.finishedAt,runState:current.state,scope,
       source:{name:'KI4200A '+serial,model:'KI4200A',serial,
        firmware,transport:'KXCI TCP',route}};
@@ -795,8 +813,8 @@ function stressStages(page,model,{prepare,scope,token}){
       deferResult(projectId,result);
       publicationDeferred=true;
      }else{
-      ({published,publishError}=publishResult(result));
-      if(publishError||!published)deferResult(projectId,result);
+      const outcome=publishResult(result);published=outcome.published;publishError=outcome.publishError;benchError||=outcome.benchError;
+      if(publishError||benchError||rows.length&&!published)deferResult(projectId,result);
      }
     }
     const smuRows=rows.filter(row=>row.source!=='4200A-KXCI-PMU');
@@ -819,10 +837,10 @@ function stressStages(page,model,{prepare,scope,token}){
     }
     const pointStatus=smuRows.length&&typeof measurementData.statusSummary==='function'?measurementData.statusSummary(smuRows):null;
     saving=false;monitorActive=false;
-    notify('measurement-finished',{rows:rows.length,published,publishError,publicationDeferred,pointStatus,pund,endurance,peLoop,markCompliance:scope?.markCompliance===true,journalError,commandTrace:controller.measurementTrace()});
-    return Object.freeze({run:current,rows:rows.length,published,publishError,publicationDeferred,pointStatus,journalError});
+    notify('measurement-finished',{rows:rows.length,published,publishError,publicationDeferred,pointStatus,pund,endurance,peLoop,markCompliance:scope?.markCompliance===true,journalError,benchError,benchRunId:benchReport?.runId??null,commandTrace:controller.measurementTrace()});
+    return Object.freeze({run:current,rows:rows.length,published,publishError,publicationDeferred,pointStatus,journalError,benchError});
    }catch(error){
-    activePump=null;saving=false;monitorActive=false;
+    activePump=null;benchCapture=null;saving=false;monitorActive=false;
     const failure=String(error?.message||error);
     notify('measurement-finished',{rows:0,published:null,publishError:failure,commandTrace:controller.measurementTrace()});
     return Object.freeze({run:runner.status(0),rows:0,published:null,publishError:failure});
@@ -870,12 +888,16 @@ function stressStages(page,model,{prepare,scope,token}){
    runInfo=metadata;
    activeRunId=runId;
    runProject=projectId;
+   const journalScope=scope.routineSequence&&Array.isArray(input.stages)?
+    {...scope,stageScopes:JSON.parse(JSON.stringify(input.stages.map(stage=>stage.scope)))}:scope;
+   if(bench)try{benchCapture={description:metadata,scope:journalScope,equipment:bench.equipment(connection),
+    wiring:topologyProfile,protection:input.instrumentSettings??input.stages?.map(stage=>stage.input.instrumentSettings??null),recorder:bench.createRecorder()};}catch{}
    let initial;
    try{
     initial=runner.start(input,{inventory:connection.inventory,capabilities:hardwareCapabilities},'CONFIRM_WIRING_AND_OUTPUT');
    }catch(error){
     setSafetyMarker(null);
-    runInfo=null;runProject=null;activeRunId=null;
+    runInfo=null;runProject=null;activeRunId=null;benchCapture=null;
     throw error;
    }
    monitorActive=true;
@@ -888,8 +910,6 @@ function stressStages(page,model,{prepare,scope,token}){
      if(typeof durableProjectId!=='string'||!durableProjectId.trim())throw Error('Stable project identity unavailable');
      // Stage rows carry identifiers, not their full settings. Store one immutable snapshot per
      // stage in the journal so a recovered run uses the original Outputs, axes and event grids.
-     const journalScope=scope.routineSequence&&Array.isArray(input.stages)?
-      {...scope,stageScopes:JSON.parse(JSON.stringify(input.stages.map(stage=>stage.scope)))}:scope;
      activePump=options.createAcquisitionPump({projectId:durableProjectId,runId,serial,scope:journalScope,startedAt:initial.startedAt,source:{name:'KI4200A '+serial,model:'KI4200A',serial,firmware:connection.identity?.version||'',transport:'KXCI TCP',route:connection.route}},cursor=>runner.status(cursor,{rowsOnly:true}));
      if(!activePump||typeof activePump.kick!=='function'||typeof activePump.finish!=='function')throw Error('Invalid acquisition pump');
      activePump.kick();
@@ -958,6 +978,7 @@ function stressStages(page,model,{prepare,scope,token}){
    const before=runner.status(0);
    if(before.state!=='running')return before;
    const result=runner.stop();
+   try{benchCapture?.recorder.stopRequested();}catch{}
    notify('measurement-stopping');
    return result;
   }
