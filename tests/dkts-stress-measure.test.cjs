@@ -87,7 +87,7 @@ test('stages publish with their stress phase and no routine cycle number',()=>{
 });
 test('the 应力 tab comes first, opens by default and lays out one row per panel',()=>{
  const editor=read('panel-editor.js'),dc=read('panel-dc.js');
- assert.match(editor,/const tabs=p\.stress\?\[\['stress','Stress'\],\.\.\.PAGE_TABS\]:PAGE_TABS;/);
+ assert.match(editor,/const primaryTabs=p\.stress\?\[\['stress','Stress'\],\.\.\.PAGE_TABS\]:PAGE_TABS;/);
  assert.match(editor,/if\(p\.stress&&ws\.editorSection==='sweep'&&ws\.editorStressOpened!==p\.id\)\{ws\.editorSection='stress';ws\.editorStressOpened=p\.id;\}/);
  assert.match(dc,/else if\(ws\.editorSection==='stress'&&p\.stress\)renderDcStress\(surface,p\);/);
  assert.equal((dc.match(/dcLayout\((?:bias|times),'dkts-dc-strategy-fields'\)/g)||[]).length,2);

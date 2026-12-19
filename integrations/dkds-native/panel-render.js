@@ -113,6 +113,7 @@
     for(const routine of s.routines.filter(r=>r.deviceId===item.id))
      renderRoutine(routines,routine,s);
    }
+   app.bindTouchTreeMenus(treeHost);
    app.bindTreeOrder(treeHost);
    ws.specNavigation=units.layout.create(ws.navigation,{variant:'identity'});
    renderSpecNavigation(s,p);

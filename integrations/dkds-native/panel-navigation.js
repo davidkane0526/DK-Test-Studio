@@ -5,11 +5,11 @@
  function attach({ctx,app,late,ws}){
   const {tr,t,testIconKey,popoverShouldSkip,popoverOpened,popoverClosed,state,active,persist,openRunResults,
    commitTransaction,askRunCount,compactAlert,openExecution,dcLayout,pageParameterIssue,syncRunButton,render,
-   patchStore}=late;
+   patchStore,saveProject,owner,isCurrent}=late;
   const {popoverWithBody,model,units,navigationPreferences,templateGroups,userTemplates,testIcons,ICON_SPACER,newTestKinds,
    runButtons,measurementRuntime,ACTIVITY}=app;
   Object.assign(app,{presenceStep,presenceArrived,applyFrameLayout,updateEditorLayout,openTestType,showEditor,showPageGraphs,
-   updateTreeSelection,renameDevice,addTreeMenu,useSetupTemplate,renderRoutine});
+   updateTreeSelection,renameDevice,addTreeMenu,bindTouchTreeMenus,useSetupTemplate,renderRoutine});
   // Phones stack the frames: two 170px columns clipped titles and hid the Data menu.
   const narrowPlots=()=>Number(globalThis.innerWidth)>0&&globalThis.innerWidth<=620;
   function applyFrameLayout(){
@@ -124,6 +124,55 @@
     cancelLabel:t('取消'),confirmLabel:t('保存')});
    if(typeof name==='string'&&name.trim()!==device.name)commitTransaction(()=>model.editDevice(state(),{name:name.trim()},device.id));
   }
+  async function renameTreeItem(kind,item){
+   const routine=kind==='routine',title=routine?tr('重命名流程','Rename routine'):tr('重命名测试','Rename test');
+   const label=routine?tr('流程名称','Routine name'):tr('测试名称','Test name');
+   const origin=owner(),original=item.name;
+   let value=original,message='';
+   for(;;){
+    const draft=await ctx.ui.dialogs.prompt({title,message,input:{label,value},cancelLabel:t('取消'),confirmLabel:t('保存')});
+    if(typeof draft!=='string'||!isCurrent(origin))return;
+    const current=state(),target=(routine?current.routines:current.pages).find(r=>r.id===item.id);
+    if(!target||target.name!==original){ctx.status.set(t('重命名对象已变更，请重新打开菜单。'));return;}
+    if(draft.trim()===original)return;
+    let next;
+    try{next=model.renameTreeItem(current,kind,item.id,draft);}
+    catch(error){message=t(error.message);value=draft;continue;}
+    // One history item, even when two adjacent edits are both renames.
+    saveProject(next,{});render();
+    return;
+   }
+  }
+  const treeMenus=new WeakMap();
+  // A touch drag and a context gesture share the row. A hold followed by
+  // movement remains sortable; a stationary hold released opens its menu.
+  // These listeners live only on this tree, never on the window.
+  function bindTouchTreeMenus(root){
+   let held=null,suppress=null;
+   const far=(e,h)=>Math.hypot(e.clientX-h.x,e.clientY-h.y)>=7;
+   root?.addEventListener?.('pointerdown',e=>{
+    held=null;suppress=null;
+    if(e.pointerType!=='touch'||e.isPrimary===false)return;
+    const row=e.target.closest?.('[data-dkts-order-key]');
+    if(!row||!treeMenus.has(row))return;
+    const control=e.target.closest?.('button,input,select,textarea,a,[role="button"]');
+    if(control&&control!==row.querySelector('[data-dkts-order-label]'))return;
+    held={row,id:e.pointerId,x:e.clientX,y:e.clientY,at:e.timeStamp};
+   },true);
+   root?.addEventListener?.('pointermove',e=>{if(held&&e.pointerId===held.id&&far(e,held))held=null;},true);
+   root?.addEventListener?.('pointercancel',()=>{held=null;},true);
+   root?.addEventListener?.('contextmenu',()=>{held=null;},true);
+   root?.addEventListener?.('pointerup',e=>{
+    const h=held;held=null;
+    if(!h||e.pointerId!==h.id||e.timeStamp-h.at<500||far(e,h)||!h.row.isConnected)return;
+    e.preventDefault();suppress=h.row;
+    treeMenus.get(h.row)?.({type:'contextmenu',clientX:h.x,clientY:h.y},h.row);
+   },true);
+   root?.addEventListener?.('click',e=>{
+    if(suppress&&e.detail&&suppress.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();}
+    suppress=null;
+   },true);
+  }
   function addTreeMenu(host,items){
    function open(event,anchor){
     const box=anchor?.getBoundingClientRect?.();
@@ -133,6 +182,12 @@
      x:event?.type==='contextmenu'?event.clientX:box.left,
      y:event?.type==='contextmenu'?event.clientY:box.bottom+3,items:items()});
    }
+   if(host)treeMenus.set(host,open);
+   host?.addEventListener?.('keydown',event=>{
+    if(event.key!=='ContextMenu'&&!(event.shiftKey&&event.key==='F10'))return;
+    event.preventDefault();event.stopPropagation();open(null,host);
+    ws.treeMenu?.element?.querySelector?.('[role="menuitem"]:not(:disabled)')?.focus?.({preventScroll:true});
+   });
    host?.addEventListener?.('contextmenu',event=>{
     event.preventDefault();
     open(event,host);
@@ -302,6 +357,7 @@
     }},
     {type:'separator'},
     {id:'routine-settings',label:tr('流程设置','Routine settings'),onInvoke:()=>openRoutineSettings(routine,more?.element)},
+    {id:'routine-rename',label:tr('重命名流程','Rename routine'),onInvoke:()=>renameTreeItem('routine',routine)},
     {id:'routine-copy',label:tr('复制','Copy'),onInvoke:()=>duplicateTreeItem('routine',routine)},
     {id:'routine-template',label:tr('保存为模板','Save as template'),onInvoke:()=>saveSetupTemplate('routine',routine.id)},
     {type:'separator'},
@@ -352,15 +408,7 @@
      {id:'test-copy',label:tr('复制','Copy'),onInvoke:()=>duplicateTreeItem('test',page)},
      {id:'test-template',label:tr('保存为模板','Save as template'),onInvoke:()=>saveSetupTemplate('test',page.id)},
      {id:'edit',label:tr('编辑页面','Edit page'),onInvoke:()=>showEditor(page.id,'sweep')},
-     {id:'rename',label:page.kind==='dc'?tr('重命名测试','Rename test'):tr('页面名称与信息','Name and page info'),
-      onInvoke:async()=>{
-       if(page.kind!=='dc'){showEditor(page.id,'info');return;}
-       const label=tr('测试名称','Test name');
-       const name=await ctx.ui.dialogs.prompt({title:tr('重命名测试','Rename test'),
-        input:{label,value:page.name},cancelLabel:t('取消'),confirmLabel:t('保存')});
-       if(name?.trim()&&name.trim()!==page.name)
-        commitTransaction(()=>model.editPage(model.select(state(),page.id),{name:name.trim()}));
-      }},
+     {id:'rename',label:tr('重命名测试','Rename test'),onInvoke:()=>renameTreeItem('test',page)},
      {id:'remove',label:tr('删除页面','Delete page'),enabled:state().pages.length>1,
       onInvoke:async()=>{
        const confirmed=await ctx.ui.dialogs.confirm({title:tr('删除页面','Delete page'),

@@ -130,7 +130,10 @@
    ws.parameterOutputs=null;
    // R-20261210-010 / R-20261212-012 item 4: a stress–measure test leads with its 应力 tab (the stress bias and
    // the measurement times), which is what sets it apart from a plain DC sweep; it opens there.
-   const tabs=p.stress?[['stress','Stress'],...PAGE_TABS]:PAGE_TABS;
+   const primaryTabs=p.stress?[['stress','Stress'],...PAGE_TABS]:PAGE_TABS;
+   // The metadata editor used to be reachable only through the tree's rename slot.
+   // Keep the existing three primary editor tabs first; no new tree action or icon.
+   const tabs=p.kind==='dc'?primaryTabs:[...primaryTabs,['info','Page Information']];
    // Background renders (including Agent-created tests) must not consume
    // the first opening of the stress editor while the plot is visible.
    if(ws.editorOpen){

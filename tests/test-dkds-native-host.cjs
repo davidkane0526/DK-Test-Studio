@@ -258,9 +258,9 @@ const ctx={
  assert.deepEqual(Array.from(record.fields.find(row=>row.spec.label==='漏极 · D').spec.options,row=>row.value),
   ['None','GNDU','SMU1','SMU2','SMU3','SMU4','PMU1-1','PMU1-2','PMU2-1','PMU2-2','PMU3-1','PMU3-2','PMU4-1','PMU4-2']);
  assert.ok(record.actions.some(row=>row.id.startsWith('dkts-run-')));
- assert.equal(record.tabs.at(-1).items.length,3);
+ assert.equal(record.tabs.at(-1).items.length,4);
  assert.deepEqual(Array.from(record.tabs.at(-1).items,row=>row.id),
-  ['sweep','target','strategy']);
+  ['sweep','target','strategy','info']);
  assert.equal(record.panels.some(row=>row.title==='Xsweep'),true);
  assert.equal(record.panels.some(row=>row.title==='Psweep'),true);
  assert.equal(record.panels.some(row=>row.title==='端子量程与保护'),true);
