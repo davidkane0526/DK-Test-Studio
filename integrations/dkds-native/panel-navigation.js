@@ -211,38 +211,12 @@
    if(popoverShouldSkip('routine',anchor,ws.routineSettings))return;
    ws.routineSettings?.close();
    const rows=state().pages.filter(page=>page.routineId===routine.id);
-   const order=rows.map(page=>page.id),names=new Map(rows.map(page=>[page.id,page.name]));
+   let binding;
    const pop=popoverWithBody(null,{variant:'picker',className:'dkts-routine-settings',anchor,placement:'bottom-start',
     title:tr('流程设置','Routine settings')+' · '+routine.name,role:'dialog',dismissOnOutside:true,
-    onClose:()=>{popoverClosed('routine');if(ws.routineSettings===pop)ws.routineSettings=null;}},{padding:'10px',display:'grid',gap:'8px'});
+    onClose:()=>{binding?.dispose();popoverClosed('routine');if(ws.routineSettings===pop)ws.routineSettings=null;}},{padding:'10px',display:'grid',gap:'8px'});
    ws.routineSettings=pop;popoverOpened('routine',anchor);
-   const list=dcLayout(pop.body,'dkts-routine-sort-list');
-   const renderRows=()=>{
-    list.replaceChildren();
-    order.forEach((id,index)=>{
-     const row=dcLayout(list,'dkts-routine-sort-row');
-     units.note.create(row,{variant:'meta',text:(index+1)+'. '+names.get(id)});
-     for(const [offset,glyph,label] of [[-1,'↑',tr('上移','Move up')],[1,'↓',tr('下移','Move down')]]){
-      const target=index+offset;
-      const button=units.action.create(row,{id:'dkts-sort-'+id+'-'+(offset<0?'up':'down'),label:glyph,variant:'quiet',direct:true,
-       enabled:target>=0&&target<order.length,onInvoke:()=>{
-        [order[index],order[target]]=[order[target],order[index]];
-        renderRows();
-       }}).element;
-      button?.setAttribute('aria-label',label+' '+names.get(id));
-     }
-    });
-   };
-   renderRows();
-   const controls=dcLayout(pop.body,'dkts-routine-sort-actions');
-   units.action.create(controls,{label:tr('循环次数','Loop count')+' · '+routine.loops,variant:'quiet',direct:true,onInvoke:()=>{
-    pop.close();void editRoutineLoops(routine);
-   }});
-   units.action.create(controls,{id:'dkts-apply-routine-order',label:t('应用'),variant:'primary',direct:true,
-    enabled:Boolean(rows.length),onInvoke:()=>{
-     pop.close();
-     commitTransaction(()=>model.reorderTests(state(),routine.id,order));
-    }});
+   binding=app.mountRoutineOrder(pop,routine,rows,()=>void editRoutineLoops(routine));
   }
   async function editRoutineLoops(routine){
    // The settings popover closes before this draft is confirmed or cancelled.
@@ -298,6 +272,7 @@
     onInvoke:()=>showRoutine(routine.id)});
    routineItem?.setAttribute?.('data-dkts-routine-item','true');
    tree.icon(routineItem);
+   app.registerOrderRow(routineRow,routine,'routine',routine.deviceId,routineHost,routineItem,s.routines.filter(r=>r.deviceId===routine.deviceId).length>1);
    // R-20261211-020: run and view first, adding a test opens a second menu by category, settings and copies
    // next, delete last.
    const addTest=kind=>{ws.projectSurface?.close();ws.editorOpen=true;ws.plotScope='page';ws.editorSection='sweep';
@@ -347,6 +322,7 @@
      onInvoke:()=>ws.projectSurface?.isCollapsed?.()?openRailMenu(page,pageItem):showPageGraphs(page.id,true)});
     pageItem?.setAttribute?.('data-dkts-page-item','true');
     tree.icon(pageItem);
+    app.registerOrderRow(pageHost,page,'page',routine.id,pageHost,pageItem,routinePages.length>1);
     pageItem?.addEventListener?.('dblclick',()=>showEditor(page.id,'sweep'));
     const settingsOpen=ws.editorOpen&&page.id===s.activeId;
     const viewLabel=settingsOpen?tr('数据图','Data plots'):tr('设置','Settings');

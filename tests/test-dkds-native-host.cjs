@@ -14,7 +14,7 @@ const sandbox={
 };
 for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.js',
  'measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js',
- 'measurement-runtime.js','offline-parameters.js','offline-routine.js','ai-workflow.js','workspace-recovery.js','acquisition-chunks.js','language-en.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-controls.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js'])
+ 'measurement-runtime.js','offline-parameters.js','offline-routine.js','ai-workflow.js','workspace-recovery.js','acquisition-chunks.js','language-en.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-controls.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-ordering.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js'])
  vm.runInNewContext(fs.readFileSync(dir+'/'+file,'utf8'),sandbox,{filename:file});
 // The real framework parts, not a mock of them.
 for(const file of ['ui/language-translate.js','ui/language-runtime.js','ui/look.js','ui/parts-runtime.js','project/recovery-runtime.js','plugins/package-check-runtime.js'])
@@ -212,7 +212,7 @@ const ctx={
   model:{rows:table=>table.columns[0].values.map((_,i)=>Object.fromEntries(
    table.columns.map(col=>[col.key,col.values[i]])))}},
  recovery:sandbox.window.DKDSRecovery,packages:sandbox.window.DKDSPackageCheck.forPlugin("com.dkts.keithley-4200"),
- ui:{unitTemplates:units,parts:sandbox.window.DKDSUIParts,
+ ui:{unitTemplates:units,interactions:{sortable:(root,spec)=>{assert.equal(typeof spec.onMove,'function');return {dispose(){}};}},parts:sandbox.window.DKDSUIParts,
   settings:{define:(id,spec)=>({get:key=>key===undefined?{...spec.defaults}:spec.defaults[key],set:()=>{},open:()=>{record.settingsOpened=id;}})},
   dialogs:{confirm:async spec=>{record.confirmations??=[];record.confirmations.push(spec);return false;},
    alert:async spec=>{record.alerts??=[];record.alerts.push(spec);}},

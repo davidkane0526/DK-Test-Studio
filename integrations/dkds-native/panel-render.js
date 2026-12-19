@@ -61,6 +61,7 @@
    for(const start of [ws.navigation,ws.librarySection])
     for(let node=start;node&&node!==ws.nav?.parentElement;node=node.parentElement)
      if(node.scrollTop)scrolled.push([node,node.scrollTop]);
+   ws.treeOrderBinding?.dispose();ws.treeOrderRoot=null;
    ws.navigation.replaceChildren();
    ws.librarySection.replaceChildren();
    // Real DKDS Core Units own the Device/Routine/Page/Spec project tree.
@@ -105,12 +106,14 @@
      onInvoke:()=>{ws.projectSurface?.close();ws.editorOpen=false;ws.plotScope='project';
       patchStore(model.selectDevice(state(),item.id));ctx.project.capture?.();render(true);}});
     tree.icon(deviceButton);
+    app.registerOrderRow(deviceRow,item,'device',null,branch,deviceButton,s.devices.length>1);
     deviceButton?.addEventListener?.('dblclick',()=>renameDevice(item));
     addTreeMenu(deviceRow,()=>[{id:'rename-device',label:tr('重命名器件','Rename device'),onInvoke:()=>renameDevice(item)}]);
     const routines=tree.groups(branch);
     for(const routine of s.routines.filter(r=>r.deviceId===item.id))
      renderRoutine(routines,routine,s);
    }
+   app.bindTreeOrder(treeHost);
    ws.specNavigation=units.layout.create(ws.navigation,{variant:'identity'});
    renderSpecNavigation(s,p);
    const libraryHeader=units.header.create(ws.librarySection,{kind:'panel',variant:'content',

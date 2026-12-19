@@ -285,8 +285,25 @@
 #dktsKeithley4200Page .dkts-template-toggle[aria-expanded=true]::after{content:"▾"}
 #dktsKeithley4200Page .dkts-template-group>.dkts-test-library[hidden]{display:none}
 .dkts-routine-settings{z-index:var(--dkds-layer-global-float,2400);inline-size:min(390px,calc(100vw - 16px));max-block-size:calc(100dvh - 16px);overflow:auto}
-.dkts-routine-sort-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px}
-.dkts-routine-sort-actions{display:flex;justify-content:space-between;gap:6px}
+.dkts-routine-sort-list{display:flex;flex-direction:column;gap:2px;max-block-size:min(48dvh,360px);min-inline-size:0;overflow:auto;overscroll-behavior:contain}
+.dkts-routine-sort-row{display:flex;align-items:center;gap:4px;min-inline-size:0;min-block-size:36px;padding-inline:3px;--dkds-look:radius-5}
+.dkts-routine-sort-row:hover{--dkds-look:radius-5 hover}
+.dkts-routine-sort-row[data-dkts-order-selected="true"]{--dkds-look:radius-5 accent-select}
+.dkts-routine-sort-row .dkts-order-choice{display:grid;grid-template-columns:16px 2ch minmax(0,1fr);align-items:center;gap:8px;min-inline-size:0;flex:1;margin:0;padding:5px;text-align:start;cursor:default}
+.dkts-order-number{--dkds-look:text-muted size-11}
+.dkts-order-name{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dkts-routine-sort-actions,.dkts-routine-sort-confirm{display:flex;align-items:center;gap:6px}
+.dkts-routine-sort-actions{justify-content:space-between;flex-wrap:wrap}
+.dkts-routine-sort-confirm{margin-inline-start:auto}
+#dktsKeithley4200Page .dkts-tree-sort-grip{flex:none}
+#dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkts-tree-sort-grip,
+#dktsKeithley4200Page[data-dkds-nav-rail="true"] .dkts-tree-sort-grip{display:none}
+@media(pointer:fine){
+ #dktsKeithley4200Page [data-dkts-order-key]:not(:hover):not(:focus-within)>.dkts-tree-sort-grip{opacity:.34}
+}
+@media(pointer:coarse){
+ .dkts-routine-sort-row{min-block-size:44px}.dkts-routine-sort-row .dkts-order-choice{min-block-size:42px}
+}
 #dktsKeithley4200Page .dkts-library-heading{white-space:nowrap}
 #dktsKeithley4200Page [data-dkts-resize]{
  --dkds-split-grip-length:24px;--dkds-split-grip-inset:2px

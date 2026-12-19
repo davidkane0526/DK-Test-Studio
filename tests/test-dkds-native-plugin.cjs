@@ -6,6 +6,7 @@ const js=require('./workbench-source.cjs').workbenchSource(),model=fs.readFileSy
 assert.equal(manifest.id,'com.dkts.keithley-4200');
 assert.match(manifest.version,/^\d+\.\d+\.\d+$/);
  assert.deepEqual(require('../tools/native-plugin-source.cjs').readSource().manifest,manifest);
+assert.ok(manifest.requiresCore.includes('ui.sortable'),'old Core must reject a plugin needing sortable');
 assert.ok(manifest.requiresCore.includes('ui.dom'),'native timing uses DKDS-owned lifecycle-managed timers');
 assert.equal(manifest.apiVersion,'1.19.0');
 assert.equal(manifest.pluginType,'workbench');
@@ -23,7 +24,7 @@ assert.ok(manifest.requiresCore.includes('ui.scientific-plot'));
 assert.deepEqual(manifest.styles,['ui-shell.css','ui-page.css']);
 assert.doesNotMatch(css,/\.dkds-(?:plugin-workspace|analysis-|scientific-)/);
 assert.doesNotMatch(shell,/\bdocument\.(?:createElement|querySelector|getElementById)/);
-assert.deepEqual(manifest.scripts,['hardware-capabilities.js','kxci-protocol.js','identity-core.js','measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','measurement-runtime.js','offline-parameters.js','offline-routine.js','ai-workflow.js','workspace-recovery.js','acquisition-chunks.js','language-en.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-controls.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js']);
+assert.deepEqual(manifest.scripts,['hardware-capabilities.js','kxci-protocol.js','identity-core.js','measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','bench-evidence.js','measurement-runtime.js','offline-parameters.js','offline-routine.js','ai-workflow.js','workspace-recovery.js','acquisition-chunks.js','language-en.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-controls.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-ordering.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js']);
 // workbenchSource() includes Core's own package reader. Check the shipped plugin scripts instead.
 const hostBypass=/\biframe\b|createElement\(\s*['"]iframe|\belectronAPI/i;
 for(const forbidden of ['window.electronAPI','window.electronAPINative',"window['electronAPI']","document.createElement('iframe')",'<IFRAME>'])

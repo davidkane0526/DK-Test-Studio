@@ -43,7 +43,8 @@ test('the complete 4200 inventory has no parallel Core UI writer',()=>{
  const names=fs.readdirSync(native).filter(name=>name.startsWith('panel-')&&name.endsWith('.js')).concat(['plugin.js','ui-page.css','ui-shell.css']).sort();
  assert.deepEqual(files.map(f=>f.name),names);
  assert.equal(css.length,files.reduce((n,file)=>n+(file.declarations||0),0));
- assert.deepEqual(counts.css,{A:175,D:1211});assert.deepEqual(lint,[]);
+ // Adds four Core look tokens and only project-local ordering geometry.
+ assert.deepEqual(counts.css,{A:179,D:1246});assert.deepEqual(lint,[]);
  // Scientific tick formatting is active and may be local. It is not a fallback writer for retired Core.
  assert.ok(calls.some(c=>c.name==='panel-preview.js'&&c.candidate==='E'));
  for(const file of [...JSON.parse(read('plugin.json')).scripts,'ui-page.css','ui-shell.css'])

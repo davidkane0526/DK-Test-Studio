@@ -1,7 +1,7 @@
 {
   "id": "com.dkts.keithley-4200",
   "name": "DK Test Studio - Keithley 4200A",
-  "version": "0.8.233",
+  "version": "0.8.234",
   "apiVersion": "1.19.0",
   "entry": "plugin.js",
   "scripts": [
@@ -38,6 +38,7 @@
     "panel-settings.js",
     "panel-plots.js",
     "panel-history.js",
+    "panel-ordering.js",
     "panel-navigation.js",
     "panel-render.js",
     "panel-editor.js",
@@ -62,6 +63,8 @@
     "data.artifacts",
     "ui.workspace",
     "ui.dom",
+    "ui.interaction",
+    "ui.sortable",
     "ui.unit-templates",
     "ui.unit-templates.presentation",
     "ui.scientific-plot",
