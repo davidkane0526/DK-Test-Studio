@@ -175,7 +175,10 @@ function makeInstrumentContext(modules,options={}){
     if(command==='EX SystemUtil remotemoduleinfo(,4096,)\0'){lastQuery='remote';return reply('OK\0');}
     if(command==='EX SystemUtil systeminfo(,2048,)\0'){lastQuery='system';return reply('OK\0');}
     if(command==='GN result\0')return reply(lastQuery==='instrument'?instrumentInfo+'\0':lastQuery==='system'?'serialno:1498377,swver:4200A-852-1.0,platformver:4200A-300-1,clariusver:V1.14\0':remoteInfo+'\0');
-    if(command==='TI1\0')return reply(options.tiCompliance?'CAI+1.0000E-03\0':'NAI+1.0000E-09\0');
+    if(command==='TI1\0'){
+     const hit=options.tiComplianceAt>0&&commands.filter(row=>row.command==='TI1\0').length===options.tiComplianceAt;
+     return reply(options.tiCompliance||hit?'CAI+1.0000E-03\0':'NAI+1.0000E-09\0');
+    }
     if(command==='TI2\0')return reply('NBI+0.0000E+00\0');
     if(/^TV[12]\0$/.test(command)){const ch=Number(command[2]);const last=commands.filter(r=>r.command.startsWith('DV'+ch+',')).at(-1);const v=last?Number(last.command.split(',')[2]):0;return reply('N'+(ch===1?'A':'B')+'V'+v.toExponential(4)+'\0');}
     if(command==='SP\0'){
@@ -1842,7 +1845,7 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
   const done=await call('wait',{runId:started.runId});
   assert.equal(done.finished,true);
   assert.equal(done.run.shutdown,'commands-sent');
-  assert.equal(done.run.shutdownEvidence,'unknown');assert.equal(done.authorization.active,false);
+  assert.equal(done.run.shutdownEvidence,'unknown');assert.equal(done.authorization.active,true);assert.equal(done.authorization.remaining,1);
   assert.equal(call('start',{planId:first.id,requestId:'one'}).runId,started.runId);
   const frames=call('trace',{runId:started.runId,after:0,limit:6});
   assert.ok(frames.nextCursor>0&&frames.entries.some(row=>typeof row.response==='string'));
@@ -1897,7 +1900,7 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
   workflow.authorize(1,1);
   const direct=call('start',{pageId:page.id});
   await call('wait',{runId:direct.runId});
-  assert.equal(call('status').authorization.active,false,'an unverified shutdown cannot extend a grant');
+  assert.equal(call('status').authorization.active,false,'the single-run budget remains exhausted');
   const manual=runtime.start(page,true);
   await runtime.waitForCompletion();
   const record=call('run_record',{runId:manual.runId});
@@ -1947,7 +1950,8 @@ test('§11.4: a grant from the MCP window covers the selected routine; the AI to
   const started=call('start',{planId:plan.id});
   assert.deepEqual(plain(flow.presenceTarget('dkts.stop',{runId:started.runId})),{target:'run:'+page.id,press:true});
   await call('wait',{runId:started.runId});
-  assert.equal(flow.authorization().active,false,'unknown physical shutdown ends grant before its budget');
+  assert.equal(flow.authorization().active,true,'a normal shutdown completion keeps the remaining consent');
+  assert.equal(flow.authorization().remaining,1);
   assert.equal(flow.revokeAuthorization(),true);
   assert.equal(flow.authorization().active,false);
   assert.throws(()=>call('start',{planId:plan.id}),/开启该工程/);
@@ -1984,14 +1988,15 @@ test('R-20261207-005: an unlimited grant has no run count or expiry and still en
   assert.equal(granted.expiresAt,null);
   const plan=call('plan',{pageId:page.id});
   for(let i=0;i<3;i++){
-   if(i>0)assert.equal(flow.authorize({runs:null,minutes:null}),true);
    const started=call('start',{planId:plan.id,requestId:'separate-'+i});
    assert.equal(started.remaining,null);
-   await call('wait',{runId:started.runId});
+   const done=await call('wait',{runId:started.runId});
+   assert.equal(done.run.shutdown,'commands-sent');
+   assert.equal(done.run.shutdownEvidence,'unknown');
+   assert.equal(flow.authorization().active,true);
   }
+  assert.equal(flow.revokeAuthorization(),true);
   assert.equal(flow.authorization().active,false);
-  assert.equal(flow.authorize({runs:null,minutes:null}),true);
-  flow.revokeAuthorization();
   assert.throws(()=>call('start',{planId:plan.id}),/开启该工程/);
  }finally{workflow.revoke();await runtime.dispose();}
 });
@@ -2180,4 +2185,51 @@ test('private live plot cursor is readable while saving in the owner tab only, n
   assert.equal(runtime.livePlotState(checks[0]),null);
   assert.equal(runtime.readLivePlotRows(...checks),null);
  }finally{await runtime.dispose();}
+});
+
+test('MCP submits a saved 30-cycle routine once; the host archives it or stops at an injected limit',async()=>{
+ for(const tiComplianceAt of [0,9]){
+  const {modules}=loadModules(true),mock=makeInstrumentContext(modules,{tiComplianceAt});
+  const model=modules.get('model'),p=model.validate(model.initial()),page=p.pages.find(row=>row.kind==='dc');
+  const routine=p.routines.find(row=>row.id===page.routineId);
+  routine.loops='30';
+  p.pages=p.pages.filter(row=>row.id===page.id||row.routineId!==routine.id);
+  page.dc.preset='point-by-point';page.dc.strategy.onLimit='stop';
+  Object.assign(page.dc.terminals.D.segments[0],{start:'0',stop:'0.2',step:'0.1'});
+  const commands=new Map(),project={id:'long',title:'synthetic routine'};
+  let journal,flow;
+  mock.ctx.project.current=()=>project;
+  mock.ctx.state={create(value){journal=value;return {get:()=>journal,patch:x=>Object.assign(journal,x)};}};
+  mock.ctx.commands={register:(id,fn)=>commands.set(id,fn)};
+  mock.ctx.events={emit(){}};
+  mock.ctx.capabilities.register=()=>{};
+  const call=(id,args={})=>commands.get('dkts.'+id)(args,{source:'studio-mcp'});
+  const runtime=modules.get('measurementRuntime').createRuntime(mock.ctx,{onChange:update=>{
+   if(update.event==='measurement-started')flow.recordStart(update);
+   if(update.event==='measurement-finished')flow.recordFinish(update);
+  }});
+  flow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>p,confirmGrant:()=>true});
+  try{
+   await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
+   assert.equal(await flow.authorize(null,null),true);
+   const req={routineId:routine.id,requestId:'long-routine'};
+   const run=call('start',req);
+   const result=await runtime.waitForCompletion(); // No MCP polling during the batch.
+   const fail=tiComplianceAt>0;
+   assert.equal(result.run.state,fail?'failed':'completed',result.run.error);
+   assert.equal(result.run.stageResults.length,fail?3:30);
+   assert.equal(result.rows,fail?9:90);
+   const readCount=()=>mock.commands.filter(x=>x.command==='TI1\0').length;
+   assert.equal(readCount(),fail?9:90);
+   const receipt=call('run_record',{runId:run.runId});
+   assert.ok(receipt.artifactIds.length);
+   assert.equal(receipt.rows,result.rows);
+   const replay=call('start',req);
+   assert.equal(replay.runId,run.runId);
+   assert.equal(replay.started,false);
+   assert.equal(readCount(),fail?9:90);
+   assert.equal(call('status').authorization.active,!fail);
+   if(fail)assert.throws(()=>call('start',{...req,requestId:'new'}));
+  }finally{flow.revoke();await runtime.dispose();}
+ }
 });

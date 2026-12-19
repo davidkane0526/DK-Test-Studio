@@ -91,6 +91,57 @@ test('no double start or duplicate event, even if a late old completion follows 
  assert.equal(a.log.runs[1].shutdownEvidence,'unknown');assert.equal(flow.grantStatus().active,false);
  assert.equal(calls.filter(c=>c==='start').length,2);
 });
+test('unlimited MCP grants survive ordinary commands-sent without claiming physical readback or chaining',async()=>{
+ const {a,s,call,calls,flow,finish,events}=fixture();
+ await s.cap.methods.authorize({runs:null,minutes:null});
+ s.cap.methods.conversation();
+ const first=call('start',{...target,continueOnFinish:true},'studio-mcp');
+ finish('commands-sent');
+ const row=call('run_record',{runId:first.runId},'studio-mcp');
+ assert.equal(row.shutdownEvidence,'unknown');
+ assert.equal(row.continuation,false);
+ assert.equal(flow.grantStatus().active,true);
+ assert.equal(flow.grantStatus().remaining,null);
+ assert.equal(flow.grantStatus().expiresAt,null);
+ const second=call('start',{pageId,requestId:'job-2',continueOnFinish:true},'studio-ai-agent');
+ finish('commands-sent');
+ assert.equal(events.filter(e=>e.id==='studio:ai-run-finished').length,0);
+ assert.equal(a.log.runs[1].id,second.runId);
+ assert.equal(flow.grantStatus().active,true);
+ assert.equal(calls.filter(c=>c==='start').length,2);
+});
+test('a normal manual run leaves an existing grant untouched and does not spend it',async()=>{
+ const {s,call,flow,finish}=fixture();
+ await s.cap.methods.authorize({runs:2,minutes:null});
+ s.status.runId='manual-fixture';
+ flow.recordStart(s.status);finish('commands-sent');
+ assert.equal(flow.grantStatus().remaining,2);
+ call('start',target,'studio-mcp');finish('commands-sent');
+ assert.equal(flow.grantStatus().remaining,1);
+});
+test('a real shutdown interlock still blocks use even if a terminal receipt claimed commands sent',async()=>{
+ const {s,call,calls,flow,finish}=fixture();
+ await s.cap.methods.authorize({runs:null,minutes:null});
+ call('start',target,'studio-mcp');
+ s.status.shutdownUnknown=true;
+ finish('commands-sent');
+ assert.equal(flow.grantStatus().active,false);
+ assert.throws(()=>call('start',{pageId,requestId:'next'},'studio-mcp'));
+ assert.equal(calls.filter(c=>c==='start').length,1);
+});
+test('a failed shutdown, finite exhaustion and explicit revocation still end the grant',async()=>{
+ for(const [remaining,shutdown,state] of [[null,'failed','failed'],[null,'unconfirmed','completed'],[1,'commands-sent','completed']]){
+  const {s,call,flow,finish}=fixture();
+  await s.cap.methods.authorize({runs:remaining,minutes:null});
+  call('start',target,'studio-mcp');
+  finish(shutdown,state);
+  assert.equal(flow.grantStatus().active,false);
+ }
+ const {s,call,flow,finish}=fixture();
+ await s.cap.methods.authorize({runs:null,minutes:null});
+ call('start',target,'studio-mcp');finish('commands-sent');
+ flow.revoke();assert.equal(flow.grantStatus().active,false);
+});
 test('timeout stops first, interrupted launch is not retried, and explicit stop revokes authorization',async()=>{
  const {s,call,calls,grant,flow,finish,timers,advance}=fixture();await grant();
  const active=call('start',target);advance(60001);timers[0].tick();
@@ -132,4 +183,28 @@ test('a failed display refresh cannot suppress the physical stop request or atta
  assert.equal(calls.at(-1),'stop');assert.equal(flow.grantStatus().active,false);
  finish('failed','failed');
  assert.equal(call('run_diagnostics',{runId:id}).issues[0].code,'SHUTDOWN_FAILED');
+});
+
+test('MCP status separates consent from the physical interlock and never starts a test',async()=>{
+ const {s,call,calls,finish}=fixture();
+ const status=()=>call('status',{},'studio-mcp');
+ assert.equal(status().nextRun.blocker,'NOT_AUTHORIZED');
+ s.status.connection.phase='disconnected';
+ assert.equal(status().nextRun.blocker,'DISCONNECTED');
+ s.status.connection.phase='connected';
+ await s.cap.methods.authorize({runs:null,minutes:null});
+ assert.equal(status().nextRun.blocker,null);
+ assert.equal(status().nextRun.requiresPreflight,true);
+ assert.deepEqual(calls,[]);
+ call('start',target,'studio-mcp');
+ assert.equal(status().nextRun.blocker,'BUSY');
+ finish('commands-sent');
+ assert.equal(status().run.shutdownEvidence,'unknown');
+ assert.equal(status().authorization.active,true);
+ assert.equal(status().nextRun.blocker,null);
+ s.status.shutdownUnknown=true;
+ assert.equal(status().nextRun.blocker,'SHUTDOWN_INTERLOCK');
+ assert.equal(status().authorization.active,true);
+ assert.throws(()=>call('start',{pageId,requestId:'new'},'studio-mcp'),/关断未确认/);
+ assert.equal(calls.filter(c=>c==='start').length,1);
 });

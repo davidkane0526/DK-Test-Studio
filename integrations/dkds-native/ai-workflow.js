@@ -463,8 +463,10 @@
    const output=update.published;
    const artifactIds=[...new Set((output?.artifacts||[output]).map(row=>row?.artifactId).filter(Boolean))];
    const evidence=shutdownEvidence(update.run.shutdown);
-   const permitContinuation=active.project===projectKey()&&grant&&grant.id===active.grantId&&grant.expiresAt>Date.now()&&
-    !update.shutdownUnknown&&update.run.state==='completed'&&evidence==='confirmed';
+   const normalCompletion=!update.shutdownUnknown&&update.run.state==='completed'&&
+    (update.run.shutdown==='commands-sent'||evidence==='confirmed');
+   const sameGrant=active.project===projectKey()&&grant&&grant.id===active.grantId&&grant.expiresAt>Date.now();
+   const permitContinuation=sameGrant&&normalCompletion&&evidence==='confirmed';
    const trace=update.commandTrace||[];
    const row={id,planId:active.planId,pageId:active.pageId??update.runInfo?.pageId??null,
     routineId:active.routineId??update.runInfo?.routineId??null,source:active.source,
@@ -477,10 +479,10 @@
      const response=String(record.response??'');
      return {...record,responseLength:response.length,response:response.slice(0,2048),truncated:response.length>2048};
     })};
-   // Acknowledged commands are not electrical state verification. The idle
-   // runtime may accept a new human-confirmed plan but never an automatic
-   // follow-on using an old grant after an uncertain shutdown or stop.
-   if(grant&&(!permitContinuation||grant.remaining<=0))revoke(false);
+   // Sending shutdown commands is not electrical readback. Preserve existing
+   // consent after a normal run, without changing the runtime safety gate or
+   // emitting an automatic Studio follow-on without confirmed readback.
+   if(grant&&(!normalCompletion||grant.remaining<=0||(active.grantId===grant.id&&!sameGrant)))revoke(false);
    if(active.project===projectKey()){
     append('runs',row,100);continueConversation(row);
    }else pending.set(active.project,[...(pending.get(active.project)||[]),row]);
@@ -499,7 +501,15 @@
   }
   function status(){
    const s=runtime.status(),r=s.run,same=s.activeProjectRun;
-   return {connection:s.connection.phase,serial:s.connection.identity?.serial??null,shutdownUnknown:s.shutdownUnknown,authorization:grantStatus(),
+   const authorization=grantStatus();
+   // A read-only explanation, not a launch token: start() still checks the
+   // session, recipe, limits and the physical interlock for every request.
+   const nextRunBlocker=s.shutdownUnknown?'SHUTDOWN_INTERLOCK':
+    s.connection.phase!=='connected'?'DISCONNECTED':
+    live||r.running||s.saving||s.closing||options.busy?.()?'BUSY':
+    !authorization.active?'NOT_AUTHORIZED':null;
+   return {connection:s.connection.phase,serial:s.connection.identity?.serial??null,shutdownUnknown:s.shutdownUnknown,authorization,
+    nextRun:{blocker:nextRunBlocker,requiresPreflight:true},
     run:same?{id:s.runId,kind:s.runInfo?.kind,name:s.runInfo?.name,state:r.state,shutdown:r.shutdown,shutdownEvidence:shutdownEvidence(r.shutdown),
      rows:r.totalRows,points:r.totalPoints,error:r.error||'',stage:r.currentStage?.pageName??null}:null};
   }
@@ -1323,7 +1333,7 @@
     return {project:projectName(),pages:p.pages.map(({id,name,kind,routineId})=>({id,name,kind,routineId})),
      routines:p.routines.map(({id,name,loops})=>({id,name,loops})),authorization:grantStatus()};
    }],
-   status:[true,'Read connection, buffered rows and shutdown state',object(),status],
+   status:[true,'Read connection, buffered rows, shutdown evidence and the next-run blocker. Status never authorizes or executes a test.',object(),status],
    page_get:[true,'Read every parameter of a test page (terminals, sweep segments, compliance, ranges, execution mode) and whether it can run now',object({pageId:str},['pageId']),pageGet],
    page_edit:[false,'Edit test page parameters by path, e.g. {"pageId":"page-1","set":{"dc.terminals.D.segments.0.stop":"0.5"}} or {"pageId":"page-1","edits":[{"path":"dc.terminals.D.segments.0.stop","value":"0.5"}]}. "type" switches an I–V page between optimized, point-by-point, pulse, pulse-smu and pulse-sequence (applied first). The UI updates at once; invalid values are rejected with the reason.',object({pageId:str,set:{type:'object'},edits:{type:'array',items:object({path:str,value:{}},['path','value'])}},['pageId']),pageEdit],
    plan:[false,'Save a plan note and preflight a test. Optional read-schedule adjustments for retention and SMU time-bias. To change voltages, ranges or compliance use dkts_page_edit.',object({
@@ -1394,7 +1404,7 @@
    if(projectKey()===null)return null;
    const g=grantStatus(),status=runtime.status(),serial=status.connection?.identity?.serial;
    if(g.active)return {title:'AI 测量授权',target:g.routineId,active:true,owned:true,remaining:g.remaining,expiresAt:g.expiresAt,choices:CHOICES,defaults:{runs:1,minutes:10},
-    canAuthorize:false,reason:'',detail:'4200A '+g.serial+' · 仅已确认的器件流程和原参数；关断未知后需重新确认'};
+    canAuthorize:false,reason:'',detail:'4200A '+g.serial+' · 仅已确认的器件流程和原参数；正常结束不撤销，关断异常单独处理'};
    // R-20261208-005: AI and MCP handle data and debugging without any grant; the grant only covers measuring.
    const reason=!serial?'处理数据无需授权':status.shutdownUnknown?'请先核查现场关断':status.run.running||options.busy?.()?'未授权 · 仪器正忙':'';
    return {title:'AI 测量授权',target:'当前流程',active:false,owned:g.owned===true,remaining:0,expiresAt:null,
