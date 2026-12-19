@@ -3633,3 +3633,7 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 ## 2026-12-19 · 0.8.239, local ongoing AI measurement prompt (R-20261219-007)
 
 - A first actionable MCP or Studio start obtains local consent and an idempotent pending receipt; confirmation launches only the reviewed request. Long authorization retains the current project and instrument identity but removes routine, count, elapsed-time and same-instrument connection-session restrictions. No Core, app version, readback or instrument-limit changes. Simulated requests cover duplicate start, cancellation, stale consent, interlock and reconnect; real instrument not operated.
+
+## 2026-12-19 · 0.8.240, separate normal shutdown receipts from actual interlocks
+
+R-20261219-008. Tektronix 4200A KXCI Rev. F §5-20 (ST), §5-26 (ZE), §5-40 (DV) and §7-17 (PMU output state) distinguish standby/disable from setting voltage to zero. Existing transport and cleanup paths are unchanged. MCP now exposes actual manual-check state separately from a normal commands-sent receipt and instructs callers not to prompt for normal completions. First start reports the inline approval path. Lifecycle and synthetic runner regression; no user hardware was operated.

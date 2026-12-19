@@ -87,7 +87,7 @@ test('no double start or duplicate event, even if a late old completion follows 
  assert.equal(call('start',req).replayed,true);
  assert.equal(a.log.runs.length,2);assert.equal(a.log.runs[1].id,two.runId);
  const diagnostics=call('run_diagnostics',{runId:two.runId});
- assert.equal(diagnostics.issues[0].code,'SHUTDOWN_UNKNOWN');assert.equal(diagnostics.canExecute,false);
+ assert.equal(diagnostics.issues[0].code,'SHUTDOWN_COMMANDS_SENT');assert.equal(diagnostics.canExecute,false);assert.equal(diagnostics.manualShutdownCheckRequired,false);
  assert.equal(a.log.runs[1].shutdownEvidence,'unknown');assert.equal(flow.grantStatus().active,false);
  assert.equal(calls.filter(c=>c==='start').length,2);
 });
@@ -200,10 +200,13 @@ test('MCP status separates consent from the physical interlock and never starts 
  assert.equal(status().nextRun.blocker,'BUSY');
  finish('commands-sent');
  assert.equal(status().run.shutdownEvidence,'unknown');
+ assert.equal(status().nextRun.manualShutdownCheckRequired,false);
  assert.equal(status().authorization.active,true);
  assert.equal(status().nextRun.blocker,null);
  s.status.shutdownUnknown=true;
  assert.equal(status().nextRun.blocker,'SHUTDOWN_INTERLOCK');
+ assert.equal(status().nextRun.manualShutdownCheckRequired,true);
+ assert.equal(call('run_diagnostics',{runId:s.status.runId}).manualShutdownCheckRequired,true);
  assert.equal(status().authorization.active,true);
  assert.throws(()=>call('start',{pageId,requestId:'new'},'studio-mcp'),/关断未确认/);
  assert.equal(calls.filter(c=>c==='start').length,1);
@@ -214,6 +217,7 @@ test('first MCP start opens one local approval; approval resumes the original re
  const {s,flow,call,calls,finish,advance}=fixture(true);
  let accept,dialogs=0;
  s.approval={then(resolve){++dialogs;accept=resolve;}};
+ assert.equal(call('status').nextRun.startCanPromptForApproval,true);
  const first=call('start',target,'studio-mcp');
  assert.equal(first.approval,'pending');
  assert.equal(call('status').nextRun.blocker,'APPROVAL_PENDING');
