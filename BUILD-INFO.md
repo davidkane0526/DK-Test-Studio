@@ -1,10 +1,16 @@
 # DKTS Cloud Workspace snapshot
 
-- **Application version:** `V0.3.118`
-- **Development identity:** `a517` (local preview only; the official number is allocated by Actions)
+- **Application version:** `V0.3.119`
+- **Development identity:** `a518` (provisional browser preview only; signed identity uses the same-source UI workflow run).
 - **Pinned read-only DKDS source:** see tools/dkds-pin.json for the main commit, Core version and verified source tree SHA-256.
 - **DKTS native plugin:** `0.8.236` (Plugin API 1.19; not the DKTS application version)
-- **Provisional staged Android versionCode:** `100517` (real final number is workflow-assigned)
+- **Provisional staged Android versionCode:** `100518` (signed identity uses the same-source UI workflow run; existing package and signer).
+
+## 2026-12-19 · Follow DKDS Core 3.72.77 (application only)
+
+- Use the exact pinned Core 422fb9977e0c9a10a6dbbfe0a63cd8904bffbcbb for the layout alignment and host controls fixes. Its upstream Windows release has the repaired native process-exit gate.
+- The DKTS signing workflow remains unchanged: actual Electron host boot, packaged-version identity and fixed signing. Do not claim DKTS-specific packaged-exit or physical installation coverage.
+- The 4200 0.8.236 source, update index and ZIP are preserved. No instrument operation.
 
 ## This round (2026-11-14)
 
