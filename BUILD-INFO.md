@@ -1,10 +1,10 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a522` (latest signed full application; the independent plugin update does not assign a new application build).
-- **Application source version:** `V0.3.121`; the official build identity comes from the same-commit release workflow.
-- **Pinned read-only DKDS source:** 3.72.79, see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.238` (Plugin API 1.19; bundled application release; independently updated plugins retain their own version).
-- **Previous verified full release:** `V0.3.120 a519` (Android versionCode `100519`).
+- **Development identity:** `a525` (source-preview baseline; CI assigns the signed application build).
+- **Application source version:** `V0.3.122`.
+- **Pinned read-only DKDS source:** 3.72.81, see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.241` (byte-identical to the independent update).
+- **Previous verified full release:** `V0.3.121 a522`.
 
 ## 2026-12-19 · Full package update (R-20261219-006)
 

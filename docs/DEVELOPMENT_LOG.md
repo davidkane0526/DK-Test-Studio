@@ -3641,3 +3641,7 @@ R-20261219-008. Tektronix 4200A KXCI Rev. F §5-20 (ST), §5-26 (ZE), §5-40 (DV
 ## 2026-12-19 · 4200 0.8.241: local standing consent, connected creation and known-device connect
 
 R-20261219-009/010. Maintain default unlimited values and a revocable local serial-scoped permission already set by the operator. A configured install can run an eligible request without a dialog. Ordinary public installs are not silently authorized. Page/device/routine creation from existing authenticated editing commands can write the project while already connected and idle, without exercising instrument I/O. The new connect_saved command uses the existing identity-checked connection flow with no user-supplied endpoint. Existing measurement preflight, stop and interlock stay in place. Fake native workflow and integration regression only; no real instrument action.
+
+## 2026-12-19 · DKTS 0.3.122 full packages follow DKDS 3.72.81
+
+- The owner requested publishing the capture-window restore. Pin the exact signed three-asset Core `a09e7ee03afe1acc63e862701db6cd8c30b10bce` after both platform gates. The 4200 package rebuilt from this pin equals the existing public 0.8.241 ZIP byte-for-byte. No 4200 behavior, safety logic or signing workflow changes in this handoff. No physical-device installation or capture performed.
