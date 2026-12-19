@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Application version:** `V0.3.119`
-- **Development identity:** `a518` (provisional browser preview only; signed identity uses the same-source UI workflow run).
+- **Application version:** `V0.3.120`
+- **Development identity:** `a519` (provisional browser preview only; signed identity uses the same-source UI workflow run).
 - **Pinned read-only DKDS source:** see tools/dkds-pin.json for the main commit, Core version and verified source tree SHA-256.
 - **DKTS native plugin:** `0.8.236` (Plugin API 1.19; not the DKTS application version)
-- **Provisional staged Android versionCode:** `100518` (signed identity uses the same-source UI workflow run; existing package and signer).
+- **Provisional staged Android versionCode:** `100519` (signed identity uses the same-source UI workflow run; existing package and signer).
+
+## 2026-12-19 · Follow DKDS Core 3.72.79 ahead of 4200 R5
+
+- Use the exact Core pin for the scientific renderer and data catalog improvements. The app installation packages stage first with 4200 0.8.236 unchanged. The R5 plugin is delivered separately only after the signed app and updater are verified.
+- Maintain the same signed Setup, Portable, Android and app update routes. No physical-device/instrument test.
 
 ## 2026-12-19 · Follow DKDS Core 3.72.77 (application only)
 
