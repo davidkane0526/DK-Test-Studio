@@ -3629,3 +3629,7 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 
 - User approved a full update. Bump application source to 0.3.121; bundle the unchanged 4200 0.8.238 from main `f167aedd`, which passed 700 offline tests and was independently published. Core remains DKDS 3.72.79. No instrument commands or plugin/runtime/signing-workflow changes.
 - Actual native, signing and deployment evidence is in the same-commit unified Core release run and its PROVENANCE/SHA256 assets. Do not infer hardware acceptance; this update has not been tested on a physical 4200.
+
+## 2026-12-19 · 0.8.239, local ongoing AI measurement prompt (R-20261219-007)
+
+- A first actionable MCP or Studio start obtains local consent and an idempotent pending receipt; confirmation launches only the reviewed request. Long authorization retains the current project and instrument identity but removes routine, count, elapsed-time and same-instrument connection-session restrictions. No Core, app version, readback or instrument-limit changes. Simulated requests cover duplicate start, cancellation, stale consent, interlock and reconnect; real instrument not operated.

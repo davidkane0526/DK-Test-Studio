@@ -4,7 +4,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const dir=path.join(__dirname,'../integrations/dkds-native');
-function fixture(){
+function fixture(promptOnStart=false){
  const modules=new Map(),commands=new Map(),events=[],timers=[],calls=[];
  const window={DKDSPluginModules:{define:(id,name,api)=>modules.set(name,api)}};
  let now=1700000000000;
@@ -29,7 +29,7 @@ function fixture(){
  const prepare=()=>{calls.push('prepare');return {ready:true,canExecute:!s.blocked,pointCount:5,reason:s.blocked?'blocked':''};};
  const runtime={status:()=>s.status,prepare,prepareRoutine:prepare,start,startRoutine:pages=>start(pages[0]),
   stop:()=>{calls.push('stop');s.status.run.running=false;}};
- const flow=modules.get('aiWorkflow').create(ctx,{model,runtime,state:()=>s.state,
+ const flow=modules.get('aiWorkflow').create(ctx,{model,runtime,promptOnStart,state:()=>s.state,
   refresh:()=>{if(s.uiFault)throw Error('display unavailable');},protection:()=>s.protection,confirmGrant:x=>{s.review=x;return s.approval;},
   save:next=>{s.state=model.validate(next);}});
  const call=(id,args={},source='studio-ai-agent')=>commands.get('dkts.'+id).handler(args,{source,executionId:'native'});
@@ -207,4 +207,57 @@ test('MCP status separates consent from the physical interlock and never starts 
  assert.equal(status().authorization.active,true);
  assert.throws(()=>call('start',{pageId,requestId:'new'},'studio-mcp'),/关断未确认/);
  assert.equal(calls.filter(c=>c==='start').length,1);
+});
+
+const afterDialog=()=>new Promise(resolve=>setImmediate(resolve));
+test('first MCP start opens one local approval; approval resumes the original request exactly once',async()=>{
+ const {s,flow,call,calls,finish,advance}=fixture(true);
+ let accept,dialogs=0;
+ s.approval={then(resolve){++dialogs;accept=resolve;}};
+ const first=call('start',target,'studio-mcp');
+ assert.equal(first.approval,'pending');
+ assert.equal(call('status').nextRun.blocker,'APPROVAL_PENDING');
+ assert.equal(call('start',target,'studio-mcp').approval,'pending');
+ assert.throws(()=>call('start',{...target,requestId:'rival'},'studio-mcp'),e=>e.code==='APPROVAL_PENDING');
+ await afterDialog();assert.equal(dialogs,1);assert.equal(calls.filter(x=>x==='start').length,0);
+ accept(true);await afterDialog();
+ assert.equal(call('start',target,'studio-mcp').replayed,true);
+ assert.equal(flow.grantStatus().scope,'instrument');assert.equal(flow.grantStatus().remaining,null);
+ finish();advance(10*60*60*1000);
+ const r2=structuredClone(s.state.routines[0]),p2=structuredClone(s.state.pages[0]);
+ r2.id='routine-other';p2.id='page-other';p2.routineId=r2.id;
+ s.state.routines.push(r2);s.state.pages.push(p2);
+ const connection=s.status.connection;
+ s.status.connection={phase:'disconnected'};flow.connectionChanged();
+ assert.equal(call('status').nextRun.blocker,'DISCONNECTED');
+ s.status.connection={...connection,sessionId:'new-session'};flow.connectionChanged();
+ assert.equal(flow.grantStatus().active,true);
+ call('start',{pageId:p2.id,requestId:'new-routine'},'studio-mcp');
+ assert.equal(calls.filter(x=>x==='start').length,2);assert.equal(dialogs,1);
+});
+test('declining approval or changing the instrument, recipe, or interlock while the prompt is open never starts',async()=>{
+ for(const change of ['decline','replace','edit','lock','revoke']){
+  const {s,flow,call,calls}=fixture(true);let accept;
+  s.approval=new Promise(resolve=>{accept=resolve});
+  assert.equal(call('start',target,'studio-mcp').approval,'pending');
+  if(change==='replace'){s.status.connection.sessionId='new-session';flow.connectionChanged();}
+  if(change==='edit')s.state.pages[0].dc.terminals.D.limitI='0.002';
+  if(change==='lock')s.status.shutdownUnknown=true;
+  if(change==='revoke')flow.revoke();
+  accept(change!=='decline');await afterDialog();
+  assert.equal(call('start',target,'studio-mcp').approval,change==='decline'?'declined':'blocked',change);
+  assert.equal(calls.includes('start'),false,change);
+ }
+});
+test('physical interlock and a different serial cannot inherit ongoing consent',async()=>{
+ const {s,flow,call,calls}=fixture(true);
+ await s.cap.methods.authorize({runs:null,minutes:null});
+ s.status.shutdownUnknown=true;
+ assert.throws(()=>call('start',target,'studio-mcp'),/关断未确认/);
+ s.status.shutdownUnknown=false;s.status.connection.identity.serial='different-serial';
+ flow.connectionChanged();s.approval=false;
+ assert.equal(call('start',target,'studio-mcp').approval,'pending');
+ await afterDialog();
+ assert.equal(call('start',target,'studio-mcp').approval,'declined');
+ assert.equal(calls.includes('start'),false);
 });
