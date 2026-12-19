@@ -10,7 +10,7 @@ const allowed=new Set([
  'measurement-plan.js','measurement-runtime.js','model.js','panel-connection.js',
  'panel-context.js','panel-controls.js','panel-dc.js','panel-edit.js','panel-editor.js',
  'panel-fields.js','panel-history.js','panel-ordering.js','panel-navigation.js','panel-numeric-pad.js',
- 'panel-plan-check.js','panel-plots.js','panel-preview.js','panel-pulse.js',
+ 'plot-live.js','plot-lod.js','plot-lod-task.js','panel-plan-check.js','panel-plots.js','panel-preview.js','panel-pulse.js',
  'panel-render.js','panel-results.js','panel-run.js','panel-settings.js',
  'panel-time.js','panel-waveform.js','plugin-update.js','plugin.js','ui-shell.js',
  'ui-page.css','ui-shell.css','workspace-recovery.js'
@@ -32,7 +32,11 @@ function validate(manifest){
  const {entry,scripts,styles}=manifest;
  if(entry!=='plugin.js'||!Array.isArray(scripts)||scripts.at(-1)!==entry||!Array.isArray(styles))
   throw Error('Native plugin must declare scripts, styles and the final plugin.js entry');
- const names=[...scripts,...styles];
+ // Only this scoped, compute-only task and its two established imports may ship.
+ const expected=[{id:'project-plot-rows',entry:'plot-lod-task.js',imports:['model.js','plot-lod.js']}];
+ assert.deepStrictEqual(manifest.tasks,expected,'Unexpected native plot task');
+ for(const imp of expected[0].imports)if(!scripts.includes(imp))throw Error('Missing native plot task import');
+ const names=[...scripts,...styles,expected[0].entry];
  for(const [group,suffix] of [[scripts,'.js'],[styles,'.css']]){
   for(const name of group){
    if(typeof name!=='string'||!allowed.has(name)||!name.endsWith(suffix))

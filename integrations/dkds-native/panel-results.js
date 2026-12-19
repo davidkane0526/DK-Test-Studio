@@ -20,19 +20,65 @@
    const list=[...new Set(ids)].filter(id=>id&&id!==LATEST);
    // R-20261209-020: the frame shows exactly the chosen records; only a frame drawing the
    // live run right now keeps it next to them (R-20261208-013).
-   const keepRun=followsRun(index)&&measurementRuntime.status().run.running;
+   const keepRun=followsRun(index)&&measurementRuntime.status({summary:true}).run.running;
    return (keepRun&&list.length?[LATEST,...list]:list).join('\n');
   }
-  // R-20261209-045: a plot that follows the run must be able to draw it. A test switched from DC to
-  // Pulse I–V kept Ids–Vg, which skips PMU rows, so plot 1 waited forever; take this test's own plot.
-  // A custom X / Y on the programmed DC sweep level (Outputs vs Xsweep) has no column in a
-  // pulse or time run either, so it is replaced the same way.
+  // Only the first automatic frame follows the selected test. Persisted manual axes
+  // remain preferences; switching tests or showing an older run must not overwrite them.
+  const PE='xy|peFieldKVcm|pePolarizationUCcm2',PE_READ='xy|peWriteV|peReadConductanceS';
+  function recipe(page){
+   const t=page?.timing,pulse=page?.kind==='pulse'?t:page?.kind==='time'&&t?.mode===model.TIME_PMU_MODE?t.pmu:null;
+   if(pulse){
+    const {I,V}=model.pulseOutputQuantities(pulse),smu=pulse.testMode==='smu-sweep';
+    const timeFirst=page.kind==='time'||pulse.testMode==='sequence',wave=timeFirst||pulse.mode==='waveform';
+    const pe=pulse.peLoop&&(pulse.peLoop.method==='pulse-read'?PE_READ:PE);
+    const y=smu?'drainVoltageV':'pulseVoltageV',measI=smu?'drainCurrentA':'pulseCurrentA';
+    const cols=new Set([...(I?[measI]:[]),...(V?[y]:[]),smu?'plannedDrainVoltageV':'plannedXVoltageV',
+     ...(wave||pulse.spotWindows==='both'?['timeS']:[]),...(pe?[model.parseXyKind(pe).x,...model.parseXyKind(pe).y]:[]),
+     ...(pulse.sequenceDrainBias?[...(V?['gateVoltageV','bodyVoltageV']:[]),...(I?['gateCurrentA','bodyCurrentA']:[])]:[])]);
+    const first=pe||(timeFirst?(I&&(!V||page.kind==='time'||pulse.pund||pulse.endurance)?'it':'vt'):I?'iv':smu?'xy|plannedDrainVoltageV|drainVoltageV':'xy|plannedXVoltageV|pulseVoltageV');
+    return {first,cols,kinds:new Set([first,...(I?['iv']:[]),...(wave||pulse.spotWindows==='both'?[...(I?['it']:[]),...(V?['vt']:[])]:[])])};
+   }
+   if(page?.kind==='time'){
+    const signals=(t?.events||[]).map(e=>(e.quantity==='Current'?'I':'V')+String(e.terminal).toLowerCase()),ys=signals.map(model.outputColumn).filter(Boolean);
+    const kinds=[...(signals.some(i=>i[0]==='I')||!signals.length?['it']:[]),...(signals.some(i=>i[0]==='V')?['vt']:[])];
+    const unique=[...new Set(ys)];
+    const first=!unique.length||unique.length===1&&unique[0]==='drainCurrentA'?'it':
+     unique.length===1&&unique[0]==='drainVoltageV'?'vt':'xy|timeS|'+unique.join(',');
+    return {first,kinds:new Set([first,...kinds]),cols:new Set(['timeS',...ys])};
+   }
+   const kinds=pagePlots[page?.kind]||[],first=model.dcOutputsKind(page)||kinds[0]||'raw';
+   // For DC/retention, non-Outputs can still be acquired. Resolve those manual axes
+   // against the actual table, not a guess based on editable port settings.
+   const cols=page?.kind==='dc'?new Set(Object.keys(model.XY_SIGNALS).filter(key=>!/^pulse|^pe[A-Z]|^retention/.test(key))):
+    page?.kind==='retention'?new Set(Object.keys(model.XY_SIGNALS).filter(key=>/^(timeS|drain|pulse|retention)/.test(key))):null;
+   return {first,kinds:new Set([first,...kinds]),cols};
+  }
+  function compatible(kind,r){
+   if(kind==='raw'||r.kinds.has(kind))return true;
+   const xy=model.parseXyKind(kind);return !!xy&&(!r.cols||r.cols.has(xy.x)&&xy.y.some(y=>r.cols.has(y)));
+  }
+  function scopePage(s){
+   if(ws.plotScope==='page')return s.pages.find(p=>p.id===s.activeId);
+   if(ws.plotScope!=='routine'||!ws.foregroundRun)return null;
+   const f=ws.foregroundRun,status=measurementRuntime.status({summary:true});
+   if(!status.activeProjectRun||status.runId!==f.id||f.scope!==scopeId(s))return null;
+   return s.pages.find(p=>p.id===(ws.runPageId||f.pageId)&&p.routineId===s.activeRoutineId);
+  }
+  const autoSource=source=>!source||String(source).split('\n').includes(LATEST);
+  let binding=null,catalogVersion=0,ivVoltage=null;
+  const ivVoltageTitle=()=>ivVoltage;
+  function primary(s,settings,page){
+   const scoped=s.ui.scopedGraphs[scopeId(s)],r=recipe(page),kind=settings.kinds[0];
+   return scoped&&settings.primaryAxis!=='auto'&&compatible(kind,r)?kind:r.first;
+  }
+  // R-20261209-045: secondary frames retain their established opt-in behavior.
   function fitRunPlots(){
    const s=state(),options=frameOptions(s),allowed=new Set(options);
    const runKind=s.pages.find(page=>page.id===ws.runPageId)?.kind;
    const dcOnly=kind=>{const xy=model.parseXyKind(kind);return !!xy&&[xy.x,...xy.y].some(key=>/^plannedX/.test(key));};
    ws.frameKinds.forEach((kind,index)=>{
-    if(!followsRun(index)||kind==='raw'||allowed.has(kind))return;
+    if(index===0||!followsRun(index)||kind==='raw'||allowed.has(kind))return;
     if(model.parseXyKind(kind)&&!(runKind&&runKind!=='dc'&&dcOnly(kind)))return;
     const own=options.find(option=>option!=='raw'&&!isTargetPlot(option));
     if(own)saveGraphSetting(index,'kind',own);
@@ -102,7 +148,7 @@
   }
   function runSources(available){
    // R-20261210-017: records being restored at startup are not shown one by one.
-   const status=measurementRuntime.status();
+   const status=measurementRuntime.status({summary:true});
    // R-20261211-001: a measurement started while the history loads still shows its own data.
    if(ws.historyLoading&&!status.activeProjectRun)return [];
    // A new round hides the previous one as soon as it starts.
@@ -112,6 +158,17 @@
    // PMU channels and P1-04 time events of one run are published separately.
    const runKey=run=>String(run.runId||'').replace(/-(?:PMU\d+-[12]|e\d+)$/i,'');
    const matching=focused?data.filter(({run})=>run.routineRunId===ws.foregroundRun.id||runKey(run)===ws.foregroundRun.id):data;
+   // Publication registers PMU channels / routine steps serially. The terminal
+   // event carries the full set of IDs; do not present just the first as a completed run.
+   if(focused&&scopeId(state())===ws.foregroundRun.scope){
+    const f=ws.foregroundRun;
+    if(status.saving||f.awaiting&&!status.run.running)return [];
+    if(f.expected?.length&&!f.hydrated){
+     const present=new Set(matching.map(item=>item.ref.artifactId));
+     if(f.expected.some(id=>!present.has(id)))return [];
+     f.hydrated=true;
+    }
+   }
    const latest=matching.filter(({run})=>run.runId).sort((a,b)=>
     (Date.parse(b.run.timestamp)||0)-(Date.parse(a.run.timestamp)||0)||
     (b.run.routineCycle||0)-(a.run.routineCycle||0)||(b.run.stageIndex||0)-(a.run.stageIndex||0))[0];
@@ -123,18 +180,11 @@
   function openRunResults(page,runId,routine=false){
    ws.editorOpen=false;
    ws.plotScope=routine?'routine':'page';
-   ws.foregroundRun={id:runId,scope:routine?page.routineId:page.id};
+   binding=null;
+   ws.foregroundRun={id:runId,scope:routine?page.routineId:page.id,pageId:page.id,awaiting:true};
    const s=model.select(state(),page.id),settings=graphSettings(s);
-   const savedView=s.ui.scopedGraphs[ws.foregroundRun.scope];
-   const preferred=page.kind==='dc'&&page.dc?.terminals?.G?.role==='X'?'transfer':
-    page.kind==='time'?'it':pagePlots[page.kind]?.[0]||'raw';
-   // R-20261209-004: a DC run shows its Outputs against the programmed Xsweep in plot 1.
-   const outputs=model.dcOutputsKind(page);
-   if(outputs)settings.kinds[0]=outputs;
-   // R-20261209-018: a time sweep plots against time; the old Ids–Vds default is replaced.
-   else if(page.kind==='time'&&settings.kinds[0]==='iv')settings.kinds[0]='it';
-   // Keep axes the user chose for this view; drop every previous-round curve.
-   else if(!savedView||!frameOptions(s).includes(settings.kinds[0])&&!model.parseXyKind(settings.kinds[0]))settings.kinds[0]=preferred;
+   ws.foregroundRun.recipes=Object.fromEntries((routine?s.pages.filter(p=>p.routineId===page.routineId):[page]).map(p=>[p.id,recipe(p).first]));
+   if(!s.ui.scopedGraphs[ws.foregroundRun.scope])settings.primaryAxis='auto';
    // Records the user chose to compare stay next to the new run (R-20261208-013).
    settings.sources=settings.sources.map((source,index)=>{
     const parts=String(source||'').split('\n'),kept=parts.filter(id=>id&&id!==LATEST);
@@ -150,6 +200,20 @@
   // Four frames can revisit their last selections without retaining every history overlay.
   // These are display points only: eviction never drops a source column or changes decimation.
   const plotCache=new Map(),maxCachedPlots=8,maxCachedPoints=65536;
+  const engine=app.plotLod?.engine(ctx,model);app.lodEngine=engine;
+  const checks=new Map();let checkOwner,disposed=false;
+  const projectKey=()=>{const p=ctx.project?.current?.();return p?.history??p?.id??p?.projectId??null;};
+  function inputs(axis,rows){
+   let target=null;if(isTargetPlot(axis)){try{target=model.targetForAxis(model.dcTargetColumns(active()),axis);}catch{return null;}}
+   const available=target?.needsVector?rows.filter(row=>{const st=acquisition(row.meta||artifactMetadata(row.artifactId)).runState;return !st||st==='completed';}):rows;
+   const refs=['it','vt'].includes(axis)?available.map(row=>({...row,timeSignals:acquisition(row.meta||artifactMetadata(row.artifactId)).timeSignals})):available;
+   return {refs,axis:isTargetPlot(axis)?'target':axis,target};
+  }
+  app.plansFor=(axis,rows)=>{
+   const source=inputs(axis,rows);return !source?[]:[...model.plotPlans(source.refs,ctx.data.artifacts,source)].map(p=>({...p,revision:ctx.data.artifacts.artifactRevision?.(p.id)}));
+  };
+  app.fullFrameRecords=(axis,rows)=>decorate(rows,app.plansFor(axis,rows).flatMap(p=>app.plotLod.exactRows(p,ctx.data.artifacts,model)));
+  app.decorateFrameRecords=decorate;
   let cachedPoints=0;
   function clearPlotCache(){plotCache.clear();cachedPoints=0;}
   app.clearPlotCache=clearPlotCache;
@@ -159,10 +223,20 @@
     ctx.data.artifacts.artifactRevision?.(row.artifactId)||0])]);
    const cached=plotCache.get(key);
    if(cached){plotCache.delete(key);plotCache.set(key,cached);return cached.curves;}
-   const available=target?.needsVector?rows.filter(row=>{const state=acquisition(row.meta||artifactMetadata(row.artifactId)).runState;return !state||state==='completed';}):rows;
-   const refs=['it','vt'].includes(axis)?available.map(row=>({...row,
-    timeSignals:acquisition(row.meta||artifactMetadata(row.artifactId)).timeSignals})):available;
-   let next=model.curvesFromArtifacts(refs,ctx.data.artifacts,{axis:isTargetPlot(axis)?'target':axis,target});
+   const input=inputs(axis,rows);if(!input)return [];
+   let next=model.curvesFromArtifacts(input.refs,ctx.data.artifacts,input);
+   next=decorate(rows,next);
+   const points=next.reduce((count,curve)=>count+curve.points.length,0);
+   if(points<=maxCachedPoints){
+    while(plotCache.size>=maxCachedPlots||cachedPoints+points>maxCachedPoints){
+     const oldest=plotCache.keys().next().value;
+     cachedPoints-=plotCache.get(oldest).points;plotCache.delete(oldest);
+    }
+    plotCache.set(key,{curves:next,points});cachedPoints+=points;
+   }
+   return next;
+  }
+  function decorate(rows,next){
    // Curves of several routine cycles are told apart by their cycle number.
    const cycleOf=new Map(rows.map(row=>[row.artifactId,acquisition(row.meta||artifactMetadata(row.artifactId)).routineCycle]));
    if(new Set([...cycleOf.values()].filter(Boolean)).size>1)
@@ -172,14 +246,6 @@
     for(const group of historyRuns())for(const run of group.runs)for(const entry of run.entries)names.set(entry.ref.artifactId,run.name);
     if(new Set(rows.map(row=>names.get(row.artifactId))).size>1)
      next=next.map(curve=>names.has(curve.artifactId)?{...curve,seriesRun:ws.plotScope==='page'?names.get(curve.artifactId).match(/#\d+$/)?.[0]||names.get(curve.artifactId):names.get(curve.artifactId)}:curve);
-   }
-   const points=next.reduce((count,curve)=>count+curve.points.length,0);
-   if(points<=maxCachedPoints){
-    while(plotCache.size>=maxCachedPlots||cachedPoints+points>maxCachedPoints){
-     const oldest=plotCache.keys().next().value;
-     cachedPoints-=plotCache.get(oldest).points;plotCache.delete(oldest);
-    }
-    plotCache.set(key,{curves:next,points});cachedPoints+=points;
    }
    return next;
   }
@@ -195,12 +261,22 @@
    if(page?.kind==='time'&&!s.ui.scopedGraphs[scope]&&settings.kinds[0]==='iv')settings.kinds=['it',...settings.kinds.slice(1).filter(kind=>kind!=='it'),'iv'].slice(0,settings.kinds.length);
    const fallback=allowed.filter(kind=>!settings.kinds.includes(kind));
    ws.frameKinds=settings.kinds.map((kind,index)=>allowed.includes(kind)||model.parseXyKind(kind)?kind:fallback.shift()||allowed[index%allowed.length]);
+   const current=scopePage(s),pmu=current?.kind==='pulse'&&current.timing?.testMode!=='smu-sweep'||current?.kind==='time'&&current.timing?.mode===model.TIME_PMU_MODE;
+   ivVoltage=pmu&&autoSource(settings.sources[0])?(ws.plotScope==='page'&&!String(settings.sources[0]||'').split('\n').some(id=>id&&id!==LATEST)?
+    tr('脉冲电压 (V)','Pulse voltage (V)'):tr('电压 (V)','Voltage (V)')):null;
+   if(current&&autoSource(settings.sources[0])){
+    ws.frameKinds[0]=resolvedPrimary(s,current,primary(s,settings,current));
+   }
    ws.frameSelections=[...settings.sources];
    if(ws.layoutField?.control)ws.layoutField.control.value=ws.frameLayout;
   }
   function saveGraphSetting(index,field,value){
    const s=state(),settings=graphSettings(s),scope=scopeId(s);
+   const original=settings.kinds[0],savePrimary=index===0&&field==='kind';
+   if(!s.ui.scopedGraphs[scope]&&scope)settings.primaryAxis='auto';
    settings.kinds=[...ws.frameKinds];
+   if(savePrimary){settings.primaryAxis='manual';binding=null;}
+   else settings.kinds[0]=original;
    if(index<0)settings.count=Number(value);
    else if(field==='kind'){
     // R-20261209-033: choosing axes never adds data; plot 2 and later show only records put there.
@@ -255,8 +331,84 @@
      label:col.name||col.key||col.id})),rows);
    }
   }
+  // This receipt belongs to the project/run which was started, not to an
+  // older deferred publication or the scope the user happened to switch to.
+  function finishRunPlots(update){
+   const f=ws.foregroundRun;
+   if(!f||!update.activeProjectRun||update.runId!==f.id)return;
+   f.pageId=update.run?.currentStage?.pageId||ws.runPageId||f.pageId;
+   if(update.publicationDeferred||update.publishError){
+    // Failure may legitimately leave partial rows in history. They are never called complete.
+    f.complete=false;f.awaiting=Boolean(update.publicationDeferred);f.expected=[];return;
+   }
+   f.awaiting=false;f.hydrated=false;f.expected=(update.published?.artifacts||[update.published]).map(row=>row?.artifactId).filter(Boolean);
+   f.complete=update.run?.state==='completed'&&f.expected.length>0;
+  }
+  // Cheap on steady-state renders: catalogVersion changes only on a data notification.
+  // The focused run is matched by owner + run ID; otherwise a reopened page may
+  // repair from its own latest record, but never from another test's schema.
+  function resolvedPrimary(s,page,base){
+   if(base==='raw'||ws.historyLoading&&!ws.foregroundRun)return base;
+   const f=ws.foregroundRun,status=measurementRuntime.status({summary:true}),scope=scopeId(s),r=recipe(page);
+   const focused=f&&status.activeProjectRun&&status.runId===f.id&&scope===f.scope;
+   if(focused&&(!f.complete||f.recipes?.[page.id]&&f.recipes[page.id]!==r.first))return base;
+   if(!focused&&ws.plotScope!=='page')return base;
+   const project=ctx.project?.current?.(),owner=project?.history??project?.id??project?.projectId;
+   if(binding&&binding.owner===owner&&binding.focus===(focused?f:null)&&binding.base===base&&binding.scope===scope&&
+      binding.pageId===page.id&&binding.first===r.first&&binding.version===catalogVersion)return binding.kind;
+   const group=runSources(sources(s));
+   const current=group.filter(ref=>{
+    const meta=ref.meta||artifactMetadata(ref.artifactId),run=acquisition(meta);
+    if(run.pageId!==page.id||run.pageKind&&run.pageKind!==page.kind)return false;
+    const saved=meta?.metadata?.dktsSettings;
+    return !saved||recipe(saved).first===r.first;
+   });
+   let kind=base;
+   if(current.length){
+    // Deliberately do not include the frame's chosen historical comparisons here.
+    // Manual vertical / one-point curves are valid. The projection cache supplies
+    // the very same displayed curves to the next repaint; no raw store mutation.
+    const opts=[base,...current.map(recordKind),r.first,...r.kinds,'it','vt','iv'];
+    const candidates=[...new Set(opts.filter(k=>k&&k!=='raw'&&(!isTargetPlot(k)||k===base)))];
+    kind=candidates.find(k=>axisPossible(k,current))||base;
+   }
+   binding={owner,focus:focused?f:null,base,scope,pageId:page.id,first:r.first,version:catalogVersion,kind};return kind;
+  }
+  // A hole in the old 65536-row preview cannot disqualify a legitimate manual
+  // axis. Use the same full index as the plot and defer fallback while it builds.
+  function axisPossible(k,refs){
+   if(!engine)return curves(k,refs).some(c=>c.points.some(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)));
+   const plans=app.plansFor(k,refs);if(!plans.length)return false;
+   if(plans.reduce((n,p)=>n+p.total,0)<=768)return engine.smallPossible(plans);
+   const owner=projectKey();if(checkOwner!==owner){checks.clear();checkOwner=owner;}
+   const key=JSON.stringify([k,plans.map(p=>[p.id,p.revision,p.target,p.ref.plotSignal,p.total])]);
+   if(checks.has(key))return checks.get(key)!==false;
+   const ticket={};checks.set(key,ticket);const scope=scopeId(state()),focus=ws.foregroundRun;
+   const current=()=>!disposed&&owner===projectKey()&&checks.get(key)===ticket&&scope===scopeId(state())&&focus===ws.foregroundRun;
+   engine.possible(plans,current).then(yes=>{
+    if(disposed||owner!==projectKey()||checks.get(key)!==ticket)return;checks.set(key,yes);
+    // A completion from another tab/project must never switch the user's frame.
+    binding=null;if(scope!==scopeId(state())||focus!==ws.foregroundRun||yes)return;
+    if(followsRun(0))reselect();
+   },()=>{if(checks.get(key)===ticket)checks.delete(key);});
+   while(checks.size>32)checks.delete(checks.keys().next().value);
+   return true;
+  }
+  app.closePlotQueries=()=>{disposed=true;checks.clear();engine?.dispose();};
+  function reselect(){
+   if(ws.frameKinds?.length&&followsRun(0)){
+    const s=state(),p=scopePage(s);
+    if(p){
+     const kind=resolvedPrimary(s,p,primary(s,graphSettings(s),p));
+     if(ws.frameKinds[0]!==kind){ws.frameKinds[0]=kind;createFramePlot(0);}
+    }
+   }
+  }
+  function invalidatePlotCatalog(){clearPlotCache();catalogVersion++;}
+  app.invalidatePlotCatalog=invalidatePlotCatalog;
   function refreshData(){
-   clearPlotCache();
+   invalidatePlotCatalog();
+   reselect();
    refreshRawTables();
    if(ws.historyHost)renderHistory(state());
    for(const item of ws.plots)item?.requestRender?.('data-artifacts');
@@ -302,7 +454,7 @@
    saveGraphSetting(index,'kind',better);
    return better;
   }
-  Object.assign(app,{LATEST,selectedIds,followsRun,sourceWith,showRecords});
+  Object.assign(app,{finishRunPlots,ivVoltageTitle,LATEST,selectedIds,followsRun,sourceWith,showRecords});
  }
  window.DKDSPluginModules.define('com.dkts.keithley-4200','resultsPanel',Object.freeze({attach}),{replace:true});
 })();

@@ -377,7 +377,7 @@ test('R-20261210-020: a pulse record keeps and plots its set X whether or not V 
  assert.equal(name('plannedPVoltageV','Psweep V set',{settings:{kind:'pulse',timing:{terminal:'D',secondary:{terminal:'G'}}}}),'Vg');
  assert.match(data,/if\(plannedX\)\{for\(const c of columns\)if\(c\.role==='x'\)c\.role='raw';plannedX\.role='x';\}/);
  assert.match(read('measurement-runtime.js'),/\['plannedXVoltageV','plannedPVoltageV','plannedPBaseV','plannedPPeakV'\]/);
- assert.match(read('panel-plots.js'),/r\.pulseResource\?r\.plannedXVoltageV\?\?r\.pulseVoltageV:r\.plannedDrainVoltageV\?\?r\.drainVoltageV/);
+ assert.match(read('plot-live.js'),/row\.resource\?row\.plannedXVoltageV\?\?row\.pulseVoltageV:row\.plannedDrainVoltageV\?\?row\.drainVoltageV/);
  // Saved records: a PMU table without its V column is still a pulse table, plotted against Vd set.
  const m=load().get('model');
  const columns=[{key:'point',role:'x',values:[1,2,3]},{key:'plannedXVoltageV',role:'raw',values:[0.1,0.2,0.3]},{key:'pulseCurrentA',role:'y',values:[1e-6,2e-6,3e-6]}];

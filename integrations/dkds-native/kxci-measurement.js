@@ -1435,10 +1435,13 @@ async function executeNativeSequence(compiled,io){
     result=await (stage.compiled.pulse?executePulseTask:stage.compiled.smuPulse?executeSmuPulseTask:executeSystemProgram)(program,{onRejectedReply:io.onRejectedReply,command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
      onBatch:rows=>io.onBatch(rows.map(row=>({...row,...rowScope,stageSequence:++local,sequence:++sequence}))),
      onModuleStarted:timer=>io.onModuleStarted?.(timer),
-     onPreview:rows=>io.onPreview(rows.map((row,i)=>({...row,...rowScope,stageSequence:local+i+1,sequence:sequence+i+1})))});
+     onPreview:rows=>typeof io.onPreviewWindow==='function'
+      ?io.onPreviewWindow(rows,rowScope,local,sequence)
+      :io.onPreview(rows.map((row,i)=>({...row,...rowScope,stageSequence:local+i+1,sequence:sequence+i+1})))});
     }
    }catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}
-   finally{if(entered)try{io.endProgram();}catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}io.onPreview([]);}
+   finally{if(entered)try{io.endProgram();}catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}
+    if(typeof io.onPreviewWindow==='function')io.onPreviewWindow([]);else io.onPreview([]);}
    lastShutdown=result.shutdown;
    const record={...stageInfo,state:result.state,shutdown:result.shutdown,error:result.error,rows:local};results.push(record);io.onStageResult?.(record);
    if(result.state!=='completed'||result.shutdown!=='commands-sent'){state=result.state==='stopped'&&result.shutdown!=='unconfirmed'?'stopped':'failed';error=result.error|| (state==='failed'?'流程阶段未确认安全关闭':'');return {state,shutdown:lastShutdown,error,stageResults:results};}
@@ -1702,28 +1705,95 @@ function parseStatusByte(raw){
     if(!controller||typeof controller.measurementExchange!=='function')
       throw Error('缺少经过身份验证的 KXCI 会话');
     let job=null,sequence=0;
+    const PLOT_PAGE_ROWS=512;
+    const PLOT_NUMBERS=new Set(('timeS drainVoltageV gateVoltageV sourceVoltageV bodyVoltageV drainCurrentA gateCurrentA sourceCurrentA bodyCurrentA '+
+     'pulseVoltageV pulseCurrentA retentionResistanceOhm retentionMeanA retentionMeanV retentionMeanResistanceOhm plannedXVoltageV plannedXCurrentA '+
+     'peFieldKVcm pePolarizationUCcm2 peWriteV peReadConductanceS plannedDrainVoltageV plannedGateVoltageV plannedPVoltageV plannedPCurrentA '+
+     'cycle pPoint pRepeat xRepeat xSegment pVoltageV pulseChannelSequence').split(' '));
+    // The system-mode RD preview is a replaceable prefix, not another
+    // committed stream. Remember the announced length, not an eagerly copied
+    // array; acquisition may append to that same array before its next signal.
+    function rememberPreview(j,rows,scope=null,local=0,global=0){
+      if(!rows.length){j.plotPreview=null;return;}
+      const previous=j.plotPreview;
+      if(previous?.rows===rows&&previous.scope===scope&&previous.local===local&&
+         previous.global===global&&rows.length>=previous.length){
+        previous.length=rows.length;return;
+      }
+      j.plotPreview={id:(j.plotPreviewEpoch=(j.plotPreviewEpoch||0)+1),rows,
+       length:rows.length,base:j.rows.length,scope,local,global};
+    }
+    function previewRow(preview,i){
+      const row=preview.rows[i];
+      return preview.scope?{...row,...preview.scope,stageSequence:preview.local+i+1,sequence:preview.global+i+1}:row;
+    }
     function liveWindow(j){
       if(j.state!=='running')return [];
-      const preview=j.previewRows||[];
-      if(preview.length>=4096)return preview.slice(-4096);
-      const live=j.rows.slice(preview.length-4096);
+      const p=j.plotPreview,skip=p?Math.max(0,j.rows.length-p.base):0,
+       count=p?Math.max(0,p.length-skip):0;
+      const preview=[];
+      for(let i=p?Math.max(skip,p.length-4096):0;p&&i<p.length;i++)preview.push(previewRow(p,i));
+      if(count>=4096)return preview;
+      const live=j.rows.slice(count-4096);
       const stage=j.currentStage;
       const current=stage?live.filter(r=>r.stageIndex===stage.stageIndex&&r.routineCycle===stage.routineCycle):live;
       return preview.length?current.concat(preview):current;
+    }
+    function plotReadState(){
+      const j=job;
+      if(!j)return null;
+      const p=j.plotPreview;
+      const skip=p?Math.min(p.length,Math.max(0,j.rows.length-p.base)):0;
+      const preview=p&&p.length>skip?{id:p.id,base:p.base,start:skip,end:p.length}:null;
+      return Object.freeze({jobId:j.id,committed:j.rows.length,preview:preview&&Object.freeze(preview),running:!j.finishedAt});
+    }
+    // This is a private renderer callback, not a tool/capability or a copy of
+    // the acquisition journal. Return only requested numeric quantities and
+    // grouping identifiers; never raw response strings or instrument metadata.
+    function readPlotRows({jobId,start,limit=PLOT_PAGE_ROWS,previewId=null,fields=[]}={}){
+      const j=job;if(!j||jobId!==j.id)return null;
+      if(!Number.isSafeInteger(start)||start<0||!Number.isInteger(limit)||limit<1||limit>PLOT_PAGE_ROWS||
+         !Array.isArray(fields)||fields.length>PLOT_NUMBERS.size||!fields.every(k=>PLOT_NUMBERS.has(k)))
+       throw Error('Invalid live plot range');
+      const p=previewId==null?null:j.plotPreview;
+      if(previewId!=null&&p?.id!==previewId)return null;
+      const first=p?Math.min(p.length,Math.max(start,j.rows.length-p.base)):Math.min(start,j.rows.length);
+      const end=Math.min(first+limit,p?p.length:j.rows.length),rows=[],stageSignals={};
+      const defaultSignals=j.compiled.system?.timing||j.compiled.system?.timeList?j.compiled.system.requestedOutputs:null;
+      for(let i=first;i<end;i++){
+       const row=p?p.rows[i]:j.rows[i],scope=p?.scope||row;
+       const stageIndex=scope.stageIndex;
+       if(stageIndex&&!Object.hasOwn(stageSignals,stageIndex)){
+        const signals=j.compiled.stages?.[stageIndex-1]?.scope?.timeSignals;
+        if(signals)stageSignals[stageIndex]=signals.slice();
+       }
+       const sample={rowIndex:(p?p.base:0)+i,pageId:scope.pageId||null,routineId:scope.routineId||null,
+        stageIndex:stageIndex||null,routineCycle:scope.routineCycle||null,
+        pulse:row.source==='4200A-KXCI-PMU',resource:row.pulseResource||null,preview:!!p,
+        sequence:p?.scope?p.global+i+1:row.sequence};
+       for(const key of fields){
+        const value=row[key];
+        if((typeof value==='number'||value===null)&&!Object.hasOwn(sample,key))sample[key]=value;
+       }
+       rows.push(sample);
+      }
+      return {start:first,nextCursor:end,rows,defaultSignals:defaultSignals?.slice()||null,stageSignals};
     }
     function publicState(cursor=0,view){
       const j=job;
       if(!j)return {state:'idle',running:false,rows:[],nextCursor:0,totalRows:0};
       const from=integer(cursor,'数据游标',0,j.rows.length);
-      const rows=j.rows.slice(from,Math.min(from+250,j.rows.length));
+      const summary=view?.summary===true;
+      const rows=summary?[]:j.rows.slice(from,Math.min(from+250,j.rows.length));
       // A task may already have failed while its asynchronous shutdown is active.
       // Keep the execution lease visible until the cleanup has actually finished.
       const running=!j.finishedAt;
       return {runId:j.id,state:running&&j.state==='failed'?'stopping':j.state,running,
         totalPoints:j.compiled.totalPoints,totalRows:j.rows.length,
-        nextCursor:from+rows.length,rows,liveRows:view?.rowsOnly?[]:liveWindow(j),currentStage:j.currentStage||null,
+        nextCursor:from+rows.length,rows,liveRows:view?.rowsOnly||summary?[]:liveWindow(j),currentStage:j.currentStage||null,
         timeSignals:j.currentStage?.timeSignals||(j.compiled.system?.timing||j.compiled.system?.timeList?j.compiled.system.requestedOutputs:null),
-        stageResults:view?.rowsOnly?[]:(j.stageResults?.slice()||[]),error:j.error,moduleTimer:j.state==='running'&&j.moduleTimer||null,
+        stageResults:view?.rowsOnly||summary?[]:(j.stageResults?.slice()||[]),error:j.error,moduleTimer:j.state==='running'&&j.moduleTimer||null,
+        ...(summary?{receivedRows:Math.max(j.rows.length,j.plotPreview?j.plotPreview.base+j.plotPreview.length:0)}:{}),
         shutdown:j.shutdown,startedAt:j.startedAt,finishedAt:j.finishedAt,...(j.autoLoad?{autoLoad:j.autoLoad}:{})};
     }
     async function command(cmd,reply=false){
@@ -1781,17 +1851,17 @@ function parseStatusByte(raw){
           onBatch:rows=>{j.rows.push(...rows);progress();},
           onAutoLoad:list=>{j.autoLoad=list;progress();},
           onModuleStarted:timer=>{j.moduleTimer=timer;progress();},
-          onPreview:rows=>{j.previewRows=rows.slice();progress();}});
+          onPreview:rows=>{rememberPreview(j,rows);progress();}});
         Object.assign(j,result);
       }catch(error){j.state='failed';j.error=String(error.message||error);j.shutdown='unconfirmed';}
-      finally{controller.endSystemProgram();j.previewRows=[];j.finishedAt=new Date().toISOString();lease.end();}
+      finally{controller.endSystemProgram();j.plotPreview=null;j.finishedAt=new Date().toISOString();lease.end();}
       return publicState(0);
     }
     async function executeRoutine(j,lease){
      try{j.stageResults=[];
-      const result=await executeNativeSequence(j.compiled,{onRejectedReply:options.onRejectedReply,command,wait,waitForPoll:delay=>waitForPoll(j,delay),onShutdown:status=>recordShutdown(j,status),cancelled:()=>j.cancelled,beginProgram:p=>controller.beginSystemProgram(p),executeUser:(compiled,onBatch)=>executeUserStage(j,compiled,onBatch),endProgram:()=>controller.endSystemProgram(),onStage:s=>{j.currentStage=s;j.moduleTimer=null;j.shutdown='pending';progress();},onModuleStarted:timer=>{j.moduleTimer=timer;progress();},onStageResult:r=>{j.stageResults.push(r);progress();},onBatch:rows=>{j.rows.push(...rows);progress();},onPreview:rows=>{j.previewRows=rows;progress();}});Object.assign(j,result);
+      const result=await executeNativeSequence(j.compiled,{onRejectedReply:options.onRejectedReply,command,wait,waitForPoll:delay=>waitForPoll(j,delay),onShutdown:status=>recordShutdown(j,status),cancelled:()=>j.cancelled,beginProgram:p=>controller.beginSystemProgram(p),executeUser:(compiled,onBatch)=>executeUserStage(j,compiled,onBatch),endProgram:()=>controller.endSystemProgram(),onStage:s=>{j.currentStage=s;j.moduleTimer=null;j.shutdown='pending';progress();},onModuleStarted:timer=>{j.moduleTimer=timer;progress();},onStageResult:r=>{j.stageResults.push(r);progress();},onBatch:rows=>{j.rows.push(...rows);progress();},onPreviewWindow:(rows,scope,local,sequence)=>{rememberPreview(j,rows,scope,local,sequence);progress();}});Object.assign(j,result);
      }catch(e){j.state='failed';j.error=String(e.message||e);j.shutdown='unconfirmed';}
-     finally{j.previewRows=[];j.finishedAt=new Date().toISOString();lease.end();}return publicState(0);
+     finally{j.plotPreview=null;j.finishedAt=new Date().toISOString();lease.end();}return publicState(0);
     }
     async function execute(j,lease){
       if(j.compiled.stages)return executeRoutine(j,lease);
@@ -2103,7 +2173,7 @@ function parseStatusByte(raw){
       // Wait for the owned execution task to finish before disconnecting.
       if(job?.task)await job.task;
     }
-    return Object.freeze({start,stop,acknowledgeShutdown,status:publicState,waitForCompletion,dispose});
+    return Object.freeze({start,stop,acknowledgeShutdown,status:publicState,plotReadState,readPlotRows,waitForCompletion,dispose});
   }
   const api=Object.freeze({kxciLastError,autoLoadFromRows,compileSweep,compileNativeSequence,executeNativeSequence,points,parseTi,parseTv,voltageTrigger,parseStatusByte,createRunner,compileSystemPlan,parseSystemValues,systemRows,executeSystemTask,systemNumber,acquiredColumnPrefix,compilePulse,compilePulsePair,compileSegmentArb,compileSegmentArbPair,parsePulseBlock,executePulseTask});
   if(typeof window!=='undefined'&&window.DKDSPluginModules)

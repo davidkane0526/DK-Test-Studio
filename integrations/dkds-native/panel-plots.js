@@ -6,7 +6,7 @@
   const {tr,t,xyName,xyTitle,isTargetPlot,state,active,artifactMetadata,acquisition,sources,selectedIds,
    followsRun,sourceWith,runInScope,historyRuns,frameSources,curves,saveGraphSetting,exportOriginalCsv}=late;
   const {popoverWithBody,model,units,targetPlotKeys,measurementRuntime,LATEST}=app;
-  Object.assign(app,{scopedSource,targetPlotKey,createFramePlot,frameCsv,copyFrameText,openAxisPicker,
+  Object.assign(app,{scopedSource,targetPlotKey,createFramePlot,requestLivePlotFrames,frameCsv,copyFrameText,openAxisPicker,
    exportFrameImage,frameDataMenu});
   // R-20261209-024: a plot window keeps the log / linear Y axis the user chose when it is redrawn
   // (another test type, page or plot kind).
@@ -16,6 +16,18 @@
    const frames=logFrames();
    if(type==='log')frames.add(String(index));else frames.delete(String(index));
    axisPrefs.set({logY:[...frames].sort().join(',')});
+  }
+  // A progress event only changes the visible curves following this run. Settings,
+  // final publication, resize and graph-visibility events have their own redraws.
+  function requestLivePlotFrames(update){
+   if(!update.activeProjectRun||ws.foregroundRun?.id!==update.runId||!runInScope())return;
+   ws.plots.forEach((plot,index)=>{
+    const card=ws.frameCards[index];
+    if(card?.style?.display==='none'||ws.frameKinds[index]==='raw'||!followsRun(index))return;
+    // Moving a PlotView outside its home area must not freeze it in editor mode.
+    if(ws.editorOpen&&ws.plotRegion?.contains?.(card))return;
+    plot?.requestRender?.('measurement-batch');
+   });
   }
   function scopedSource(index){
    const rows=frameSources(index);
@@ -60,13 +72,22 @@
    const span=hi-lo||Math.abs(hi)||1;
    return [lo-span*share,hi+span*share];
   }
+  function axisDomain(range,absolute,share,log){
+   const linear=paddedDomain(range,share);
+   if(!log||!linear||linear[0]>0||!(absolute.lo>0&&absolute.hi>=absolute.lo))return linear;
+   const lo=Math.log10(absolute.lo),hi=Math.log10(absolute.hi),margin=Math.max(.08,(hi-lo)*share);
+   return [10**Math.max(-323,lo-margin),10**Math.min(308,hi+margin)];
+  }
   function createFramePlot(index){
    const host=ws.framePlotHosts[index];if(!host)return null;
+   if(ws.lodSlots?.[index])app.lodEngine?.release(ws.lodSlots[index]);
+   const slot=app.lodEngine?.slot();if(!ws.lodSlots)ws.lodSlots=[];ws.lodSlots[index]=slot;
    ws.plots[index]?.dispose?.();
    const kind=ws.frameKinds[index]||'iv';
    let target=null;if(isTargetPlot(kind)){try{target=model.targetForAxis(model.dcTargetColumns(active()),kind);}catch{}}
    const xy=model.parseXyKind(kind);
-   const title=xy?xyTitle(xy.x):isTargetPlot(kind)?(target?target.x.signal+(target.x.unit?' ('+target.x.unit+')':''):'X'):['it','vt','rt'].includes(kind)?tr('时间 (s)','Time (s)'):kind==='transfer'?tr('栅极电压 (V)','Gate voltage (V)'):tr('漏极电压 (V)','Drain voltage (V)');
+   const ivTitle=()=>index===0&&kind==='iv'&&app.ivVoltageTitle?.()||tr('漏极电压 (V)','Drain voltage (V)');
+   const title=xy?xyTitle(xy.x):isTargetPlot(kind)?(target?target.x.signal+(target.x.unit?' ('+target.x.unit+')':''):'X'):['it','vt','rt'].includes(kind)?tr('时间 (s)','Time (s)'):kind==='transfer'?tr('栅极电压 (V)','Gate voltage (V)'):ivTitle();
    // Core keeps no view state of its own: getView/setView make zoom, pinch
    // and the toolbar +/−/home work; the default view is the padded data range.
    const scale={x:1,y:1,y2:1,logY:false,units:{}};let instance=null,padded={},userView=null,viewRun=null;
@@ -77,13 +98,24 @@
    const onRight=curve=>rightNames.has(curve?.seriesSignal);
    const unitsOf=keys=>[...new Set(keys.map(key=>model.XY_SIGNALS[key][1]))];
    const curvesWithAxes=()=>{
-    const list=(frameCurves(index)||[]).map(curve=>onRight(curve)?{...curve,yAxis:'right',dash:curve.dash??'6 3',label:curve.label+tr('（右轴）',' (right axis)')}:curve);
-    const xs=extent(),left=extent(),right=extent();
+    if(index===0&&kind==='iv')baseTitles.x=ivTitle();
+    const following=followsRun(index),runKey=following?String(ws.foregroundRun?.id||''):'';
+    if(following&&runKey!==viewRun){viewRun=runKey;userView=null;}
+    const logY=(instance?.displayYAxisType||instance?.target?.dataset?.dkdsYScale)==='log';
+    // CSS pixels, not total source rows, govern display resolution.
+    const last=instance?.lastRender,fit=last?.width>0&&last?.innerW>0?last.width-last.innerW:62+(rightNames.size?80:24);
+    const width=Math.max(1,Math.round((host.clientWidth||300)-fit));
+    const plannedX=following&&xy&&/^plannedX/.test(xy.x)?model.dcXRange(active()):null;
+    const viewport={width,xDomain:userView?.xDomain,plannedX,logY,slot,render:()=>{if(instance&&ws.plots[index]===instance)instance.requestRender?.('viewport-lod');}};
+    const list=(frameCurves(index,viewport)||[]).map(curve=>onRight(curve)?{...curve,yAxis:'right',dash:curve.dash??'6 3',label:curve.label+tr('（右轴）',' (right axis)')}:curve);
+    const xs=extent(),left=extent(),right=extent(),leftAbs=extent(),rightAbs=extent();
     let hasLeft=false,hasPoints=false;
     for(const curve of list){
-     const rightAxis=onRight(curve),range=rightAxis?right:left;
+     const rightAxis=onRight(curve),range=rightAxis?right:left,absolute=rightAxis?rightAbs:leftAbs;
      if(!rightAxis)hasLeft=true;
-     for(const point of curve.points||[]){hasPoints=true;include(xs,point.x);include(range,point.y);}
+     const b=curve.bounds;
+     if(b&&Number.isFinite(b.xMin)){hasPoints=true;include(xs,b.xMin);include(xs,b.xMax);include(range,b.yMin);include(range,b.yMax);if(logY){if(b.absMin>0)include(absolute,b.absMin);if(b.absMax>0)include(absolute,b.absMax);}}
+     else for(const point of curve.points||[]){hasPoints=true;include(xs,point.x);include(range,point.y);if(logY&&point.y)include(absolute,Math.abs(point.y));}
     }
     const ys=hasLeft?left:right,y2s=hasLeft?right:extent();
     const leftUnits=rightNames.size?unitsOf(xy.y.slice(0,1)):xyUnits;
@@ -94,11 +126,9 @@
     const ratio=host.clientWidth&&host.clientHeight?(host.clientWidth-80)/Math.max(40,host.clientHeight-80):1,share=0.05*Math.min(3,Math.max(1.4,ratio));
     // R-20261209-022: a new run resets the view of the frames that follow it; an Xsweep
     // frame spans the programmed range from the first point.
-    const following=followsRun(index),runKey=following?String(ws.foregroundRun?.id||''):'';
-    if(following&&runKey!==viewRun){viewRun=runKey;userView=null;}
-    const plan=following&&xy&&/^plannedX/.test(xy.x)?model.dcXRange(active()):null;
+    const plan=plannedX;
     if(plan&&hasPoints)for(const value of plan)include(xs,value);
-    const xd=paddedDomain(xs),yd=paddedDomain(ys,share),y2d=paddedDomain(y2s,share);padded=xd&&yd?{xDomain:xd,yDomain:yd,...(y2d?{y2Domain:y2d}:{})}:{};
+    const xd=paddedDomain(xs),yd=axisDomain(ys,hasLeft?leftAbs:rightAbs,share,logY),y2d=axisDomain(y2s,rightAbs,share,logY);padded=xd&&yd?{xDomain:xd,yDomain:yd,...(y2d?{y2Domain:y2d}:{})}:{};
     return list;
    };
    const xyUnits=xy?unitsOf(xy.y):[];
@@ -111,7 +141,7 @@
     source:'dkts-native-frame-'+(index+1),xTickFormat:(app.spacedXTicks||(f=>f))(scaledTickFormat(scale,'x')),yTickFormat:scaledTickFormat(scale,'y'),y2TickFormat:scaledTickFormat(scale,'y2'),
     xTitle:title,yTitle:yTitleText,...(baseTitles.y2?{y2Title:baseTitles.y2}:{}),
     yScaleType:logFrames().has(String(index))?'log':'linear',onDisplayScaleChanged:({axis,type})=>{if(axis==='y')rememberScale(index,type);},
-    emptyText:()=>index===0&&measurementRuntime.status().activeProjectRun&&measurementRuntime.status().run.running?late.smuProgressLabel?.(measurementRuntime.status().run.moduleTimer)||tr('等待本轮数据','Waiting for this run'):
+    emptyText:()=>slot?.error?tr('曲线读取失败：','Plot read failed: ')+slot.error:slot?.pending?tr('正在准备曲线…','Preparing curves…'):index===0&&measurementRuntime.status({summary:true}).activeProjectRun&&measurementRuntime.status({summary:true}).run.running?late.smuProgressLabel?.(measurementRuntime.status({summary:true}).run.moduleTimer)||tr('等待本轮数据','Waiting for this run'):
      tr('暂无可显示的数据','No data to display'),
     getCurves:curvesWithAxes,getMarkers:()=>[],
     // R-20261210-010: hovering a point shows its number and its x and y with names and SI units.
@@ -119,7 +149,7 @@
      const part=text=>{const m=/^(.*?)\s*\(([^()]*)\)\s*$/.exec(String(text||''));
       return m?[m[1],m[2].replace(/^[GMkmµunpf](?=[AVΩsFS])/,'')]:[String(text||''),''];};
      const [xName,xUnit]=part(baseTitles.x||title),[yName,yUnit]=part(curve.yAxis==='right'&&baseTitles.y2?baseTitles.y2:baseTitles.y||yTitleText);
-     return [...(curve.label?[curve.label]:[]),tr('序号 ','No. ')+(at+1),
+     return [...(curve.label?[curve.label]:[]),tr('序号 ','No. ')+((point?.raw?.rowIndex??point?.rowIndex??at)+1),
       xName+' = '+late.formatSi(point.x,xUnit),yName+' = '+late.formatSi(point.y,yUnit)];
     },
     // R-20261209-004: a box drawn on the plot (no other box action here) zooms to that box.
@@ -162,19 +192,19 @@
    const palette=Array.isArray(themed)&&themed.length>=2?themed:SERIES_FALLBACK;
    return list.map((curve,i)=>({...curve,label:curveLegend(curve)||tr('曲线 ','Series ')+(i+1),color:curve?.color||palette[i%palette.length]}));
   }
-  function frameCurves(index){return withPointMarks(withSeriesColors(frameCurvesRaw(index)));}
+  function frameCurves(index,viewport){return withPointMarks(withSeriesColors(frameCurvesRaw(index,viewport)));}
   // Point-and-line plots: Core sizes the data points by the room there is.
   const MARKED_POINTS=8000;
   function withPointMarks(list){
    const total=list.reduce((n,curve)=>n+(curve.points?.length||0),0);
-   return total>MARKED_POINTS?list:list.map(curve=>({...curve,pointMarks:true}));
+   return total>MARKED_POINTS?list:list.map(curve=>curve.lodDense?curve:({...curve,pointMarks:true}));
   }
   // Frame 「复制数据」/「导出 CSV」 (Core plot view): the curves are DKTS data, so
   // supply them as long-format rows (series, X, Y) of the points in the frame,
   // and report the copy outcome in the status bar.
   function frameCsv(index){
    const cell=value=>{const text=String(value??'');return /[",\n]/.test(text)?'"'+text.replaceAll('"','""')+'"':text;};
-   const rows=frameCurvesRaw(index).flatMap(curve=>(curve.points||[]).filter(point=>Number.isFinite(point?.x)&&Number.isFinite(point?.y))
+   const rows=frameCurvesRaw(index,{full:true}).flatMap(curve=>(curve.points||[]).filter(point=>Number.isFinite(point?.x)&&Number.isFinite(point?.y))
     .map(point=>[curve.label,point.x,point.y].map(cell).join(',')));
    return rows.length?[[tr('曲线','Series'),'X','Y'].join(','),...rows].join('\n'):'';
   }
@@ -186,36 +216,13 @@
     ctx.status.set(tr('已复制 ','Copied ')+Math.max(0,String(text).trim().split('\n').length-1)+tr(' 行数据到剪贴板。',' data rows to the clipboard.'));
    }catch(error){ctx.status.set(tr('复制失败：','Copy failed: ')+String(error?.message||error));throw error;}
   }
-  function frameCurvesRaw(index){
+  function frameCurvesRaw(index,viewport={}){
    const kind=ws.frameKinds[index]||'iv',xy=model.parseXyKind(kind);
    if(kind==='raw')return [];
    const refs=frameSources(index);
-   const list=refs.length?curves(kind,refs).slice():[];
-   if(!followsRun(index))return list;
-   const {run,activeProjectRun}=measurementRuntime.status(),s=state();
-   let target=null;if(isTargetPlot(kind)){try{target=model.targetForAxis(model.dcTargetColumns(active()),kind);}catch{return list;}}
-   const scopeMatches=runInScope(s);
-   if(activeProjectRun&&run.running&&scopeMatches&&ws.foregroundRun?.id===measurementRuntime.status().runId&&run.liveRows?.length&&!target?.needsVector){
-    const groups=new Map(),signals=xy?xy.y.map(key=>({signal:xyName(key),key})):model.timePlotSignals(run.timeSignals,kind)||[null];
-    for(const r of run.liveRows){
-     if(r.source==='4200A-KXCI-PMU'&&kind==='transfer')continue;
-     const loop=r.routineCycle||run.currentStage?.routineCycle;
-     const timeAxis=['it','vt','rt'].includes(kind)||xy?.x==='timeS';
-     const segment=[loop,timeAxis?1:r.cycle,r.pPoint||1,r.pRepeat||1,r.xRepeat||1,...(r.pulseResource?[r.xSegment||1]:[])].join(':');
-     for(const signal of signals){
-      const key=[signal?.signal,r.pulseResource,segment].filter(Boolean).join(' · ');
-      const x=xy?r[xy.x]:['it','vt','rt'].includes(kind)?r.timeS:kind==='transfer'?r.plannedGateVoltageV??r.gateVoltageV:
-       r.pulseResource?r.plannedXVoltageV??r.pulseVoltageV:r.plannedDrainVoltageV??r.drainVoltageV;
-      const y=kind==='rt'?r.retentionResistanceOhm:signal?r[signal.key]:kind==='vt'?(r.pulseVoltageV??r.drainVoltageV):(r.pulseCurrentA??r.drainCurrentA);
-      const point=isTargetPlot(kind)?model.evaluateTargetPoint(target,r):{x,y};
-      if(!point||!Number.isFinite(point.x)||!Number.isFinite(point.y))continue;
-      if(!groups.has(key))groups.set(key,{points:[],seriesSignal:signal?.signal,seriesResource:r.pulseResource,seriesCycle:loop,seriesGroup:[r.pPoint?'pPoint='+r.pPoint:'',Number.isFinite(r.pVoltageV)?'pVoltageV='+r.pVoltageV:'',r.cycle?'cycle='+r.cycle:''].filter(Boolean).join(' / ')});
-      groups.get(key).points.push(point);
-     }
-    }
-    for(const [key,series] of groups)list.push({id:'dkts-live-'+run.runId+'-'+key,label:key,...series});
-   }
-   return list;
+   const list=viewport.slot&&app.lodEngine?app.decorateFrameRecords(refs,app.lodEngine.show(viewport.slot,app.plansFor(kind,refs),viewport,viewport.render)):
+    !refs.length?[]:viewport.full&&app.fullFrameRecords?app.fullFrameRecords(kind,refs):curves(kind,refs).slice();
+   return list.concat(app.liveFrameCurves?.(index,viewport)||[]);
   }
   // R-20261202-008 (4200A style): any recorded column as X, any others as Y.
   let axisPicker=null;

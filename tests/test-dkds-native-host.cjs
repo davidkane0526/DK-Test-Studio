@@ -13,7 +13,7 @@ const sandbox={
  console
 };
 for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.js',
- 'measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js',
+ 'measurement-plan.js','kxci-measurement.js','model.js','plot-lod.js','plot-live.js','measurement-data.js',
  'measurement-runtime.js','offline-parameters.js','offline-routine.js','ai-workflow.js','workspace-recovery.js','acquisition-chunks.js','language-en.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-controls.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-ordering.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js'])
  vm.runInNewContext(fs.readFileSync(dir+'/'+file,'utf8'),sandbox,{filename:file});
 // The real framework parts, not a mock of them.
@@ -203,7 +203,7 @@ const ctx={
  project:{capture:()=>record.captures++},
  status:{set:text=>record.status.push(text)},
  workspace:{openPage:id=>record.opened=id},
- events:{emit(){},on:(kind,cb)=>{record.onEvent={kind,cb};return()=>record.disposals++}},
+ events:{emit(){},on:(kind,cb)=>{record.onEvent={kind,cb};(record.eventHandlers??=new Map()).set(kind,cb);return()=>record.disposals++}},
  io:{names:{safe:name=>name},csv:{table:({columns,rowCount})=>[
   columns.map(c=>c.name||c.key).join(','),
   ...Array.from({length:rowCount},(_,i)=>columns.map(c=>c.values[i]??'').join(',')),
@@ -224,6 +224,7 @@ const ctx={
   get:id=>id==='network.tcp'?{id,methods:['open','exchange','close']}:null}
  };
 (async()=>{
+ const autoPlot=require('./helpers/plot-autobind-host.cjs'),tap=autoPlot.observe(ctx);
  const instance=await definitions[0].activate(ctx);
  if(process.env.DKTS_ACTIVATE_ONLY){console.log('activated');return;}
  assert.equal(record.top.activity,'dkts-keithley-4200');
@@ -684,6 +685,7 @@ const ctx={
  const savedList=JSON.stringify(savedTiming());
  enter('listDelayS','7');apply();assert.equal(JSON.stringify(savedTiming()),savedList);cancel();
  act('time-segment-1-remove');cancel();assert.equal(JSON.stringify(savedTiming()),savedList);
+ autoPlot.replay(tap,{record,ctx,artifacts});
  await instance.deactivate();
  assert.ok(record.disposals>=1);
  console.log('Core-host native plugin: LabExpress main tabs, Unit extensions, X/P rows, Terminal, Fixed Bias, Target/Strategy/Limits/Page Var/Spec, Data Center and four PlotViews PASS');

@@ -1,15 +1,16 @@
 # DKTS Cloud Workspace snapshot
 
 - **Application version:** `V0.3.120`
-- **Development identity:** `a519` (provisional browser preview only; signed identity uses the same-source UI workflow run).
+- **Development identity:** `a519` (published application identity; the separately updated plugin does not create a new app build).
 - **Pinned read-only DKDS source:** see tools/dkds-pin.json for the main commit, Core version and verified source tree SHA-256.
-- **DKTS native plugin:** `0.8.236` (Plugin API 1.19; not the DKTS application version)
-- **Provisional staged Android versionCode:** `100519` (signed identity uses the same-source UI workflow run; existing package and signer).
+- **DKTS native plugin:** `0.8.237` (Plugin API 1.19; not the DKTS application version)
+- **Published Android application versionCode:** `100519` (same package and signer; unchanged by the plugin channel).
 
-## 2026-12-19 · Follow DKDS Core 3.72.79 ahead of 4200 R5
+## 2026-12-19 · Ship 4200 R5 after signed application 0.3.120
 
-- Use the exact Core pin for the scientific renderer and data catalog improvements. The app installation packages stage first with 4200 0.8.236 unchanged. The R5 plugin is delivered separately only after the signed app and updater are verified.
-- Maintain the same signed Setup, Portable, Android and app update routes. No physical-device/instrument test.
+- Core pin is unchanged: DKDS 3.72.79 at `c7b4c4643d0f01501303dfb711b6b4a1c38a590e`. The signed Setup, Portable and Android packages remain 0.3.120/a519 with 4200 0.8.236 bundled.
+- The official ZIP updater and same-source preview carry 0.8.237. Hosts that lack the declared scientific break capability reject the ZIP before installation. Raw data, instruments and the application update index do not change.
+- Physical-device installation and instrument acceptance remain untested.
 
 ## 2026-12-19 · Follow DKDS Core 3.72.77 (application only)
 

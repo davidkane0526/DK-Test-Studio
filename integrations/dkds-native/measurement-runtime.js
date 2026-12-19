@@ -493,7 +493,7 @@ function stressStages(page,model,{prepare,scope,token}){
    onShutdownEvidence:state=>benchCapture?.recorder.transition(state),
    onProgressSignal:()=>{activePump?.kick();notify('measurement-progress');}});
   const onChange=typeof options.onChange==='function'?options.onChange:()=>{};
-  let monitorTask=null,monitorActive=false,disposed=false,closing=false,runSequence=0,runProject=null,runInfo=null,activeRunId=null,saving=false;
+  let monitorTask=null,monitorActive=false,disposed=false,closing=false,runSequence=0,runProject=null,runPlotProject=null,runInfo=null,activeRunId=null,saving=false;
   let safetyMarker=options.readSafetyMarker?.()||null;
   const unknownShutdown=run=>run.shutdown==='unconfirmed'||Boolean(safetyMarker&&!run.running);
   function setSafetyMarker(value){
@@ -504,6 +504,10 @@ function stressStages(page,model,{prepare,scope,token}){
   const currentProject=()=>{
    const project=ctx.project?.current?.();
    return project?.history??project?.id??null;
+  };
+  const livePlotProject=()=>{
+   const project=ctx.project?.current?.();
+   return project?JSON.stringify([project.history??null,project.tabId??null,project.id??null,project.projectId??null]):null;
   };
   // U4 (R-20261208-011): keep the settings each measurement used, plus a one-line summary for the history list.
   function settingsSummary(page){
@@ -585,7 +589,7 @@ function stressStages(page,model,{prepare,scope,token}){
    ...(['time','retention'].includes(page.kind)&&prepared.input.executionMode==='system'&&!prepared.input.retentionPlan?{timeSignals:prepared.input.requestedOutputs.slice()}:{}),
    ...(prepared.input.timeProgram?.events?{timeEvents:prepared.input.timeProgram.events.map(e=>({...e})),timeEventGrid:prepared.input.timeProgram.count}:{}),
   });
-  const notify=(event,details)=>{try{onChange(Object.freeze({event,...status(),...details}));}catch{}};
+  const notify=(event,details)=>{try{onChange(Object.freeze({event,...status(event==='measurement-progress'?{summary:true}:undefined),...details}));}catch{}};
   function topologyReceipt(){
    const {inventory,identity}=controller.status();
    if(!inventory||!identity?.serial||!topologyProfile)return null;
@@ -597,8 +601,8 @@ function stressStages(page,model,{prepare,scope,token}){
     return {source:'user-confirmed-kcon-wiring',links,confirmedAt:topologyProfile.confirmedAt??null};
    }catch{return null;}
   }
-  function status(){
-   const connection=controller.status(),run=runner.status(0);
+  function status(view){
+   const connection=controller.status(),run=runner.status(0,view?.summary===true?{summary:true}:undefined);
    return Object.freeze({connection,run,runId:activeRunId,runInfo:runInfo||safetyMarker,closing,saving,shutdownUnknown:unknownShutdown(run),activeProjectRun:currentProject()===runProject,execution:execution.status(),
     protocolVerified:hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.latestOfficialContentVerified===true&&hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.allowInstrumentOutput===true,
     systemModeProtocolVerified:hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.smuSystemModeManualVerified===true&&hardwareCapabilities.DATABASE?.safetyPolicies?.kxci?.allowSystemModeOutput===true,
@@ -887,7 +891,7 @@ function stressStages(page,model,{prepare,scope,token}){
    setSafetyMarker(metadata);
    runInfo=metadata;
    activeRunId=runId;
-   runProject=projectId;
+   runProject=projectId;runPlotProject=livePlotProject();
    const journalScope=scope.routineSequence&&Array.isArray(input.stages)?
     {...scope,stageScopes:JSON.parse(JSON.stringify(input.stages.map(stage=>stage.scope)))}:scope;
    if(bench)try{benchCapture={description:metadata,scope:journalScope,equipment:bench.equipment(connection),
@@ -897,7 +901,7 @@ function stressStages(page,model,{prepare,scope,token}){
     initial=runner.start(input,{inventory:connection.inventory,capabilities:hardwareCapabilities},'CONFIRM_WIRING_AND_OUTPUT');
    }catch(error){
     setSafetyMarker(null);
-    runInfo=null;runProject=null;activeRunId=null;benchCapture=null;
+    runInfo=null;runProject=null;runPlotProject=null;activeRunId=null;benchCapture=null;
     throw error;
    }
    monitorActive=true;
@@ -1007,6 +1011,18 @@ function stressStages(page,model,{prepare,scope,token}){
    notify('shutdown-acknowledged');
    return true;
   }
+  // A run is readable for this tab up to (but not after) publication,
+  // including the journal's asynchronous flush. Recheck on every page read.
+  const ownsLivePlot=runId=>!disposed&&!!runId&&activeRunId===runId&&
+   (monitorActive||saving)&&currentProject()===runProject&&livePlotProject()===runPlotProject;
+  function livePlotState(runId){
+   if(!ownsLivePlot(runId))return null;
+   const link=runner.plotReadState();
+   return link&&{...link,runId,pageId:runInfo?.pageId||null,routineId:runInfo?.routineId||null};
+  }
+  function readLivePlotRows(runId,range){
+   return ownsLivePlot(runId)?runner.readPlotRows(range):null;
+  }
   function telemetry({runId,after=0,limit=40}={}){
    if(!activeRunId||runId!==activeRunId||currentProject()!==runProject)throw Error('当前工程没有匹配的测量执行记录');
    if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(limit)||limit<1||limit>64)
@@ -1024,7 +1040,7 @@ function stressStages(page,model,{prepare,scope,token}){
   }
   return Object.freeze({smuPreamp:resource=>smuPreamp(controller.status(),resource),flushPendingResults,prepareToClose,acknowledgeShutdown,connect,inspectModules,connectAndInspect,checkConnection,disconnect,
    currentTcp:()=>hasShared()?shared('current'):null,
-   prepare:page=>page?.stress?prepareStress(page):prepare(page),prepareRoutine,measurePmuCompensation,start,startRoutine,stop,status,telemetry,waitForCompletion,dispose,setTopologyProfile,topologyReceipt,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
+   prepare:page=>page?.stress?prepareStress(page):prepare(page),prepareRoutine,measurePmuCompensation,start,startRoutine,stop,status,livePlotState,readLivePlotRows,telemetry,waitForCompletion,dispose,setTopologyProfile,topologyReceipt,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
    currentRanges:(resource,voltagePeaks)=>hardwareCapabilities.verifiedCurrentRanges(
     controller.status(),resource,voltagePeaks)});
  }

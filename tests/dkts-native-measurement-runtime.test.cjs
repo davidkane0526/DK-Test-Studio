@@ -2149,3 +2149,35 @@ test('owned virtual PMU runs archive real fixture bytes, rejected diagnostics an
   if(mode!=='fatal')await runtime.dispose();
  }
 });
+
+
+test('private live plot cursor is readable while saving in the owner tab only, not after publication',async()=>{
+ const {modules}=loadModules(true),model=modules.get('model'),f=makeInstrumentContext(modules);
+ const owner={id:'same-project-id',projectId:'same-storage-key',tabId:'tab-A',title:'isolated fixture'};
+ let active=owner,marked=false,runtime,checks=[],callbackError;
+ f.ctx.project.current=()=>active;
+ runtime=modules.get('measurementRuntime').createRuntime(f.ctx,{wait:async()=>{},onChange(update){
+  try{
+   if(update.event!=='measurement-saving')return;
+   const snapshot=runtime.livePlotState(update.runId),args={jobId:snapshot.jobId,start:0,limit:2,fields:['drainCurrentA']};
+   assert.ok(snapshot.committed>0);
+   assert.equal(runtime.readLivePlotRows(update.runId,args).rows.length,2);
+   assert.equal(runtime.readLivePlotRows(update.runId+'-other',args),null);
+   active={...owner,tabId:'tab-B'};
+   assert.equal(runtime.livePlotState(update.runId),null);
+   assert.equal(runtime.readLivePlotRows(update.runId,args),null);
+   active=owner;
+   assert.equal(runtime.readLivePlotRows(update.runId,args).rows.length,2);
+   checks=[update.runId,args];marked=true;
+  }catch(error){callbackError=error;}
+ }});
+ try{
+  await runtime.connectAndInspect({host:'fixture.in-memory.invalid',port:1225,expectedSerial:'1498377'});
+  runtime.start(configuredPage(model),true);
+  const done=await runtime.waitForCompletion();assert.equal(done.run.state,'completed',done.run.error);
+  if(callbackError)throw callbackError;
+  assert.ok(marked);
+  assert.equal(runtime.livePlotState(checks[0]),null);
+  assert.equal(runtime.readLivePlotRows(...checks),null);
+ }finally{await runtime.dispose();}
+});
