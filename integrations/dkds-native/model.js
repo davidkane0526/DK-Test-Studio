@@ -102,7 +102,7 @@
    delayUs:'0',holdUs:'0',baseDelayUs:'0',windowStartUs:'100',windowTimeUs:'300',
    pulseCount:'1',outputs:'',mode:'spot',spotWindows:'high',rateHz:'1000000',sampleStepUs:'',currentRangeA:'',rangePolicy:'fixed',llec:'off',prePercent:'0',postPercent:'0',
    secondary:null,arb:null,arbPartner:null,sequenceDrainBias:null,arbEdgeMode:'',arbEdgePercent:'',arbEdgeRequest:'',biasSteps:null,biasPartner:null,smu:null,xSegments:Object.freeze([]),
-   sweepMode:'sweep',testMode:'sweep',direction:'forward',pund:null,endurance:null,peLoop:null})
+   sweepMode:'sweep',testMode:'sweep',autoRoutePulse:null,direction:'forward',pund:null,endurance:null,peLoop:null})
  });
  function defaultBiasSteps(){
   return {edgeMode:'auto',edgePercent:'',edgeUs:'',loops:'1',segments:['0','1','0'].map((biasV,index)=>({
@@ -2901,7 +2901,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   s=validate(s);
   const page=s.pages.find(p=>p.id===s.activeId);
   const support=ivTypeSupport(page);
-  if(support.blocked.includes(value))throw Error(support.reason||'This test sweeps a third terminal, which a pulse test cannot drive');
+  if(support.blocked.includes(value==='pulse-smu'?'pulse':value))throw Error(support.reason||'This test sweeps a third terminal, which a pulse test cannot drive');
   const pulseMode=value==='pulse'?'sweep':value==='pulse-smu'?'smu-sweep':value==='pulse-sequence'?'sequence':null;
   if(!['dc','pulse'].includes(page.kind)||(!DC_PRESETS.includes(value)&&!pulseMode))
    throw Error('Unknown I–V test type');
@@ -2949,6 +2949,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     else page.timing=mode==='sequence'?arbParentTiming():{...clone(TIMED_DEFAULTS.pulse),mode:'spot'};
    }
    page.timing.testMode=mode;
+   if(value!=='pulse-sequence')page.timing.autoRoutePulse=value==='pulse';
    if(mode==='sequence'&&!page.timing.arb){const parent=arbParentTiming();page.timing={...parent,...page.timing,arb:parent.arb};}
    if(mode==='sequence'&&!page.timing.currentRangeA)page.timing.currentRangeA=ARB_DEFAULT_CURRENT_RANGE_A;
   }
@@ -2991,6 +2992,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    throw Error('Invalid timing parameter');
   if(p.kind==='time'&&(isLegacyNativeTime(p.timing)||isLegacyNativeTime(changes)))throw Error(legacyTimeEditMessage);
   p.timing={...p.timing,...changes};
+  if(p.kind==='pulse'&&changes.testMode==='smu-sweep'&&!Object.hasOwn(changes,'autoRoutePulse'))p.timing.autoRoutePulse=false;
   if(p.kind==='time')timedSummary(p.kind,p.timing,smuTimedContext(p));
   return validate(s);
  }

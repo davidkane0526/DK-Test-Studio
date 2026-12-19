@@ -1190,7 +1190,8 @@ function compileSmuTimed(input,hardware){
  const channels=Object.fromEntries(chans.map(c=>[c.role,c.channel]));
  const roleMaxV=Object.freeze(Object.fromEntries(chans.map(c=>[c.role,c.mode==='current'?c.limit:Math.max(...c.levels.map(Math.abs))])));
  return {plan:{kind:'time'},smuPulse,channels,roleMaxV,active:Object.keys(channels),totalPoints:reads,physicalVerified,
-  capabilityVerified:true,requiresInterlock:false,canExecute:physicalVerified,commandMode:'KXCI-SMU-TIMED-KULT'};
+  capabilityVerified:true,requiresInterlock:false,canExecute:physicalVerified,commandMode:'KXCI-SMU-TIMED-KULT',
+  stopCapability:Object.freeze({mode:'deferred',plannedModuleDurationMs:t.cycles*plan.segments.reduce((ms,segment)=>ms+segment.durationMs,0),guaranteedShutdownWithinMs:null})};
 }
 function smuTimedRows(p,[values,times,durations,edgeStarts],skippedCount){
  const {plan,cycles,signals,channels}=p.timed,perCycle=plan.readsPerCycle,nseg=plan.segments.length;
@@ -1232,7 +1233,7 @@ function smuPulseValues(raw,count){
 async function executeSmuPulseTask(p,io){
  const {command,wait,cancelled,onBatch}=io;
  const waitForPoll=io.waitForPoll||wait;
- let switched=false,attempted=false,idle=false,state='completed',shutdown='not-started',error='';
+ let switched=false,attempted=false,idle=false,state='completed',shutdown='not-started',error='',timedReadbackComplete=false;
  const append=e=>{error+=(error?'；':'')+String(e.message||e);};
  const status=async()=>{
   const flags=parseStatusByte(await command('SP',true));
@@ -1263,13 +1264,16 @@ async function executeSmuPulseTask(p,io){
   if(kultSignature(description)!==p.signature)throw Error('仪器模块版本或接口未核验。'+installHint);
   if(!cancelled()){
    attempted=true;
-   await command(p.moduleExecute);
+   const moduleReply=command(p.moduleExecute);
+   if(p.timed)io.onTimedPhase?.('waiting-for-module');
+   await moduleReply;
    if(p.progressPlan)io.onModuleStarted?.({...p.progressPlan,startedAt:Date.now()});
    // Smutimed is never interrupted: AB during the module left KXCI busy until restarted
    // (4200A 1498377, 2026-12-08). A stop waits for the planned end and keeps the data.
    const planS=p.timed?Math.ceil(p.timed.cycles*p.timed.plan.cycleMs/1000)+15:180;
    idle=await waitIdle(planS,!p.timed);
    if(idle&&(p.timed||!cancelled())){
+    if(p.timed)io.onTimedPhase?.('reading-results');
     const [receipt]=smuPulseValues(await command(p.receipt,true),1);
     if(receipt.value!==p.token&&p.timed){
      // Smutimed reports its return code in et[0] and the failing LPT status in ed[0].
@@ -1287,7 +1291,9 @@ async function executeSmuPulseTask(p,io){
      if(cancelled()&&!p.timed)break;
      columns.push(parseWithEvidence(await command(query,true),raw=>smuPulseValues(raw,p.columnCounts?.[i]??p.count),io.onRejectedReply,query,'smu-library-data'));
     }
-    if(columns.length===p.columns.length&&p.timed)onBatch(smuTimedRows(p,columns,skipped));
+    if(columns.length===p.columns.length&&p.timed){
+     onBatch(smuTimedRows(p,columns,skipped));timedReadbackComplete=true;
+    }
     else if(columns.length===p.columns.length){
      const [voltage,current,elapsed]=columns;
      if(elapsed.some(({value},i)=>value<0||(i&&value<elapsed[i-1].value)))throw Error('SMU 脉冲仪器时间无效');
@@ -1308,6 +1314,7 @@ async function executeSmuPulseTask(p,io){
  }catch(e){state='failed';append(e);}
  finally{
   if(attempted){
+   if(p.timed)io.onTimedPhase?.('sending-shutdown');
    let safe=true;
    if(!idle){
     try{await command('AB');await waitIdle(15,false);}
@@ -1325,7 +1332,9 @@ async function executeSmuPulseTask(p,io){
    catch(e){state='failed';append(e);}
   }
  }
- return {state,shutdown,error};
+ const deferredStop=state!=='failed'&&cancelled()&&timedReadbackComplete;
+ if(deferredStop)state='stopped';
+ return {state,shutdown,error,...(deferredStop?{timedModuleCompletedBeforeStop:true}:{})};
 }
 // R-20261211-018: SMU overvoltage limit (KXCI Rev F 5-48, OV ch, V; 0 to 221 V, set before the
 // source turns on) and PMU connection compensation (Rev F 7-5, :PMU:CONNECTION:COMP ch, type, key;
@@ -1412,7 +1421,10 @@ function compileNativeSequence(input,hardware){
  const blocked=stages.find(s=>s.compiled.blockedReason);
  return Object.freeze({plan:{kind:'routine'},stages:Object.freeze(stages),repeat,totalPoints,physicalVerified,capabilityVerified,requiresInterlock,
   canExecute:stages.every(s=>s.compiled.canExecute),...(blocked?{blockedReason:'流程阶段 '+blocked.index+'：'+blocked.compiled.blockedReason}:{}),
-  commandMode:'KXCI-NATIVE-ROUTINE',channels:{},active:[]});
+  commandMode:'KXCI-NATIVE-ROUTINE',channels:{},active:[],
+  ...(stages.some(s=>s.compiled.stopCapability)?{stopCapability:Object.freeze({mode:'stage-dependent',guaranteedShutdownWithinMs:null,
+   deferredStages:Object.freeze(stages.filter(s=>s.compiled.stopCapability).map(s=>Object.freeze({stageIndex:s.index,pageId:s.scope.pageId,
+    plannedModuleDurationMs:s.compiled.stopCapability.plannedModuleDurationMs})))})}:{})});
 }
 async function executeNativeSequence(compiled,io){
  if(compiled.blockedReason)return {state:'failed',shutdown:'not-started',error:compiled.blockedReason,stageResults:[]};
@@ -1420,7 +1432,7 @@ async function executeNativeSequence(compiled,io){
  for(let cycle=1;cycle<=compiled.repeat&&!io.cancelled();cycle++){
   for(const stage of compiled.stages){
    if(io.cancelled())break;
-   const stageInfo={...stage.scope,routineCycle:cycle,stageIndex:stage.index};
+   const stageInfo={...stage.scope,routineCycle:cycle,stageIndex:stage.index,...(stage.compiled.stopCapability?{stopCapability:stage.compiled.stopCapability}:{})};
    // Keep the full settings once per stage, not in every row and journal chunk.
    const {pageId,routineId,stageKey}=stage.scope;
    const rowScope={pageId,routineId,...(stageKey?{stageKey}:{}),routineCycle:cycle,stageIndex:stage.index};
@@ -1434,7 +1446,7 @@ async function executeNativeSequence(compiled,io){
     io.beginProgram(program);entered=true;
     result=await (stage.compiled.pulse?executePulseTask:stage.compiled.smuPulse?executeSmuPulseTask:executeSystemProgram)(program,{onRejectedReply:io.onRejectedReply,command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
      onBatch:rows=>io.onBatch(rows.map(row=>({...row,...rowScope,stageSequence:++local,sequence:++sequence}))),
-     onModuleStarted:timer=>io.onModuleStarted?.(timer),
+     onModuleStarted:timer=>io.onModuleStarted?.(timer),onTimedPhase:phase=>io.onTimedPhase?.(phase),
      onPreview:rows=>typeof io.onPreviewWindow==='function'
       ?io.onPreviewWindow(rows,rowScope,local,sequence)
       :io.onPreview(rows.map((row,i)=>({...row,...rowScope,stageSequence:local+i+1,sequence:sequence+i+1})))});
@@ -1443,8 +1455,9 @@ async function executeNativeSequence(compiled,io){
    finally{if(entered)try{io.endProgram();}catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}
     if(typeof io.onPreviewWindow==='function')io.onPreviewWindow([]);else io.onPreview([]);}
    lastShutdown=result.shutdown;
-   const record={...stageInfo,state:result.state,shutdown:result.shutdown,error:result.error,rows:local};results.push(record);io.onStageResult?.(record);
-   if(result.state!=='completed'||result.shutdown!=='commands-sent'){state=result.state==='stopped'&&result.shutdown!=='unconfirmed'?'stopped':'failed';error=result.error|| (state==='failed'?'流程阶段未确认安全关闭':'');return {state,shutdown:lastShutdown,error,stageResults:results};}
+   const timedCompletion=result.timedModuleCompletedBeforeStop?{timedModuleCompletedBeforeStop:true}:{};
+   const record={...stageInfo,state:result.state,shutdown:result.shutdown,error:result.error,rows:local,...timedCompletion};results.push(record);io.onStageResult?.(record);
+   if(result.state!=='completed'||result.shutdown!=='commands-sent'){state=result.state==='stopped'&&result.shutdown!=='unconfirmed'?'stopped':'failed';error=result.error|| (state==='failed'?'流程阶段未确认安全关闭':'');return {state,shutdown:lastShutdown,error,stageResults:results,...timedCompletion};}
   }
  }
  if(io.cancelled())state='stopped';
@@ -1788,12 +1801,17 @@ function parseStatusByte(raw){
       // A task may already have failed while its asynchronous shutdown is active.
       // Keep the execution lease visible until the cleanup has actually finished.
       const running=!j.finishedAt;
+      const stopCapability=j.compiled.stages?j.currentStage?.stopCapability:j.compiled.stopCapability;
       return {runId:j.id,state:running&&j.state==='failed'?'stopping':j.state,running,
         totalPoints:j.compiled.totalPoints,totalRows:j.rows.length,
         nextCursor:from+rows.length,rows,liveRows:view?.rowsOnly||summary?[]:liveWindow(j),currentStage:j.currentStage||null,
         timeSignals:j.currentStage?.timeSignals||(j.compiled.system?.timing||j.compiled.system?.timeList?j.compiled.system.requestedOutputs:null),
         stageResults:view?.rowsOnly||summary?[]:(j.stageResults?.slice()||[]),error:j.error,moduleTimer:j.state==='running'&&j.moduleTimer||null,
         ...(summary?{receivedRows:Math.max(j.rows.length,j.plotPreview?j.plotPreview.base+j.plotPreview.length:0)}:{}),
+        ...(j.compiled.stopCapability?{stopCapability:j.compiled.stopCapability}:{}),
+        ...(j.stopRequestedAt?{stopRequestedAt:j.stopRequestedAt}:{}),
+        ...(j.timedModuleCompletedBeforeStop?{timedModuleCompletedBeforeStop:true}:{}),
+        ...(running&&stopCapability?{activeStopCapability:stopCapability,stopPhase:j.timedPhase||'before-module'}:{}),
         shutdown:j.shutdown,startedAt:j.startedAt,finishedAt:j.finishedAt,...(j.autoLoad?{autoLoad:j.autoLoad}:{})};
     }
     async function command(cmd,reply=false){
@@ -1851,6 +1869,7 @@ function parseStatusByte(raw){
           onBatch:rows=>{j.rows.push(...rows);progress();},
           onAutoLoad:list=>{j.autoLoad=list;progress();},
           onModuleStarted:timer=>{j.moduleTimer=timer;progress();},
+          onTimedPhase:phase=>{j.timedPhase=phase;progress();},
           onPreview:rows=>{rememberPreview(j,rows);progress();}});
         Object.assign(j,result);
       }catch(error){j.state='failed';j.error=String(error.message||error);j.shutdown='unconfirmed';}
@@ -1859,7 +1878,7 @@ function parseStatusByte(raw){
     }
     async function executeRoutine(j,lease){
      try{j.stageResults=[];
-      const result=await executeNativeSequence(j.compiled,{onRejectedReply:options.onRejectedReply,command,wait,waitForPoll:delay=>waitForPoll(j,delay),onShutdown:status=>recordShutdown(j,status),cancelled:()=>j.cancelled,beginProgram:p=>controller.beginSystemProgram(p),executeUser:(compiled,onBatch)=>executeUserStage(j,compiled,onBatch),endProgram:()=>controller.endSystemProgram(),onStage:s=>{j.currentStage=s;j.moduleTimer=null;j.shutdown='pending';progress();},onModuleStarted:timer=>{j.moduleTimer=timer;progress();},onStageResult:r=>{j.stageResults.push(r);progress();},onBatch:rows=>{j.rows.push(...rows);progress();},onPreviewWindow:(rows,scope,local,sequence)=>{rememberPreview(j,rows,scope,local,sequence);progress();}});Object.assign(j,result);
+      const result=await executeNativeSequence(j.compiled,{onRejectedReply:options.onRejectedReply,command,wait,waitForPoll:delay=>waitForPoll(j,delay),onShutdown:status=>recordShutdown(j,status),cancelled:()=>j.cancelled,beginProgram:p=>controller.beginSystemProgram(p),executeUser:(compiled,onBatch)=>executeUserStage(j,compiled,onBatch),endProgram:()=>controller.endSystemProgram(),onStage:s=>{j.currentStage=s;j.moduleTimer=null;j.timedPhase=null;j.shutdown='pending';progress();},onTimedPhase:phase=>{j.timedPhase=phase;progress();},onModuleStarted:timer=>{j.moduleTimer=timer;progress();},onStageResult:r=>{j.stageResults.push(r);progress();},onBatch:rows=>{j.rows.push(...rows);progress();},onPreviewWindow:(rows,scope,local,sequence)=>{rememberPreview(j,rows,scope,local,sequence);progress();}});Object.assign(j,result);
      }catch(e){j.state='failed';j.error=String(e.message||e);j.shutdown='unconfirmed';}
      finally{j.plotPreview=null;j.finishedAt=new Date().toISOString();lease.end();}return publicState(0);
     }
@@ -2157,6 +2176,7 @@ function parseStatusByte(raw){
     function stop(){
       if(!job)return publicState(0);
       if(job.state==='running'||job.state==='stopping'){
+        job.stopRequestedAt??=new Date().toISOString();
         job.cancelled=true;job.state='stopping';job.wake?.();
       }
       return publicState(job.rows.length);

@@ -1258,12 +1258,17 @@ test('one Pulse I–V resolves explicit ports and verified RPM without discardin
   project=model.editTiming(project,{testMode:'smu-sweep',smu:{start:'0.3',stop:'0.9',step:'0.3',onMs:'10',gateRole:'condition',gateV:'1.4'}});
   assert.match(runtime.prepare(page()).reason,/独立 SMU/);
   project=model.edit(project,'G',{resource:'PMU1-2'});
-  project=model.editTiming(project,{secondary:{...model.pulseCompanion(page().timing,'G','condition'),loadOhms:'1000000'}});
+  assert.match(runtime.prepare(page()).reason,/独立 SMU/);
+  // Changing ports alone cannot turn a saved explicit SMU test into a PMU test.
+  const smuProject=project;
+  project=model.editTiming(project,model.pulseSweepSettings(page().timing,'sweep'));
+  project=model.editTiming(project,{secondary:{...page().timing.secondary,loadOhms:'1000000'}});
   result=runtime.prepare(page());
   assert.equal(result.canExecute,true,result.reason);
   assert.equal(result.input.settings.start,'0.3');
   assert.equal(result.input.secondary.settings.fixedV,'1.4');
   assert.equal(result.input.settings.widthUs,'50');
+  project=smuProject;
   project=model.edit(project,'D',{resource:'SMU1'});
   assert.match(runtime.prepare(page()).reason,/栅极|核对 SMU 脉冲端口/);
   project=model.edit(project,'G',{resource:'SMU2'});
@@ -1287,7 +1292,58 @@ test('one Pulse I–V resolves explicit ports and verified RPM without discardin
   assert.equal(prepared.canExecute,true,prepared.reason);
   assert.equal(prepared.input.resource,'PMU1-1');
   assert.equal(prepared.compiled.pulse.withRpm,true);
+  project=model.setIvType(model.initial(),'pulse-smu');
+  project=model.editTiming(project,{loadOhms:'1000000',start:'1',stop:'1',step:'0.1',
+   smu:{...page().timing.smu,start:'0.1',stop:'0.3',step:'0.1',gateRole:'off'}});
+  const explicit=page(),wireCount=routed.commands.length;
+  const selection=rpmRuntime.pulseSweepPlan(explicit);
+  assert.equal(selection.settings,explicit.timing);
+  assert.equal(selection.settings.testMode,'smu-sweep');
+  assert.equal(selection.resource,'SMU1');
+  assert.equal(selection.switched,false);
+  assert.deepEqual(Array.from(rpmRuntime.smuPulseRouting(explicit,{gate:false}).rpm),['D']);
+  assert.match(rpmRuntime.prepare(explicit).reason,/不支持通过 RPM 输出/);
+  assert.throws(()=>rpmRuntime.start(explicit,true),/不支持通过 RPM 输出/);
+  assert.equal(routed.commands.length,wireCount,'Rejected T3 must not send any commands');
+  // An inactive gate mapping does not change the mode or forbid direct execution.
+  project=model.edit(project,'G',{resource:'None'});
+  project=model.edit(project,'D',{resource:'SMU2'});
+  project=model.edit(project,'G',{resource:'SMU1'});
+  const direct=rpmRuntime.prepare(page());
+  assert.equal(direct.canExecute,true,direct.reason);
+  assert.equal(direct.compiled.commandMode,'KXCI-SMU-PULSE-KULT');
+  assert.equal(direct.input.settings.stop,0.3);
+  assert.equal(direct.input.drain,'SMU2');
+  assert.equal(routed.commands.length,wireCount);
  }finally{await rpmRuntime.dispose();}
+});
+
+test('P5 configured PUND waveform compiles to exactly 0 / +0.5 / -0.5 V without using the inactive PMU sweep bank',async()=>{
+ const {modules}=loadModules(),model=modules.get('model');
+ let project=model.add(model.validate(model.initial()),'pund');
+ const page=()=>project.pages.find(row=>row.id===project.activeId);
+ const timing=model.pundTiming({...page().timing.pund,vp:'0.5'});
+ project=model.editTiming(project,{...timing,loadOhms:'1000000',currentRangeA:'0.01',fixedV:'1'});
+ const fixture=makeInstrumentContext(modules,{pmu:true,rpm:true});
+ const runtime=modules.get('measurementRuntime').createRuntime(fixture.ctx,{wait:async()=>{}});
+ try{
+  await runtime.connectAndInspect({host:'169.254.111.118',expectedSerial:'1498377'});
+  runtime.confirmWiring([{pmu:'PMU1-1',smu:'SMU1'}]);
+  const wireCount=fixture.commands.length,plan=runtime.prepare(page());
+  assert.equal(plan.canExecute,true,plan.reason);
+  assert.equal(plan.input.resource,'PMU1-1');
+  assert.equal(plan.compiled.commandMode,'KXCI-PMU-SARB');
+  assert.equal(plan.compiled.totalPoints,18000);
+  const {compiled:{pulse}}=plan;
+  const expected=[0,0.5,0.5,0,0,0.5,0.5,0,0,-0.5,-0.5,0,0,-0.5,-0.5,0,0];
+  assert.ok(pulse.setup.includes(':PMU:SARB:SEQ:STARTV 1,1,'+[0,...expected.slice(0,-1)].join(',')));
+  assert.ok(pulse.setup.includes(':PMU:SARB:SEQ:STOPV 1,1,'+expected.join(',')));
+  assert.ok(pulse.setup.includes(':PMU:SAMPLE:RATE 200000000'));
+  assert.ok(pulse.setup.includes(':PMU:RPM:CONFIGURE PMU1-1,0'));
+  assert.deepEqual(Array.from(model.pundWindows(timing.pund,pulse.segments),w=>[w.name,w.startUs,w.stopUs]),
+   [['P',10,20],['U',30,40],['N',50,60],['D',70,80]]);
+  assert.equal(fixture.commands.length,wireCount,'Dry compilation does not execute the generated commands');
+ }finally{await runtime.dispose();}
 });
 
 test('Pulse I–V can accompany Xsweep with a constant gate bias and records only measured X data',async()=>{

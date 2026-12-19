@@ -379,7 +379,7 @@ const ctx={
  const setPort=(logical,value)=>record.fields.findLast(row=>row.spec.attributes?.['aria-label']?.includes('('+logical+') 端口'))
   .spec.onChange({target:{value}});
  assert.equal(pulseType().control.value,'pulse');
- assert.deepEqual(Array.from(pulseType().spec.options,row=>row.value),['optimized','point-by-point','pulse','pulse-sequence']);
+ assert.deepEqual(Array.from(pulseType().spec.options,row=>row.value),['optimized','point-by-point','pulse','pulse-smu','pulse-sequence']);
  assert.equal(arbitraryField('smu.onMs').control.value,'5');
  assert.ok(pulseType().spec.options.some(row=>row.value==='pulse-sequence'));
  pulseType().spec.onChange({target:{value:'pulse-sequence'}});
@@ -465,6 +465,17 @@ const ctx={
  assert.equal(arbitraryField('smu.gateLimitA').control.value,'0.003');
  segmentAction('smu-pulse-segment-remove-1').onInvoke();
  assert.equal(pulseTiming().smu.segments.length,0);
+ pulseType().spec.onChange({target:{value:'pulse-smu'}});
+ assert.equal(pulseType().control.value,'pulse-smu');
+ assert.equal(pulseTiming().autoRoutePulse,false);
+ setPort('D','PMU1-1');
+ assert.equal(pulseType().control.value,'pulse-smu');
+ assert.equal(run().disabled,true,'An explicitly pinned SMU executor rejects a PMU port');
+ assert.match(run().title,/独立 SMU/);
+ pulseType().spec.onChange({target:{value:'pulse'}});
+ assert.equal(pulseTiming().autoRoutePulse,true);
+ assert.equal(pulseType().control.value,'pulse');
+ setPort('D','SMU1');
  // Adding a DC test exposes its own controls and retains the existing I–V test.
  const oldIv=JSON.stringify(state.pages[0]);
  const beforeDc=record.fields.length;
@@ -480,7 +491,7 @@ const ctx={
   ['Linear Step','Linear Points','Log Points','List']);
  methodFor('D').spec.onChange({target:{value:'points'}});
  const preset=dcFields.find(row=>row.spec.attributes?.['data-dkts-dc-field']==='preset');
- assert.deepEqual(Array.from(preset.spec.options,option=>option.value),['optimized','point-by-point','pulse','pulse-sequence']);
+ assert.deepEqual(Array.from(preset.spec.options,option=>option.value),['optimized','point-by-point','pulse','pulse-smu','pulse-sequence']);
  preset.spec.onChange({target:{value:'pulse-sequence'}});
  assert.equal(pulseTiming().testMode,'sequence');
  arbitraryField('arb.segments.1.durationUs').spec.onBlur({target:{value:'11'}});

@@ -67,21 +67,23 @@
   }
   function renderIvType(host,p){
    const dc=p.kind==='dc',settings=ws.editorPlan.draft.settings;
-   const value=dc?settings.preset:settings.testMode==='sequence'?'pulse-sequence':'pulse';
+   const explicitSmu=settings.testMode==='smu-sweep'&&settings.autoRoutePulse!==true;
+   const value=dc?settings.preset:settings.testMode==='sequence'?'pulse-sequence':explicitSmu?'pulse-smu':'pulse';
    const options=[
     {value:'optimized',label:tr('DC（优化加速）','DC Optimized Timing')},
     {value:'point-by-point',label:tr('DC（逐点）','DC Point By Point')},
     {value:'pulse',label:'Pulse I–V'},
+    {value:'pulse-smu',label:tr('SMU 脉冲 I–V','SMU Pulse I–V')},
     {value:'pulse-sequence',label:tr('任意波形 · PMU','Arbitrary waveform · PMU')}
    ];
    // R-20261211-019: types the test cannot run are listed but not selectable, with the reason.
-   const support=model.ivTypeSupport(p);
+   const support=model.ivTypeSupport(p),blocked=method=>support.blocked.includes(method==='pulse-smu'?'pulse':method);
    const reason=support.reason||(p.template==='dualgate-sync'&&support.terminal?tr('双栅同步使用任意波形。G、B 各接一路 PMU，D 由独立 SMU 提供固定偏置。',
     'Synchronous dual-gate scans use Segment ARB on G and B, with fixed bias on a separate drain SMU.'):support.terminal?tr('该测试扫描第三个端子（'+support.terminal+'），脉冲测试只能驱动栅、漏两路 PMU，其他端子只能固定偏置',
     'This test sweeps a third terminal ('+support.terminal+'). A pulse test drives only gate and drain on the PMU; other terminals take a fixed bias'):'');
-   for(const option of options)if(support.blocked.includes(option.value)){option.label+=' · '+tr('不支持','Not supported');option.disabled=true;}
+   for(const option of options)if(blocked(option.value)){option.label+=' · '+tr('不支持','Not supported');option.disabled=true;}
    const field=dcSelect(host,tr('类型','Type'),value,options,next=>{
-    if(next===value||support.blocked.includes(next))return;
+    if(next===value||blocked(next))return;
     commitTransaction(()=>{
      const updated=model.setIvType(state(),next);
      dcDrafts.delete(p.id);
@@ -91,7 +93,7 @@
     });
    },{key:'preset',size:'content',...(reason?{help:reason}:{})});
    for(const option of [...(field?.control?.options||[])])
-    if(support.blocked.includes(option.value))option.disabled=true;
+    if(blocked(option.value))option.disabled=true;
   }
   function renderIvControls(host,p){
    const row=dcLayout(host,'dkts-dc-reference dkts-page-reference');

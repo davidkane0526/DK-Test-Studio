@@ -416,12 +416,21 @@
    if(shutdownUnknown)return display(tr('关断未确认','Shutdown unconfirmed'),
     {phase:'unconfirmed',enabled:!run.running});
    if(saving||run.state==='stopping'&&run.shutdown==='commands-sent')return display(
-    tr('关断指令已确认，正在保存数据','Shutdown confirmed, saving data'),{phase:'saving',shortLabel:tr('保存数据中','Saving data')});
-   if(run.state==='stopping')return display(tr('正在中止','Stopping'),{phase:'stopping'});
+    tr('关断指令已确认，正在保存数据','Shutdown commands acknowledged, saving data'),{phase:'saving',shortLabel:tr('保存数据中','Saving data')});
+   if(run.state==='stopping'){
+    if(run.stopPhase==='waiting-for-module')return display(tr('已请求停止；等待定时模块结束，仍可能输出','Stop requested; timed module still running and may be sourcing'),
+     {phase:'stopping',shortLabel:tr('停止待定时结束','Stopping after timed module')});
+    if(run.stopPhase==='reading-results')return display(tr('定时模块已结束；正在读取数据，关断指令尚未确认','Timed module ended; reading data, shutdown commands not yet acknowledged'),
+     {phase:'stopping',shortLabel:tr('正在读取数据','Reading data')});
+    if(run.stopPhase==='sending-shutdown')return display(tr('正在执行关断指令','Sending shutdown commands'),{phase:'stopping'});
+    return display(tr('正在中止','Stopping'),{phase:'stopping'});
+   }
    if(run.running)return display(runInfo?.kind==='routine'?tr('停止流程','Stop routine'):tr('停止测试','Stop test'),
     {phase:'running',enabled:true});
    if(run.state==='stopped')return display(run.shutdown==='not-started'?tr('已中止，未开始输出','Stopped before output'):
-    tr('已中止，关断指令已确认','Stopped, shutdown confirmed'),{phase:'stopped',shortLabel:tr('已中止','Stopped')});
+    run.timedModuleCompletedBeforeStop?
+     tr('定时阶段完成后停止，仪器已确认关断指令','Stopped after the timed stage finished; instrument acknowledged shutdown commands'):
+     tr('已中止，仪器已确认关断指令','Stopped, instrument acknowledged shutdown commands'),{phase:'stopped',shortLabel:tr('已停止','Stopped')});
    return display('',{visible:false});
   }
   async function stopOrReviewShutdown(){

@@ -350,7 +350,10 @@
       'A 4225-PMU is required by '+reason+'. Change the port or the relevant parameter.')};
     }
     if(pulse&&settings.testMode==='smu-sweep'){
-     const {invalid}=measurementRuntime.smuPulseRouting(page,{gate:settings.smu.gateRole==='condition'});
+     const {invalid,rpm}=measurementRuntime.smuPulseRouting(page,{gate:settings.smu.gateRole==='condition'});
+     if(rpm.length)return {path:'port.'+rpm[0],message:tr(
+      'SMU 脉冲需要 SMU 直连 DUT，不支持通过 RPM 输出（'+rpm.join('、')+'）。',
+      'SMU pulse requires a direct SMU-to-DUT connection. RPM routing is not supported ('+rpm.join(', ')+').')};
      if(invalid.length)return {path:'port.'+invalid[0],message:tr(
       'SMU 脉冲端口待修正：','Check SMU pulse terminals: ')+invalid.join(', ')+tr(
       '。活动漏极和栅极使用独立 SMU，源极使用 GNDU。','. Active drain/gate require separate SMUs and source requires GNDU.')};

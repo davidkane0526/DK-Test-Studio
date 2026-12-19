@@ -3645,3 +3645,15 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 ## 2026-12-19 · DKTS 0.3.122 full packages follow DKDS 3.72.81
 
 - The owner requested publishing the capture-window restore. Pin the exact signed three-asset Core `a09e7ee03afe1acc63e862701db6cd8c30b10bce` after both platform gates. The 4200 package rebuilt from this pin equals the existing public 0.8.241 ZIP byte-for-byte. No 4200 behavior, safety logic or signing workflow changes in this handoff. No physical-device installation or capture performed.
+
+## 2026-12-19 · R-20261219-field-execution · T3 / T8 与 P5 指令核对
+
+- 基线 DKTS 0.3.122 a526，GitHub main `0eeb306617896236f7e1857db3e4e164221f8a23`，4200 插件 0.8.241。只修改插件和测试文档。
+- T3：显式 SMU 模式保持 SMU 参数，拒绝直接分配 PMU 或通过 RPM，启动拦截时不下发仪器指令；通用 Pulse I–V 保留原有自动路由和参数切换。旧的未注明自动路由的 SMU 配置不猜测用户意图。
+- T8：编译预检、运行界面、MCP 和归档记录停止能力。4200A 的 Smutimed 运行时仍需等当期模块结束后读取数据及走原关断，不新增 AB 或削弱关断保护。记录停止请求、等待模块、读回、关断、定时模块完成标志；不把指令回执当作实测，也不承诺 2 秒。模拟 60 秒阶段保留 600 行，末点 59.917 s，单项和流程均未发普通中止 AB；流程未再开始下一项。
+- P5：按 0.5 V 标准 PUND 方案离线编译，核对 PMU1-1、17 段起终点、四个波形窗口、200 MSa/s 请求。所有生成端点为 0、+0.5、−0.5 V，未修改波形、量程、保护或历史数据。没有实测当次的 exchanges.json，不能证明实测时的完整上位机指令内容或实际端子峰值成因。
+- 全量离线回归 713/713（本地 TCP 帧测试沿用容器回环枚举夹具），固定 Core 的 SDK 校验及宿主激活检查通过。旧手动脚本 test-dkds-native-plugin.cjs 在本轮前后均因其写死的旧脚本清单遗漏已发布的 plot-lod.js、plot-live.js 而失败，未改此非本轮门禁。未连接 4200A、未验证真机快速中止。交付源码，不发布签名整包或插件索引。
+
+### 4200 插件 0.8.242 发布准备
+
+- 用户已确认推送发布 T3/T8 修复。仅提升 4200 ZIP 版本，保留 DKTS 0.3.122 a526 及 DKDS 3.72.81 pin。通过 main 原有 Pages 发布，不添加最终构建标记或改变工作流。PUND 输出与现场数据未改。

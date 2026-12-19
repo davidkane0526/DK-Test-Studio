@@ -6,10 +6,11 @@
   const {tr,t,state,openRunResults,revealSweepIssue,pageParameterIssue,render}=late;
   const {model,units,measurementRuntime}=app;
   Object.assign(app,{askRunCount,compactAlert,openExecution});
-  // R-20261201-007: the run button asks only for the number of runs; no wiring
-  // confirmation or execution narrative. Preflight and parameter checks remain.
-  async function askRunCount(title,value=1){
-   let message=title;
+  // R-20261201-007: the only input remains the run count. Show any timed-stop
+  // limitation inline, without adding an approval step.
+  async function askRunCount(title,value=1,deferredStop=false){
+   const notice=deferredStop?'\n'+tr('SMU 定时阶段不能即时停止，输出可能持续到该阶段结束。','An SMU timed stage cannot stop immediately and may source until the stage ends.'):'';
+   let message=title+notice;
    for(;;){
     const result=await ctx.ui.dialogs.show({title:tr('测试次数','Number of runs'),message,size:'comfortable',
      defaultAction:'dkts-execute',cancelAction:'cancel',
@@ -19,7 +20,7 @@
     if(result?.action!=='dkts-execute')return null;
     value=String(result.value??'').trim();
     if(/^[1-9][0-9]*$/.test(value)&&Number(value)<=10000)return Number(value);
-    message=tr('测试次数须为 1–10000 的整数。','Enter a whole number from 1 to 10000.');
+    message=tr('测试次数须为 1–10000 的整数。','Enter a whole number from 1 to 10000.')+notice;
    }
   }
   // R-20261201-015 item 10: one-line preflight notices use a compact centred
@@ -96,7 +97,7 @@
     if(ws.executionDialogOpen||ws.runConfirmationPending)return;
     ws.executionDialogOpen=true;
     let count=null;
-    try{count=await askRunCount(page.name);}finally{ws.executionDialogOpen=false;}
+    try{count=await askRunCount(page.name,1,Boolean(prepared.stopCapability));}finally{ws.executionDialogOpen=false;}
     if(count)await handleMeasurementAction(page,prepared,count);
     return;
    }

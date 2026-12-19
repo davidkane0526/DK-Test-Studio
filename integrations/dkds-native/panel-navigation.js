@@ -302,7 +302,8 @@
     const issue=pages.find(page=>pageParameterIssue(page));if(issue)throw Error(issue.name+'：'+pageParameterIssue(issue).message);
     // R-20261201-007: only the run count is asked; it is the routine loop count.
     ws.runConfirmationPending=false;
-    const count=await askRunCount(current.name+' · '+pages.length,Number(current.loops)||1);
+    const deferredStop=pages.some(page=>page.kind==='time'&&page.timing?.mode===model.SMU_TIMED_MODE);
+    const count=await askRunCount(current.name+' · '+pages.length,Number(current.loops)||1,deferredStop);
     ws.runConfirmationPending=true;
     if(!count)return;
     if(String(count)!==String(current.loops)){patchStore(model.setRoutineLoops(state(),routine.id,String(count)));ctx.project.capture?.();}

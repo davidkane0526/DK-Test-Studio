@@ -273,7 +273,7 @@
   function prepare(spec){
    const p=spec.routine?runtime.prepareRoutine(spec.sourcePages,spec.routine.loops):runtime.prepare(spec.page);
    return {ready:p.ready===true,canExecute:p.canExecute===true,reason:p.reason||'',
-    points:p.pointCount??null,input:p.input??null};
+    points:p.pointCount??null,input:p.input??null,...(p.stopCapability?{stopCapability:p.stopCapability}:{})};
   }
     const assertExecutable=result=>{if(!result.canExecute)fail(result.reason||'执行校验未通过');return result;};
   function standingSerial(){return String(options.standingSerial?.()||'');}
@@ -352,7 +352,7 @@
    for(const ref of refs)if(!ctx.data.artifacts.listMetadata({id:ref.id})[0])fail('当前工程中找不到证据：'+ref.id);
    const row={id:unique('plan'),pageId:request.pageId,routineId:request.routineId,
     adjustments:request.adjustments||{},reason:text(request.reason,1500),evidence:refs,continueOnFinish:request.continueOnFinish===true,
-    preview:{ready:prepared.ready,canExecute:prepared.canExecute,points:prepared.points,reason:prepared.reason}};
+    preview:{ready:prepared.ready,canExecute:prepared.canExecute,points:prepared.points,reason:prepared.reason,...(prepared.stopCapability?{stopCapability:prepared.stopCapability}:{})}};
    plans.set(row.id,{project:projectKey(),signature:describePlan(spec)});
    if(plans.size>60)plans.delete(plans.keys().next().value);
    append('plans',row,60);
@@ -450,7 +450,8 @@
    if(owner!==grant)runtime.stop();
    try{options.started?.(spec.routine?spec.sourcePages[0]:spec.page,run.runId,Boolean(spec.routine));}catch(error){console.warn('DKTS AI run view',error);}
    changed();
-   return {runId:run.runId,planId:plan.id,requestId,points:prepared.points,remaining:Number.isFinite(owner.remaining)?owner.remaining:null};
+   return {runId:run.runId,planId:plan.id,requestId,points:prepared.points,remaining:Number.isFinite(owner.remaining)?owner.remaining:null,
+    ...(prepared.stopCapability?{stopCapability:prepared.stopCapability}:{})};
   }
   // R-20261208-010: read and edit every parameter of a test page, as the UI does.
   function pageRow(pageId){
@@ -460,7 +461,7 @@
   function pageGet({pageId}){
    ensureProject();
    const page=clone(pageRow(pageId)),p=prepare({page,sourcePages:[page]});
-   return {page,preview:{ready:p.ready,canExecute:p.canExecute,points:p.points,reason:p.reason}};
+   return {page,preview:{ready:p.ready,canExecute:p.canExecute,points:p.points,reason:p.reason,...(p.stopCapability?{stopCapability:p.stopCapability}:{})}};
   }
   function pageEdit(input){
    const {pageId}=input||{};
@@ -534,6 +535,9 @@
     routineId:active.routineId??update.runInfo?.routineId??null,source:active.source,
     ...(active.requestId?{requestId:active.requestId,key:active.key}:{}),deviceId:active.deviceId??null,
     state:update.run.state,shutdown:update.run.shutdown,shutdownEvidence:evidence,rows:update.rows??0,artifactIds,
+    ...(update.run.stopCapability?{stopCapability:update.run.stopCapability}:{}),
+    ...(update.run.stopRequestedAt?{stopRequestedAt:update.run.stopRequestedAt}:{}),
+    ...(update.run.timedModuleCompletedBeforeStop?{timedModuleCompletedBeforeStop:true}:{}),
     publicationDeferred:!!(update.publicationDeferred||update.publishError),instrumentError:update.run.error||'',
     error:update.run.error||update.publishError||'',
     continuation:!!(permitContinuation&&active.continueOnFinish&&active.source==='studio-ai-agent'),
@@ -576,7 +580,11 @@
     nextRun:{blocker:nextRunBlocker,requiresPreflight:true,manualShutdownCheckRequired:nextRunBlocker==='SHUTDOWN_INTERLOCK',
      startCanPromptForApproval:nextRunBlocker==='NOT_AUTHORIZED'&&Boolean(options.promptOnStart&&options.confirmGrant&&s.connection.identity?.serial)},
     run:same?{id:s.runId,kind:s.runInfo?.kind,name:s.runInfo?.name,state:r.state,shutdown:r.shutdown,shutdownEvidence:shutdownEvidence(r.shutdown),
-     rows:r.totalRows,points:r.totalPoints,error:r.error||'',stage:r.currentStage?.pageName??null}:null};
+     rows:r.totalRows,points:r.totalPoints,error:r.error||'',stage:r.currentStage?.pageName??null,
+     ...(r.stopCapability?{stopCapability:r.stopCapability}:{}),
+     ...(r.activeStopCapability?{activeStopCapability:r.activeStopCapability,stopPhase:r.stopPhase}:{}),
+     ...(r.stopRequestedAt?{stopRequestedAt:r.stopRequestedAt}:{}),
+     ...(r.timedModuleCompletedBeforeStop?{timedModuleCompletedBeforeStop:true}:{})}:null};
   }
   function telemetry(args){
    if(!runtime.status().activeProjectRun)fail('当前工程没有该测试的指令流');
@@ -1420,7 +1428,7 @@
     adjustments:object({firstS:num,lastS:num,sampleStepS:num,points:int,spacing:{type:'string',enum:['linear','log']}})
    }),plan],
    start:[false,'Pass one pageId, routineId or planId within the approved saved protocol. Use a unique requestId for each intended start; repeat the same ID only to retrieve its receipt. Never retry blind. DKTS can show a local consent dialog on the first request. If approval is pending, poll with the same requestId and target; do not send a different start.',object({requestId:{...str,minLength:1,maxLength:96},planId:str,pageId:str,routineId:str,continueOnFinish:{type:'boolean'}}),(args,context)=>start(args||{},context.source)],
-   stop:[false,'Request instrument shutdown for the current project run',object({runId:str},['runId']),({runId})=>{
+   stop:[false,'Request a stop for the current project run and read its status. SMU timed KULT runs cannot be safely interrupted while the module is running. A stop can wait for the full stage, preserve its readings, and prevent later stages. Do not treat a stop request or command acknowledgment as physical output readback.',object({runId:str},['runId']),({runId})=>{
     const s=runtime.status();
     if(!s.activeProjectRun||s.runId!==runId||!s.run.running)fail('当前工程没有该运行测试');
     try{runtime.stop();}finally{clearStandingAndRevoke(false);}return status();

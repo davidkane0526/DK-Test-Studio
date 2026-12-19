@@ -553,7 +553,10 @@
     plan.returnEdgeUs=String(layout.edges.at(-1)?.durationUs??'');
    }
   }
-  if(page.kind==='pulse'&&changed('timing.testMode'))page.timing=model.pulseSweepSettings(page.timing,select('timing.testMode'));
+  if(page.kind==='pulse'&&edits.has('timing.testMode')){
+   const mode=select('timing.testMode');
+   page.timing={...model.pulseSweepSettings(page.timing,mode),autoRoutePulse:mode==='sweep'};
+  }
   if(page.timing?.peLoop&&changed('timing.peLoop.method')){
    const method=select('timing.peLoop.method'),raw=page.timing.peLoop;
    if(method==='pulse-read')Object.assign(raw,model.PE_PULSE_READ);

@@ -351,11 +351,15 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor, 
  function smuPulsePorts(page,settings,resolve=resource=>resource){
   const port=logical=>page.terminals.find(row=>row.logical===logical)?.resource||'None';
   const drain=port('D'),gate=settings.gate?port('G'):'None';
-  const invalid=[];
-  if(!/^SMU[1-8]$/.test(drain)||resolve(drain)!==drain)invalid.push('D');
-  if(settings.gate&&(!/^SMU[1-8]$/.test(gate)||gate===drain||resolve(gate)!==gate))invalid.push('G');
+  const invalid=[],rpm=[];
+  function checkSmu(logical,resource,duplicate=false){
+   if(!/^SMU[1-8]$/.test(resource)||duplicate)invalid.push(logical);
+   else if(resolve(resource)!==resource)rpm.push(logical);
+  }
+  checkSmu('D',drain);
+  if(settings.gate)checkSmu('G',gate,gate===drain);
   if(port('S')!=='GNDU')invalid.push('S');
-  return {drain,gate,invalid};
+  return {drain,gate,invalid,rpm};
  }
  function pulseRouteMessage(issues,language){
   const english=language==='en',standalone=[],messages=[];
@@ -444,16 +448,21 @@ function stressStages(page,model,{prepare,scope,token}){
   function resolvePulsePort(resource,legacyChannel){const c=controller.status();return protocol.resolvePulseResource(c.inventory,c.identity?.serial,topologyProfile,resource,legacyChannel);}
   function pulseSweepPlan(page,settings=page.timing){
    if(!['sweep','smu-sweep'].includes(settings.testMode))return {settings,resource:null};
+   const explicitSmu=settings.testMode==='smu-sweep'&&settings.autoRoutePulse!==true;
    const logical=settings.testMode==='smu-sweep'?'D':settings.terminal;
    const mapped=page.terminals.find(row=>row.logical===logical)?.resource||'None';
+   // An explicit SMU test owns its executor and its SMU timing. RPM lookup here
+   // would silently select the PMU executor and activate an inactive parameter bank.
+   if(explicitSmu)return {settings,resource:mapped,requiresPmu:'',needsPort:false,switched:false};
    const resource=resolvePulsePort(mapped,settings.channel);
    const pmu=/^PMU[1-9](?:-[12])?$/.test(resource);
    const smu=/^SMU[1-8]$/.test(resource);
    const requiresPmu=smu&&settings.testMode==='sweep'?model.pmuSweepRequirement(settings):'';
    const mode=pmu||requiresPmu?'sweep':smu?'smu-sweep':settings.testMode;
    const needsPort=!pmu&&!smu&&(mode==='smu-sweep'||!model.pmuSweepRequirement(settings));
-   return {settings:model.pulseSweepSettings(settings,mode),resource,requiresPmu,needsPort,
-    switched:mode!==settings.testMode};
+   const switched=mode!==settings.testMode;
+   const effective=switched?{...model.pulseSweepSettings(settings,mode),autoRoutePulse:true}:settings;
+   return {settings:effective,resource,requiresPmu,needsPort,switched};
   }
   function smuPulseRouting(page,settings){return smuPulsePorts(page,settings,resolvePulsePort);}
   function pulseRouting(page,settings=page.timing){
@@ -633,7 +642,8 @@ function stressStages(page,model,{prepare,scope,token}){
     if(pulse?.requiresPmu)throw Error('当前脉冲参数需要 4225-PMU。请核对端口或修改扫描参数。');
     if(pulse?.settings.testMode==='smu-sweep'){
      const settings=model.timedSummary('pulse',pulse.settings);
-     const {drain,gate,invalid}=smuPulseRouting(page,settings);
+     const {drain,gate,invalid,rpm}=smuPulseRouting(page,settings);
+     if(rpm.length)throw Error('本 SMU 脉冲模块需要 SMU 直连 DUT，暂不支持通过 RPM 输出（'+rpm.join('、')+'）');
      if(invalid.length)throw Error('核对 SMU 脉冲端口：'+invalid.join('、')+'。活动漏极和栅极使用独立 SMU，源极使用 GNDU。');
      const routes=protocol.planSmURoutes(connection.inventory,connection.identity.serial,topologyProfile,[drain,gate]);
      if(routes.length)throw Error('本 SMU 脉冲模块需要 SMU 直连 DUT，暂不支持通过 RPM 输出');
@@ -706,7 +716,7 @@ function stressStages(page,model,{prepare,scope,token}){
     else if(compiled.requiresInterlock)reason='当前方案需要硬件高压互锁；软件尚不能可靠读取互锁状态';
     return Object.freeze({ready:true,canExecute:compiled.canExecute&&protocolVerified&&executionAdapterAvailable,
      protocolVerified,executionAdapterAvailable,reason,compiled,input,pointCount:compiled.totalPoints,
-     channels:compiled.channels,active:compiled.active,
+     channels:compiled.channels,active:compiled.active,stopCapability:compiled.stopCapability,
      inventory:connection.inventory});
    }catch(error){return Object.freeze({ready:false,canExecute:false,
     reason:String(error?.message||error)});}
@@ -717,7 +727,7 @@ function stressStages(page,model,{prepare,scope,token}){
    try{
     const stages=stressStages(page,model,{prepare,scope:measurementScope,token:()=>(Date.now()+(++runSequence))%2147483646+1}),input={executionMode:'routine',repeat:1,stages},c=controller.status();
     const compiled=measurement.compileSweep(input,{inventory:c.inventory,capabilities:hardwareCapabilities});
-    return {ready:true,canExecute:compiled.canExecute,pointCount:compiled.totalPoints,input,compiled,channels:compiled.channels,active:compiled.active};
+    return {ready:true,canExecute:compiled.canExecute,pointCount:compiled.totalPoints,input,compiled,channels:compiled.channels,active:compiled.active,stopCapability:compiled.stopCapability};
    }catch(e){return {ready:false,canExecute:false,reason:String(e.message||e)};}
   }
   function prepareRoutine(pages,repeat){
@@ -735,7 +745,7 @@ function stressStages(page,model,{prepare,scope,token}){
     if(!p.compiled.system&&!p.compiled.pulse&&!timed&&p.input.executionMode!=='user')throw Error(page.name+'：流程当前仅支持仪器原生执行');return {input:timed?{...p.input,token:(Date.now()+(++runSequence))%2147483646+1}:p.input,scope:measurementScope(page,p)};});
     const input={executionMode:'routine',repeat,stages},c=controller.status(),compiled=measurement.compileSweep(input,{inventory:c.inventory,capabilities:hardwareCapabilities});
     if(legacy&&compiled.totalPoints>model.SMU_TIMED_MAX_ROWS)throw Error('含旧时序的流程最多 '+model.SMU_TIMED_MAX_ROWS+' 点；原工程已保留');
-    return {ready:true,canExecute:compiled.canExecute,pointCount:compiled.totalPoints,input,compiled};
+    return {ready:true,canExecute:compiled.canExecute,pointCount:compiled.totalPoints,input,compiled,stopCapability:compiled.stopCapability};
    }catch(e){return {ready:false,canExecute:false,reason:String(e.message||e)};}
   }
   function collectRows(){
