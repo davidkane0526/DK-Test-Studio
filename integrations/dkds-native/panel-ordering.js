@@ -8,12 +8,13 @@
    return !!(s.run?.running||s.closing||s.saving||ws.runConfirmationPending||ws.executionDialogOpen||ws.instrumentBusy);};
   const same=(a,b)=>a.length===b.length&&a.every((id,i)=>id===b[i]);
   const node=(host,tagName,className)=>units.layout.create(host,{tagName,variant:'identity',className});
-  const grip=(host,label,tree=false)=>{
-   const el=node(host,'button','dkds-sort-grip'+(tree?' dkts-tree-sort-grip':''));
-   el.type='button';el.setAttribute('data-sort-handle','');el.setAttribute('aria-label',tr('拖动排序：','Reorder: ')+label);
-   el.setAttribute('aria-keyshortcuts','Alt+ArrowUp Alt+ArrowDown');
-   el.title=tr('拖动排序，或按 Alt + ↑ / ↓','Drag to reorder, or press Alt + ↑ / ↓');
-   return el;
+  // Give the existing primary action (or checkbox) the keyboard shortcut.
+  // The row contributes no visual affordance, layout column or extra tab stop.
+  const markSurface=(row,primary,focusElement,enabled)=>{
+   if(!enabled)return;
+   row.setAttribute('data-sort-surface','');
+   primary?.setAttribute?.('data-sort-surface','');
+   focusElement?.setAttribute?.('aria-keyshortcuts','Alt+ArrowUp Alt+ArrowDown');
   };
   function orderNodes(nodes){
    // Do not rebuild controls: preserve focus, open editor drafts, scroll, and the
@@ -28,10 +29,10 @@
   const entries=new WeakMap();
   function registerOrderRow(row,item,kind,parentId,container,label,canSort){
    const key=kind+':'+item.id;
-   entries.set(row,{id:key,rawId:item.id,element:row,label:item.name,kind,parentId,container,group:kind+':'+(parentId??''),canSort});
+   entries.set(row,{id:key,rawId:item.id,element:row,focusElement:label,label:item.name,kind,parentId,container,group:kind+':'+(parentId??''),canSort});
    row.setAttribute('data-dkts-order-key',key);
    label?.setAttribute?.('data-dkts-order-label','');
-   if(canSort)grip(row,item.name,true);
+   markSurface(row,label,label,canSort);
   }
   const orderRows=()=>Array.from(ws.treeOrderRoot?.querySelectorAll?.('[data-dkts-order-key]')||[],row=>entries.get(row)).filter(Boolean);
   const siblings=(s,kind,parent)=>kind==='page'?s.pages.filter(p=>p.routineId===parent):
@@ -56,9 +57,14 @@
   function bindTreeOrder(root){
    ws.treeOrderRoot=root;
    ws.treeOrderBinding=ctx.ui.interactions.sortable(root,{
-    items:orderRows,canMove:()=>!blocked()&&!ws.routineSettings&&!ws.projectSurface?.isCollapsed?.(),
-    canStart:(event,item)=>item.canSort&&(!!event.target?.closest?.('[data-sort-handle]')||
-     event.pointerType!=='touch'&&!!event.target?.closest?.('[data-dkts-order-label]')),
+    rowSurface:true,items:orderRows,canMove:()=>!blocked()&&!ws.routineSettings&&!ws.projectSurface?.isCollapsed?.(),
+    canStart:(event,item)=>{
+     if(!item.canSort)return false;
+     // Title/type icon and bare row space are one drag surface. Adjacent
+     // commands (settings, running and future editors) own their own input.
+     const action=event.target?.closest?.('button,input,select,textarea,a,label,[role="button"],[contenteditable="true"]');
+     return !action||action===item.focusElement;
+    },
     onMove:({ids,targetId,after})=>{
      if(ws.routineSettings||blocked()||ws.projectSurface?.isCollapsed?.())return;
      const rows=orderRows(),target=rows.find(row=>row.id===targetId),moved=ids.map(id=>rows.find(row=>row.id===id));
@@ -71,7 +77,7 @@
   }
   function mountRoutineOrder(pop,routine,rows,editLoops){
    const initial=rows.map(r=>r.id),selected=new Set(),byId=new Map();let order=initial,anchor=null,apply=null;
-   units.note.create(pop.body,{variant:'meta',text:tr('勾选可多选，拖动手柄排序。','Check steps to move them together. Drag a grip to reorder.')});
+   units.note.create(pop.body,{variant:'meta',text:tr('勾选可多选。直接拖动条目排序；触屏请按住后再拖。','Select steps to move them together. Drag a row, or touch and hold to drag.')});
    const list=dcLayout(pop.body,'dkts-routine-sort-list');
    list.setAttribute('role','group');list.setAttribute('aria-label',tr('测试步骤','Test steps'));
    const refresh=()=>{
@@ -108,16 +114,15 @@
      if(e.target!==check)e.preventDefault();
      choose(id,e);
     });
-    grip(element,name).disabled=rows.length<2;
-    byId.set(id,{id,element,label:name,check,number});
+    markSurface(element,choice,check,rows.length>1);
+    byId.set(id,{id,element,focusElement:check,label:name,check,number});
    }
    list.addEventListener('keydown',e=>{
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault();order.forEach(id=>selected.add(id));refresh();}
    });
    const binding=ctx.ui.interactions.sortable(list,{
-    items:()=>order.map(id=>byId.get(id)),canMove:()=>!blocked(),
-    canStart:e=>!!e.target?.closest?.('[data-sort-handle]')||
-     e.pointerType!=='touch'&&!e.target?.closest?.('[data-dkts-order-check]')&&!!e.target?.closest?.('.dkts-order-choice'),
+    rowSurface:true,items:()=>order.map(id=>byId.get(id)),canMove:()=>!blocked(),
+    canStart:e=>rows.length>1&&!e.target?.closest?.('input,select,textarea,button,a,[contenteditable="true"]'),
     selectedIds:id=>selected.has(id)?order.filter(key=>selected.has(key)):[id],
     onMove:({ids,targetId,after})=>{if(blocked())return;const next=model.orderedBlock(order,ids,targetId,after);
      if(next!==order){order=next;orderNodes(order.map(id=>byId.get(id).element));refresh();}

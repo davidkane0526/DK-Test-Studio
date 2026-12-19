@@ -51,3 +51,22 @@ test('tree checks busy/selection guards again at commit and never reparents acro
  assert.equal(binding.canMove(),true);const before=plain(live);binding.onMove(move);assert.equal(writes,1);
  const expected=before.pages.slice().reverse();assert.deepEqual(plain(live),{...before,pages:expected});
 });
+test('tree uses the existing primary row and focus target without allocating a handle or stealing actions',()=>{
+ vm.runInNewContext(fs.readFileSync(require.resolve('../integrations/dkds-native/panel-ordering.js'),'utf8'),{window});
+ let spec;
+ const app={model:m,units:{layout:{create:()=>assert.fail('sorting must not add a focusable or visual element')}},
+  measurementRuntime:{status:()=>({run:{running:false}})}};
+ const ctx={ui:{interactions:{sortable:(_root,binding)=>{spec=binding;return {dispose(){}};}}}};
+ modules.get('orderingPanel').attach({ctx,app,ws:{},late:{tr:a=>a,state:()=>m.initial()}});
+ const el=()=>({attrs:new Map(),setAttribute(key,val){this.attrs.set(key,val);}});
+ const row=el(),primary=el(),lone=el(),lonePrimary=el();
+ app.registerOrderRow(row,{id:'r2',name:'测试流程 2'},'routine','device1',{},primary,true);
+ app.registerOrderRow(lone,{id:'only',name:'测试流程 1'},'routine','device2',{},lonePrimary,false);
+ app.bindTreeOrder({querySelectorAll:()=>[row,lone]});
+ const [item,isolated]=spec.items(),hit=(control,source=item)=>spec.canStart({target:{closest:()=>control}},source);
+ assert.equal(spec.rowSurface,true);assert.equal(item.focusElement,primary);
+ assert.ok(row.attrs.has('data-sort-surface')&&primary.attrs.has('data-sort-surface'));
+ assert.equal(primary.attrs.get('aria-keyshortcuts'),'Alt+ArrowUp Alt+ArrowDown');
+ assert.equal(primary.attrs.has('tabindex'),false);assert.equal(lone.attrs.has('data-sort-surface'),false);
+ assert.equal(hit(null),true);assert.equal(hit(primary),true);assert.equal(hit(el()),false);assert.equal(hit(lonePrimary,isolated),false);
+});

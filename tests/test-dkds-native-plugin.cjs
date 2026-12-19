@@ -6,6 +6,7 @@ const js=require('./workbench-source.cjs').workbenchSource(),model=fs.readFileSy
 assert.equal(manifest.id,'com.dkts.keithley-4200');
 assert.match(manifest.version,/^\d+\.\d+\.\d+$/);
  assert.deepEqual(require('../tools/native-plugin-source.cjs').readSource().manifest,manifest);
+assert.ok(manifest.requiresCore.includes('ui.sortable.row-surface'),'grip-only Core must keep the previous plugin active');
 assert.ok(manifest.requiresCore.includes('ui.sortable'),'old Core must reject a plugin needing sortable');
 assert.ok(manifest.requiresCore.includes('ui.dom'),'native timing uses DKDS-owned lifecycle-managed timers');
 assert.equal(manifest.apiVersion,'1.19.0');

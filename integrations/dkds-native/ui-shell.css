@@ -295,12 +295,6 @@
 .dkts-routine-sort-actions,.dkts-routine-sort-confirm{display:flex;align-items:center;gap:6px}
 .dkts-routine-sort-actions{justify-content:space-between;flex-wrap:wrap}
 .dkts-routine-sort-confirm{margin-inline-start:auto}
-#dktsKeithley4200Page .dkts-tree-sort-grip{flex:none}
-#dktsKeithley4200Page [data-dkds-nav-rail="true"] .dkts-tree-sort-grip,
-#dktsKeithley4200Page[data-dkds-nav-rail="true"] .dkts-tree-sort-grip{display:none}
-@media(pointer:fine){
- #dktsKeithley4200Page [data-dkts-order-key]:not(:hover):not(:focus-within)>.dkts-tree-sort-grip{opacity:.34}
-}
 @media(pointer:coarse){
  .dkts-routine-sort-row{min-block-size:44px}.dkts-routine-sort-row .dkts-order-choice{min-block-size:42px}
 }
