@@ -30,7 +30,7 @@
   async function handleMeasurementAction(page,prepared,count=1){
    const current=measurementRuntime.status();
    if(current.run.running){
-    measurementRuntime.stop();
+    try{measurementRuntime.stop();}finally{app.endStandingMeasurement?.();}
     return;
    }
    if(!page||!prepared?.canExecute||ws.runConfirmationPending)return;

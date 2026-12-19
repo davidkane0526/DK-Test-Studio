@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.240","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.241","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -121,6 +121,34 @@
    ]
   });
   const connectionSettings=defineConnectionSettings();
+  const standingConsent=ctx.ui.settings.define('standing-measurement-consent',{defaults:{serial:''},requirePersistence:true});
+  const localConsentHost=ctx.runtime?.isWebClient===false&&ctx.runtime.isAuxiliaryWindow!==true;
+  let standingSuppressed=false;
+  const savedStandingSerial=()=>localConsentHost&&!standingSuppressed?String(standingConsent.get('serial')||''):'';
+  function clearStandingMeasurement(){
+   if(!localConsentHost||!standingConsent.get('serial'))return;
+   standingSuppressed=true;
+   standingConsent.set({serial:''});
+  }
+  function endStandingMeasurement(){
+   try{clearStandingMeasurement();}finally{aiWorkflow?.revoke?.(false);}
+  }
+  function setLocalStandingMeasurement(event,serial,enabled){
+   if(!localConsentHost||event?.isTrusted!==true)return false;
+   const s=measurementRuntime.status(),actual=s.connection?.identity?.serial;
+   if(enabled&&(s.connection?.phase!=='connected'||!serial||serial!==actual||s.shutdownUnknown||
+        s.run.running||s.saving||s.closing||ws.instrumentBusy))return false;
+   if(!enabled&&savedStandingSerial()!==serial)return false;
+   if(enabled){
+    standingConsent.set({serial:actual});standingSuppressed=false;
+    aiWorkflow?.invalidateAuthorization?.();
+   }else{
+    try{clearStandingMeasurement();}finally{aiWorkflow?.revoke?.();}
+   }
+   ctx.status.set(enabled?tr('已长期授权这台 4200A，测试不再弹窗。','Ongoing consent saved for this 4200A.'):
+    tr('已撤销长期 AI 测量授权。','Ongoing AI measurement consent revoked.'));
+   return true;
+  }
   const outputSafety=ctx.ui.settings.define('instrument-output-state',{defaults:{pending:null}});
   const shutdownWarning=()=>tr('关断未确认，请在 4200A 现场检查输出。','Shutdown unconfirmed. Check outputs at the 4200A.');
   // R-20261210-014: an SMU pulse returns its data only at the end; until then the status bar and
@@ -369,7 +397,10 @@
    installPlugin:(args,source)=>installPluginForAutomation(args,source),
    topology:()=>measurementRuntime.topologyReceipt(),
    protection:()=>({smuOv:instrumentProtection.get('smuOv'),shortComp:instrumentProtection.get('shortComp'),offsetComp:instrumentProtection.get('offsetComp')}),
-   promptOnStart:true,
+   promptOnStart:true,standingSerial:savedStandingSerial,
+   clearStanding:clearStandingMeasurement,
+   hasSavedInstrument:()=>app.hasSavedInstrument?.()===true,
+   connectSaved:()=>app.connectSavedInstrument(),
    confirmGrant:({device,routine,pages,ports,runCount,minutes,unlimited,serial})=>ctx.ui.dialogs.confirm({
     title:unlimited?tr('允许 AI 长期测量？','Allow ongoing AI measurements?'):tr('确认器件和实际输出范围','Confirm DUT and output scope'),
     message:[device.name+' · '+routine.name+' × '+routine.loops,
@@ -578,6 +609,7 @@
    templateGroups,userTemplates,tr,t,testIcons,testIconKey,ICON_SPACER,newTestKinds,testCategories,planOnlyKinds,
    popoverShouldSkip,popoverOpened,popoverClosed,segmentDrafts,targetPlotKeys,historyChoices,historyFilters,
    timingDrafts,dcDrafts,timeDrafts,stressDrafts,fieldIssues,runButtons,hardware,connectionSettings,shutdownWarning,
+   localConsentHost,savedStandingSerial,setLocalStandingMeasurement,endStandingMeasurement,
    smuProgressLabel,measurementRuntime,PAGE_TABS,pagePlots,xyName,xyTitle,sweepName,plotLabel,isTargetPlot,frameOptions,testTypeLabel,
    touchNumeric,fsproField,numberField,state,active,saveProject,persist,artifactMetadata,acquisition,scopeId,sources,
    syncInstrumentButtons,patchStore,manifest,tree,actionPresentation,selectionFit});

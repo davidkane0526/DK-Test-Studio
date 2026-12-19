@@ -29,7 +29,12 @@ function fixture(promptOnStart=false){
  const prepare=()=>{calls.push('prepare');return {ready:true,canExecute:!s.blocked,pointCount:5,reason:s.blocked?'blocked':''};};
  const runtime={status:()=>s.status,prepare,prepareRoutine:prepare,start,startRoutine:pages=>start(pages[0]),
   stop:()=>{calls.push('stop');s.status.run.running=false;}};
- const flow=modules.get('aiWorkflow').create(ctx,{model,runtime,promptOnStart,state:()=>s.state,
+ const flow=modules.get('aiWorkflow').create(ctx,{model,runtime,promptOnStart,state:()=>s.state,standingSerial:()=>s.savedSerial,clearStanding:()=>{s.savedSerial='';},
+  hasSavedInstrument:()=>s.savedConnection===true,connectSaved:async()=>{
+   calls.push('connect-saved');
+   s.status.connection={...s.status.connection,phase:'connected',identity:{serial:'fake-serial'}};
+   return {alreadyConnected:false};
+  },
   refresh:()=>{if(s.uiFault)throw Error('display unavailable');},protection:()=>s.protection,confirmGrant:x=>{s.review=x;return s.approval;},
   save:next=>{s.state=model.validate(next);}});
  const call=(id,args={},source='studio-ai-agent')=>commands.get('dkts.'+id).handler(args,{source,executionId:'native'});
@@ -264,4 +269,51 @@ test('physical interlock and a different serial cannot inherit ongoing consent',
  await afterDialog();
  assert.equal(call('start',target,'studio-mcp').approval,'declined');
  assert.equal(calls.includes('start'),false);
+});
+
+test('local saved consent defaults to ongoing, survives reconnect and does not invoke the approval UI',()=>{
+ const {s,flow,call,calls,finish,advance}=fixture(true);
+ s.savedSerial='fake-serial';
+ s.approval={then(){throw Error('The saved consent must not open a popup');}};
+ assert.equal(flow.grantStatus().standing,true);
+ assert.deepEqual(JSON.parse(JSON.stringify(s.cap.methods.authorization().defaults)),{runs:null,minutes:null});
+ call('start',target,'studio-mcp');finish();advance(30*60*60*1000);
+ s.status.connection.sessionId='reconnected';flow.connectionChanged();
+ call('start',{...target,requestId:'new-run'},'studio-mcp');finish();
+ assert.equal(calls.filter(x=>x==='start').length,2);
+ assert.equal(s.cap.methods.revokeAuthorization(),true);
+ assert.equal(s.savedSerial,'');assert.equal(flow.grantStatus().active,false);
+});
+test('a saved local grant cannot bypass interlock, validate another serial, or authorize a rejected plan',async()=>{
+ const {s,flow,call,calls}=fixture(true);
+ s.savedSerial='fake-serial';s.status.shutdownUnknown=true;
+ assert.throws(()=>call('start',target,'studio-mcp'),/关断未确认/);
+ s.status.shutdownUnknown=false;s.blocked=true;
+ assert.throws(()=>call('start',target,'studio-mcp'),/blocked/);
+ s.blocked=false;s.status.connection.identity.serial='different';s.approval=false;
+ assert.equal(flow.grantStatus().active,false);
+ assert.equal(call('start',target,'studio-mcp').approval,'pending');
+ await afterDialog();assert.equal(call('start',target,'studio-mcp').approval,'declined');
+ assert.equal(calls.includes('start'),false);
+});
+
+test('AI can connect the verified saved instrument without an address or measurement start',async()=>{
+ const {s,call,calls,commands}=fixture();
+ s.status.connection.phase='disconnected';
+ const native=commands.get('dkts.connect_saved');
+ assert.equal(native.meta.domainCommand.inputSchema.additionalProperties,false);
+ await assert.rejects(()=>call('connect_saved',{host:'caller-controlled'}),/不接受任何地址/);
+ await assert.rejects(()=>native.handler({}, {source:'offline-fixture',executionId:'native'}),/授权/);
+ assert.equal(call('status').savedConnectionAvailable,false);
+ await assert.rejects(()=>call('connect_saved'),/没有已保存/);
+ s.savedConnection=true;
+ s.status.shutdownUnknown=true;await assert.rejects(()=>call('connect_saved'),/关断未确认/);
+ assert.deepEqual(calls,[]);
+ s.status.shutdownUnknown=false;
+ const receipt=await call('connect_saved');
+ assert.equal(receipt.connection,'connected');
+ assert.equal(receipt.started,false);
+ assert.equal(receipt.authorization.active,false);
+ assert.deepEqual(calls,['connect-saved']);
+ assert.equal(s.status.run.running,false);
 });

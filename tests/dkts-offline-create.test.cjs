@@ -102,11 +102,11 @@ test('explicit IDs win over active selection; aliases, foreign IDs, stale reques
  assert.equal(created.deviceId,'device-1');assert.equal(created.routineId,'routine-1');
  assert.equal(memory.state.activeDeviceId,'device-1');assert.deepEqual(effects,[]);
 });
-test('offline-only: busy, running, saving, closing, connected and uncertain states cannot mutate a project',()=>{
+test('creation still rejects busy, running, saving, closing, connecting and uncertain states',()=>{
  const {call,basis,memory,options,effects,writes}=fixture(),original=JSON.stringify(memory.state);
  const normal=memory.status,valid=basis(),action=()=>call('device_create',{...valid,templateId:'dc',name:'X'});
  for(const patch of [{run:{running:true}},{run:{}},{closing:true},{saving:true},{shutdownUnknown:true},{shutdownUnknown:undefined},
-  {connection:{phase:'connected'}},{connection:{phase:'connecting'}},{connection:{}},{connection:null}]){
+  {connection:{phase:'connecting'}},{connection:{}},{connection:null}]){
   memory.status={...normal,...patch};assert.throws(action);
  }
  memory.status=normal;memory.busy=true;assert.throws(action);memory.busy=false;
@@ -633,4 +633,18 @@ test('a disconnected session never reports active output permission; a pending g
  assert.throws(()=>call('routine_edit',{...basis(),routineId:'routine-1',loops:2}),/授权/);
  assert.deepEqual(plain(flow.grantStatus()),grant);assert.deepEqual(plain(memory.state),before);
  assert.deepEqual(effects,[]);assert.deepEqual(writes,[]);
+});
+
+test('idle connected instrument and active consent do not have to be ended to create pages',()=>{
+ const {call,basis,memory,ctx,writes,effects,flow}=fixture();
+ memory.status.connection={phase:'connected',identity:{serial:'fixture'},sessionId:'fixture'};
+ ctx.events.emit=()=>{};
+ assert.equal(flow.authorize(null,null),true);
+ const c=call('page_create',{...basis(),routineId:'routine-1',templateId:'dc',name:'在线连接时新建'});
+ const r=call('routine_create',{...basis(),deviceId:'device-1',templateId:'dc',name:'新流程自带测试'});
+ const d=call('device_create',{...basis(),templateId:'dc',name:'新器件自带测试'});
+ for(const x of [c,r,d]){assert.equal(x.created,true);assert.equal(x.canExecute,false);}
+ assert.equal(memory.status.connection.phase,'connected');
+ assert.equal(flow.grantStatus().active,true);
+ assert.deepEqual(effects,[]);assert.equal(writes.length,3);
 });

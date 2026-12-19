@@ -6,7 +6,7 @@
   const {tr,t,popoverShouldSkip,popoverOpened,popoverClosed,shutdownWarning,fsproField,state,active,
    commitTransaction,smuIntegrationPresets,render,syncInstrumentButtons}=late;
   const {popoverWithBody,model,units,wiringPreferences,instrumentProtection,timeDrafts,connectionSettings,measurementRuntime,manifest}=app;
-  Object.assign(app,{updateInstrument,disconnectInstrument,scanPorts,connectFromToolbar,openSmuIntegration,openInstrumentProtection,
+  Object.assign(app,{updateInstrument,connectSavedInstrument,hasSavedInstrument,disconnectInstrument,scanPorts,connectFromToolbar,openSmuIntegration,openInstrumentProtection,
    runStatusPresentation,stopOrReviewShutdown});
   const sameHost=(left,right)=>String(left||'').trim().toLowerCase()===String(right||'').trim().toLowerCase();
   async function updateInstrument({settings,session}={}){
@@ -39,6 +39,28 @@
    }
    finally{ws.instrumentBusy=false;render();}
    return scanError;
+  }
+  function hasSavedInstrument(){
+   const saved=connectionSettings.get();
+   return Boolean(String(saved.host||'').trim()&&String(saved.expectedSerial||'').trim());
+  }
+  async function connectSavedInstrument(){
+   if(!hasSavedInstrument())throw Error(tr('没有已保存且核验过的 4200A 连接。','No saved and verified 4200A connection.'));
+   const saved=connectionSettings.get(),current=measurementRuntime.status();
+   if(current.shutdownUnknown||current.run.running||current.saving||current.closing||ws.instrumentBusy)
+    throw Error(tr('仪器正忙或关断未确认。','Instrument is busy or shutdown is unconfirmed.'));
+   if(current.connection.phase==='connected'){
+    if(current.connection.identity?.serial!==saved.expectedSerial)throw Error(tr('当前仪器不是已保存的 4200A，不会自动换设备。','Current instrument differs from the saved 4200A. It was not changed.'));
+    if(current.connection.inventoryVerified||current.connection.inventory)return {alreadyConnected:true};
+    const scanError=await updateInstrument();
+    if(scanError)throw Error(scanError);
+    return {alreadyConnected:true};
+   }
+   const problem=await updateInstrument({settings:saved});
+   if(problem)throw Error(problem);
+   const next=measurementRuntime.status().connection;
+   if(next.phase!=='connected'||next.identity?.serial!==saved.expectedSerial)throw Error(tr('未能验证已保存的 4200A。','The saved 4200A identity could not be verified.'));
+   return {alreadyConnected:false};
   }
   async function disconnectInstrument(){
    if(!instrumentIdle()){
@@ -133,6 +155,18 @@
     units.note.create(body,{variant:'warning',text:failure});
     units.note.create(body,{variant:'meta',
      text:tr('核验失败的模块暂不可用于选择实装档位。','Hardware ranges require verification.')});
+   }
+   const serial=connection.identity?.serial;
+   if(app.localConsentHost&&serial){
+    const enabled=app.savedStandingSerial()===serial;
+    const row=units.layout.create(body,{variant:'row',geometry:{gap:'8px',flexWrap:'wrap'}});
+    units.action.create(row,{id:'dkts-local-standing-measurement',variant:'secondary',direct:true,
+     label:enabled?tr('结束 AI 长期授权','End ongoing AI consent'):tr('允许 AI 长期测量','Allow ongoing AI measurements'),
+     title:tr('仅此 4200A；不限制次数和时长，可随时撤销。仍执行仪器预检。','For this 4200A only, without run or time limits. Per-run hardware checks still apply.'),
+     enabled:enabled||(!failure&&instrumentIdle()&&!measurementRuntime.status().shutdownUnknown),
+     onInvoke:({event})=>{try{
+      if(app.setLocalStandingMeasurement(event,serial,!enabled))renderPortScan(measurementRuntime.status().connection);
+     }catch(error){ctx.status.set(String(error.message||error));}}});
    }
    const terminalMap=model.visible(active());
    // R-20261210-014: each RPM channel picks its SMU right here; a change is saved at once.
@@ -392,7 +426,7 @@
   }
   async function stopOrReviewShutdown(){
    const {run,shutdownUnknown,runInfo}=measurementRuntime.status();
-   if(run.state==='running'){measurementRuntime.stop();return;}
+   if(run.state==='running'){try{measurementRuntime.stop();}finally{app.endStandingMeasurement?.();}return;}
    if(!shutdownUnknown||run.running)return;
    const result=await ctx.ui.dialogs.show({
     title:tr('确认仪器已关断','Confirm instrument shutdown'),tone:'warning',

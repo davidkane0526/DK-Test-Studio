@@ -3637,3 +3637,7 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 ## 2026-12-19 · 0.8.240, separate normal shutdown receipts from actual interlocks
 
 R-20261219-008. Tektronix 4200A KXCI Rev. F §5-20 (ST), §5-26 (ZE), §5-40 (DV) and §7-17 (PMU output state) distinguish standby/disable from setting voltage to zero. Existing transport and cleanup paths are unchanged. MCP now exposes actual manual-check state separately from a normal commands-sent receipt and instructs callers not to prompt for normal completions. First start reports the inline approval path. Lifecycle and synthetic runner regression; no user hardware was operated.
+
+## 2026-12-19 · 4200 0.8.241: local standing consent, connected creation and known-device connect
+
+R-20261219-009/010. Maintain default unlimited values and a revocable local serial-scoped permission already set by the operator. A configured install can run an eligible request without a dialog. Ordinary public installs are not silently authorized. Page/device/routine creation from existing authenticated editing commands can write the project while already connected and idle, without exercising instrument I/O. The new connect_saved command uses the existing identity-checked connection flow with no user-supplied endpoint. Existing measurement preflight, stop and interlock stay in place. Fake native workflow and integration regression only; no real instrument action.
