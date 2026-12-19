@@ -1,10 +1,14 @@
 # DKTS Cloud Workspace snapshot
 
-- **Application version:** `V0.3.120`
-- **Development identity:** `a519` (published application identity; the separately updated plugin does not create a new app build).
-- **Pinned read-only DKDS source:** see tools/dkds-pin.json for the main commit, Core version and verified source tree SHA-256.
-- **DKTS native plugin:** `0.8.237` (Plugin API 1.19; not the DKTS application version)
-- **Published Android application versionCode:** `100519` (same package and signer; unchanged by the plugin channel).
+- **Application source version:** `V0.3.121`; the official build identity comes from the same-commit release workflow.
+- **Pinned read-only DKDS source:** 3.72.79, see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.238` (Plugin API 1.19; same source as the separately published ZIP).
+- **Previous verified full release:** `V0.3.120 a519` (Android versionCode `100519`).
+
+## 2026-12-19 · Full package update (R-20261219-006)
+
+- Rebuild Windows Setup, Portable and Android from the already-published 4200 0.8.238 source, keeping the existing channel and certificates. The official pipeline owns signed package and updater promotion.
+- No plugin, Core, workflow, or runtime safety changes in this packaging commit. Physical-device and Keithley instrument acceptance are not part of the release build.
 
 ## 2026-12-19 · Ship 4200 R5 after signed application 0.3.120
 

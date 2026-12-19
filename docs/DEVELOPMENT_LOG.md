@@ -3624,3 +3624,8 @@ DKTS 仍用 DKDS V3.72.4（`277295ab`），程序未改，未编译。本轮只�
 
 - 用户批准仅发布 4200 0.8.238，包含 R-20261219-004/005；DKTS 应用仍为 0.3.120 a519，精确 Core 固定 3.72.79。不触发安装包或更改工作流，也不覆盖现有 0.8.237。
 - 本地真实正式包读取器验证 0.3.120 Setup／Portable／Android 接受候选，.119 在安装前拒绝。现有应用更新索引已用原发布器重建，逐字节一致。700 项离线回归含原测试及故障注入；未在实体仪器实测。
+
+## 2026-12-19 · Full DKTS release packaging (R-20261219-006)
+
+- User approved a full update. Bump application source to 0.3.121; bundle the unchanged 4200 0.8.238 from main `f167aedd`, which passed 700 offline tests and was independently published. Core remains DKDS 3.72.79. No instrument commands or plugin/runtime/signing-workflow changes.
+- Actual native, signing and deployment evidence is in the same-commit unified Core release run and its PROVENANCE/SHA256 assets. Do not infer hardware acceptance; this update has not been tested on a physical 4200.
