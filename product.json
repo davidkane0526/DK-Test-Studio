@@ -5,6 +5,7 @@
   "packageName": "dk-test-studio",
   "appId": "studio.dk.test",
   "icon": "tools/generate-app-icons.cjs",
+  "protectExistingData": true,
   "defaultWorkspace": "com.dkts.keithley-4200",
   "plugin": {
     "id": "com.dkts.keithley-4200",

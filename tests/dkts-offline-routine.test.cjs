@@ -263,7 +263,7 @@ test('scripted Agent provider: read-only rejects writes including indirect dispa
    return {ok:true,body:{choices:[{message}]}};
   }}};
  const kv=new Map(),localStorage={getItem:k=>kv.get(k),setItem:(k,v)=>kv.set(k,v)};
- for(const script of ['host/studio-kernel-runtime','services/connectivity-runtime']){
+ for(const script of ['host/automation-data-policy','host/studio-kernel-runtime','services/connectivity-runtime']){
   const js=fs.readFileSync(file('src/core/'+script+'.js'),'utf8');
   vm.runInNewContext(js,{window,localStorage,structuredClone,performance},{filename:script});
  }

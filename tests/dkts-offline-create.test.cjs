@@ -153,7 +153,7 @@ test('pinned Agent filters write tools and rejects forged calls in read-only mod
    return {ok:true,body:{choices:[{message}]}};
   }}};
  const localStorage={getItem:k=>kv.get(k),setItem:(k,v)=>kv.set(k,v)};
- for(const script of ['host/studio-kernel-runtime','services/connectivity-runtime']){
+ for(const script of ['host/automation-data-policy','host/studio-kernel-runtime','services/connectivity-runtime']){
   const js=fs.readFileSync(file('src/core/'+script+'.js'),'utf8');
   vm.runInNewContext(js,{window,localStorage,structuredClone,performance},{filename:script});
  }

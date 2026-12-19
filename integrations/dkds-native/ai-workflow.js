@@ -1471,8 +1471,14 @@
     object({packageBase64:str,version:str,apiVersion:str,sha256:str,channel:{type:'boolean'},allowDowngrade:{type:'boolean'}}),
     (args,context)=>typeof options.installPlugin==='function'?options.installPlugin(args||{},String(context?.source||'')):fail('当前宿主不支持安装插件')]
   };
+  // Explicit pure setup and instrument workflows only. Generic code installation,
+  // provider invocation, deleting setup and derived-data writes do not inherit it.
+  const appendOrOperate=new Set(['connect_saved','device_create','routine_create','page_create','device_edit','device_annotate',
+   'routine_edit','routine_reorder','page_rename','page_clone','offline_page_edit','page_edit',
+   'plan','start','stop','checkpoint','offline_simulation_begin','offline_simulation_cancel',
+   'offline_routine_begin','offline_routine_cancel']);
   const tools=()=>Object.entries(actions).map(([name,[readOnly,description,inputSchema]])=>({
-   id:'dkts.'+name,readOnly,description,inputSchema
+   id:'dkts.'+name,readOnly,description,inputSchema,...(appendOrOperate.has(name)?{preservesExistingData:true}:{})
   }));
   for(const [name,[readOnly,description,inputSchema,handler]] of Object.entries(actions)){
    const domainCommand={domain:'dkts',description,inputSchema,replayable:false,destructive:!readOnly};
@@ -1562,8 +1568,8 @@
    .map(id=>({id:'dkts.'+id,role:roles[id]||'other'}));
   ctx.capabilities.register(WORKFLOW,{kind:'measurement.workflow',title:'DKTS AI measurement workflow',
    metadata:{operationProvider:{schema:1,operations}},
-   methods:{tools,guide:()=>GUIDE+
-    (study?'\n第 11 项离线闭环：只用新建器件、流程和测试、dkts_device_edit、dkts_page_delete 及 dkts_offline_*。dkts_offline_page_get 按 nextOffset 读取各模板的字段、单位、依赖与范围，按 inputValue 的类型填写，改模式后重读；dkts_offline_literature_check 核对逐项来源和缺失条件，不替用户补全；dkts_offline_page_edit 改参。dkts_offline_routine_estimate 检查全流程；dkts_offline_routine_begin 用唯一 requestId 模拟，按 tabId 和 simulationId 调同前缀 status/read/analyze/cancel/archive，list 恢复会话目录。改参后用相同 seed、新 requestId，analyze 的 compareWith 指向上一次模拟。模拟仅当前会话，需持久化时用 archive 保存独立合成分析结果。不要调用真实 plan、start、stop 或授权，不把模拟当实测。':'')+'\n只读探索：dkts_test_types 列出内置模板。dkts_page_schema 和 dkts_preview 只接受 pageId 或 templateId 二选一；前者按 offset/limit 读取存储结构（不是可编辑白名单），后者只检查离线模型。dkts_hardware_capabilities 仅汇总当前缓存，不扫描。可用 dkts_validate 传已保存 pageId 和 compareHardware:true 比对模块和接线路径，未匹配不得上机。以上均不能代替接线、器件限制、授权、关断状态或实际运行前检查。'+
+   methods:{tools,protectExistingData:()=>true,guide:()=>GUIDE+
+    (study?'\n第 11 项离线闭环：只用新建器件、流程和测试、dkts_device_edit 及 dkts_offline_*。dkts_offline_page_get 按 nextOffset 读取各模板的字段、单位、依赖与范围，按 inputValue 的类型填写，改模式后重读；dkts_offline_literature_check 核对逐项来源和缺失条件，不替用户补全；dkts_offline_page_edit 改参。dkts_offline_routine_estimate 检查全流程；dkts_offline_routine_begin 用唯一 requestId 模拟，按 tabId 和 simulationId 调同前缀 status/read/analyze/cancel/archive，list 恢复会话目录。改参后用相同 seed、新 requestId，analyze 的 compareWith 指向上一次模拟。模拟保留在当前会话；已有数据保护下，自动化不可调用通用归档写入。不要调用真实 plan、start、stop 或授权，不把模拟当实测。':'')+'\n只读探索：dkts_test_types 列出内置模板。dkts_page_schema 和 dkts_preview 只接受 pageId 或 templateId 二选一；前者按 offset/limit 读取存储结构（不是可编辑白名单），后者只检查离线模型。dkts_hardware_capabilities 仅汇总当前缓存，不扫描。可用 dkts_validate 传已保存 pageId 和 compareHardware:true 比对模块和接线路径，未匹配不得上机。以上均不能代替接线、器件限制、授权、关断状态或实际运行前检查。'+
     '\n工程建页无需断开已连接且空闲的仪器：从 dkts_device_list 取得 tabId、revision。dkts_device_create 同时新建一个流程及指定的首项测试。dkts_routine_create 在指定器件下新增含一项测试的流程，dkts_page_create 在指定流程中追加测试。只传 dkts_test_types 中的 templateId。双栅测试未分配 B 时传 virtualBody:true，保留共享端口不变，仅离线模拟使用虚拟背栅。每次使用最新 tabId、revision；创建后用返回的 pageId 调 dkts_offline_page_get。若版本过期、结果不明或已撤销，先重读核对，不要盲目重试。以上不运行、不更改共享端口。'+
     '\n离线复制：dkts_page_clone 仅收最新 tabId、revision、pageId，在原流程中紧随来源复制一项已保存测试。返回的是新 pageId，不复制测量记录或运行授权。'+
     '\n离线重命名：dkts_page_rename 只收最新 tabId、revision、pageId 和单行 name。测试 ID、历史记录及当前选择不变。'+
