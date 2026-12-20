@@ -576,6 +576,7 @@
     approvalPending?'APPROVAL_PENDING':
     !authorization.active?'NOT_AUTHORIZED':null;
    return {connection:s.connection.phase,serial:s.connection.identity?.serial??null,shutdownUnknown:s.shutdownUnknown,authorization,
+    workspaceEditBlocker:options.workspaceEditBlocker?.()??null,
     savedConnectionAvailable:options.hasSavedInstrument?.()===true,
     nextRun:{blocker:nextRunBlocker,requiresPreflight:true,manualShutdownCheckRequired:nextRunBlocker==='SHUTDOWN_INTERLOCK',
      startCanPromptForApproval:nextRunBlocker==='NOT_AUTHORIZED'&&Boolean(options.promptOnStart&&options.confirmGrant&&s.connection.identity?.serial)},
@@ -1420,7 +1421,7 @@
     const receipt=await options.connectSaved();
     return {...status(),alreadyConnected:receipt.alreadyConnected===true,started:false};
    }],
-   status:[true,'Read the actual next-run blocker and whether local approval can open from start. Only manualShutdownCheckRequired indicates a current instrument shutdown lock. commands-sent alone does not require a user check. Status never authorizes or starts a test.',object(),status],
+   status:[true,'Read workspace initialization, the next-run blocker and whether local approval can open from start. Only manualShutdownCheckRequired indicates a current instrument shutdown lock. commands-sent alone does not require a user check. Status never authorizes or starts a test.',object(),status],
    page_get:[true,'Read every parameter of a test page (terminals, sweep segments, compliance, ranges, execution mode) and whether it can run now',object({pageId:str},['pageId']),pageGet],
    page_edit:[false,'Edit test page parameters by path, e.g. {"pageId":"page-1","set":{"dc.terminals.D.segments.0.stop":"0.5"}} or {"pageId":"page-1","edits":[{"path":"dc.terminals.D.segments.0.stop","value":"0.5"}]}. "type" switches an I–V page between optimized, point-by-point, pulse, pulse-smu and pulse-sequence (applied first). The UI updates at once; invalid values are rejected with the reason.',object({pageId:str,set:{type:'object'},edits:{type:'array',items:object({path:str,value:{}},['path','value'])}},['pageId']),pageEdit],
    plan:[false,'Save a plan note and preflight a test. Optional read-schedule adjustments for retention and SMU time-bias. To change voltages, ranges or compliance use dkts_page_edit.',object({

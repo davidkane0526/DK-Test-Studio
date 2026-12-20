@@ -83,7 +83,7 @@
 
   const store=ctx.state.create(model.initial(),{projectSlice:'settings'});
   // Assigned with the recovery block below; declared early because store patches may run first.
-  let recovery=null,recoveryReady=false,cancelRecoverySave=null;
+  let recovery=null,recoveryReady=false,recoveryFailed=false,cancelRecoverySave=null;
   const targetPlotKeys=[];
   let wb=null,plot=null,plotView=null; ws.plots=[]; let plotViews=[]; ws.frameCards=[]; ws.frameSelections=['','','','']; ws.frameKinds=['iv','transfer','it','raw']; ws.frameGroup=null; ws.frameTableHosts=[]; ws.framePlotHosts=[]; ws.lodSlots=[]; ws.frameTables=[]; ws.frameTableEmpty=[]; ws.frameLayout='4'; ws.nav=null; ws.parameters=null; let dataNote=null; ws.pad=null; ws.portPopover=null; ws.editorTabs=null; ws.terminalRegion=null;
   ws.editorSection='sweep'; ws.editorStressOpened=''; ws.editorOpen=false; ws.plotScope='project'; ws.foregroundRun=null; ws.workRegion=null; ws.editorRegion=null; ws.plotRegion=null; ws.projectSurface=null;
@@ -397,6 +397,7 @@
   const offlineRoutine=ctx.modules.require('offlineRoutine');
   aiWorkflow=aiModule.create(ctx,{model,offlineRoutine,runtime:measurementRuntime,state,newTestKinds,planOnlyKinds,
    editRevision:()=>typeof store.subscribe==='function'?editRevision:null,
+   workspaceEditBlocker,
    installPlugin:(args,source)=>installPluginForAutomation(args,source),
    topology:()=>measurementRuntime.topologyReceipt(),
    protection:()=>({smuOv:instrumentProtection.get('smuOv'),shortComp:instrumentProtection.get('shortComp'),offsetComp:instrumentProtection.get('offsetComp')}),
@@ -473,8 +474,14 @@
    patchStore(value);recordEdit(before,store.get(),!!creation);ctx.project.capture?.();
   };
   const persist=value=>{saveProject(model.validate(value));render();};
+  function workspaceEditBlocker(){
+   if(!ctx.ui.edit?.register||!ctx.project.capture||!store.snapshot)return 'HOST_UNAVAILABLE';
+   if(recovery&&!recoveryReady)return recoveryFailed?'RECOVERY_FAILED':'RECOVERY_LOADING';
+   if(creating||ws.portScanPending||ws.routineSettings||ws.routineLoopPrompt)return 'EDITOR_BUSY';
+   return null;
+  }
   function saveOfflineEdit(value,message,{tabId,revision,renamePageId,move,loopEdit,offlineChange}){
-   if(creating||!ctx.ui.edit?.register||!ctx.project.capture||!store.snapshot||recovery&&!recoveryReady||ws.portScanPending||ws.routineSettings||ws.routineLoopPrompt)
+   if(workspaceEditBlocker())
     throw Error('工程尚未就绪，暂不能编辑测试');
    // A field may hold an incomplete literal that never reached the store.
    // Do not replace the focused editor or discard its unsaved draft.
@@ -981,6 +988,7 @@
     recoveryReady=true;
    }catch(error){
     // Leave recoveryReady false: never overwrite a snapshot we could not read.
+    recoveryFailed=true;
     recoveryLog(error);
     ctx.status.set(tr('工程恢复数据读取失败，本次不会覆盖：','Recovery data unreadable; it will not be overwritten: ')+String(error?.message||error));
    }
