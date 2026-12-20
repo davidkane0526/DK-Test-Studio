@@ -76,6 +76,7 @@ jobs:
           $file = "dkts-shadow/src-tauri/target/release/dkds-tauri-desktop.exe"
           $record = Get-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
           $record.nativeAcceptance = $true
+          $record | Add-Member -NotePropertyName offlineProjectRoundTrip -NotePropertyValue $true
           $record | Add-Member -NotePropertyName executableSha256 -NotePropertyValue ((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant())
           $record | ConvertTo-Json | Set-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Encoding utf8
           Copy-Item $file dkts-shadow/DKTS-Tauri-Windows-Preview.exe

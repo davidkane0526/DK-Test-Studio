@@ -1472,11 +1472,13 @@
     (args,context)=>typeof options.installPlugin==='function'?options.installPlugin(args||{},String(context?.source||'')):fail('当前宿主不支持安装插件')]
   };
   // Explicit pure setup and instrument workflows only. Generic code installation,
-  // provider invocation, deleting setup and derived-data writes do not inherit it.
+  // provider invocation, deleting setup and generic derived-data writes do not inherit it.
+  // Offline archive is the narrow exception: a generated ID, checked for an
+  // existing artifact before publish, with an idempotent receipt for repeats.
   const appendOrOperate=new Set(['connect_saved','device_create','routine_create','page_create','device_edit','device_annotate',
    'routine_edit','routine_reorder','page_rename','page_clone','offline_page_edit','page_edit',
    'plan','start','stop','checkpoint','offline_simulation_begin','offline_simulation_cancel',
-   'offline_routine_begin','offline_routine_cancel']);
+   'offline_routine_begin','offline_routine_cancel','offline_routine_archive']);
   const tools=()=>Object.entries(actions).map(([name,[readOnly,description,inputSchema]])=>({
    id:'dkts.'+name,readOnly,description,inputSchema,...(appendOrOperate.has(name)?{preservesExistingData:true}:{})
   }));

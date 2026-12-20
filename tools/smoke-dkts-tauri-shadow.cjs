@@ -6,11 +6,17 @@ if(process.platform!=='win32'||process.env.GITHUB_ACTIONS!=='true'||process.env.
  config.identifier!=='studio.dk.test.tauripreview'||config.bundle.active!==false)
   throw Error('The native DKTS shadow acceptance is limited to its temporary Windows preview.');
 const temp=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP||os.tmpdir(),'dkts-shadow-webview-'));
+const projectDir=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP||os.tmpdir(),'dkts-shadow-project-'));
 const exe=path.join(root,'src-tauri','target','release','dkds-tauri-desktop.exe');
 const child=cp.spawnSync(exe,[],{cwd:root,windowsHide:false,timeout:85000,encoding:'utf8',
-  env:{...process.env,WEBVIEW2_USER_DATA_FOLDER:temp},stdio:['ignore','pipe','pipe']});
+  env:{...process.env,WEBVIEW2_USER_DATA_FOLDER:temp,DKTS_SHADOW_PROJECT_DIR:projectDir},stdio:['ignore','pipe','pipe']});
 if(child.stdout)process.stdout.write(child.stdout);
 if(child.stderr)process.stderr.write(child.stderr);
 if(child.error)throw child.error;
 if(child.status!==0||!child.stdout?.includes('PASS native DKTS WebView2: isolated host, visible FS-Pro/4200A workspace'))
   throw Error('The isolated native DKTS workspace did not pass its real WebView2 acceptance.');
+const evidence=child.stdout?.match(/PASS DKTS offline mixed workflow: (\d+) synthetic points; one archive; matching native Save As and reopen\./);
+const project=path.join(projectDir,'dkts-offline-replay.dkds.json');
+if(!evidence||Number(evidence[1])<2||!fs.existsSync(project)||fs.statSync(project).size<512)
+  throw Error('Native synthetic project evidence is incomplete.');
+JSON.parse(fs.readFileSync(project,'utf8'));
