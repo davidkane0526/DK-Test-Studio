@@ -78,6 +78,7 @@ jobs:
           $record.nativeAcceptance = $true
           $record | Add-Member -NotePropertyName offlineProjectRoundTrip -NotePropertyValue $true
           $record | Add-Member -NotePropertyName readOnlyKxciIdentityOverLoopback -NotePropertyValue $true
+          $record | Add-Member -NotePropertyName toolbarInventoryOverLoopback -NotePropertyValue $true
           $record | Add-Member -NotePropertyName executableSha256 -NotePropertyValue ((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant())
           $record | ConvertTo-Json | Set-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Encoding utf8
           Copy-Item $file dkts-shadow/DKTS-Tauri-Windows-Preview.exe

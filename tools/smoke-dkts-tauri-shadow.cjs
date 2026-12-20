@@ -18,6 +18,8 @@ if(child.status!==0||!child.stdout?.includes('PASS native DKTS WebView2: isolate
 const evidence=child.stdout?.match(/PASS DKTS offline mixed workflow: (\d+) synthetic points; one archive; matching native Save As and reopen\./);
 if(!child.stdout?.includes('PASS DKTS KXCI identity over native Rust TCP: 3 simulator IDN frames; serial mismatch rejected; clean reconnect.'))
   throw Error('No native DKTS KXCI loopback identity evidence was produced.');
+if(!child.stdout?.includes('PASS DKTS Connect toolbar over Rust TCP: verified SMU/PMU inventory, RPM channel mapping and disconnect.'))
+  throw Error('No native DKTS toolbar and module recognition evidence was produced.');
 const project=path.join(projectDir,'dkts-offline-replay.dkds.json');
 if(!evidence||Number(evidence[1])<2||!fs.existsSync(project)||fs.statSync(project).size<512)
   throw Error('Native synthetic project evidence is incomplete.');
