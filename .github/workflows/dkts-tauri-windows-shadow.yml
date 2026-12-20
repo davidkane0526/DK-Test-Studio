@@ -1,0 +1,88 @@
+name: DKTS independent Windows Tauri shadow
+on:
+  push:
+    branches: [feat/tauri-windows-shadow]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-shadow:
+    if: github.ref == 'refs/heads/feat/tauri-windows-shadow'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DKTS_TAURI_SHADOW: '1'
+      DKDS_TAURI_TOP_PREVIEW: '1'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dkts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve the explicitly pinned candidate
+        id: candidate
+        working-directory: dkts
+        shell: pwsh
+        run: |
+          node -e "const p=require('./tools/dkts-tauri-shadow.cjs').readCandidate(); require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT,'commit='+p.commit+'\n');"
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: ${{ steps.candidate.outputs.commit }}
+          path: dkds-candidate
+          persist-credentials: false
+      - name: Derive isolated DKTS and keep release pin unchanged
+        shell: pwsh
+        run: |
+          node dkts/tools/dkts-tauri-shadow.cjs dkds-candidate dkts-shadow
+          if ($LASTEXITCODE -ne 0) { throw "Failed to derive pinned DKTS shadow." }
+          git -C dkts diff --exit-code HEAD -- tools/dkds-pin.json
+          if ($LASTEXITCODE -ne 0) { throw "The real DKTS Core pin changed." }
+      - name: Stage DKTS renderer and verify SDK identities
+        working-directory: dkts-shadow
+        shell: pwsh
+        run: |
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw "Dependency install failed." }
+          node scripts/prepare-tauri-desktop.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Renderer staging failed." }
+          $expected = Get-Content DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
+          $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path "src/generated/dkds-sdk-export.zip"))
+          try {
+            $reader = [IO.StreamReader]::new($archive.GetEntry("SDK_MANIFEST.json").Open())
+            try { $sdk = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+            if ($sdk.appName -ne "DK Test Studio" -or $sdk.appVersion -ne $expected.appVersion -or
+                $sdk.coreVersion -ne $expected.coreVersion -or $sdk.pluginApiVersion -ne $expected.pluginApiVersion -or
+                $sdk.minimumAppVersionAppliesTo -ne "coreVersion") { throw "The exported SDK identities differ from DKTS/underlying Core." }
+            Write-Output "PASS DKTS SDK app version and Core version are independently sealed."
+          } finally { $archive.Dispose() }
+      - name: Build and exercise actual DKTS WebView2
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw "Rust toolchain setup failed." }
+          cargo +stable build --locked --release --manifest-path dkts-shadow/src-tauri/Cargo.toml --features custom-protocol,dkts-shadow-ci
+          if ($LASTEXITCODE -ne 0) { throw "Native DKTS shadow build failed." }
+          node dkts/tools/smoke-dkts-tauri-shadow.cjs dkts-shadow
+          if ($LASTEXITCODE -ne 0) { throw "Actual DKTS WebView2 gate failed." }
+      - name: Build fixture-free protected preview
+        shell: pwsh
+        run: |
+          cargo +stable build --locked --release --manifest-path dkts-shadow/src-tauri/Cargo.toml --features custom-protocol,experimental-top
+          if ($LASTEXITCODE -ne 0) { throw "Fixture-free DKTS preview build failed." }
+          $file = "dkts-shadow/src-tauri/target/release/dkds-tauri-desktop.exe"
+          $record = Get-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
+          $record.nativeAcceptance = $true
+          $record | Add-Member -NotePropertyName executableSha256 -NotePropertyValue ((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant())
+          $record | ConvertTo-Json | Set-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Encoding utf8
+          Copy-Item $file dkts-shadow/DKTS-Tauri-Windows-Preview.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DKTS-Tauri-Windows-shadow-preview
+          path: |
+            dkts-shadow/DKTS-Tauri-Windows-Preview.exe
+            dkts-shadow/DKTS_TAURI_SHADOW.json
+          if-no-files-found: error
