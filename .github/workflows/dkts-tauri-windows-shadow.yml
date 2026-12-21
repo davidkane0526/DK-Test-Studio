@@ -49,6 +49,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Dependency install failed." }
           node scripts/prepare-tauri-desktop.cjs
           if ($LASTEXITCODE -ne 0) { throw "Renderer staging failed." }
+          node ../dkts/tools/check-dkts-tauri-plugin-export.cjs .
+          if ($LASTEXITCODE -ne 0) { throw "DKTS lab plugin export package validation failed." }
           $expected = Get-Content DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
           $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path "src/generated/dkds-sdk-export.zip"))
           try {
