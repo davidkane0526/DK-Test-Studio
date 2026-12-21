@@ -37,3 +37,57 @@ test('point by point: a sine Generator sets B = 0.5·sin(X) at every point',()=>
   assert.ok(Math.abs(point.voltages[role]-0.5*Math.sin(point.xVoltageV))<1e-6);
  }
 });
+
+function bipolarDualGate(){
+ let s=m.add(m.validate(m.initial()),'dualgate-sync');
+ const p=s.pages.find(row=>row.id===s.activeId);
+ Object.assign(p.dc.terminals.G.segments[0],{start:'0',stop:'0.1',step:'0.05'});
+ Object.assign(p.dc.terminals.B.segments[0],{formula:'-getx()'});
+ p.dc.strategy.direction='bipolar';
+ const input=r.pageToBasicProgram(p,m);
+ input.requestedOutputs=['Id','Vg','Vb'];
+ return input;
+}
+test('optimized bipolar dual-gate: aligned native master/follower lists, one trigger, signed readback and shutdown in a simulator',async()=>{
+ const input=bipolarDualGate(),c=k.compileSweep(input,hardware),p=c.system;
+ assert.equal(p.dcList.multiChannel,true);
+ const x=[0,.05,.1,.05,0,-.05,-.1,-.05,0], b=x.map(x=>x===0?0:-x);
+ assert.deepEqual([...p.xValues],x);
+ const gate=p.channels.gate,body=p.channels.body,drain=p.channels.drain;
+ const gateList=p.setup.find(cmd=>cmd.startsWith('VL'+gate+',1,'));
+ const bodyList=p.setup.find(cmd=>cmd.startsWith('VL'+body+',0,'));
+ assert.deepEqual(gateList.split(',').slice(3).map(Number),x);
+ assert.deepEqual(bodyList.split(',').slice(3).map(Number),b);
+ const commands=[],rows=[];let started=false;
+ const reply=values=>values.map(v=>'N'+v).join(',');
+ const result=await k.executeSystemTask(p,{command:async cmd=>{
+  commands.push(cmd);
+  if(cmd==='ME1')started=true;
+  if(cmd==='SP')return started?'1':'0';
+  if(cmd==="DO 'V"+gate+"'")return reply(x);
+  if(cmd==="DO 'V"+body+"'")return reply(b);
+  if(cmd==="DO 'I"+drain+"'")return reply(x.map(()=>1e-9));
+  if(cmd==="DO '"+p.timestamp+"'")return x.map((_,i)=>i/10).join(',');
+  if(cmd===':ERROR:LAST:GET')return 'No error (0)';
+  return '';
+ },wait:async()=>{},cancelled:()=>false,onBatch:batch=>rows.push(...batch),onPreview:()=>{}});
+ assert.equal(result.state,'completed',result.error);
+ assert.equal(result.shutdown,'commands-sent');
+ assert.equal(commands.filter(cmd=>cmd==='ME1').length,1);
+ assert.ok(commands.indexOf(gateList)<commands.indexOf(bodyList));
+ assert.ok(commands.indexOf(bodyList)<commands.indexOf('ME1'));
+ assert.ok(commands.lastIndexOf('ZE')>commands.indexOf('ME1'));
+ assert.deepEqual(rows.map(row=>row.gateVoltageV),x);
+ assert.deepEqual(rows.map(row=>row.bodyVoltageV),b);
+});
+test('uncommissioned bipolar lists stay blocked before lease or transport, with same reason as preflight',()=>{
+ const input=bipolarDualGate(),compiled=k.compileSweep(input,hardware),policy=cap.DATABASE.safetyPolicies.kxci;
+ assert.equal(policy.allowMultiChannelListOutput,false);
+ const message=k.nativeListOutputBlock(compiled,policy);
+ assert.match(message,/多通道 DC 列表.*正负循环.*逐点/);
+ let sent=0,begun=0;
+ const runner=k.createRunner({controller:{status:()=>({phase:'connected'}),measurementExchange(){sent++;}},
+  execution:{begin(){begun++;}},wait:async()=>{}});
+ assert.throws(()=>runner.start(input,hardware,'CONFIRM_WIRING_AND_OUTPUT'),error=>error.message===message);
+ assert.deepEqual([sent,begun],[0,0]);
+});

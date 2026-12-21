@@ -188,7 +188,7 @@
   const {model,page,num,select,text,length,count,range}=api,t=page.timing;
   const legacy=model.isLegacyNativeTime(t),timed=t.mode===model.SMU_TIMED_MODE;
   const plan=t.mode==='linear-step',list=t.mode==='native-list';
-  const keys=available(page).filter(k=>plan||k!=='B');
+  const keys=available(page).filter(k=>!legacy||k!=='B');
   if(legacy)select('timing.mode',['native-fixed','native-list'],{rule:'Switch only one-segment plans with identical event schedules. Preserves the number of readings.'});
   else select('timing.mode',[model.SMU_TIMED_MODE,'linear-step',model.TIME_PMU_MODE],
    {rule:'Changes the active settings bank; other modes retain their own values.'});

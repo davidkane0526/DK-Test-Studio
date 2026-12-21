@@ -751,7 +751,7 @@ async function executePulseTask(p,io){
  const integerReply=(s,max)=>{const raw=String(s).trim().replace(/,\s*$/,'');if(!/^\d+$/.test(raw)||Number(raw)>max)throw Error('PMU 状态或点数无效');return Number(raw)};
  const status=async()=>integerReply(await command(p.statusQuery,true),1);
  const verify=async()=>{const s=parseStatusByte(await command('SP',true));if(s.syntaxError)throw Error('仪器指令错误：'+(kxciLastError(await command(':ERROR:LAST:GET',true))||'请查看仪器 KXCI Console'));return s};
- let touched=false,started=false,acknowledged=false,state='completed',error='',shutdown='not-started',sequence=0,biasTouched=false,biasReadback=[];
+ let touched=false,started=false,acknowledged=false,state='completed',error='',shutdown='not-started',sequence=0,biasTouched=false,biasReadback=[],drainPreTriggerSnapshot=null;
  let incompleteWindowRows=0;
  const channels=p.channels||[p],closed=new Set(),cursors=new Map(channels.map(c=>[c.pulseChannel,0])),counts=new Map();
  // TEST STATUS is the PMU task state; SP busy is the KXCI command state.
@@ -834,7 +834,15 @@ async function executePulseTask(p,io){
    }
    if(p.smuBias?.length&&!cancelled()){
      biasTouched=true;await command(USER_MODE);
-     for(const b of p.smuBias){await command(b.on);if((await verify()).busy)throw Error('SMU'+b.channel+' 固定偏置配置期间 Busy');
+     for(const b of p.smuBias){
+       if(cancelled())break;
+       await command(b.on);if((await verify()).busy)throw Error('SMU'+b.channel+' 固定偏置配置期间 Busy');
+       if(cancelled())break;
+       if(b.logical==='D'&&p.drainRangeCommand){
+        await command(p.drainRangeCommand);
+        if((await verify()).busy)throw Error('漏极 SMU 量程设定期间 Busy');
+        if(cancelled())break;
+       }
        // Read the output back before pulsing: proof the bias is really applied.
        // R-20261211-006: Rev F TV numbers SMU5-8 as 7-10 (5/6 are VM1/VM2), so
        // use the shared trigger map and strict parser: the reply must name the
@@ -843,6 +851,19 @@ async function executePulseTask(p,io){
        biasReadback.push({channel:b.channel,trigger:tv.trigger,status:tv.status,voltageV:tv.voltageV,rawResponse:tv.rawResponse});
        if(tv.status!=='N')throw Error('SMU'+b.channel+' 固定偏置回读状态为 '+tv.status+'（非正常 N），不启动脉冲');
        if(Math.abs(tv.voltageV-b.voltageV)>0.02+Math.abs(b.voltageV)*0.01)throw Error('SMU'+b.channel+' 固定偏置回读 '+tv.voltageV+' V，与设定 '+b.voltageV+' V 不符');}
+   }
+   if(p.drainPreTriggerRead&&!cancelled()){
+     const b=p.smuBias?.[0],tv=biasReadback[0],query=p.drainPreTriggerRead;
+     if(p.smuBias?.length!==1||b.logical!=='D'||query!=='TI'+b.channel||tv?.status!=='N'||
+       !Number.isFinite(tv.voltageV)||Math.abs(tv.voltageV)>1||!(b.complianceA>0&&b.complianceA<=0.01))
+      throw Error('不符合漏极触发前快照的电压、限流或通道条件。');
+     const ti=parseWithEvidence(await command(query,true),raw=>parseTi(raw,b.channel),io.onRejectedReply,query,'drain-pre-trigger');
+     if(!cancelled()){
+      if(ti.status!=='N'||Math.abs(ti.currentA)>=b.complianceA)throw Error('漏极触发前电流限流或状态异常，不启动脉冲。');
+      if((await verify()).busy)throw Error('漏极触发前快照后仪器忙，不启动脉冲。');
+      if(!cancelled())drainPreTriggerSnapshot=Object.freeze({phase:'before-pmu-trigger',channel:b.channel,
+        voltageV:tv.voltageV,currentA:ti.currentA,voltageStatus:tv.status,currentStatus:ti.status});
+     }
    }
    if(!cancelled()){
      started=true;io.onTrigger?.();await command(':PMU:EXECUTE');acknowledged=true;
@@ -901,7 +922,7 @@ async function executePulseTask(p,io){
      }
    }
  }
- return biasReadback.length?{state,shutdown,error,smuBiasReadback:biasReadback}:{state,shutdown,error};
+ return {state,shutdown,error,...(biasReadback.length?{smuBiasReadback:biasReadback}:{}),...(drainPreTriggerSnapshot?{drainPreTriggerSnapshot}:{})};
 }
 function compilePulsePair(input,hardware){
  const a=input.settings,b=input.secondary.settings,as=input.summary,bs=input.secondary.summary;
@@ -1133,7 +1154,7 @@ function compileSmuTimed(input,hardware){
  const roles=t.channels.map(c=>c.role);
  // Object.fromEntries below must never hide an earlier active SMU (and its OV).
  check(new Set(roles).size===roles.length,'时间偏置端子重复，无法逐通道核实过压上限');
- check(t.channels.every(c=>['drain','gate','source'].includes(c.role)&&['voltage','current'].includes(c.mode)),'时间偏置端子或源模式无效');
+ check(t.channels.every(c=>['drain','gate','source','body'].includes(c.role)&&['voltage','current'].includes(c.mode)),'时间偏置端子或源模式无效');
  const routes=checkUserRpmRoutes(input.rpmRoutes||[],roles,Object.fromEntries(t.channels.map(c=>[c.role,channelNumber(c.resource)])),inventory);
  const chans=t.channels.map(c=>{
   const channel=/^SMU[1-8]$/.test(c.resource)?channelNumber(c.resource):null;
@@ -1151,7 +1172,7 @@ function compileSmuTimed(input,hardware){
   check(irange,c.resource+' 没有能覆盖'+(current?'电流偏置':'限流')+'的固定电流量程');
   // The plan's reading times assume this range (and preamplifier when known); a plan made for a
   // different range could overrun its readings and delay the next edge.
-  const assumed=plan.ranges?.[{drain:'D',gate:'G',source:'S'}[c.role]];
+  const assumed=plan.ranges?.[{drain:'D',gate:'G',source:'S',body:'B'}[c.role]];
   check(assumed&&Math.abs(assumed.rangeA/irange-1)<1e-6&&(assumed.preamp===null||assumed.preamp===limits.preamplifier),
    c.resource+' 的计划电流量程与仪器不符，请重新打开时间页让计划按实际量程计算');
   const route=routes.find(r=>r.smu===c.resource),m=route&&/^PMU([1-9])-([12])$/.exec(route.pmu);
@@ -1159,7 +1180,7 @@ function compileSmuTimed(input,hardware){
  });
  check(new Set(chans.map(c=>c.channel)).size===chans.length,'时间偏置端口重复');
  const index=Object.fromEntries(chans.map((c,i)=>[c.role,i]));
- const ROLE={D:'drain',G:'gate',S:'source'};
+ const ROLE={D:'drain',G:'gate',S:'source',B:'body'};
  const signals=t.signals.map(s=>{
   const role=ROLE[s.terminal];
   check(index[role]!==undefined&&SMU_TIMED_FIELD[s.quantity],'采集信号必须对应实装 SMU');
@@ -1456,7 +1477,7 @@ async function executeNativeSequence(compiled,io){
     if(typeof io.onPreviewWindow==='function')io.onPreviewWindow([]);else io.onPreview([]);}
    lastShutdown=result.shutdown;
    const timedCompletion=result.timedModuleCompletedBeforeStop?{timedModuleCompletedBeforeStop:true}:{};
-   const record={...stageInfo,state:result.state,shutdown:result.shutdown,error:result.error,rows:local,...timedCompletion};results.push(record);io.onStageResult?.(record);
+   const record={...stageInfo,state:result.state,shutdown:result.shutdown,error:result.error,rows:local,...timedCompletion,...(result.drainPreTriggerSnapshot?{drainPreTriggerSnapshot:result.drainPreTriggerSnapshot}:{})};results.push(record);io.onStageResult?.(record);
    if(result.state!=='completed'||result.shutdown!=='commands-sent'){state=result.state==='stopped'&&result.shutdown!=='unconfirmed'?'stopped':'failed';error=result.error|| (state==='failed'?'流程阶段未确认安全关闭':'');return {state,shutdown:lastShutdown,error,stageResults:results,...timedCompletion};}
   }
  }
@@ -1489,9 +1510,28 @@ async function executeNativeSequence(compiled,io){
     bias.logical!=='D'||Number(bias.voltageV)!==Number(drain.voltageV)||Number(bias.complianceA)!==Number(drain.complianceA))
     throw Error('双栅同步需要 G、B 两路 PMU 及已经规划的 D 固定偏置。');
    const slot=hardware.inventory?.slots?.find(item=>item.family==='SMU'&&item.channel===bias.channel);
-   if(!slot?.physicalIdentityVerified||!slot.ratingsVerified||
-    !hardware.capabilities.getSmuLimits(slot,bias.voltageV,bias.complianceA).known)throw Error('漏极 SMU 型号或额定值未核验。');
-   return withSmuBias(compileSegmentArbPair(input,hardware),input);
+   const rating=hardware.capabilities.getSmuLimits(slot,bias.voltageV,bias.complianceA);
+   if(!slot?.physicalIdentityVerified||!slot.ratingsVerified||!rating.known)throw Error('漏极 SMU 型号或额定值未核验。');
+   const range=drain.currentRangeA===undefined?'auto':drain.currentRangeA;
+   if(range!=='auto'&&(typeof range!=='string'||!hardware.capabilities.drainFixedCurrentRanges(rating,bias.complianceA).includes(Number(range))))
+    throw Error('漏极 SMU 固定电流量程与该模块或限流不匹配；请调整限流或选 Auto。');
+   // DV starts the bias; select the range before TV/TI or the PMU trigger.
+   if(range!=='auto'&&Number(numeric(Number(bias.complianceA)))>Number(bias.complianceA))
+    throw Error('限值无法按 KXCI 数值格式无上调地表示');
+   const drainRangeCommand=range==='auto'
+    ?'RG '+bias.channel+','+numeric(rating.preamplifier?1e-9:1e-7)
+    :'RI '+bias.channel+','+numeric(Number(range))+','+numeric(Number(bias.complianceA));
+   const snapshot=drain.preTriggerSnapshot;
+   if(snapshot!==undefined&&typeof snapshot!=='boolean')throw Error('漏极触发前快照设置无效。');
+   if(snapshot&&(input.drainSnapshotRouteConfirmed!==true||Math.abs(Number(bias.voltageV))>1||
+     !(Number(bias.complianceA)>0&&Number(bias.complianceA)<=0.01)))
+    throw Error('漏极触发前快照仅支持双栅同步、D 直连 SMU、S 接 GNDU、|D| ≤ 1 V 且限流 ≤ 10 mA。');
+   const compiled=withSmuBias(compileSegmentArbPair(input,hardware),input);
+   compiled.pulse=Object.freeze({...compiled.pulse,drainRangeCommand});
+   if(!snapshot)return compiled;
+   const query='TI'+bias.channel;
+   return {...compiled,pulse:Object.freeze({...compiled.pulse,drainPreTriggerRead:query,
+     reads:Object.freeze([...compiled.pulse.reads,query])})};
   }
   function compilePmuRetention(input,hardware){
    const plan=input.retentionPlan,v=input.settings,cap=hardware.capabilities;
@@ -1710,6 +1750,14 @@ function parseStatusByte(raw){
     const value=Number(text);
     return {value,ready:Boolean(value&1),syntaxError:Boolean(value&2),busy:Boolean(value&16)};
   }
+  function nativeListOutputBlock(compiled,policy){
+    if(policy?.allowMultiChannelListOutput===true)return '';
+    const tasks=[compiled,...(compiled.stages||[]).map(stage=>stage.compiled)];
+    if(tasks.some(c=>c.system?.dcList?.multiChannel))
+      return '优化加速的多通道 DC 列表尚待实机验收。保留正负循环时可选 DC（逐点）；逐点不等于硬件同时更新。';
+    if(tasks.some(c=>c.system?.timeList?.multiChannel))return '多通道原生列表尚待实机验收';
+    return '';
+  }
   function createRunner(options={}){
     const {controller,execution}=options;
     const wait=typeof options.wait==='function'?options.wait:null;
@@ -1812,7 +1860,7 @@ function parseStatusByte(raw){
         ...(j.stopRequestedAt?{stopRequestedAt:j.stopRequestedAt}:{}),
         ...(j.timedModuleCompletedBeforeStop?{timedModuleCompletedBeforeStop:true}:{}),
         ...(running&&stopCapability?{activeStopCapability:stopCapability,stopPhase:j.timedPhase||'before-module'}:{}),
-        shutdown:j.shutdown,startedAt:j.startedAt,finishedAt:j.finishedAt,...(j.autoLoad?{autoLoad:j.autoLoad}:{})};
+        shutdown:j.shutdown,startedAt:j.startedAt,finishedAt:j.finishedAt,...(j.autoLoad?{autoLoad:j.autoLoad}:{}),...(j.drainPreTriggerSnapshot?{drainPreTriggerSnapshot:j.drainPreTriggerSnapshot}:{})};
     }
     async function command(cmd,reply=false){
       const r=await controller.measurementExchange(cmd,reply);
@@ -1891,7 +1939,7 @@ function parseStatusByte(raw){
     }
     // R-20261209-035: KXCI user mode (Point By Point and user-mode time tests), for a single run and for
     // every stage and cycle of a routine. Settles j.state and j.shutdown; the caller ends the lease.
-    async function executeUserMode(j){
+    async function executeUserMode(j,onPointAccepted=progress){
       const plan=j.compiled.plan;
       const lastCommands=Object.create(null);
       let previousP=null,timeOrigin=null;
@@ -2074,7 +2122,7 @@ function parseStatusByte(raw){
                 Math.abs(readings.drain.voltageV/readings.drain.currentA):null,retentionHold:true}:{}),
               rawKxciResponse:Object.values(readings).map(value=>value.rawResponse||value.voltageRaw).find(Boolean),source:'4200A-KXCI-TI'
             }));
-            try{onProgress(publicState(0));}catch{}
+            onPointAccepted?.();
           }
           if(timing&&Date.now()>deadline+timing.windowS*1000&&!j.cancelled)throw Error('I–T 超出采样窗口，已保留真实读数并停止');
           if(readError)throw readError;
@@ -2121,7 +2169,8 @@ function parseStatusByte(raw){
       const stage={compiled,rows,state:'running',error:'',shutdown:'pending',
         get cancelled(){return outer.cancelled;},set cancelled(value){},
         get wake(){return outer.wake;},set wake(value){outer.wake=value;}};
-      await executeUserMode(stage);
+      // Stage batches are already published once by the enclosing routine.
+      await executeUserMode(stage,null);
       return {state:stage.state,shutdown:stage.shutdown,error:stage.error};
     }
     function start(input,hardware,authorization){
@@ -2136,8 +2185,8 @@ function parseStatusByte(raw){
       if(compiled.blockedReason)throw Error(compiled.blockedReason);
       const policy=hardware.capabilities?.DATABASE?.safetyPolicies?.kxci||{};
       const stages=compiled.stages||[];
-      if([compiled,...stages.map(stage=>stage.compiled)].some(c=>c.system?.timeList?.multiChannel||c.system?.dcList?.multiChannel)&&policy.allowMultiChannelListOutput!==true)
-        throw Error('多通道原生列表尚待实机验收');
+      const listBlock=nativeListOutputBlock(compiled,policy);
+      if(listBlock)throw Error(listBlock);
       function checkPulsePolicy(pulse,context=''){
         if(policy.allowPulseModeOutput!==true||policy.pmuModeManualVerified!==true)
           throw Error(context+'当前策略未开放 PMU 实机输出');
@@ -2195,7 +2244,7 @@ function parseStatusByte(raw){
     }
     return Object.freeze({start,stop,acknowledgeShutdown,status:publicState,plotReadState,readPlotRows,waitForCompletion,dispose});
   }
-  const api=Object.freeze({kxciLastError,autoLoadFromRows,compileSweep,compileNativeSequence,executeNativeSequence,points,parseTi,parseTv,voltageTrigger,parseStatusByte,createRunner,compileSystemPlan,parseSystemValues,systemRows,executeSystemTask,systemNumber,acquiredColumnPrefix,compilePulse,compilePulsePair,compileSegmentArb,compileSegmentArbPair,parsePulseBlock,executePulseTask});
+  const api=Object.freeze({kxciLastError,autoLoadFromRows,compileSweep,compileNativeSequence,executeNativeSequence,points,parseTi,parseTv,voltageTrigger,parseStatusByte,createRunner,nativeListOutputBlock,compileSystemPlan,parseSystemValues,systemRows,executeSystemTask,systemNumber,acquiredColumnPrefix,compilePulse,compilePulsePair,compileSegmentArb,compileSegmentArbPair,parsePulseBlock,executePulseTask});
   if(typeof window!=='undefined'&&window.DKDSPluginModules)
     window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-kxci-measurement',api,{replace:true});
   if(typeof module!=='undefined'&&module.exports)module.exports=api;

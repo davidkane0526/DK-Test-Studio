@@ -416,6 +416,11 @@
     visit(pulse);
     for(const bias of pulse.smuBias||[])unread.push(bias.logical+'/SMU'+bias.channel);
     if(read.length)parts.push(tr('计划采集 V/I：','Planned V/I: ')+read.join(', '));
+    if(pulse.drainPreTriggerRead){
+     const drain=pulse.smuBias.find(bias=>bias.logical==='D');
+     if(drain)parts.push(tr('D 触发前快照：','D pre-trigger snapshot: ')+'D/SMU'+drain.channel+' Id/Vd · '+
+      tr('不随 PMU 波形逐点采样','not sampled with the PMU waveform'));
+    }
     for(const probe of probes.values()){
      const details=[probe.resource];
      if(Number.isFinite(probe.probeV))details.push(probe.probeV+' V');

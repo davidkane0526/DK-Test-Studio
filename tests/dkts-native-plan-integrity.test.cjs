@@ -53,6 +53,7 @@ async function setup(options={}){
   if(c==='GN result')return reply('');
   if(c===protocol.SYSTEM_INFO_REQUEST.slice(0,-1))return reply('serialno:TEST1,swver:X,platformver:Y,clariusver:V1.14');
   if(c==='SP'||c===':PMU:TEST:STATUS?')return reply('0');
+  if(c==='TI1')return reply('NAI+2.0000E-05');
   if(c.startsWith(':PMU:INIT '))init++;
   if(c.startsWith(':PMU:CONNECTION:COMP ')&&init===options.failCompOnInit)return reply('ERROR');
   if(c===':PMU:DATA:COUNT? 1')return reply(String(options.rowCount??2));
@@ -226,4 +227,39 @@ test('signal-only progress permits bounded cursor reads without a live snapshot 
   assert.equal(page.nextCursor,cursor);
  }
  assert.equal(cursor,5000);
+});
+
+test('actual in-memory 4200A controller gates PMU TI by exact single planned query before EXECUTE',async()=>{
+ const {controller,sent}=await setup();
+ const program=k.compileSweep(pulse(),hardware).pulse;
+ controller.beginSystemProgram(program);
+ await assert.rejects(controller.measurementExchange('TI1',true),/只允许已规划/);
+ controller.endSystemProgram();
+ const opted={...program,drainPreTriggerRead:'TI1',reads:[...program.reads,'TI1']};
+ controller.beginSystemProgram(opted);
+ await assert.rejects(controller.measurementExchange('TI2',true),/只允许已规划/);
+ assert.match(await controller.measurementExchange('TI1',true),/^NAI/);
+ await assert.rejects(controller.measurementExchange('TI1',true),/只允许已规划/);
+ controller.endSystemProgram();
+ controller.beginSystemProgram(opted);
+ await controller.measurementExchange(':PMU:EXECUTE');
+ await assert.rejects(controller.measurementExchange('TI1',true),/只允许已规划/);
+ controller.endSystemProgram();
+ assert.deepEqual(sent,['TI1',':PMU:EXECUTE']);
+});
+
+test('PMU transport accepts only the exact planned range once and only before trigger',async()=>{
+ const {controller,sent}=await setup();
+ const program={...k.compileSweep(pulse(),hardware).pulse,drainRangeCommand:'RI 1,0.001,0.001'};
+ controller.beginSystemProgram(program);
+ await assert.rejects(controller.measurementExchange('RI 2,0.001,0.001'),/设定一次/);
+ await assert.rejects(controller.measurementExchange('RG 1,1E-7'),/设定一次/);
+ await controller.measurementExchange(program.drainRangeCommand);
+ await assert.rejects(controller.measurementExchange(program.drainRangeCommand),/设定一次/);
+ controller.endSystemProgram();
+ controller.beginSystemProgram(program);
+ await controller.measurementExchange(':PMU:EXECUTE');
+ await assert.rejects(controller.measurementExchange(program.drainRangeCommand),/设定一次/);
+ controller.endSystemProgram();
+ assert.deepEqual(sent,[program.drainRangeCommand,':PMU:EXECUTE']);
 });

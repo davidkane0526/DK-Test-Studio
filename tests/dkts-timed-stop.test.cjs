@@ -158,3 +158,25 @@ test('DKTS MCP plan, start, stop, status, and stored run report deferred status 
  assert.equal(stored.shutdownEvidence,'unknown');
  assert.equal(stored.timedModuleCompletedBeforeStop,true);
 });
+
+test('Smutimed runner archives signed Ib and Vb separately from the planned B bias',async()=>{
+ const hw={...hardware,inventory:{...inventory,slots:[...inventory.slots,{...inventory.slots[0],channel:2}]}};
+ const t=timed.smuTimed,p0=t.plan;
+ const input={...timed,smuTimed:{...t,signals:[...t.signals,{terminal:'B',quantity:'Current'},{terminal:'B',quantity:'Voltage'}],
+  channels:[...t.channels,{role:'body',resource:'SMU2',mode:'voltage',levels:[-0.25],limit:0.001}],
+  plan:{...p0,channels:2,signals:3,ranges:{...p0.ranges,B:p0.ranges.D},readsPerCycle:1,cycleMs:100,
+   segments:[{durationMs:100,startMs:0,firstReadMs:17,readings:1}]}}};
+ const p=k.compileSweep(input,hw).smuPulse,commands=[];
+ const replies=new Map([[p.description,p.signature.replaceAll(':',',')],[p.receipt,'1'],['GN skipped','0'],
+  ['GN rv 3','N 1E-6;N -3E-8;N -2.4E-1'],['GN rt 1','17'],['GN rd 1','33'],['GN et 2','0;100'],['GN ed 2','0;0']]);
+ const runner=k.createRunner({controller:{status:()=>({phase:'connected'}),beginSystemProgram(){},endSystemProgram(){},
+  async measurementExchange(c){commands.push(c);return c==='SP'?'0':replies.get(c)??'ACK';}},
+  execution:{begin(){return {end(){}};}},wait:async()=>{}});
+ runner.start(input,hw,'CONFIRM_WIRING_AND_OUTPUT');
+ const result=await runner.waitForCompletion();
+ assert.equal(result.state,'completed',result.error);
+ const [row]=runner.status(0).rows;
+ assert.deepEqual([row.drainCurrentA,row.bodyCurrentA,row.bodyVoltageV,row.plannedBodyVoltageV],[1e-6,-3e-8,-0.24,-0.25]);
+ assert.equal(commands.filter(c=>c===p.moduleExecute).length,1);
+ assert.ok(commands.includes('ZE'));
+});

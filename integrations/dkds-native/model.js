@@ -795,12 +795,18 @@
   if(!(whole>=1&&whole<=3600000)||Math.abs(ms-whole)>1e-6)invalidField(field,label+' must be whole milliseconds from 1 ms to 3600 s');
   return whole;
  }
- // SMU terminals that the module drives: mapped SMUs (D, G, S), or, without a
- // page, the terminals that are measured or biased.
+ // A global B assignment isn't permission to drive B on unrelated old time pages.
+ function smuTimedUsesBody(v){
+  return Boolean(v.events.some(event=>event.terminal==='B')||v.biasRelations?.B||
+   Object.values(v.biasRelations||{}).some(link=>link?.source==='B')||
+   v.segments.some(segment=>Number(timeBias(v,segment,'B')??0)!==0));
+ }
  function smuTimedTerminals(v,page){
-  if(page)return page.terminals.filter(term=>term.logical!=='B'&&/^SMU[1-8]$/.test(term.resource)).map(term=>term.logical);
+  if(page)return page.terminals.filter(term=>/^SMU[1-8]$/.test(term.resource)&&
+   (term.logical!=='B'||smuTimedUsesBody(v))).map(term=>term.logical);
   const used=new Set(v.events.map(event=>event.terminal));
-  for(const key of ['D','G','S'])if(v.segments.some(segment=>Number(timeBias(v,segment,key))!==0))used.add(key);
+  for(const key of TIME_TERMINALS)if(v.segments.some(segment=>Number(timeBias(v,segment,key))!==0))used.add(key);
+  if(smuTimedUsesBody(v))used.add('B');
   return [...used];
  }
  function smuTimedPlan(v,{terminals,ranges={},lenient=false}={}){
@@ -1084,7 +1090,7 @@
    if(v.integrationS!=='')invalidField('integrationPreset','Select an instrument integration preset');
    const signals=new Set();
    for(const [i,e] of v.events.entries()){
-    if(!['D','G','S'].includes(e.terminal)||!['Current','Voltage'].includes(e.quantity))invalidField('events.'+i+'.terminal','Select a valid SMU measurement signal');
+    if(!TIME_TERMINALS.includes(e.terminal)||!['Current','Voltage'].includes(e.quantity))invalidField('events.'+i+'.terminal','Select a valid SMU measurement signal');
     const key=e.terminal+':'+e.quantity;
     if(signals.has(key))invalidField('events.'+i+'.quantity','Select each measurement signal only once');signals.add(key);
    }
@@ -1184,7 +1190,7 @@
    values.sourceModes={...timeTerminalDefaults('voltage'),...values.sourceModes};
    values.voltageLimitsV={...timeTerminalDefaults(''),...values.voltageLimitsV};
    if(Array.isArray(values.segments))values.segments=values.segments.map(segment=>segment&&({
-    ...segment,listPoints:segment.listPoints??'1',currentBias:{...timeTerminalDefaults('0'),...segment.currentBias}
+    ...segment,listPoints:segment.listPoints??'1',bias:{...timeTerminalDefaults('0'),...segment.bias},currentBias:{...timeTerminalDefaults('0'),...segment.currentBias}
    }));
   }
   if(kind==='pulse'){
@@ -1478,6 +1484,13 @@
    const capabilities=window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-capabilities');
    if(v.sequenceDrainBias){
     const bias=v.sequenceDrainBias;
+    const currentRange=bias.currentRangeA===undefined?'auto':bias.currentRangeA;
+    if(currentRange!=='auto'&&(typeof currentRange!=='string'||!(Number(currentRange)>0&&Number(currentRange)<=0.1)))
+     invalidField('sequenceDrainBias.currentRangeA','漏极 SMU 电流量程无效。');
+    if(bias.preTriggerSnapshot!==undefined&&typeof bias.preTriggerSnapshot!=='boolean')
+     invalidField('sequenceDrainBias.preTriggerSnapshot','漏极触发前快照设置无效。');
+    if(bias.preTriggerSnapshot&&(Math.abs(Number(bias.voltageV))>1||!(Number(bias.complianceA)>0&&Number(bias.complianceA)<=0.01)))
+     invalidField('sequenceDrainBias.preTriggerSnapshot','漏极触发前快照仅支持 |D| ≤ 1 V 且限流 ≤ 10 mA。');
     if(v.testMode!=='sequence'||v.terminal!=='G'||v.arbPartner?.terminal!=='B')
      invalidField('sequenceDrainBias.voltageV','双栅同步需要 G 和 B 各占一个 PMU 通道。');
     if(!String(bias.voltageV??'').trim()||!Number.isFinite(Number(bias.voltageV))||Math.abs(Number(bias.voltageV))>21)
@@ -3306,7 +3319,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({gridLevel,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
+ const api=Object.freeze({gridLevel,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedUsesBody,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
  if(typeof window==='undefined')globalThis.DKTSPlotWorkerModel=api;
  else window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

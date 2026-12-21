@@ -449,3 +449,19 @@ test('R-20261212-006: unified template identity, single bottom plan check card, 
  assert.doesNotMatch(read('panel-time.js'),/mountParameterIssue\(/,'time panel delegates issues to the single bottom card');
  assert.doesNotMatch(read('panel-waveform.js'),/mountParameterIssue\(/,'waveform panel delegates issues to the single bottom card');
 });
+
+test('paired gate PMU Outputs shows both measured signals and uses honest linked quantity toggles',()=>{
+ const modules=new Map(),window={DKDSPluginModules:{define:(_owner,name,value)=>modules.set(name,value)}};
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const source=fs.readFileSync(path.join(__dirname,'../integrations/dkds-native/panel-dc.js'),'utf8');
+ vm.runInNewContext(source,{window});
+ const make=modules.get('dcPanel').linkedPulseOutputs,paired=make('g','b');
+ const parse=text=>Array.from(paired.parse(text));
+ assert.equal(paired.format(parse('Ig, Vg')),'Ig, Ib, Vg, Vb');
+ assert.equal(paired.format(parse('Ib, Vb, Index')),'Ig, Ib, Vg, Vb, Index');
+ assert.equal(paired.format(parse('Ig, Ib')),'Ig, Ib');
+ assert.equal(paired.format(parse('Id, Vd')),'');
+ assert.equal(paired.labels.I,'Ig / Ib');
+ assert.equal(make('g','g'),null);
+ assert.match(source,/active\.sequenceDrainBias\?active\.arbPartner\?\.terminal/);
+});

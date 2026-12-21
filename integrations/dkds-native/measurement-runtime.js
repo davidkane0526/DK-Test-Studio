@@ -73,7 +73,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor, 
  const n=(x,label)=>{check(x!==null&&x!==undefined&&String(x).trim()!==''&&Number.isFinite(Number(x)),label+' 数值无效');return Number(x);};
  const roles={D:'drain',G:'gate',S:'source',B:'body'},ports=Object.fromEntries(page.terminals.map(t=>[t.logical,t]));
  if(page.kind==='dc')ports.B={...ports.B,resource:page.dc.bodyResource};
- else if(page.kind==='time')ports.B={...ports.B,resource:'None'};
+ else if(page.kind==='time'&&(page.timing.mode!==model.SMU_TIMED_MODE||!model.smuTimedTerminals(page.timing,page).includes('B')))ports.B={...ports.B,resource:'None'};
  const terminals=Object.fromEntries(Object.entries(roles).map(([k,r])=>[r,ports[k]?.resource||'None']));
  const active=Object.keys(roles).filter(k=>/^SMU[1-8]$/.test(ports[k]?.resource||''));
  check(Object.keys(roles).every(k=>['None','GNDU'].includes(ports[k]?.resource)||active.includes(k)),'基础执行仅支持 SMU1–8、GNDU 或 None');
@@ -204,9 +204,10 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor, 
   return {kind:'iv',pageKind:'dc',executionMode:dc.preset==='optimized'?'system':'user',stopOnCompliance:dc.strategy.onLimit==='stop',markCompliance:dc.strategy.markCompliance===true,systemHoldS:hold,systemIntegration:integration,requestedOutputs:info.outputs,plotSignals,dcList,sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,generators,listFollowers:followers,loops:n(page.sweep.loops,'循环'),xSweep:axes.X,pSweep:axes.P?{...axes.P,enabled:true}:disabled}};
  }
  if(page.kind==='time'&&page.timing.mode===model.SMU_TIMED_MODE){
-  const keys=active.filter(k=>k!=='B'),t=model.resolveTimeBias(page.timing,keys);
+  const keys=active;
+  check(!model.smuTimedUsesBody(page.timing)||keys.includes('B'),'时间偏置的 B 端必须映射到 SMU1–8。');
+  const t=model.resolveTimeBias(page.timing,keys);
   check(model.timeGroundNodes(page).includes(model.timeReference(page,t)),'参考节点必须是 GND 或已接到 GNDU 的端子');
-  check(ports.B?.resource==='None','B 端尚未接入');
   check(t.events.every(e=>active.includes(e.terminal)),'测量事件必须对应实装 SMU');
   // Plan on the fixed current range of each SMU (R-20261207-009); slower reads on low ranges.
   const summary=model.timedSummary('time',t,{terminals:keys,ranges:model.smuTimedContext(page,preampFor).ranges});
@@ -665,6 +666,7 @@ function stressStages(page,model,{prepare,scope,token}){
        throw Error('双栅同步需要 D 直连 SMU，S 接 GNDU。');
       if(protocol.planSmURoutes(connection.inventory,connection.identity.serial,topologyProfile,[drain]).length)
        throw Error('D 经 RPM 接线，双栅同步需要直连的 SMU。');
+      input.drainSnapshotRouteConfirmed=model.templateOf(page)==='dualgate-sync';
       input.smuBias=[{channel:Number(drain.slice(3)),logical:'D',voltageV:Number(v.sequenceDrainBias.voltageV),
        complianceA:Number(v.sequenceDrainBias.complianceA)}];
      }else if(v.testMode==='sweep'){
@@ -705,9 +707,12 @@ function stressStages(page,model,{prepare,scope,token}){
     });
     const protocolPolicy=hardwareCapabilities.DATABASE?.safetyPolicies?.kxci||{};
     const userMode=protocolPolicy.smuUserModeManualVerified===true&&protocolPolicy.allowUserModeOutput===true;
-    const protocolVerified=compiled.system?.retentionSmu?userMode:compiled.smuPulse?protocolPolicy.smuPulseKultManualVerified===true&&protocolPolicy.allowSmuPulseOutput===true:compiled.pulse?protocolPolicy.pmuModeManualVerified===true&&protocolPolicy.allowPulseModeOutput===true&&(!compiled.pulse.arb||protocolPolicy.segmentArbManualVerified===true&&protocolPolicy.allowSegmentArbOutput===true):compiled.system?protocolPolicy.smuSystemModeManualVerified===true&&protocolPolicy.allowSystemModeOutput===true&&(!(compiled.system.timeList?.multiChannel||compiled.system.dcList?.multiChannel)||protocolPolicy.allowMultiChannelListOutput===true):userMode;
+    const modeVerified=compiled.system?.retentionSmu?userMode:compiled.smuPulse?protocolPolicy.smuPulseKultManualVerified===true&&protocolPolicy.allowSmuPulseOutput===true:compiled.pulse?protocolPolicy.pmuModeManualVerified===true&&protocolPolicy.allowPulseModeOutput===true&&(!compiled.pulse.arb||protocolPolicy.segmentArbManualVerified===true&&protocolPolicy.allowSegmentArbOutput===true):compiled.system?protocolPolicy.smuSystemModeManualVerified===true&&protocolPolicy.allowSystemModeOutput===true&&(!(compiled.system.timeList?.multiChannel||compiled.system.dcList?.multiChannel)||protocolPolicy.allowMultiChannelListOutput===true):userMode;
+    const protocolVerified=modeVerified&&(!compiled.pulse?.drainPreTriggerRead||userMode);
+    const nativeListBlock=measurement.nativeListOutputBlock(compiled,protocolPolicy);
     let reason='';
     if(compiled.blockedReason)reason=compiled.blockedReason;
+    else if(nativeListBlock)reason=nativeListBlock;
     else if(!protocolVerified)reason=compiled.smuPulse?'当前策略未开放 KULT SMU 脉冲输出':compiled.pulse?
      '当前策略未开放此 PMU 模式的实机输出':compiled.system?'当前策略未开放此仪器原生模式的实机输出':'逐点模式（KXCI 用户模式）尚未开放实机输出，请在 DC 策略中选择 Optimized（仪器原生）';
     else if(!executionAdapterAvailable)reason='当前 DKDS 宿主缺少生命周期管理的查询/停止调度器';
@@ -814,7 +819,7 @@ function stressStages(page,model,{prepare,scope,token}){
     // Never turn a storage failure into a fictitious instrument failure or
     // suppress Data Center publication of rows already held in memory.
     let journalError=pumpError;
-    if(pump){try{await pump.finish({state:current.state,shutdown:current.shutdown,totalRows:current.totalRows,finishedAt:current.finishedAt,stageResults:current.stageResults,...(benchReport?{benchEvidence:benchReport}:{})});}catch(e){journalError=String(e?.message||e);}}
+    if(pump){try{await pump.finish({state:current.state,shutdown:current.shutdown,totalRows:current.totalRows,finishedAt:current.finishedAt,stageResults:current.stageResults,...(current.drainPreTriggerSnapshot?{drainPreTriggerSnapshot:current.drainPreTriggerSnapshot}:{}),...(benchReport?{benchEvidence:benchReport}:{})});}catch(e){journalError=String(e?.message||e);}}
     activePump=null;
     const rows=collectRows();
     let published=null,publishError='',publicationDeferred=false;
@@ -1051,6 +1056,15 @@ function stressStages(page,model,{prepare,scope,token}){
   return Object.freeze({smuPreamp:resource=>smuPreamp(controller.status(),resource),flushPendingResults,prepareToClose,acknowledgeShutdown,connect,inspectModules,connectAndInspect,checkConnection,disconnect,
    currentTcp:()=>hasShared()?shared('current'):null,
    prepare:page=>page?.stress?prepareStress(page):prepare(page),prepareRoutine,measurePmuCompensation,start,startRoutine,stop,status,livePlotState,readLivePlotRows,telemetry,waitForCompletion,dispose,setTopologyProfile,topologyReceipt,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
+   drainFixedCurrentRanges:(resource,voltage,compliance)=>{
+    const connection=controller.status(),channel=/^SMU([1-8])$/.exec(resource||'');
+    if(connection.phase!=='connected'||connection.verificationPending||connection.inventoryPending||
+       connection.inventoryError||!channel||!String(voltage??'').trim())return null;
+    const slots=connection.inventory?.slots?.filter(row=>row.family==='SMU'&&row.channel===Number(channel[1]));
+    if(slots?.length!==1||!slots[0].physicalType||!slots[0].physicalIdentityVerified||!slots[0].ratingsVerified)return null;
+    try{return hardwareCapabilities.drainFixedCurrentRanges(hardwareCapabilities.getSmuLimits(slots[0],voltage,compliance),compliance);}
+    catch{return [];}
+   },
    currentRanges:(resource,voltagePeaks)=>hardwareCapabilities.verifiedCurrentRanges(
     controller.status(),resource,voltagePeaks)});
  }

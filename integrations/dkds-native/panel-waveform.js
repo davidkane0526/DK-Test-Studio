@@ -5,8 +5,8 @@
  function attach({ctx,app,late,ws}){
    const {tr,t,fsproField,scalarField,pulsePort,createPlanPlot,emptyPlanPlot,arbSegmentColor,timeHelp,formatSi,
    reciprocal,renderSamplingField,dcLayout,dcPanel,dcInput,dcSelect,redrawDc,terminalColor,
-   renderTimeMode,render,mountParameterIssue,timingTableHeader,timingTablePager,formatSampleRate}=late;
-  const {model,units,hardware,logicalNames}=app;
+   renderTimeMode,render,mountParameterIssue,timingTableHeader,timingTablePager,formatSampleRate,rangeChoices}=late;
+  const {model,units,hardware,logicalNames,measurementRuntime}=app;
   Object.assign(app,{renderArbTiming});
   function renderArbTiming(host,p,values,put,panel,timeSettings){
    const draft=ws.editorPlan.draft,byBias=values.testMode==='bias-steps',path=byBias?'biasSteps':'arb';
@@ -372,10 +372,28 @@
     // of times. Program/erase is the same waveform with one program and one erase pulse, each read back.
     if(values.sequenceDrainBias){
      const drain=panel('漏极 · SMU 固定偏置','Drain · Fixed SMU bias');
-     const bias=values.sequenceDrainBias;
+     const rangePath='sequenceDrainBias.currentRangeA';
+     const valueOf=()=>values.sequenceDrainBias.currentRangeA??'auto';
+     const readRanges=()=>measurementRuntime.drainFixedCurrentRanges(p.terminals.find(term=>term.logical==='D')?.resource,
+      values.sequenceDrainBias.voltageV,values.sequenceDrainBias.complianceA);
+     let rangeField;
+     const changeBias=(key,value)=>{
+      const path='sequenceDrainBias.'+key;
+      put('sequenceDrainBias',{...values.sequenceDrainBias,[key]:value},path);
+      rangeField?.setOptions?.(rangeChoices(readRanges(),valueOf()).choices,{value:valueOf()});
+     };
      for(const [key,zh,en] of [['voltageV','偏置电压 (V)','Bias voltage (V)'],['complianceA','限流 (A)','Current limit (A)']])
-      field(drain,tr(zh,en),bias[key],value=>put('sequenceDrainBias',{...bias,[key]:value},'sequenceDrainBias.'+key),'sequenceDrainBias.'+key,false,false,false);
-     timeHelp(drain,tr('漏极读数','Drain readback'),tr('SMU 在波形启动前校验偏置电压。波形只同步采集 G、B，D 无逐点电流。','The SMU verifies the bias before the waveform. Only G and B are sampled together; the drain has no synchronized current trace.'));
+      field(drain,tr(zh,en),values.sequenceDrainBias[key],value=>changeBias(key,value),'sequenceDrainBias.'+key,false,false,false);
+     const ranges=readRanges(),rangeView=rangeChoices(ranges,valueOf());
+     rangeField=dcSelect(drain,tr('SMU 电流量程','SMU current range'),valueOf(),rangeView.choices,
+      value=>changeBias('currentRangeA',value),
+      {key:'drain-smu-current-range',path:rangePath,help:ranges===null?rangeView.help:
+       tr('固定档按 SMU 型号、前放、电压和限流筛选。换档不会修改限流。','Fixed ranges are filtered by SMU model, preamp, voltage and current limit. Selecting a range does not change the current limit.')});
+     dcSelect(drain,tr('漏极触发前快照','Drain pre-trigger snapshot'),values.sequenceDrainBias.preTriggerSnapshot?'on':'off',
+      [{value:'off',label:tr('关闭','Off')},{value:'on',label:tr('开启（一次）','On (one read)')}],
+      value=>changeBias('preTriggerSnapshot',value==='on'),
+      {key:'drain-pre-trigger-snapshot',path:'sequenceDrainBias.preTriggerSnapshot'});
+     timeHelp(drain,tr('漏极读数','Drain readback'),tr('SMU 在波形启动前校验偏置。开启后仅在触发前读一次漏极电流，不与 G、B 同步。','The SMU verifies bias before triggering. If enabled, one pre-trigger drain current is read; it is not synchronized with G and B.'));
     }
     if(!byBias&&values.endurance){
      const e=values.endurance,progErase=e.purpose==='prog-erase',resistance=progErase||e.readType==='resistance';

@@ -295,6 +295,13 @@
     } else result.selectedCurrentRangeA = null;
     return Object.freeze(result);
   }
+  // RI fixed ranges are documented for 4200/4201-SMU. Never silently alter compliance.
+  function drainFixedCurrentRanges(limits, complianceA) {
+    const limit=Number(complianceA);
+    if(!limits?.known||limits.powerClass!=='medium'||!Number.isFinite(limit)||limit<=0)return [];
+    return limits.availableCurrentRangesA.filter(range=>range<=0.1&&
+      limit>=range*0.1*(1-1e-12)&&limit<=range);
+  }
   function verifiedCurrentRanges(connection, resource, voltagePeaks) {
     if(connection?.phase!=='connected'||connection.inventoryError||
        !Array.isArray(voltagePeaks)||!voltagePeaks.length||voltagePeaks.some(v=>!Number.isFinite(v)))return null;
@@ -772,7 +779,7 @@ function segmentArbTimeline(settings,blockIndex=null,context){
     });
   }
   function exportDatabase() { return JSON.parse(JSON.stringify(DATABASE)); }
-  const api = Object.freeze({ DATABASE, DEFAULT_PMU_EDGE_PERCENT, pulseEdgeUs, fitPmuEdges, pmuTransitionMinimumUs, pmuBiasTiming, exportDatabase, getModuleCapability, getSmuLimits, verifiedCurrentRanges, getSourceLimits, getPulseOutputLimits, getSegmentArbLimits, normalizeSegmentArb, normalizeArbPair, suggestArbSampleRate, biasStepChannel, segmentArbPreview, segmentArbTimeline, segmentArbSampleRate, segmentArbVoltageRange, getPmuCurrentRanges, getPmuCaptureBudget, getPulseTimingRecommendation, calculateChassisPower, getCvuCapabilities });
+  const api = Object.freeze({ DATABASE, DEFAULT_PMU_EDGE_PERCENT, pulseEdgeUs, fitPmuEdges, pmuTransitionMinimumUs, pmuBiasTiming, exportDatabase, getModuleCapability, getSmuLimits, drainFixedCurrentRanges, verifiedCurrentRanges, getSourceLimits, getPulseOutputLimits, getSegmentArbLimits, normalizeSegmentArb, normalizeArbPair, suggestArbSampleRate, biasStepChannel, segmentArbPreview, segmentArbTimeline, segmentArbSampleRate, segmentArbVoltageRange, getPmuCurrentRanges, getPmuCaptureBudget, getPulseTimingRecommendation, calculateChassisPower, getCvuCapabilities });
   if (typeof window !== 'undefined') {
     if (window.DKDSPluginModules) window.DKDSPluginModules.define('com.dkts.keithley-4200', 'dkts-capabilities',api,{replace:true});
   }

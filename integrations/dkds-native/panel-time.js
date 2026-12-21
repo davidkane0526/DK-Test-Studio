@@ -160,7 +160,7 @@
     },panel,settings);
     return;
    }
-   const smus=p.terminals.filter(term=>isSmu(term)&&(!(timed||legacy)||term.logical!=='B'));
+   const smus=p.terminals.filter(term=>isSmu(term)&&(!legacy||term.logical!=='B'));
    const terminalKeys=smus.map(term=>term.logical);
    const detailed=Boolean(draft.timeSegmentDetails);
    const pageIndex=Math.max(0,Math.min(Math.ceil(settings.segments.length/32)-1,draft.timeSegmentPage||0));
@@ -176,7 +176,7 @@
     try{
      if(legacy&&model.legacyPlanIssue({...p,timing:settings}))throw Error('legacy');
      output=model.resolveTimeBias(settings,terminalKeys);
-     context=timed?{terminals:terminalKeys,ranges:model.smuTimedContext({...p,timing:output},resource=>app.measurementRuntime?.smuPreamp?.(resource)??null).ranges}:undefined;
+     context=timed?model.smuTimedContext({...p,timing:settings},resource=>app.measurementRuntime?.smuPreamp?.(resource)??null):undefined;
      grid=model.timeGrid(output,context);
      plan=model.timedSummary('time',output,context);
     }catch{}

@@ -394,7 +394,7 @@
    const levels=plan.segments.map((segment,i)=>{
     const set={setDV:null,setGV:null};
     for(const channel of channels){
-     const key={drain:'D',gate:'G',source:'S'}[channel.role];
+     const key={drain:'D',gate:'G',source:'S',body:'B'}[channel.role];
      set['set'+key+(channel.mode==='current'?'A':'V')]=channel.levels[i];
     }
     return set;

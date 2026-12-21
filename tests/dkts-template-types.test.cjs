@@ -108,8 +108,53 @@ test('synchronous dual-gate ARB drives G and B and requires independent drain bi
  assert.equal(compiled.pulse.smuBias[0].voltageV,0.12);
  assert.match(compiled.pulse.smuBias[0].on,/^DV1,0,0\.12,/);
  assert.equal(compiled.pulse.smuBias[0].release,'DV1');
+ assert.equal(compiled.pulse.drainPreTriggerRead,undefined);
+ assert.ok(!compiled.pulse.reads.some(row=>/^TI/.test(row)));
+ const withSnapshot={...input,settings:{...input.settings,sequenceDrainBias:{...timing.sequenceDrainBias,preTriggerSnapshot:true}},drainSnapshotRouteConfirmed:true};
+ const enabled=k.compileSweep(withSnapshot,hardware(cap));
+ assert.equal(compiled.pulse.drainRangeCommand,'RG 1,1E-7');
+ const choose=range=>k.compileSweep({...withSnapshot,settings:{...withSnapshot.settings,
+  sequenceDrainBias:{...withSnapshot.settings.sequenceDrainBias,currentRangeA:range}}},hardware(cap));
+ const limit=input.smuBias[0].complianceA;
+ assert.equal(choose(String(limit)).pulse.drainRangeCommand,'RI 1,'+k.systemNumber(limit)+','+k.systemNumber(limit));
+ assert.equal(choose('auto').pulse.drainRangeCommand,compiled.pulse.drainRangeCommand);
+ for(const range of ['1e-12','1','NaN',null])assert.throws(()=>choose(range),/量程.*不匹配/);
+ assert.deepEqual(Array.from(cap.drainFixedCurrentRanges(cap.getSmuLimits(slot(1),-0.1),0.01)),[0.01,0.1]);
+ assert.deepEqual(Array.from(cap.drainFixedCurrentRanges(cap.getSmuLimits({...slot(1),physicalType:'HPSMU'},0.1),0.01)),[]);
+ assert.equal(enabled.pulse.drainPreTriggerRead,'TI1');
+ assert.equal(enabled.pulse.reads.filter(row=>row==='TI1').length,1);
+ assert.throws(()=>k.compileSweep({...withSnapshot,drainSnapshotRouteConfirmed:false},hardware(cap)),/直连/);
+ assert.throws(()=>k.compileSweep({...withSnapshot,settings:{...withSnapshot.settings,sequenceDrainBias:{...withSnapshot.settings.sequenceDrainBias,complianceA:0.02}},
+  smuBias:[{...input.smuBias[0],complianceA:0.02}]},hardware(cap)),/10 mA/);
+
  assert.throws(()=>k.compileSweep({...input,smuBias:[{...input.smuBias[0],channel:7}]},hardware(cap)),/未核验/);
  const unsupported=m.add(m.initial(),'dualgate-sync');
  unsupported.pages.at(-1).dc.terminals.B.segments[0].formula='getx()*getx()';
  assert.throws(()=>m.setIvType(unsupported,'pulse-sequence'),/线性函数/);
+});
+
+test('SMU time bias forwards signed B steps and Ib/Vb to the existing Smutimed ABI',()=>{
+ const {m,r,k,cap}=load();
+ let state=m.add(m.validate(m.initial()),'time');
+ state=m.edit(state,'S',{resource:'GNDU'});
+ state=m.edit(state,'D',{resource:'SMU3'});
+ state=m.edit(state,'G',{resource:'SMU1'});
+ state=m.edit(state,'B',{resource:'SMU2'});
+ const page=state.pages.at(-1);
+ const toInput=()=>r.pageToBasicProgram(page,m);
+ assert.equal(toInput().sweepProgram.terminals.body,'None'); // globally mapped but not used
+ page.timing.segments[0].bias.B='-0.25';
+ page.timing.events.push(...['Current','Voltage'].map(quantity=>({...page.timing.events[0],terminal:'B',quantity})));
+ const input=toInput(),compiled=k.compileSweep(input,hardware(cap)),p=compiled.smuPulse;
+ assert.equal(input.sweepProgram.terminals.body,'SMU2');
+ assert.equal(compiled.channels.body,2);
+ assert.equal(p.timed.channels.find(c=>c.role==='body').levels[0],-0.25);
+ assert.deepEqual(Array.from(input.requestedOutputs),['Id','Ib','Vb']);
+ const bodyIndex=input.smuTimed.channels.findIndex(c=>c.role==='body');
+ assert.deepEqual(Array.from(p.timed.signals.filter(s=>s.role==='body'),s=>s.code),[bodyIndex*2,bodyIndex*2+1]);
+ assert.ok(p.moduleExecute.startsWith('EX DKTSsmu Smutimed('));
+ assert.ok(p.moduleExecute.includes(';-0.25'));
+ assert.ok(p.cleanup.includes('ZE'));
+ page.terminals.find(t=>t.logical==='B').resource='None';
+ assert.throws(toInput,/B 端必须映射/);
 });
