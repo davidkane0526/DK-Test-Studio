@@ -10,6 +10,8 @@
  const FIELDS=[
   ['sequence','Index','','index'],['routineSequence','Routine Index','','index'],['routineCycle','Routine Cycle','','index'],['stageIndex','Stage','','index'],['timeSegment','Time Segment','','index'],['timeS','Time','s','x'],
   ['plannedTimeS','Time set','s','raw'],
+  ['interleavePoint','Interleave Point','','index'],['programmedGatePmuV','PMU Vg set','V','raw'],
+  ['programmedBodyPmuV','PMU Vb set','V','raw'],['programmedDrainSmuV','SMU Vd set','V','raw'],
   ['segmentStartS','Segment Start','s','raw'],['plannedSegmentStartS','Segment Start set','s','raw'],['segmentWidthS','Segment Width','s','raw'],['readDurationS','Read Duration','s','raw'],
   ['retentionTriggerS','Read Trigger','s','raw'],['retentionInstrumentTimeS','Instrument Time','s','raw'],
   ['retentionRead','Read Window','','index'],['retentionOffsetS','Time in Read Window','s','raw'],
@@ -647,10 +649,16 @@ function publishSequence(ctx,opts){
   if(row.stageSequence!==rows.length+1||rows[0]&&row.pageId!==rows[0].pageId)throw Error('Routine stage row sequence mismatch');
   rows.push({...row,routineSequence:row.sequence,sequence:row.stageSequence});
  }
- const artifacts=[],errors=[];
+ const artifacts=[],errors=[],interleaved=new Map();
  for(const [key,rows] of groups){
   const stage=stageResults.find(s=>s.routineCycle===rows[0].routineCycle&&s.stageIndex===rows[0].stageIndex);
   if(!stage||stage.pageId!==rows[0].pageId){errors.push('Stage '+key+' status missing');continue;}
+  if(stage.hybrid?.interleaved&&stage.hybrid.phase==='post-burst'){
+   if(rows.length!==1||rows[0].interleavePoint!==stage.hybrid.burst){errors.push('Interleave point '+key+' provenance mismatch.');continue;}
+   const id=stage.routineCycle+':'+stage.pageId,entry=interleaved.get(id)||{stage,rows:[],phases:[]};
+   entry.rows.push(rows[0]);entry.phases.push({point:stage.hybrid.burst,pmuIdleObservedAtMs:stage.hybrid.pmuIdleObservedAtMs});
+   interleaved.set(id,entry);continue;
+  }
   // Keep the complete acquisition-time scope for every stage, including ordinary repeats.
   // Result fields are stage-local diagnostics, not part of the saved measurement settings.
   const {state,shutdown,error,rows:rowCount,stress,...recordedScope}=stage;
@@ -658,6 +666,19 @@ function publishSequence(ctx,opts){
    ...(stage.stress?{stress:stage.stress}:{})};
   try{const p=publishRun(ctx,{...opts,scope,runId:opts.runId+'-c'+stage.routineCycle+'-s'+stage.stageIndex,runState:stage.state,rows});artifacts.push(...(p.artifacts||[p]));}
   catch(e){errors.push('Stage '+key+': '+String(e.message||e));}
+ }
+ for(const {stage,rows,phases} of interleaved.values()){
+  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName.replace(/ · SMU 段后 \d+$/,' · 交错扫描'),
+   pageKind:'smu-post-burst',routineCycle:stage.routineCycle,routineRunId:opts.runId,
+   hybrid:{phase:'post-burst',interleaved:true,timeOrigin:'host-observed-pmu-idle',phases},
+   savedColumns:['interleavePoint','programmedGatePmuV','programmedBodyPmuV','programmedDrainSmuV','drainCurrentA','drainVoltageV','timeS'],
+   xColumn:'programmedGatePmuV',outputColumns:['drainCurrentA','drainVoltageV']};
+  try{
+   const ordinal=stage.stageIndex;
+   const p=publishRun(ctx,{...opts,scope,runId:opts.runId+'-c'+stage.routineCycle+'-interleaved-'+ordinal,
+    rows:rows.map((row,index)=>({...row,sequence:index+1}))});
+   artifacts.push(...(p.artifacts||[p]));
+  }catch(e){errors.push('Interleave '+stage.pageId+': '+String(e.message||e));}
  }
  return {rows:opts.rows.length,artifacts,errors,canonical:true,unprocessed:true};
 }

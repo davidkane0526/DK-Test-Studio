@@ -276,6 +276,7 @@
      const link=byBias?secondRow:dcLayout(input,'dkts-waveform-voltage-link');
      const linkLabel=tr('电压关系','Voltage relation');
      const putFormula=formula=>put(partnerKey,{...values[partnerKey],voltageFormula:formula},pathFor('voltageFormula'));
+     if(p.template!=='pmu-smu-interleave'){
      const relation=dcSelect(link,linkLabel,derived?'function':'manual',[
       {value:'manual',label:tr('独立设定','Independent')},
       {value:'function',label:pc.terminal+' = f('+values.terminal+')'}
@@ -293,6 +294,7 @@
       if(!byBias)app.fieldInlineSize(formula,'fill');
       timeHelp(formula.label,label,tr('getx() 取主端子电压，例如 0.5*getx()。按各段端点计算，段内线性过渡。',
        'getx() is the main terminal voltage, e.g. 0.5*getx(). Each endpoint is calculated, with linear ramps between endpoints.'),true);
+     }
      }
     }
     if(byBias){
@@ -383,6 +385,18 @@
     }
     // R-20261211-015/-019: endurance is one cycle (a + and a − pulse) repeated, with reads taken a set number
     // of times. Program/erase is the same waveform with one program and one erase pulse, each read back.
+    if(p.template==='pmu-smu-interleave'){
+     const grid=panel('交错扫描：每点 PMU → SMU','Interleaved scan: PMU → SMU at each point');
+     for(const [key,zh,en] of [
+      ['steps','扫描点数','Points'],['gateStartV','G 起点 (V)','G start (V)'],['gateStopV','G 终点 (V)','G stop (V)'],
+      ['bodyStartV','B 起点 (V)','B start (V)'],['bodyStopV','B 终点 (V)','B stop (V)'],
+      ['drainStartV','D 读偏置起点 (V)','D read bias start (V)'],['drainStopV','D 读偏置终点 (V)','D read bias stop (V)'],
+      ['edgeUs','PMU 边沿 (µs)','PMU edge (µs)'],['holdUs','PMU 平台 (µs)','PMU plateau (µs)'],
+      ['recoveryUs','PMU 归零 (µs)','PMU zero (µs)'],['settleMs','SMU 稳定 (ms)','SMU settling (ms)']
+     ])field(grid,tr(zh,en),values.interleave[key],v=>put('interleave',{...values.interleave,[key]:v},'interleave.'+key),'interleave.'+key,false,false,false);
+     timeHelp(grid,tr('交错时序','Interleaved timing'),tr('起点等于终点则保持固定设定。每点单独驱动 G/B，双路收尾后才执行 D 的这一步。切换耗时以真实记录为准。',
+      'Equal endpoints keep a fixed setpoint. G/B run once per point, then D is read after the PMU finishes. Switching overhead is recorded, not guaranteed.'));
+    }
     if(values.sequenceDrainBias){
      const drain=panel('漏极 · SMU 固定偏置','Drain · Fixed SMU bias');
      const rangePath='sequenceDrainBias.currentRangeA';
@@ -395,7 +409,7 @@
       put('sequenceDrainBias',{...values.sequenceDrainBias,[key]:value},path);
       rangeField?.setOptions?.(rangeChoices(readRanges(),valueOf()).choices,{value:valueOf()});
      };
-     for(const [key,zh,en] of [['voltageV','偏置电压 (V)','Bias voltage (V)'],['complianceA','限流 (A)','Current limit (A)']])
+     for(const [key,zh,en] of [...(p.template==='pmu-smu-interleave'?[]:[['voltageV','偏置电压 (V)','Bias voltage (V)']]),['complianceA','限流 (A)','Current limit (A)']])
       field(drain,tr(zh,en),values.sequenceDrainBias[key],value=>changeBias(key,value),'sequenceDrainBias.'+key,false,false,false);
      const ranges=readRanges(),rangeView=rangeChoices(ranges,valueOf());
      rangeField=dcSelect(drain,tr('SMU 电流量程','SMU current range'),valueOf(),rangeView.choices,
@@ -407,7 +421,7 @@
        value=>changeBias('postBurstDelayMs',value),'sequenceDrainBias.postBurstDelayMs',false,false,false);
       timeHelp(drain,tr('SMU 段后读','SMU post-burst read'),
        tr('每个序列全部重复结束并关闭输出后，SMU 重新加读偏置，再读 Id/Vd。不在脉冲平台内读。','After each sequence and all repeats finish, outputs are turned off and SMU read bias is reapplied for Id/Vd. This is not an in-pulse read.'));
-     }else{
+     }else if(p.template!=='pmu-smu-interleave'){
      dcSelect(drain,tr('漏极触发前快照','Drain pre-trigger snapshot'),values.sequenceDrainBias.preTriggerSnapshot?'on':'off',
       [{value:'off',label:tr('关闭','Off')},{value:'on',label:tr('开启（一次）','On (one read)')}],
       value=>changeBias('preTriggerSnapshot',value==='on'),
@@ -509,6 +523,18 @@
       }
       if(!resistance)endField(reading,'areaUm2',tr('电容面积 (µm²)','Capacitor area (µm²)'));
      }
+    }
+    if(p.template==='pmu-smu-interleave'){
+     try{
+      const points=model.interleavePlan(values);
+      const summary=panel('执行顺序预览','Execution order preview');
+      const chosen=points.length<=8?points:[...points.slice(0,4),null,...points.slice(-3)];
+      for(const row of chosen){
+       const item=dcLayout(summary,'dkts-timing-fields');
+       item.textContent=row?String(row.index)+' · PMU G '+row.gateV+' V / B '+row.bodyV+' V → SMU D '+row.drainV+' V':'…';
+      }
+     }catch{}
+     return;
     }
     const levelView=!byBias&&!showDetails;
     const pageFor=count=>Math.max(0,Math.min(Math.ceil(count/32)-1,draft.arbPage||0));

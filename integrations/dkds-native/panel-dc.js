@@ -111,8 +111,9 @@
    const row=dcLayout(host,'dkts-dc-reference dkts-page-reference');
    row?.setAttribute?.('data-dkts-iv-controls','true');
    const type=dcLayout(row,'dkts-dc-preset');
-   if(p.template==='pmu-smu-hybrid')dcSelect(type,tr('类型','Type'),'fixed',
-    [{value:'fixed',label:tr('PMU + SMU 混合测试','PMU + SMU hybrid')}],null,{key:'test-type',disabled:true,size:'content'});
+   if(['pmu-smu-hybrid','pmu-smu-interleave'].includes(p.template))dcSelect(type,tr('类型','Type'),'fixed',
+    [{value:'fixed',label:p.template==='pmu-smu-interleave'?tr('PMU / SMU 交错扫描','PMU / SMU interleaved scan'):
+     tr('PMU + SMU 混合测试','PMU + SMU hybrid')}],null,{key:'test-type',disabled:true,size:'content'});
    else renderIvType(type,p);
    const refs=dcLayout(row,'dkts-dc-reference-fields'),settings=ws.editorPlan.draft.settings;
    if(p.kind==='pulse'){

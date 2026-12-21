@@ -17,6 +17,7 @@
   {id:'retention',label:'保持特性',testType:'Time'},
   {id:'arb',label:'任意波形',testType:'Pulse'},
   {id:'pmu-smu-hybrid',label:'PMU + SMU 混合测试',testType:'Pulse'},
+  {id:'pmu-smu-interleave',label:'PMU / SMU 交错扫描',testType:'Pulse'},
   {id:'time',label:'时间扫描',testType:'IVT'},
   {id:'pulse',label:'Pulse I–V',testType:'Pulse'},
   {id:'cv',label:'C–V 扫描',testType:'CV'},
@@ -30,7 +31,7 @@
  // 时间扫描 and C–V. The base test and each derived one open as a test and join the routine.
  const TEST_CATEGORIES=Object.freeze([
   {id:'dc',parent:'dc',label:'DC 测试',hint:'电阻及晶体管',kinds:['transfer','output','dualgate','dualgate-sync','pulse']},
-  {id:'arb',parent:'arb',label:'任意波形',hint:'分段波形、铁电与存储',kinds:['pund','pe-loop','endurance','prog-erase','pmu-smu-hybrid']},
+  {id:'arb',parent:'arb',label:'任意波形',hint:'分段波形、铁电与存储',kinds:['pund','pe-loop','endurance','prog-erase','pmu-smu-hybrid','pmu-smu-interleave']},
   {id:'time',parent:'time',label:'时间扫描',hint:'偏置随时间',kinds:['retention']},
   {id:'cv',parent:'cv',label:'C–V 扫描',hint:'电容',kinds:[]},
   {id:'stress',parent:'stress',label:'应力–测量',hint:'应力与测量交替',kinds:['bti','hci']}
@@ -102,7 +103,7 @@
    start:'0.1',stop:'1',step:'0.1',widthUs:'500',periodUs:'1000',riseUs:'10',fallUs:'10',
    delayUs:'0',holdUs:'0',baseDelayUs:'0',windowStartUs:'100',windowTimeUs:'300',
    pulseCount:'1',outputs:'',mode:'spot',spotWindows:'high',rateHz:'1000000',sampleStepUs:'',currentRangeA:'',rangePolicy:'fixed',llec:'off',prePercent:'0',postPercent:'0',
-   secondary:null,arb:null,arbPartner:null,sequenceDrainBias:null,arbEdgeMode:'',arbEdgePercent:'',arbEdgeRequest:'',biasSteps:null,biasPartner:null,smu:null,xSegments:Object.freeze([]),
+   secondary:null,arb:null,arbPartner:null,sequenceDrainBias:null,interleave:null,arbEdgeMode:'',arbEdgePercent:'',arbEdgeRequest:'',biasSteps:null,biasPartner:null,smu:null,xSegments:Object.freeze([]),
    sweepMode:'sweep',testMode:'sweep',autoRoutePulse:null,direction:'forward',pund:null,endurance:null,peLoop:null})
  });
  function defaultBiasSteps(){
@@ -603,12 +604,12 @@
   const automatic=pmuPresetEdges(key,params,settings,undefined,pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT);
   return key==='pund'?pundTiming(automatic):enduranceTiming(automatic);
  }
- const WAVEFORM_PRESETS=Object.freeze({'pmu-smu-hybrid':{timing:()=>hybridTiming()},pund:{timing:()=>newPulsedPreset('pund')},endurance:{timing:()=>newPulsedPreset('endurance',{readType:'resistance'})},'pe-loop':{timing:()=>peTiming()},
+ const WAVEFORM_PRESETS=Object.freeze({'pmu-smu-interleave':{timing:()=>({...hybridTiming(),interleave:INTERLEAVE_DEFAULTS})},'pmu-smu-hybrid':{timing:()=>hybridTiming()},pund:{timing:()=>newPulsedPreset('pund')},endurance:{timing:()=>newPulsedPreset('endurance',{readType:'resistance'})},'pe-loop':{timing:()=>peTiming()},
   // R-20261211-017: one program (+) and one erase (−) pulse, each followed by a resistance read.
   'prog-erase':{timing:()=>newPulsedPreset('endurance',{purpose:'prog-erase',readType:'resistance',cycles:'1',readSpacing:'linear',readCount:'1',vPlus:'2',vMinus:'-2',widthUs:'1000'})}});
  // R-20261212-006: every page names the test it was made as (its template). The execution base stays in
  // page.kind (dc, pulse, time, retention, cv); the template is what the user calls the test.
- const WAVEFORM_TEMPLATES=Object.freeze(['pund','pe-loop','endurance','prog-erase','arb','pmu-smu-hybrid']);
+ const WAVEFORM_TEMPLATES=Object.freeze(['pund','pe-loop','endurance','prog-erase','arb','pmu-smu-hybrid','pmu-smu-interleave']);
  function templateOf(page){
   if(!page)return '';
   if(page.template&&KINDS.some(kind=>kind.id===page.template))return page.template;
@@ -1483,6 +1484,7 @@
   }
   if(kind==='pulse'&&['sequence','bias-steps'].includes(v.testMode)){
    const capabilities=window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-capabilities');
+   if(v.interleave)interleavePlan(v);
    if(v.sequenceDrainBias){
     const bias=v.sequenceDrainBias;
     if(bias.postBurstDelayMs!==undefined&&(!String(bias.postBurstDelayMs).trim()||!Number.isInteger(Number(bias.postBurstDelayMs))||
@@ -2537,6 +2539,35 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const {arb,percent}=fitArbPulses(timing,pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT,undefined,[{1:'100'}]);
   return {...timing,arbEdgeMode:'auto',arbEdgePercent:percent,arb};
  }
+ const INTERLEAVE_DEFAULTS=Object.freeze({steps:'5',gateStartV:'0.1',gateStopV:'0.5',
+  bodyStartV:'0.1',bodyStopV:'0.5',drainStartV:'0.1',drainStopV:'0.1',edgeUs:'10',holdUs:'1000',recoveryUs:'100',settleMs:'20'});
+ function interleavePlan(timing){
+  const values=timing.interleave;
+  if(!values||timing.testMode!=='sequence'||timing.terminal!=='G'||timing.arbPartner?.terminal!=='B'||!timing.sequenceDrainBias)
+   invalidField('interleave.steps','交错扫描需要 G、B 双 PMU 和独立漏极 SMU。');
+  function field(key,min,max,integer=false){
+   const raw=values[key],value=Number(raw);
+   if(!String(raw??'').trim()||!Number.isFinite(value)||value<min||value>max||(integer&&!Number.isInteger(value)))
+    invalidField('interleave.'+key,'交错扫描参数须在 '+min+' 至 '+max+' 之间。');
+   return value;
+  }
+  const count=field('steps',1,128,true),edgeUs=field('edgeUs',0.1,1e6),
+   holdUs=field('holdUs',1,1e6),recoveryUs=field('recoveryUs',0.1,1e6),settleMs=field('settleMs',0,60000,true);
+  const axes=[['gate',Number(timing.rangeV)],['body',Number(timing.arbPartner.rangeV)],['drain',21]].map(([role,limit])=>{
+   const start=field(role+'StartV',-limit,limit),stop=field(role+'StopV',-limit,limit);
+   if(count===1&&start!==stop)invalidField('interleave.'+role+'StopV','只测一个点时，起点和终点必须相同。');
+   return {start,stop};
+  });
+  const segment=(a,b,us,measure=false)=>({startV:String(a),stopV:String(b),durationUs:String(us),
+   measure,measureStartUs:'0',measureStopUs:measure?String(us):'0'});
+  const block=voltage=>({loops:'1',segments:[segment(0,voltage,edgeUs),segment(voltage,voltage,holdUs,true),
+   segment(voltage,0,edgeUs),segment(0,0,recoveryUs)]});
+  return Array.from({length:count},(_,i)=>{
+   const [gateV,bodyV,drainV]=axes.map(({start,stop})=>i===0?start:i===count-1?stop:
+    Number((start+(stop-start)*i/(count-1)).toPrecision(12)));
+   return {index:i+1,gateV,bodyV,drainV,settleMs,gateBlock:block(gateV),bodyBlock:block(bodyV)};
+  });
+ }
  function hybridTiming(){
   const levels=[{level:'0.5',edgeUs:'10',holdUs:'1000',measure:'top'},
    {level:'0',edgeUs:'10',holdUs:'100',measure:'off'}];
@@ -2907,7 +2938,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  function ivTypeSupport(page){
   if(!page||!['dc','pulse'].includes(page.kind))return {blocked:[],terminal:null};
   // R-20261212-010: a stress–measure test measures with the SMU between stresses, so it stays a DC test.
-  if(page.template==='pmu-smu-hybrid')return {blocked:['optimized','point-by-point','pulse'],terminal:null,reason:'混合测试固定使用分段 PMU 和段后 SMU 读数'};
+  if(['pmu-smu-hybrid','pmu-smu-interleave'].includes(page.template))return {blocked:['optimized','point-by-point','pulse'],terminal:null,reason:'混合测试固定使用分段 PMU 和段后 SMU 读数'};
   if(page.stress)return {blocked:['pulse','pulse-sequence'],terminal:null,reason:'应力–测量在两次应力之间用 SMU 直流测量'};
   const dc=page.kind==='dc'?page.dc:page.dcAlternate;
   let terminal=null;
@@ -3333,7 +3364,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({gridLevel,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedUsesBody,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
+ const api=Object.freeze({gridLevel,interleavePlan,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuTimedUsesBody,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
  if(typeof window==='undefined')globalThis.DKTSPlotWorkerModel=api;
  else window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

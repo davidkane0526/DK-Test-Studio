@@ -1472,7 +1472,9 @@ async function executeNativeSequence(compiled,io){
      const elapsed=post?Date.now()-anchor.pmuIdleObservedAtMs:null;
      return {...row,...rowScope,stageSequence:++local,sequence:++sequence,...(post?{
       timeS:elapsed>=0?elapsed/1000:null,timeOrigin:'host-observed-pmu-idle',
-      pulseReadPhase:'post-burst',pulseBurst:anchor.burst,pmuIdleObservedAtMs:anchor.pmuIdleObservedAtMs}: {})};
+      pulseReadPhase:'post-burst',pulseBurst:anchor.burst,pmuIdleObservedAtMs:anchor.pmuIdleObservedAtMs,
+      ...(stage.scope.hybrid.interleaved?{interleavePoint:anchor.burst,programmedGatePmuV:stage.scope.hybrid.gateV,
+       programmedBodyPmuV:stage.scope.hybrid.bodyV,programmedDrainSmuV:stage.scope.hybrid.drainV}:{})}: {})};
     })));
     else{
     io.beginProgram(program);entered=true;

@@ -412,9 +412,10 @@ function stressStages(page,model,{prepare,scope,token}){
 }
  // Keep the native PMU task and drain TI/TV in separate execution stages.
  // Each explicit ARB block is one burst; its loop count remains instrument-owned.
- function planHybridStages(page,input,scope){
+ const isHybridPage=page=>['pmu-smu-hybrid','pmu-smu-interleave'].includes(page?.template);
+ function planHybridStages(page,input,scope,interleave=null){
   const v=input.settings,other=v.arbPartner,drain=input.smuBias?.[0],settings=v.sequenceDrainBias;
-  if(v.testMode!=='sequence'||!other||!drain||!settings||input.smuBias.length!==1||
+  if(v.testMode!=='sequence'||!input.arbPartner||!other||!drain||!settings||input.smuBias.length!==1||
      v.terminal!=='G'||other.terminal!=='B'||drain.logical!=='D')
    throw Error('混合测试需要 G/B 双 PMU 以及直连 D SMU。');
   const asBlocks=arb=>arb?.blocks||[arb];
@@ -423,25 +424,29 @@ function stressStages(page,model,{prepare,scope,token}){
   if(!/^SMU[1-8]$/.test(resource)||!Number.isInteger(delayMs)||delayMs<0||delayMs>60000||!a.length||a.length!==b.length)
    throw Error('混合测试端口、段表或读数等待无效。');
   const header={pageId:page.id,routineId:page.routineId};
-  const voltage=drain.voltageV,range=settings.currentRangeA||'auto';
-  // The bias must not be presumed to survive PMU shutdown or the Busy-latch clearing path.
-  const readInput={executionMode:'user',requestedOutputs:['Id','Vd'],stopOnCompliance:true,
-   instrumentSettings:input.instrumentSettings,
-   sweepProgram:{terminals:{drain:resource,gate:'None',source:'GNDU',body:'None'},
-    fixedVoltages:{},portSettings:{drain:{rangeMode:range==='auto'?'auto':'fixed',
-      rangeA:range==='auto'?'1e-6':range,complianceMode:'custom',complianceA:drain.complianceA}},
-    loops:1,xSweep:{terminal:'drain',segments:[{startV:voltage,stopV:voltage,stepV:0,rangeA:range,delayMs}],repeats:1,delayMs:0},pSweep:{enabled:false,terminal:'gate'}}};
-  return a.flatMap((block,i)=>{
-   const burst=i+1,burstSettings={...v,arb:{blocks:[block]},arbPartner:{...other,arb:{blocks:[b[i]]}}};
-   const pulse={...input,settings:burstSettings,arbPartner:{...input.arbPartner,
-    settings:{...input.arbPartner.settings,arb:{blocks:[b[i]]}}}};
+  const range=settings.currentRangeA||'auto';
+  const steps=interleave||a.map((gateBlock,i)=>({gateBlock,bodyBlock:b[i],drainV:drain.voltageV,settleMs:delayMs}));
+  const interleaved=Array.isArray(interleave);
+  return steps.flatMap((row,i)=>{
+   const burst=i+1,voltage=row.drainV,delay=row.settleMs,arb={blocks:[row.gateBlock]},bodyArb={blocks:[row.bodyBlock]};
+   // Reapply the D bias in the SMU slot; it is not assumed to survive PMU shutdown.
+   const readInput={executionMode:'user',requestedOutputs:['Id','Vd'],stopOnCompliance:true,
+    instrumentSettings:input.instrumentSettings,
+    sweepProgram:{terminals:{drain:resource,gate:'None',source:'GNDU',body:'None'},
+     fixedVoltages:{},portSettings:{drain:{rangeMode:range==='auto'?'auto':'fixed',
+       rangeA:range==='auto'?'1e-6':range,complianceMode:'custom',complianceA:drain.complianceA}},
+     loops:1,xSweep:{terminal:'drain',segments:[{startV:voltage,stopV:voltage,stepV:0,rangeA:range,delayMs:delay}],repeats:1,delayMs:0},pSweep:{enabled:false,terminal:'gate'}}};
+   const point=interleaved?{interleaved:true,gateV:row.gateV,bodyV:row.bodyV,drainV:voltage}:{};
+   const burstSettings={...v,arb,sequenceDrainBias:{...settings,voltageV:String(voltage)},arbPartner:{...other,arb:bodyArb}};
+   const pulse={...input,settings:burstSettings,smuBias:[{...drain,voltageV:voltage}],arbPartner:{...input.arbPartner,
+    settings:{...input.arbPartner.settings,arb:bodyArb}}};
    return [
     {input:pulse,scope:{...scope,...header,stageKey:page.id+'-pmu-'+burst,
-      pageName:page.name+' · PMU '+burst,hybrid:{phase:'burst',burst}}},
+      pageName:page.name+' · PMU '+burst,hybrid:{phase:'burst',burst,...point}}},
     {input:readInput,scope:{...header,stageKey:page.id+'-smu-'+burst,pageKind:'smu-post-burst',
       pageName:page.name+' · SMU 段后 '+burst,savedColumns:['timeS','drainCurrentA','drainVoltageV'],
       xColumn:'timeS',outputColumns:['drainCurrentA','drainVoltageV'],
-      hybrid:{phase:'post-burst',burst,delayMs,voltageV:voltage}}}
+      hybrid:{phase:'post-burst',burst,delayMs:delay,voltageV:voltage,...point}}}
    ];
   });
  }
@@ -761,11 +766,12 @@ function stressStages(page,model,{prepare,scope,token}){
   }
   function prepare(page){
    const base=prepareSingle(page);
-   if(page?.template!=='pmu-smu-hybrid'||!base.canExecute)return base;
+   if(!isHybridPage(page)||!base.canExecute)return base;
    try{
     const policy=hardwareCapabilities.DATABASE?.safetyPolicies?.kxci||{};
     if(policy.smuUserModeManualVerified!==true||policy.allowUserModeOutput!==true)throw Error('当前 KXCI 策略不允许 SMU 段后读数');
-    const input={executionMode:'routine',repeat:1,stages:planHybridStages(page,base.input,measurementScope(page,base))};
+    const scan=page.template==='pmu-smu-interleave'?model.interleavePlan(page.timing):null;
+    const input={executionMode:'routine',repeat:1,stages:planHybridStages(page,base.input,measurementScope(page,base),scan)};
     const compiled=measurement.compileSweep(input,{inventory:base.inventory,capabilities:hardwareCapabilities});
     return {...base,input,compiled,pointCount:compiled.totalPoints,canExecute:compiled.canExecute,reason:compiled.blockedReason||''};
    }catch(error){return {...base,canExecute:false,reason:String(error.message||error)};}
@@ -789,7 +795,7 @@ function stressStages(page,model,{prepare,scope,token}){
    }
    if(Array.isArray(pages)&&pages.some(page=>page?.stress))return {ready:false,canExecute:false,reason:'应力–测量请单项运行'};
    if(!Array.isArray(pages)||!pages.length||runner.status(0).running)return {ready:false,canExecute:false,reason:'流程为空或仪器正在执行'};
-   try{const stages=pages.flatMap(page=>{const p=prepare(page);if(!p.canExecute)throw Error(page.name+'：'+(p.reason||'执行前检查失败'));if(page.template==='pmu-smu-hybrid')return p.input.stages;const timed=Boolean(p.compiled.smuPulse?.timed);if(p.compiled.smuPulse&&!timed)throw Error(page.name+'：SMU 脉冲请单项运行');
+   try{const stages=pages.flatMap(page=>{const p=prepare(page);if(!p.canExecute)throw Error(page.name+'：'+(p.reason||'执行前检查失败'));if(isHybridPage(page))return p.input.stages;const timed=Boolean(p.compiled.smuPulse?.timed);if(p.compiled.smuPulse&&!timed)throw Error(page.name+'：SMU 脉冲请单项运行');
     // R-20261209-035: Point By Point (KXCI user mode) also runs in routines and repeated cycles.
     if(!p.compiled.system&&!p.compiled.pulse&&!timed&&p.input.executionMode!=='user')throw Error(page.name+'：流程当前仅支持仪器原生执行');return {input:timed?{...p.input,token:(Date.now()+(++runSequence))%2147483646+1}:p.input,scope:measurementScope(page,p)};});
     const input={executionMode:'routine',repeat,stages},c=controller.status(),compiled=measurement.compileSweep(input,{inventory:c.inventory,capabilities:hardwareCapabilities});
@@ -1025,7 +1031,7 @@ function stressStages(page,model,{prepare,scope,token}){
    const connection=controller.status();
    const runId='dkts-kxci-'+Date.now()+'-'+(++runSequence);
    const input=prepared.compiled.smuPulse?{...prepared.input,token:(Date.now()+runSequence)%2147483646+1}:prepared.input;
-   const scope=page.template==='pmu-smu-hybrid'?{routineSequence:true,routineId:page.routineId,pageId:page.id}:measurementScope(page,prepared);
+   const scope=isHybridPage(page)?{routineSequence:true,routineId:page.routineId,pageId:page.id}:measurementScope(page,prepared);
    const initial=startOwned(input,connection,runId,scope,{kind:'test',name:page.name,pageId:page.id,routineId:page.routineId});
    return Object.freeze({...initial,runId,prepared:{pointCount:prepared.pointCount,channels:prepared.channels,active:prepared.active}});
   }

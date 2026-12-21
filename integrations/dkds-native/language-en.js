@@ -2,6 +2,7 @@
  'use strict';
  // English of 4200A texts that are written in Chinese only. "§" stands for a value.
  window.DKDSPluginModules.define('com.dkts.keithley-4200','languageEn',Object.freeze({
+  "PMU / SMU 交错扫描":"PMU / SMU interleaved scan",
   "PMU + SMU 混合测试":"PMU + SMU hybrid",
   "DKTS AI/MCP 请使用有类型的测量和数据工具。通用能力调用不开放给自动化。":"DKTS AI/MCP must use typed measurement and data tools. General capability calls are not open to automation.",
   "软件变更请提交 DKTS 源码提案，由独立工作区审查。":"Submit software changes as a DKTS source proposal, reviewed in its own workspace.",
