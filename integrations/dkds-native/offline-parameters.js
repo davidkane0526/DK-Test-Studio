@@ -186,6 +186,27 @@
 
  function timeFields(api){
   const {model,page,num,select,text,length,count,range}=api,t=page.timing;
+  if(page.template==='smu-list-pulse'){
+   const native=t.listEngine!=='timed',mapped=available(page),selected=[t.listMaster,...(t.listFollowers||[])];
+   const keys=selected.filter(k=>mapped.includes(k)&&page.terminals.some(term=>term.logical===k&&/^SMU[1-8]$/.test(term.resource)));
+   count('timing.cycles',1,10000);
+   select('timing.integrationPreset',Object.keys(model.SMU_INTEGRATION_PLC));
+   if(native)num('timing.listDelayMs','ms',0,6553,{rule:'Common instrument settling per list step. Not a physical pulse width.'});
+   else num('timing.sampleStepS','s',0.001,3600,{rule:'Explicit timed engine; source edges and readings are sequential.'});
+   // The generic offline length/membership setters cannot represent an
+   // atomic pulse/return pair or all channel side effects. Use the editor.
+   for(const k of keys){
+    const mode='timing.sourceModes.'+k;
+    if(t.sourceModes[k]==='current')num('timing.voltageLimitsV.'+k,'V',0,210,{...positive});
+    for(const [i] of t.segments.entries()){
+     const prefix='timing.segments.'+i+'.';
+     if(!native&&k===keys[0])num(prefix+'durationS','s',0.001,3600,{rule:'Explicit timed engine only.'});
+     num(prefix+'bias.'+k,'V',-210,210,{dependency:get(mode,'voltage')});
+     num(prefix+'currentBias.'+k,'A',-1.05,1.05,{dependency:get(mode,'current')});
+    }
+   }
+   return;
+  }
   const legacy=model.isLegacyNativeTime(t),timed=t.mode===model.SMU_TIMED_MODE;
   const plan=t.mode==='linear-step',list=t.mode==='native-list';
   const keys=available(page).filter(k=>!legacy||k!=='B');

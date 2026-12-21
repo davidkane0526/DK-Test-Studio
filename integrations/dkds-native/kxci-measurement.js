@@ -227,14 +227,17 @@ function compileSystemPlan(compiled,input,inventory){
  setup.push('LI '+signals.map(s=>"'"+s.name+"'").join(','),'MD');
  // Checked on 4200A 1498377: DO 'V1T' only answers ACK (no data), while
  // RD 'CH1T' returns the timestamps. Use the Rev F CH<n>T name for DO as well.
- const timestamp='CH'+channels.drain+'T';
+ const timestampRole=timeList?.timestampRole??'drain';
+ if(timeList?.timestampRole!==undefined)
+  assert(input.smuListPulse?.engine==='native-list'&&input.executionMode==='system'&&input.pageKind==='time'&&timestampRole===x.terminal&&active.includes(timestampRole)&&Number.isInteger(channels[timestampRole]),'主从列表时间戳必须使用实际主 SMU');
+ const timestamp='CH'+channels[timestampRole]+'T';
  const reads=[...signals.map(s=>"DO '"+s.name+"'"),"DO '"+timestamp+"'"];
  // Rev F 5-20 ST standby only applies when a test completes; 5-26 ZE turns all
  // SMU outputs off. Always send SS+ZE after ME4, then return RPMs to pulse.
  const cleanup=['MD','ME4','SS','ZE',...rpmRoutes.map(r=>'RP '+r.pmu+', 0'),'DE',...active.map(r=>'CH'+channels[r])];
  // Only these exact validated setup/read/stop strings may pass the internal
  // transport lease. RD indices are separately bounded by count.
- return Object.freeze({setup:Object.freeze(setup),reads:Object.freeze(reads),signals:Object.freeze(signals),timestamp,cleanup:Object.freeze(cleanup),count,cycles:plan.loops,xValues,pValues,active,channels,rpmRoutes:Object.freeze(rpmRoutes.slice()),xRole:x.terminal,pRole:p?.terminal||null,xMode:current(x.terminal)?'current':'voltage',pMode:p?(current(p.terminal)?'current':'voltage'):null,requestedOutputs:input.requestedOutputs||['Id'],timing,dcList:dcList?Object.freeze({...dcList,pValues:Object.freeze(dcList.pValues.slice()),multiChannel:Object.keys(followers).length>0}):null,timeList:timeList?Object.freeze({segmentIndices:Object.freeze(timeList.segmentIndices.slice()),multiChannel:Object.keys(followers).length>0}):null,rdNames:Object.freeze([...signals.map(s=>s.name),'CH'+channels.drain+'T'])});
+ return Object.freeze({setup:Object.freeze(setup),reads:Object.freeze(reads),signals:Object.freeze(signals),timestamp,cleanup:Object.freeze(cleanup),count,cycles:plan.loops,xValues,pValues,active,channels,rpmRoutes:Object.freeze(rpmRoutes.slice()),xRole:x.terminal,pRole:p?.terminal||null,xMode:current(x.terminal)?'current':'voltage',pMode:p?(current(p.terminal)?'current':'voltage'):null,requestedOutputs:input.requestedOutputs||['Id'],timing,dcList:dcList?Object.freeze({...dcList,pValues:Object.freeze(dcList.pValues.slice()),multiChannel:Object.keys(followers).length>0}):null,timeList:timeList?Object.freeze({segmentIndices:Object.freeze(timeList.segmentIndices.slice()),multiChannel:Object.keys(followers).length>0}):null,rdNames:Object.freeze([...signals.map(s=>s.name),timestamp])});
 }
 function parseSystemValues(raw){
  // A real 4200A (serial 1498377) separates DO/RD readings with SO (0x0E) instead of
@@ -1641,10 +1644,13 @@ async function executeNativeSequence(compiled,io){
     const plan=planner.normalizeSweepProgram(input,hardware);
     const active=ROLES.filter(role=>channelNumber(plan.terminals[role])!==null);
     const channels=Object.fromEntries(active.map(role=>[role,channelNumber(plan.terminals[role])]));
-    if(!channels.drain)throw Error('当前 KXCI 执行需要漏极 SMU');
+    const listRole=input.timeList?.timestampRole;
+    const nativeMasterList=typeof listRole==='string'&&input.smuListPulse?.engine==='native-list'&&input.executionMode==='system'&&input.pageKind==='time'&&listRole===plan.xSweep.terminal&&active.includes(listRole);
+    const measurementRole=nativeMasterList?listRole:'drain';
+    if(!channels[measurementRole])throw Error('当前 KXCI 执行需要漏极 SMU');
     // KXCI SMU current-mode TI responses map SMU1..SMU8 to A..H.
     // An SMU9 assignment must not be accepted without protocol evidence.
-    if(channels.drain>8)throw Error('当前 KXCI TI 电流回读仅核验 SMU1 至 SMU8，不能选择 SMU9 测量');
+    if(channels[measurementRole]>8)throw Error('当前 KXCI TI 电流回读仅核验 SMU1 至 SMU8，不能选择 SMU9 测量');
     if(active.some(role=>channels[role]>8))
       throw Error('当前用户模式要求所有启用 SMU 均支持 TI 通道回读（SMU1 至 SMU8）');
     const unsupported=ROLES.filter(role=>{
@@ -1698,7 +1704,7 @@ async function executeNativeSequence(compiled,io){
     return Object.freeze({plan,channels,active,system,physicalVerified,userRpmRoutes,userReads,autoFloors,roleMaxV:Object.freeze(roleMaxV),
       capabilityVerified:limitRoles,requiresInterlock,
       canExecute:physicalVerified&&limitRoles&&!requiresInterlock,
-      commandMode:system?'KXCI-SYSTEM-ME1':'KXCI-US-DV-TI',measurementChannel:channels.drain,
+      commandMode:system?'KXCI-SYSTEM-ME1':'KXCI-US-DV-TI',measurementChannel:channels[measurementRole],
       stopOnCompliance:input.stopOnCompliance!==false,markCompliance:input.markCompliance===true,totalPoints:input.retentionPlan?.totalPoints??schedule?.length??plan.totalPoints,integration:input.systemIntegration||'IT2',timeProgram:input.timeProgram||null});
   }
 // Signals such as Id, Ig, Vd → per role whether to read current (TI) and voltage (TV).

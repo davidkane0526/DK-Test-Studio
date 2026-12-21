@@ -72,12 +72,17 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor, 
  const check=(x,m)=>{if(!x)throw Error(m);};
  const n=(x,label)=>{check(x!==null&&x!==undefined&&String(x).trim()!==''&&Number.isFinite(Number(x)),label+' 数值无效');return Number(x);};
  const roles={D:'drain',G:'gate',S:'source',B:'body'},ports=Object.fromEntries(page.terminals.map(t=>[t.logical,t]));
+ if(page.template==='smu-list-pulse')check(page.kind==='time','多 SMU 主从列表脉冲必须是时间测试');
+ const listPulse=page.template==='smu-list-pulse'?model.smuListPulseSelection(page.timing,page):null;
+ check(listPulse||page.timing?.listEngine===undefined,'列表引擎只能用于多 SMU 主从列表脉冲');
+ if(listPulse)for(const key of Object.keys(roles))if(!listPulse.terminals.includes(key)&&ports[key]?.resource!=='GNDU')
+  ports[key]={...ports[key],resource:'None'};
  if(page.kind==='dc')ports.B={...ports.B,resource:page.dc.bodyResource};
  else if(page.kind==='time'&&(page.timing.mode!==model.SMU_TIMED_MODE||!model.smuTimedTerminals(page.timing,page).includes('B')))ports.B={...ports.B,resource:'None'};
  const terminals=Object.fromEntries(Object.entries(roles).map(([k,r])=>[r,ports[k]?.resource||'None']));
  const active=Object.keys(roles).filter(k=>/^SMU[1-8]$/.test(ports[k]?.resource||''));
  check(Object.keys(roles).every(k=>['None','GNDU'].includes(ports[k]?.resource)||active.includes(k)),'基础执行仅支持 SMU1–8、GNDU 或 None');
- check(active.includes('D'),'请将漏极映射到 SMU');
+ check(listPulse||active.includes('D'),'请将漏极映射到 SMU');
  check(new Set(active.map(k=>ports[k].resource)).size===active.length,'端口重复');
  const fixedVoltages={},fixedCurrents={},sourceModes={},portSettings={},disabled={enabled:false,terminal:'gate'};
  const segment=(startV,stopV,stepV,rangeA='auto',delayMs=0)=>({startV,stopV,stepV,rangeA,delayMs});
@@ -204,13 +209,19 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor, 
   return {kind:'iv',pageKind:'dc',executionMode:dc.preset==='optimized'?'system':'user',stopOnCompliance:dc.strategy.onLimit==='stop',markCompliance:dc.strategy.markCompliance===true,systemHoldS:hold,systemIntegration:integration,requestedOutputs:info.outputs,plotSignals,dcList,sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,generators,listFollowers:followers,loops:n(page.sweep.loops,'循环'),xSweep:axes.X,pSweep:axes.P?{...axes.P,enabled:true}:disabled}};
  }
  if(page.kind==='time'&&page.timing.mode===model.SMU_TIMED_MODE){
-  const keys=active;
+  const keys=listPulse?.terminals||active;
   check(!model.smuTimedUsesBody(page.timing)||keys.includes('B'),'时间偏置的 B 端必须映射到 SMU1–8。');
   const t=model.resolveTimeBias(page.timing,keys);
   check(model.timeGroundNodes(page).includes(model.timeReference(page,t)),'参考节点必须是 GND 或已接到 GNDU 的端子');
-  check(t.events.every(e=>active.includes(e.terminal)),'测量事件必须对应实装 SMU');
+  check(t.events.every(e=>keys.includes(e.terminal)),'测量事件必须对应所选实装 SMU');
+  if(listPulse){
+   const bank=t.sourceModes[listPulse.master]==='current'?'currentBias':'bias';
+   check(t.segments.every((row,i)=>i%2!==0||n(row[bank]?.[listPulse.master],listPulse.master+' 脉冲')!==
+    n(t.segments[i+1][bank]?.[listPulse.master],listPulse.master+' 返回')),'每对脉冲的主通道电平必须不同于返回电平');
+  }
   // Plan on the fixed current range of each SMU (R-20261207-009); slower reads on low ranges.
-  const summary=model.timedSummary('time',t,{terminals:keys,ranges:model.smuTimedContext(page,preampFor).ranges});
+  const nativeList=listPulse?.engine==='native-list';
+  const summary=model.timedSummary('time',t,{terminals:keys,...(nativeList?{}:{ranges:model.smuTimedContext(page,preampFor).ranges})});
   for(const k of Object.keys(roles))if(!keys.includes(k))
    check(t.segments.every(s=>n(s.bias[k]??0,k+' 偏置')===0&&n(s.currentBias?.[k]??0,k+' 电流偏置')===0),'接地或未映射端不得施加偏置');
   const channels=keys.map(k=>{
@@ -219,7 +230,31 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor, 
     limit:current?n(t.voltageLimitsV?.[k],k+' 限压'):n(ports[k].compliance,k+' 限流'),
     levels:t.segments.map(s=>n((current?s.currentBias:s.bias)[k],k+' 偏置'))};
   });
+  if(nativeList){
+   const master=roles[listPulse.master],channelMaster=channels[0],followers={};
+   const integration=SMU_INTEGRATION[t.integrationPreset==='instrument'?globalIntegration:t.integrationPreset];
+   check(integration!==undefined,'积分预设无效');
+   const rowCount=t.segments.length*summary.cycles;
+   const repeated=levels=>Array.from({length:rowCount},(_,i)=>levels[i%levels.length]);
+   for(const channel of channels){
+    const {role,mode,limit}=channel,key=keys.find(k=>roles[k]===role),port=ports[key];
+    sourceModes[role]=mode;
+    portSettings[role]=mode==='current'?{rangeMode:'auto',complianceMode:'custom',complianceV:limit}:
+     {rangeMode:port.rangeMode==='minimum'?'limited-auto':port.rangeMode,rangeA:port.rangeValue,
+      complianceMode:port.complianceMode||'follow-range',complianceA:limit};
+    if(role!==master)followers[role]=repeated(channel.levels);
+   }
+   const segments=repeated(channelMaster.levels).map(v=>channelMaster.mode==='current'?
+    {startA:v,stopA:v,stepA:0,rangeA:'auto',delayMs:listPulse.delayMs}:segment(v,v,0,'auto',listPulse.delayMs));
+   const requestedOutputs=t.events.map(e=>(e.quantity==='Current'?'I':'V')+e.terminal.toLowerCase());
+   return {kind:'iv',pageKind:'time',executionMode:'system',stopOnCompliance:true,requestedOutputs,
+    smuListPulse:{...listPulse,physicalSync:false,timingMode:'instrument-native-indexed'},
+    systemIntegration:integration,timeList:{segmentIndices:segments.map((_,i)=>i+1),timestampRole:master},
+    sweepProgram:{terminals,fixedVoltages,fixedCurrents,sourceModes,portSettings,listFollowers:followers,loops:1,
+     xSweep:axis(master,segments),pSweep:disabled}};
+  }
   return {kind:'iv',pageKind:'time',executionMode:'smu-timed',requestedOutputs:t.events.map(e=>(e.quantity==='Current'?'I':'V')+e.terminal.toLowerCase()),
+   ...(listPulse?{smuListPulse:{...listPulse,physicalSync:false,timingMode:'instrument-timer-sequential'}}:{}),
    smuTimed:{plan:summary.smuTimed,cycles:summary.cycles,channels,signals:t.events.map(({terminal,quantity})=>({terminal,quantity}))},
    sweepProgram:{terminals}};
  }

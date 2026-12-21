@@ -42,6 +42,7 @@ const examples={
  stress:['stress.points',5,'count'],bti:['stress.points',5,'count'],hci:['stress.points',5,'count'],
  time:['timing.cycles',2,'count'],retention:['timing.points',5,'count'],pulse:['timing.stop',0.8,'V']
 };
+if(m.KINDS.some(k=>k.id==='smu-list-pulse'))examples['smu-list-pulse']=['timing.listDelayMs',125,'ms'];
 test('the editor matrix equals every built-in template, not a hand-selected supported subset',()=>{
  assert.deepEqual(Object.keys(examples).sort(),Array.from(m.KINDS,k=>k.id).filter(k=>k!=='iv').sort());
 });

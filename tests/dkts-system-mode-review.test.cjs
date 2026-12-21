@@ -39,3 +39,44 @@ test(':ERROR:LAST:GET ACK means no error; real error text is trimmed',()=>{
  assert.equal(kxciLastError('No error (0)'),'');
  assert.equal(kxciLastError(''),'');
 });
+
+test('native master/follower list uses the real master clock and one ME for three distinct SMUs',async()=>{
+ const active=['gate','body','source'],channels={gate:1,body:2,source:3},values=[0.4,0,-0.2,0];
+ const portSettings=Object.fromEntries(active.map(r=>[r,{rangeMode:'auto',complianceA:0.001}]));
+ const plan={loops:1,xSweep:{terminal:'gate',repeats:1,delayMs:20,segments:values.map(v=>
+  ({startV:v,stopV:v,stepV:0,points:1,rangeA:'auto',delayMs:20}))},pSweep:null,
+  fixedVoltages:{gate:0,body:0,source:0},portSettings,
+  listFollowers:{body:{values:[-0.3,0,0.15,0]},source:{values:[0.1,0.1,0.1,0.1]}}};
+ const request={pageKind:'time',executionMode:'system',systemIntegration:'IT2',smuListPulse:{engine:'native-list'},
+  timeList:{segmentIndices:[1,2,3,4],timestampRole:'gate'},requestedOutputs:['Vg','Ig','Vb','Ib','Vs','Is']};
+ const inventory={slots:[1,2,3].map(channel=>({family:'SMU',channel}))};
+ const program=compileSystemPlan({plan,channels,active},request,inventory);
+ assert.ok(program.setup.includes('VL1,1,0.001,0.4,0,-0.2,0'));
+ assert.ok(program.setup.includes('VL2,0,0.001,-0.3,0,0.15,0'));
+ assert.ok(program.setup.includes('VL3,0,0.001,0.1,0.1,0.1,0.1'));
+ assert.ok(program.setup.includes('DT 0.02'));
+ assert.equal(program.timestamp,'CH1T');
+ assert.ok(program.rdNames.includes('CH1T'));
+ assert.ok(![...program.reads,...program.rdNames].join(',').includes('undefined'));
+ assert.throws(()=>compileSystemPlan({plan,channels,active},
+  {...request,timeList:{...request.timeList,timestampRole:'body'}},inventory),/主 SMU/);
+ assert.throws(()=>compileSystemPlan({plan,channels,active},{...request,smuListPulse:undefined},inventory),/主 SMU/);
+ let started=false;const commands=[],rows=[];
+ const replies=new Map([["DO 'V1'",'N0.399,N0.001,N-0.201,N0'],["DO 'V2'",'N-0.302,N0,N0.149,N0'],
+  ["DO 'V3'",'N0.101,N0.102,N0.103,N0.104'],["DO 'I1'",'N-2e-9,N0,N3e-9,N0'],
+  ["DO 'I2'",'N4e-9,N0,N-5e-9,N0'],["DO 'I3'",'N2e-9,N2e-9,N2e-9,N2e-9'],["DO 'CH1T'",'0,0.04,0.08,0.12']]);
+ const result=await executeSystemTask(program,{command:async c=>{commands.push(c);if(c==='ME1')started=true;
+  if(c==='SP')return started?'1':'0';
+  if(c.startsWith('DO ')){assert.ok(replies.has(c),c);return replies.get(c);}
+  return '';},wait:async()=>{},cancelled:()=>false,onBatch:r=>rows.push(...r),onPreview:()=>{}});
+ assert.equal(result.state,'completed',result.error);
+ assert.equal(commands.filter(c=>c==='ME1').length,1);
+ assert.ok(!commands.some(c=>/^(DV|TI|TV)/.test(c)));
+ assert.deepEqual(rows.map(r=>r.timeSegment),[1,2,3,4]);
+ assert.deepEqual(rows.map(r=>r.bodyVoltageV),[-0.302,0,0.149,0]);
+ assert.deepEqual(rows.map(r=>r.gateCurrentA),[-2e-9,0,3e-9,0]);
+ assert.equal(rows[0].drainVoltageV,undefined);
+ assert.equal(rows[0].plannedXVoltageV,0.4);
+ assert.equal(rows[0].gateVoltageV,0.399);
+ assert.ok(commands.includes('ZE'));
+});
