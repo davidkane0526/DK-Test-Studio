@@ -27,7 +27,8 @@
    const offlinePmu=inventory?[]:[1,2,3,4].flatMap(card=>[1,2].map(channel=>'PMU'+card+'-'+channel));
    const resources=[...new Set(['None','GNDU',...hardware,...offlinePmu])];
    const active=project.pages.find(page=>page.id===project.activeId);
-   const bodyPmu=Boolean(active?.timing?.sequenceDrainBias);
+   const bodyPmu=(active?.kind==='pulse'&&active.timing?.testMode==='sequence')||
+    (active?.kind==='time'&&active.timing?.mode===model.TIME_PMU_MODE);
    const portOptions=(value,logical)=>[
     ...resources.filter(resource=>logical!=='B'||bodyPmu||!resource.startsWith('PMU')||resource===value).map(resource=>({value:resource,
      label:resource==='None'?t(resource):resource.replace(/^SMU(\d)$/,'SMU $1')})),

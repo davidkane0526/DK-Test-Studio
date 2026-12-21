@@ -2,6 +2,22 @@
  'use strict';
  // Segment Arb waveform editor.
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
+ const PMU_ROUTE=/^PMU([1-9])(?:-([12]))?$/;
+ function waveformTerminalChoices(resolve,other){
+  const peer=other&&PMU_ROUTE.exec(resolve(other.terminal,other));
+  return ['S','D','G','B'].filter(key=>{
+   if(key===other?.terminal)return false;
+   return [1,2].some(n=>{
+    const candidate=PMU_ROUTE.exec(resolve(key,{channel:String(n)}));
+    return candidate&&(!peer||(candidate[1]===peer[1]&&
+     (!candidate[2]||!peer[2]||candidate[2]!==peer[2])));
+   });
+  });
+ }
+ function waveformChannelField(resource,preferred){
+  const route=PMU_ROUTE.exec(resource);
+  return {value:route?(route[2]||String(preferred)):'',disabled:!route||Boolean(route[2])};
+ }
  function attach({ctx,app,late,ws}){
    const {tr,t,fsproField,scalarField,pulsePort,createPlanPlot,emptyPlanPlot,arbSegmentColor,timeHelp,formatSi,
    reciprocal,renderSamplingField,dcLayout,dcPanel,dcInput,dcSelect,redrawDc,terminalColor,
@@ -155,18 +171,16 @@
    let sequenceLayout,rangeDisplay,currentRangeControl,partnerRangeControl,rangeOptions,editEndurance;
    if(ws.editorSection==='sweep'){
     const setup=byBias||values.endurance?dcLayout(host,'dkts-time-setup dkts-pmu-setup'):host;
-    // R-20261210-030: a terminal on GNDU can never be a PMU channel, so it is not offered.
-    const mappedTo=key=>p.terminals.find(term=>term.logical===key)?.resource||'None';
-    const candidates=['S','D','G'].filter(key=>key!==values.terminal&&mappedTo(key)!=='GNDU');
+    // Resolve the actual assigned ports, including confirmed RPM mappings. A standalone
+    // SMU or GNDU is never a PMU input, and B is a valid independent terminal.
+    const routed=(terminal,config)=>pulsePort(p,{...values,...config,terminal}).resource;
+    const candidates=waveformTerminalChoices(routed,values);
     const otherChannelOf=values.channel==='1'?'2':'1';
     const addPartner=()=>{
      const otherChannel=otherChannelOf,port=pulsePort(p,values);
-     // R-20261210-030: take the terminal wired to the other channel of the same PMU card (PMU1-1 → PMU1-2),
-     // else any terminal on a PMU channel.
-     const card=/^PMU(\d)/.exec(port.resource)?.[1];
-     const resourceOf=key=>pulsePort(p,{...values,terminal:key,channel:otherChannel}).resource;
-     const terminal=candidates.find(key=>card&&resourceOf(key)==='PMU'+card+'-'+otherChannel)||
-      candidates.find(key=>/^PMU/.test(resourceOf(key)))||candidates[0];
+     const card=PMU_ROUTE.exec(port.resource)?.[1];
+     const terminal=candidates.find(key=>card&&routed(key,{channel:otherChannel})==='PMU'+card+'-'+otherChannel)||candidates[0];
+     if(!terminal)return;
      if(byBias){
       put('biasPartner',{terminal,channel:otherChannel,loadOhms:values.loadOhms,currentRangeA:'',mode:values.mode});
       put('biasSteps',{...values.biasSteps,segments:values.biasSteps.segments.map(row=>({...row,partnerBiasV:row.partnerBiasV??'0'}))});
@@ -197,7 +211,6 @@
     // R-20261212-007: range and load choices come from the 4200 control library, as in every other PMU test.
     const lib=app.controls4200,currentLabel=lib.label('currentRange');
     const fixedRanges=rangeOptions=lib.pmuCurrentRangeOptions;
-    const otherChannel=values.channel==='1'?'2':'1';
     const portLabel=(key,config)=>t(logicalNames[key])+' · '+pulsePort(p,{...values,...config,terminal:key}).resource;
     // Row 1: the terminal and its output; the + in the panel title adds the second terminal (row 2).
     const mainRow=dcLayout(input,'dkts-pmu-port-row');
@@ -205,14 +218,14 @@
      options.map(option=>Array.isArray(option)?{value:option[0],label:option[1]}:option),
      value=>{if(key==='rangeV')setVoltageRange(key,value,key);else{put(key,value);render();}},
      {key:'arb-'+key,path:(byBias?'pmu.':'')+key,disabled});
-    mainSelect('terminal',tr('端子','Terminal'),['S','D','G'].filter(k=>k!==partner?.terminal&&mappedTo(k)!=='GNDU')
+    mainSelect('terminal',tr('端子','Terminal'),waveformTerminalChoices(routed,partner)
      .map(key=>[key,portLabel(key,{channel:values.channel})]));
     const port=pulsePort(p,values);
-    // R-20261210-030: both rows always show 卡内通道 so their columns line up; a port that names its channel
-    // (PMU1-2) shows it greyed.
-    const channelField=(row,config,onChange,key,path)=>dcSelect(row,tr('卡内通道','Card channel'),
-     pulsePort(p,{...values,...config}).match?.[3]||String(config.channel),[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],
-     onChange,{key,path,disabled:Boolean(pulsePort(p,{...values,...config}).match?.[3])});
+    const channelField=(row,config,onChange,key,path)=>{
+     const {value,disabled}=waveformChannelField(pulsePort(p,{...values,...config}).resource,config.channel);
+     const options=value?[{value:'1',label:'CH1'},{value:'2',label:'CH2'}]:[{value:'',label:'—'}];
+     return dcSelect(row,tr('卡内通道','Card channel'),value,options,onChange,{key,path,disabled});
+    };
     channelField(mainRow,values,value=>{put('channel',value);render();},'arb-channel',(byBias?'pmu.':'')+'channel');
     if(!byBias)mainSelect('rangeV',lib.label('voltageRange'),lib.pmuVoltageRangeOptions());
     lib.pmuLoad(mainRow,values.loadOhms,v=>put('loadOhms',v),render,
@@ -1060,5 +1073,5 @@
    refresh();
   }
  }
- window.DKDSPluginModules.define('com.dkts.keithley-4200','waveformPanel',Object.freeze({attach}),{replace:true});
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','waveformPanel',Object.freeze({attach,waveformTerminalChoices,waveformChannelField}),{replace:true});
 })();

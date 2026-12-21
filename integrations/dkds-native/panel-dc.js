@@ -15,7 +15,7 @@
    measured:list=>list.includes('I')||list.includes('V')});
  }
  function attach({ctx,app,late,ws}){
-  const {tr,t,testTypeLabel,fsproField,numberField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
+  const {pulsePort,tr,t,testTypeLabel,fsproField,numberField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
    terminalInputRow,dualSweepBox,timeHelp,sweepSegmentActions,segmentStepFor,nextSweepSegment,insertSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
    render}=late;
   const {popoverWithBody,model,units,timingDrafts,dcDrafts,stressDrafts,hardware,measurementRuntime,touchNumeric}=app;
@@ -118,7 +118,10 @@
     const signal=active.testMode==='smu-sweep'?'d':active.terminal.toLowerCase();
     dcSelect(refs,'Ref Node',ground,[ground],null,{key:'reference',size:'content',help:tr('脉冲参考为仪器地。','Pulse measurements use instrument ground.')});
     dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV',size:'content'});
-    const partner=active.testMode==='sequence'&&active.sequenceDrainBias?active.arbPartner?.terminal?.toLowerCase():null;
+    const primaryPmu=active.testMode==='sequence'&&/^PMU([1-9])-(1|2)$/.exec(pulsePort(p,active).resource);
+    const secondaryPmu=primaryPmu&&active.arbPartner&&/^PMU([1-9])-(1|2)$/.exec(pulsePort(p,{...active,...active.arbPartner}).resource);
+    const partner=secondaryPmu&&secondaryPmu[1]===primaryPmu[1]&&secondaryPmu[2]!==primaryPmu[2]?
+     active.arbPartner.terminal.toLowerCase():null;
     ws.parameterOutputs=pulseOutputsField(refs,settings,signal,partner);
     return;
    }
@@ -155,7 +158,7 @@
     const initial=linked.format([...(keep.I?['I']:[]),...(keep.V?['V']:[]),...(keep.N?['Index']:[])]);
     const apply=text=>{const picked=linked.parse(text);if(linked.measured(picked))settings.outputs=linked.format(picked);};
     const field=dcInput(refs,'Outputs',initial,apply,{key:'outputs',path:'outputs',
-     help:tr('两个 PMU 通道一起采样。电流或电压按两路一组保存；漏极 SMU 不属于这个波形。','Both PMU channels acquire together. Save current or voltage for both as a group; the drain SMU is not part of this waveform.')});
+     help:tr('两个 PMU 通道一起采样。电流或电压按两路一组保存；独立 SMU 不属于这个波形。','Both PMU channels acquire together. Save current or voltage for both as a group; an independent SMU is not part of this waveform.')});
     outputsPicker(field,linked.allowed,value=>{apply(value);updateEditorPlan('outputs');},linked.measured,linked);
     return field;
    }
