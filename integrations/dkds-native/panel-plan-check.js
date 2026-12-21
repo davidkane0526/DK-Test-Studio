@@ -108,7 +108,7 @@
     'SMU pulse timing requires 5–20000 whole milliseconds':'请输入 5–20,000 整毫秒。',
     'SMU pulse supports up to 256 points per run':'SMU 脉冲单次最多 256 点。',
     'SMU pulse programmed waits exceed 120 s per run':'SMU 脉冲单次设定等待总和最多 120 s。',
-    'SMU pulse commissioning requires levels within ±21 V':'SMU 脉冲验收范围为 ±21 V。',
+    'SMU pulse levels must be within ±21 V':'SMU 脉冲电压必须在 ±21 V 内。',
     'SMU pulse compliance must be greater than zero and at most 1 A':'限流须大于 0，且不得超过 1 A。',
     'The planned sampling grid exceeds 65,536 points per cycle':'每周期最多规划 65,536 个采样点。请降低采样率或增大采样间隔。',
     'The planned sampling grid needs at least one point per cycle':'每周期至少规划 1 个采样点。请提高采样率或缩短采样间隔。',

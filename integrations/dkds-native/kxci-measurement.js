@@ -1750,14 +1750,6 @@ function parseStatusByte(raw){
     const value=Number(text);
     return {value,ready:Boolean(value&1),syntaxError:Boolean(value&2),busy:Boolean(value&16)};
   }
-  function nativeListOutputBlock(compiled,policy){
-    if(policy?.allowMultiChannelListOutput===true)return '';
-    const tasks=[compiled,...(compiled.stages||[]).map(stage=>stage.compiled)];
-    if(tasks.some(c=>c.system?.dcList?.multiChannel))
-      return '优化加速的多通道 DC 列表尚待实机验收。保留正负循环时可选 DC（逐点）；逐点不等于硬件同时更新。';
-    if(tasks.some(c=>c.system?.timeList?.multiChannel))return '多通道原生列表尚待实机验收';
-    return '';
-  }
   function createRunner(options={}){
     const {controller,execution}=options;
     const wait=typeof options.wait==='function'?options.wait:null;
@@ -2185,8 +2177,6 @@ function parseStatusByte(raw){
       if(compiled.blockedReason)throw Error(compiled.blockedReason);
       const policy=hardware.capabilities?.DATABASE?.safetyPolicies?.kxci||{};
       const stages=compiled.stages||[];
-      const listBlock=nativeListOutputBlock(compiled,policy);
-      if(listBlock)throw Error(listBlock);
       function checkPulsePolicy(pulse,context=''){
         if(policy.allowPulseModeOutput!==true||policy.pmuModeManualVerified!==true)
           throw Error(context+'当前策略未开放 PMU 实机输出');
@@ -2244,7 +2234,7 @@ function parseStatusByte(raw){
     }
     return Object.freeze({start,stop,acknowledgeShutdown,status:publicState,plotReadState,readPlotRows,waitForCompletion,dispose});
   }
-  const api=Object.freeze({kxciLastError,autoLoadFromRows,compileSweep,compileNativeSequence,executeNativeSequence,points,parseTi,parseTv,voltageTrigger,parseStatusByte,createRunner,nativeListOutputBlock,compileSystemPlan,parseSystemValues,systemRows,executeSystemTask,systemNumber,acquiredColumnPrefix,compilePulse,compilePulsePair,compileSegmentArb,compileSegmentArbPair,parsePulseBlock,executePulseTask});
+  const api=Object.freeze({kxciLastError,autoLoadFromRows,compileSweep,compileNativeSequence,executeNativeSequence,points,parseTi,parseTv,voltageTrigger,parseStatusByte,createRunner,compileSystemPlan,parseSystemValues,systemRows,executeSystemTask,systemNumber,acquiredColumnPrefix,compilePulse,compilePulsePair,compileSegmentArb,compileSegmentArbPair,parsePulseBlock,executePulseTask});
   if(typeof window!=='undefined'&&window.DKDSPluginModules)
     window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-kxci-measurement',api,{replace:true});
   if(typeof module!=='undefined'&&module.exports)module.exports=api;

@@ -372,8 +372,6 @@
   "上一次输出关断未获确认":"The previous output off was not confirmed",
   "必须确认实际接线、电流保护及现场安全条件":"Confirm the wiring, current protection and safety on site",
   "4200A 未连接":"4200A not connected",
-  "优化加速的多通道 DC 列表尚待实机验收。保留正负循环时可选 DC（逐点）；逐点不等于硬件同时更新。":"Optimized multi-channel DC lists await bench acceptance. Use DC Point By Point to keep the bipolar cycle; the channels are updated sequentially.",
-  "多通道原生列表尚待实机验收":"Multi-channel native lists await bench acceptance",
   "当前策略未开放 PMU 实机输出":"PMU output is not open in this policy",
   "当前策略未开放 Segment Arb 实机输出":"Segment Arb output is not open in this policy",
   "流程阶段":"Routine stage",

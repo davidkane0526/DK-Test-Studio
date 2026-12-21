@@ -80,14 +80,31 @@ test('optimized bipolar dual-gate: aligned native master/follower lists, one tri
  assert.deepEqual(rows.map(row=>row.gateVoltageV),x);
  assert.deepEqual(rows.map(row=>row.bodyVoltageV),b);
 });
-test('uncommissioned bipolar lists stay blocked before lease or transport, with same reason as preflight',()=>{
- const input=bipolarDualGate(),compiled=k.compileSweep(input,hardware),policy=cap.DATABASE.safetyPolicies.kxci;
- assert.equal(policy.allowMultiChannelListOutput,false);
- const message=k.nativeListOutputBlock(compiled,policy);
- assert.match(message,/多通道 DC 列表.*正负循环.*逐点/);
- let sent=0,begun=0;
- const runner=k.createRunner({controller:{status:()=>({phase:'connected'}),measurementExchange(){sent++;}},
-  execution:{begin(){begun++;}},wait:async()=>{}});
- assert.throws(()=>runner.start(input,hardware,'CONFIRM_WIRING_AND_OUTPUT'),error=>error.message===message);
- assert.deepEqual([sent,begun],[0,0]);
+test('normal runner starts a bipolar dual-gate list without prior bench records',async()=>{
+ const input=bipolarDualGate(),program=k.compileSweep(input,hardware).system;
+ const x=[0,.05,.1,.05,0,-.05,-.1,-.05,0], b=x.map(x=>x===0?0:-x);
+ const reply=values=>values.map(v=>'N'+v).join(',');
+ const commands=[];let begun=0,started=false;
+ const controller={status:()=>({phase:'connected'}),beginSystemProgram(){},endSystemProgram(){},async measurementExchange(cmd){
+  commands.push(cmd);
+  if(cmd==='ME1')started=true;
+  if(cmd==='SP')return started?'1':'0';
+  if(cmd==="DO 'V"+program.channels.gate+"'")return reply(x);
+  if(cmd==="DO 'V"+program.channels.body+"'")return reply(b);
+  if(cmd==="DO 'I"+program.channels.drain+"'")return reply(x.map(()=>1e-9));
+  if(cmd==="DO '"+program.timestamp+"'")return x.map((_,i)=>i/10).join(',');
+  if(cmd===':ERROR:LAST:GET')return 'No error (0)';
+  return 'ACK';
+ }};
+ const runner=k.createRunner({controller,execution:{begin(){begun++;return {end(){}};}},wait:async()=>{}});
+ assert.throws(()=>runner.start(input,hardware,'UNKNOWN'),/接线/);
+ assert.equal(begun,0);
+ runner.start(input,hardware,'CONFIRM_WIRING_AND_OUTPUT');
+ await runner.waitForCompletion();
+ const outcome=runner.status(0);
+ assert.equal(outcome.state,'completed',outcome.error);
+ assert.equal(outcome.shutdown,'commands-sent');
+ assert.equal(begun,1);
+ assert.equal(commands.filter(cmd=>cmd==='ME1').length,1);
+ assert.ok(commands.lastIndexOf('ZE')>commands.indexOf('ME1'));
 });

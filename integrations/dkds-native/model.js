@@ -1331,7 +1331,7 @@
    const prefix=index?'smu.segments.'+(index-1)+'.':'smu.';
    const [start,stop,step]=SMU_SEGMENT_FIELDS.map(key=>atField(prefix+key,()=>numeric(row[key],key)));
    for(const [key,voltage] of [['start',start],['stop',stop]])
-    if(Math.abs(voltage)>21)invalidField(prefix+key,'SMU pulse commissioning requires levels within ±21 V');
+    if(Math.abs(voltage)>21)invalidField(prefix+key,'SMU pulse levels must be within ±21 V');
    return {start,stop,step,points:atField(prefix+'step',()=>segmentPoints({start,stop,step}))};
   });
   const {start,stop,step}=parts[0];
@@ -1344,7 +1344,7 @@
   if(!['off','condition'].includes(v.gateRole))invalidField('smu.gateRole','Invalid SMU gate role');
   if(!SWEEP_DIRECTIONS.includes(v.direction))invalidField('smu.direction','Invalid sweep direction');
   const gate=v.gateRole==='condition',gateV=gate?n('gateV'):0;
-  if(Math.abs(gateV)>21)invalidField('smu.gateV','SMU pulse commissioning requires levels within ±21 V');
+  if(Math.abs(gateV)>21)invalidField('smu.gateV','SMU pulse levels must be within ±21 V');
   const drainLimitA=n('drainLimitA'),gateLimitA=gate?n('gateLimitA'):0;
   if(drainLimitA<=0||drainLimitA>1)invalidField('smu.drainLimitA','SMU pulse compliance must be greater than zero and at most 1 A');
   if(gate&&(gateLimitA<=0||gateLimitA>1))invalidField('smu.gateLimitA','SMU pulse compliance must be greater than zero and at most 1 A');
