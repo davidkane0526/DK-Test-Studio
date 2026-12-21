@@ -16,6 +16,7 @@
   {id:'prog-erase',label:'编程/擦除',testType:'Pulse'},
   {id:'retention',label:'保持特性',testType:'Time'},
   {id:'arb',label:'任意波形',testType:'Pulse'},
+  {id:'pmu-smu-hybrid',label:'PMU + SMU 混合测试',testType:'Pulse'},
   {id:'time',label:'时间扫描',testType:'IVT'},
   {id:'pulse',label:'Pulse I–V',testType:'Pulse'},
   {id:'cv',label:'C–V 扫描',testType:'CV'},
@@ -29,7 +30,7 @@
  // 时间扫描 and C–V. The base test and each derived one open as a test and join the routine.
  const TEST_CATEGORIES=Object.freeze([
   {id:'dc',parent:'dc',label:'DC 测试',hint:'电阻及晶体管',kinds:['transfer','output','dualgate','dualgate-sync','pulse']},
-  {id:'arb',parent:'arb',label:'任意波形',hint:'分段波形、铁电与存储',kinds:['pund','pe-loop','endurance','prog-erase']},
+  {id:'arb',parent:'arb',label:'任意波形',hint:'分段波形、铁电与存储',kinds:['pund','pe-loop','endurance','prog-erase','pmu-smu-hybrid']},
   {id:'time',parent:'time',label:'时间扫描',hint:'偏置随时间',kinds:['retention']},
   {id:'cv',parent:'cv',label:'C–V 扫描',hint:'电容',kinds:[]},
   {id:'stress',parent:'stress',label:'应力–测量',hint:'应力与测量交替',kinds:['bti','hci']}
@@ -602,12 +603,12 @@
   const automatic=pmuPresetEdges(key,params,settings,undefined,pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT);
   return key==='pund'?pundTiming(automatic):enduranceTiming(automatic);
  }
- const WAVEFORM_PRESETS=Object.freeze({pund:{timing:()=>newPulsedPreset('pund')},endurance:{timing:()=>newPulsedPreset('endurance',{readType:'resistance'})},'pe-loop':{timing:()=>peTiming()},
+ const WAVEFORM_PRESETS=Object.freeze({'pmu-smu-hybrid':{timing:()=>hybridTiming()},pund:{timing:()=>newPulsedPreset('pund')},endurance:{timing:()=>newPulsedPreset('endurance',{readType:'resistance'})},'pe-loop':{timing:()=>peTiming()},
   // R-20261211-017: one program (+) and one erase (−) pulse, each followed by a resistance read.
   'prog-erase':{timing:()=>newPulsedPreset('endurance',{purpose:'prog-erase',readType:'resistance',cycles:'1',readSpacing:'linear',readCount:'1',vPlus:'2',vMinus:'-2',widthUs:'1000'})}});
  // R-20261212-006: every page names the test it was made as (its template). The execution base stays in
  // page.kind (dc, pulse, time, retention, cv); the template is what the user calls the test.
- const WAVEFORM_TEMPLATES=Object.freeze(['pund','pe-loop','endurance','prog-erase','arb']);
+ const WAVEFORM_TEMPLATES=Object.freeze(['pund','pe-loop','endurance','prog-erase','arb','pmu-smu-hybrid']);
  function templateOf(page){
   if(!page)return '';
   if(page.template&&KINDS.some(kind=>kind.id===page.template))return page.template;
@@ -1484,6 +1485,9 @@
    const capabilities=window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-capabilities');
    if(v.sequenceDrainBias){
     const bias=v.sequenceDrainBias;
+    if(bias.postBurstDelayMs!==undefined&&(!String(bias.postBurstDelayMs).trim()||!Number.isInteger(Number(bias.postBurstDelayMs))||
+      Number(bias.postBurstDelayMs)<0||Number(bias.postBurstDelayMs)>60000))
+     invalidField('sequenceDrainBias.postBurstDelayMs','段后等待读数须为 0–60000 整毫秒。');
     const currentRange=bias.currentRangeA===undefined?'auto':bias.currentRangeA;
     if(currentRange!=='auto'&&(typeof currentRange!=='string'||!(Number(currentRange)>0&&Number(currentRange)<=0.1)))
      invalidField('sequenceDrainBias.currentRangeA','漏极 SMU 电流量程无效。');
@@ -2533,6 +2537,15 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const {arb,percent}=fitArbPulses(timing,pulseCapabilities().DEFAULT_PMU_EDGE_PERCENT,undefined,[{1:'100'}]);
   return {...timing,arbEdgeMode:'auto',arbEdgePercent:percent,arb};
  }
+ function hybridTiming(){
+  const levels=[{level:'0.5',edgeUs:'10',holdUs:'1000',measure:'top'},
+   {level:'0',edgeUs:'10',holdUs:'100',measure:'off'}];
+  const block=rows=>({blocks:[{loops:'1',segments:arbFromLevelRows(rows,'0')}]});
+  return {...clone(TIMED_DEFAULTS.pulse),terminal:'G',channel:'1',testMode:'sequence',mode:'waveform',rateHz:'100000',
+   currentRangeA:'0.01',outputs:'Ig, Vg, Ib, Vb',arb:block(levels),
+   sequenceDrainBias:{voltageV:'0.1',complianceA:'0.001',currentRangeA:'auto',postBurstDelayMs:'0'},
+   arbPartner:{terminal:'B',channel:'2',rangeV:'10',loadOhms:'1000000',currentRangeA:'0.01',mode:'waveform',arb:block(levels)}};
+ }
  // R-20261211-013: a transfer, output or dual-gate test is set up for every I–V type at creation, so the type
  // menu (DC, DC point by point, Pulse I–V, arbitrary waveform) opens on the same measurement in each.
  // One PMU card has two channels: in the pulsed types G and D are pulsed and B (dual gate) holds an SMU bias.
@@ -2894,6 +2907,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  function ivTypeSupport(page){
   if(!page||!['dc','pulse'].includes(page.kind))return {blocked:[],terminal:null};
   // R-20261212-010: a stress–measure test measures with the SMU between stresses, so it stays a DC test.
+  if(page.template==='pmu-smu-hybrid')return {blocked:['optimized','point-by-point','pulse'],terminal:null,reason:'混合测试固定使用分段 PMU 和段后 SMU 读数'};
   if(page.stress)return {blocked:['pulse','pulse-sequence'],terminal:null,reason:'应力–测量在两次应力之间用 SMU 直流测量'};
   const dc=page.kind==='dc'?page.dc:page.dcAlternate;
   let terminal=null;

@@ -525,7 +525,7 @@
    !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)&&(key==='complianceFlag'?markCompliance:ALWAYS_KEPT.has(key)&&rows.some(row=>key in row)||rows.some(row=>row[key]!=null))).map(([key,name,unit,role])=>({
    key,unit,dtype:'float64',
    // U7: PMU spot readings carry the sample time inside each pulse, not when the pulse ran.
-   ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'Time in Pulse',role:'raw'}:{name:columnName(key,name,scope),role}),
+   ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'Time in Pulse',role:'raw'}:{name:scope?.hybrid?.phase==='post-burst'&&key==='timeS'?'Delay After PMU Idle':columnName(key,name,scope),role}),
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
   }));
   // R-20261209-014: what Outputs lists is what is shown and saved. Besides those signals a table keeps
@@ -568,7 +568,7 @@
    semanticType:'science.transport.iv',
    transient:false,
    source:source||{name:'KI4200A '+instrument},
-   metadata:{instrument:'KI4200A',instrumentSerial:instrument,...(benchRunId?{benchRunId}:{}),...(scope?.stress?{dktsStress:{...scope.stress}}:{}),
+   metadata:{instrument:'KI4200A',instrumentSerial:instrument,...(benchRunId?{benchRunId}:{}),...(scope?.stress?{dktsStress:{...scope.stress}}:{}),...(scope?.hybrid?{dktsHybrid:{...scope.hybrid}}:{}),
     // Opaque payloads avoid copying per-row objects during catalog listings.
     dktsQuality:qualitySummary(rows,runState),
     ...(omitted?{dktsOmittedColumns:omitted}:{}),

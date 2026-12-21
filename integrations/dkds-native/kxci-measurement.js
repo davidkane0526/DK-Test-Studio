@@ -752,7 +752,7 @@ async function executePulseTask(p,io){
  const status=async()=>integerReply(await command(p.statusQuery,true),1);
  const verify=async()=>{const s=parseStatusByte(await command('SP',true));if(s.syntaxError)throw Error('仪器指令错误：'+(kxciLastError(await command(':ERROR:LAST:GET',true))||'请查看仪器 KXCI Console'));return s};
  let touched=false,started=false,acknowledged=false,state='completed',error='',shutdown='not-started',sequence=0,biasTouched=false,biasReadback=[],drainPreTriggerSnapshot=null;
- let incompleteWindowRows=0;
+ let incompleteWindowRows=0,pmuIdleObservedAtMs=null;
  const channels=p.channels||[p],closed=new Set(),cursors=new Map(channels.map(c=>[c.pulseChannel,0])),counts=new Map();
  // TEST STATUS is the PMU task state; SP busy is the KXCI command state.
  // Neither proves physical output-off. Keep the existing commands-sent contract.
@@ -869,7 +869,7 @@ async function executePulseTask(p,io){
      started=true;io.onTrigger?.();await command(':PMU:EXECUTE');acknowledged=true;
      while(!cancelled()){
        const busy=await status();if(!cancelled())await verify();
-       if(!busy){started=false;break}
+       if(!busy){started=false;pmuIdleObservedAtMs=Date.now();break}
        for(const c of channels){if(cancelled())break;await drain(c,true)}
        if(!cancelled())await waitForPoll(100);
      }
@@ -922,7 +922,7 @@ async function executePulseTask(p,io){
      }
    }
  }
- return {state,shutdown,error,...(biasReadback.length?{smuBiasReadback:biasReadback}:{}),...(drainPreTriggerSnapshot?{drainPreTriggerSnapshot}:{})};
+ return {state,shutdown,error,pmuIdleObservedAtMs,...(biasReadback.length?{smuBiasReadback:biasReadback}:{}),...(drainPreTriggerSnapshot?{drainPreTriggerSnapshot}:{})};
 }
 function compilePulsePair(input,hardware){
  const a=input.settings,b=input.secondary.settings,as=input.summary,bs=input.secondary.summary;
@@ -1449,7 +1449,7 @@ function compileNativeSequence(input,hardware){
 }
 async function executeNativeSequence(compiled,io){
  if(compiled.blockedReason)return {state:'failed',shutdown:'not-started',error:compiled.blockedReason,stageResults:[]};
- const results=[];let sequence=0,lastShutdown='not-started',state='completed',error='';
+ const results=[];let sequence=0,lastShutdown='not-started',state='completed',error='',lastHybridBurst=null;
  for(let cycle=1;cycle<=compiled.repeat&&!io.cancelled();cycle++){
   for(const stage of compiled.stages){
    if(io.cancelled())break;
@@ -1457,12 +1457,23 @@ async function executeNativeSequence(compiled,io){
    // Keep the full settings once per stage, not in every row and journal chunk.
    const {pageId,routineId,stageKey}=stage.scope;
    const rowScope={pageId,routineId,...(stageKey?{stageKey}:{}),routineCycle:cycle,stageIndex:stage.index};
+   const post=stage.scope.hybrid?.phase==='post-burst';
+   const anchor=lastHybridBurst;
+   if(post&&(anchor?.pageId!==pageId||anchor.cycle!==cycle||anchor.burst!==stage.scope.hybrid.burst))
+    return {state:'failed',shutdown:lastShutdown,error:'缺少同一序列的 PMU 完成与正常关断回执；不启动段后读数。',stageResults:results};
+   lastHybridBurst=null;
+
    let local=0,result,entered=false;
    try{
     io.onStage?.(stageInfo);
     const program=stage.compiled.pulse||stage.compiled.smuPulse||stage.compiled.system;
     // R-20261209-035: a Point By Point (user mode) stage runs through the runner's user-mode executor.
-    if(!program)result=await io.executeUser(stage.compiled,rows=>io.onBatch(rows.map(row=>({...row,...rowScope,stageSequence:++local,sequence:++sequence}))));
+    if(!program)result=await io.executeUser(stage.compiled,rows=>io.onBatch(rows.map(row=>{
+     const elapsed=post?Date.now()-anchor.pmuIdleObservedAtMs:null;
+     return {...row,...rowScope,stageSequence:++local,sequence:++sequence,...(post?{
+      timeS:elapsed>=0?elapsed/1000:null,timeOrigin:'host-observed-pmu-idle',
+      pulseReadPhase:'post-burst',pulseBurst:anchor.burst,pmuIdleObservedAtMs:anchor.pmuIdleObservedAtMs}: {})};
+    })));
     else{
     io.beginProgram(program);entered=true;
     result=await (stage.compiled.pulse?executePulseTask:stage.compiled.smuPulse?executeSmuPulseTask:executeSystemProgram)(program,{onRejectedReply:io.onRejectedReply,command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
@@ -1476,8 +1487,12 @@ async function executeNativeSequence(compiled,io){
    finally{if(entered)try{io.endProgram();}catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}
     if(typeof io.onPreviewWindow==='function')io.onPreviewWindow([]);else io.onPreview([]);}
    lastShutdown=result.shutdown;
+   if(stage.scope.hybrid?.phase==='burst'&&result.state==='completed'&&lastShutdown==='commands-sent'&&
+      Number.isFinite(result.pmuIdleObservedAtMs))
+    lastHybridBurst={pageId,cycle,burst:stage.scope.hybrid.burst,pmuIdleObservedAtMs:result.pmuIdleObservedAtMs};
    const timedCompletion=result.timedModuleCompletedBeforeStop?{timedModuleCompletedBeforeStop:true}:{};
-   const record={...stageInfo,state:result.state,shutdown:result.shutdown,error:result.error,rows:local,...timedCompletion,...(result.drainPreTriggerSnapshot?{drainPreTriggerSnapshot:result.drainPreTriggerSnapshot}:{})};results.push(record);io.onStageResult?.(record);
+   const record={...stageInfo,...(post?{hybrid:{...stageInfo.hybrid,pmuIdleObservedAtMs:anchor.pmuIdleObservedAtMs,
+    timeOrigin:'host-observed-pmu-idle'}}:{}),state:result.state,shutdown:result.shutdown,error:result.error,rows:local,...timedCompletion,...(result.drainPreTriggerSnapshot?{drainPreTriggerSnapshot:result.drainPreTriggerSnapshot}:{})};results.push(record);io.onStageResult?.(record);
    if(result.state!=='completed'||result.shutdown!=='commands-sent'){state=result.state==='stopped'&&result.shutdown!=='unconfirmed'?'stopped':'failed';error=result.error|| (state==='failed'?'流程阶段未确认安全关闭':'');return {state,shutdown:lastShutdown,error,stageResults:results,...timedCompletion};}
   }
  }

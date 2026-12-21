@@ -402,11 +402,18 @@
       value=>changeBias('currentRangeA',value),
       {key:'drain-smu-current-range',path:rangePath,help:ranges===null?rangeView.help:
        tr('固定档按 SMU 型号、前放、电压和限流筛选。换档不会修改限流。','Fixed ranges are filtered by SMU model, preamp, voltage and current limit. Selecting a range does not change the current limit.')});
+     if(p.template==='pmu-smu-hybrid'){
+      field(drain,tr('段后等待 (ms)','Post-burst wait (ms)'),values.sequenceDrainBias.postBurstDelayMs??'0',
+       value=>changeBias('postBurstDelayMs',value),'sequenceDrainBias.postBurstDelayMs',false,false,false);
+      timeHelp(drain,tr('SMU 段后读','SMU post-burst read'),
+       tr('每个序列全部重复结束并关闭输出后，SMU 重新加读偏置，再读 Id/Vd。不在脉冲平台内读。','After each sequence and all repeats finish, outputs are turned off and SMU read bias is reapplied for Id/Vd. This is not an in-pulse read.'));
+     }else{
      dcSelect(drain,tr('漏极触发前快照','Drain pre-trigger snapshot'),values.sequenceDrainBias.preTriggerSnapshot?'on':'off',
       [{value:'off',label:tr('关闭','Off')},{value:'on',label:tr('开启（一次）','On (one read)')}],
       value=>changeBias('preTriggerSnapshot',value==='on'),
       {key:'drain-pre-trigger-snapshot',path:'sequenceDrainBias.preTriggerSnapshot'});
      timeHelp(drain,tr('漏极读数','Drain readback'),tr('SMU 在波形启动前校验偏置。开启后仅在触发前读一次漏极电流，不与 G、B 同步。','The SMU verifies bias before triggering. If enabled, one pre-trigger drain current is read; it is not synchronized with G and B.'));
+     }
     }
     if(!byBias&&values.endurance){
      const e=values.endurance,progErase=e.purpose==='prog-erase',resistance=progErase||e.readType==='resistance';
