@@ -6,7 +6,7 @@
   const {tr,state,saveProject,isSmu,pulsePort,pulseCaptureChecks,pulseCompatibility,timePageOutputs,render,parameterInput}=late;
   const {model,measurementRuntimeModule,units,planOnlyKinds,segmentDrafts,timingDrafts,dcDrafts,timeDrafts,
    fieldIssues,runButtons,hardware,measurementRuntime}=app;
-  Object.assign(app,{planMessage,pageParameterIssue,syncRunButton,refreshParameterIssue,updateEditorPlan,jumpToParameter,planAdvice});
+  Object.assign(app,{planMessage,pageParameterIssue,syncRunButton,refreshParameterIssue,updateEditorPlan,jumpToParameter,planAdvice,pulseEditorInfo});
   const dcLayout=(host,className)=>units.layout.create(host,{variant:'identity',className});
   // R-20261211-001/002: onHeader(host) adds controls at the right of the title (the panel +/−).
   // Unit stage 3: geometry the editor needs on a panel's own body or header goes through the public Layout
@@ -475,8 +475,45 @@
    if(c.inventoryError||!c.inventory)return c.inventoryError||tr('请先扫描仪器模块','Scan installed modules first');
    return '';
   }
-  // The pulse editors replace their own counters synchronously after edits. Add
-  // one note to the existing card afterwards, debouncing compilation on typing.
+  // The editor needs routing and acquisition intent, not a command program.
+  // The explicit Run path still compiles and verifies the complete program.
+  function pulseEditorInfo(page,status=measurementRuntime.status({summary:true})){
+   const cfg=page.kind==='pulse'?measurementRuntime.pulseSweepPlan(page,page.timing).settings:
+    page.kind==='time'&&page.timing?.mode===model.TIME_PMU_MODE?page.timing.pmu:
+    page.kind==='retention'&&page.timing?.readType!=='legacy'&&page.timing?.instrument==='pmu'?
+     {...page.timing,terminal:'D',channel:page.timing.channel||'1'}:null;
+   if(!cfg)return null;
+   const c=status.connection,labels=[],parts=[];
+   let warning=runBlock(status),path='';
+   if(cfg.testMode==='smu-sweep'){
+    const routing=measurementRuntime.smuPulseRouting(page,{gate:cfg.smu?.gateRole==='condition'});
+    if(routing.drain)labels.push('D/'+routing.drain);
+    if(labels.length)parts.push(tr('计划采集：','Planned reads: ')+labels.join(', ')+' I/V');
+   }else{
+    const route=measurementRuntime.pulseRouting(page,cfg),
+     companion=cfg.testMode==='sweep'?cfg.secondary:cfg.testMode==='bias-steps'?cfg.biasPartner:cfg.arbPartner;
+    [cfg,companion].filter(Boolean).forEach((source,i)=>{
+     const resource=route.resources?.[i];
+     if(/^PMU[1-9]-[12]$/.test(resource||''))labels.push(source.terminal+'/'+resource);
+    });
+    if(labels.length)parts.push(tr('已配置的 PMU 通道：','Configured PMU channels: ')+labels.join(', '));
+    if(!warning&&(cfg.loadOhms==='auto'||companion?.loadOhms==='auto')){
+     warning=tr('PMU 自动负载探测当前不可执行，请填写已知负载（Ω）。',
+      'PMU automatic load probing is not available for execution. Enter the known load (Ω).');
+     path=cfg.loadOhms==='auto'?'autoLoad':cfg.testMode==='sweep'?'secondary.loadOhms':
+      cfg.testMode==='bias-steps'?'pmu.biasPartner.loadOhms':'arbPartner.loadOhms';
+    }
+    if(!warning&&route.issues.length){warning=measurementRuntimeModule.pulseRouteMessage(route.issues,ws.language);path='port.'+route.issues[0].logical;}
+    if(['pmu-smu-hybrid','pmu-smu-interleave'].includes(page.template))
+     parts.push(tr('漏极 SMU 在 PMU 段后读取 Id/Vd。','Drain SMU reads Id/Vd after each PMU slot.'));
+   }
+   parts.push(tr('完整仪器指令在开始执行时生成。','Instrument commands are built when the test starts.'));
+   return {canExecute:!warning,reason:warning,path,parts,deferredCompilation:true,
+    signature:JSON.stringify([c?.route,c?.identity?.serial,labels,measurementRuntime.topologyReceipt?.(),
+     c?.inventory?.slots?.map(row=>[row.family,row.channel,row.physicalType,row.physicalSerialNo,row.rpmChannels])])};
+  }
+  // Only light presentation is refreshed after edits. Non-pulse plans still
+  // use their existing detailed readback path.
   let cancelBrief=null,briefNote=null,briefRevision=0;
   function refreshPlanBrief(page,issue){
    const revision=++briefRevision;
@@ -491,12 +528,14 @@
     if(ws.planSummary!==host||host.isConnected===false||ws.editorPageId!==page.id||ws.editorOpen===false)return;
     const latest=state().pages.find(row=>row.id===page.id);
     if(!latest)return;
-    const status=measurementRuntime.status(),block=runBlock(status),parts=[];
+    const status=measurementRuntime.status({summary:true}),block=runBlock(status),parts=[];
     if(status.run.running)return;
     let warning=block,path='';
     try{
+     const pulseInfo=pulseEditorInfo(latest,status);
+     if(pulseInfo){warning=pulseInfo.reason;path=pulseInfo.path;parts.push(...pulseInfo.parts);}
      // prepareStress allocates run tokens; leave that to the explicit Run action.
-     if(!block&&!latest.stress){
+     else if(!block&&!latest.stress){
       const prepared=measurementRuntime.prepare(latest);
       if(!prepared.canExecute)warning=prepared.compiled?.blockedReason||prepared.reason||tr('执行前检查未通过','Execution preflight failed');
       if(prepared.compiled?.blockedReason&&prepared.compiled.pulse)path='autoLoad';

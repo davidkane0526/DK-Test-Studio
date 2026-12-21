@@ -84,26 +84,34 @@ test('debounced preflight ignores superseded requests and detached editors',()=>
  view.refresh();view.ws.planSummary.isConnected=false;view.callbacks.splice(0).forEach(fn=>fn());
  assert.equal(view.prepares,1);assert.equal(view.notes.length,0);
 });
-test('auto-load probes are identified per channel, blocked without a start, and linked to their selector',async()=>{
+test('planned auto load is reported and blocked without compiling a pulse program',async()=>{
  const page=m.add(initial(),'pulse').pages.at(-1);
  page.timing.loadOhms='auto';
  const view=panel(page);
- const pmu={family:'PMU',channel:1,type:'PMU',rpmCount:0,rpmChannels:[],physicalIdentityVerified:true,ratingsVerified:true};
- const compiled=kxci.compileSweep({executionMode:'pulse',resource:'PMU1-1',wiringConfirmed:true,settings:page.timing,
-  summary:m.timedSummary('pulse',page.timing)},{inventory:{...hardware.inventory,slots:[pmu]},capabilities:hardware.capabilities});
- const main=compiled.pulse,second={...main,role:'gate',resource:'PMU1-2',skipRead:true,autoLoads:undefined};
- const nested={...main,channels:[main,second]};
- const reason=compiled.blockedReason||'Use a known load';
- view.compiled={...compiled,blockedReason:reason,pulse:{programs:[nested,nested],smuBias:[{logical:'B',channel:3}]}};
+ view.app.measurementRuntime.pulseRouting=()=>({resources:['PMU1-1'],issues:[]});
  view.refresh();
- assert.match(view.text(),/Planned V\/I: D\/PMU1-1/);
- assert.match(view.text(),/No per-point readback .*G\/PMU1-2, B\/SMU3/);
- assert.equal(view.text().match(/PMU1-1 0\.05 V × 8/g)?.length,1);
+ assert.match(view.text(),/Configured PMU channels: D\/PMU1-1/);
  assert.match(view.text(),/10\/500\/10 µs, total 520 µs/);
- assert.equal(view.ws.parameterStatus.textContent,reason);
+ assert.match(view.ws.parameterStatus.textContent,/known load/);
  assert.equal(view.ws.parameterJump.hidden,false);view.app.jumpToParameter(view.ws.parameterIssuePath);assert.equal(view.autoLoad.focused,true);
  await view.app.openExecution(page);
- assert.equal(view.dialogs.length,1);assert.equal(view.dialogs[0].message,reason);assert.equal(view.starts,0);
+ assert.equal(view.dialogs.length,1);assert.match(view.dialogs[0].message,/known load/);
+ assert.equal(view.prepares,0);assert.equal(view.starts,0);
+});
+test('long interleaved pulse edits and the count dialog never generate KXCI commands',async()=>{
+ const page=m.add(initial(),'pmu-smu-interleave').pages.at(-1);
+ page.terminals.find(t=>t.logical==='D').resource='SMU3';
+ page.terminals.find(t=>t.logical==='G').resource='PMU1-1';
+ page.terminals.find(t=>t.logical==='B').resource='PMU1-2';
+ page.timing.interleave={...page.timing.interleave,steps:'128',holdUs:'500000'};
+ const view=panel(page);
+ view.app.measurementRuntime.pulseRouting=()=>({resources:['PMU1-1','PMU1-2'],issues:[]});
+ for(let i=0;i<4;i++)view.refresh();
+ assert.equal(view.prepares,0);assert.equal(view.starts,0);
+ assert.match(view.text(),/Instrument commands are built when the test starts/);
+ await view.app.openExecution(page);
+ assert.equal(view.prepares,0);assert.equal(view.starts,1);
+ assert.equal(view.dialogs[0].title,'Number of runs');
 });
 test('PUND uses the planned four windows, not a nominal edge twice; a changed waveform removes the claim',()=>{
  const page=m.add(initial(),'pund').pages.at(-1),view=panel(page);
