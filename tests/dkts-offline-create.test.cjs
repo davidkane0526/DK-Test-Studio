@@ -298,7 +298,7 @@ test('domain audit parameters are captured before the first save; a capture fail
  await runtime.execute(row,request,ctx);
  assert.deepEqual(order,['audit','save']);assert.equal(writes.length,1);assert.deepEqual(effects,[]);
 });
-test('template defaults match the UI for all 17 kinds, including derived families; shared ports cannot be remapped',()=>{
+test('template defaults match the UI for all built-in kinds, including derived families; shared ports cannot be remapped',()=>{
  const {call,basis,m,memory,writes,effects}=fixture(),first=JSON.stringify(memory.state);
  for(const id of ['dualgate','dualgate-sync']){
   for(const [key,parent] of [['device_create',{name:'new'}],['routine_create',{deviceId:'device-1',name:'new'}],['page_create',{routineId:'routine-1'}]])
@@ -306,7 +306,10 @@ test('template defaults match the UI for all 17 kinds, including derived familie
  }
  assert.equal(JSON.stringify(memory.state),first);assert.deepEqual(writes,[]);
  const mapped=m.editDcBody(memory.state,'SMU3');
- for(const {id,planOnly} of call('test_types').templates){
+ const all=call('test_types').templates;
+ assert.deepEqual(plain(all.map(x=>x.id).sort()),plain(m.KINDS.filter(x=>x.id!=='iv').map(x=>x.id).sort()));
+ for(const id of ['pmu-smu-hybrid','pmu-smu-interleave'])assert.ok(all.some(row=>row.id===id));
+ for(const {id,planOnly} of all){
   memory.state=mapped;
   const page=call('page_create',{...basis(),routineId:'routine-1',templateId:id});
   assert.deepEqual(plain(memory.state),plain(m.add(mapped,id,'routine-1')));
@@ -325,7 +328,7 @@ test('template defaults match the UI for all 17 kinds, including derived familie
    assert.equal(call('preview',{pageId:row.pageId}).templateId,id);
   }
  }
- assert.equal(writes.length,51);assert.deepEqual(effects,[]);
+ assert.equal(writes.length,all.length*3);assert.deepEqual(effects,[]);
 });
 test('the last page slot supports exactly one requested seed; exceeding capacity leaves no orphan container',()=>{
  const {call,basis,m,memory,effects,writes}=fixture();
@@ -367,7 +370,8 @@ test('Copy test and Copy routine retain each stored template and only canonical 
    assert.deepEqual(plain(s),before);
   }
  }
- assert.equal(templates.length,17);assert.deepEqual(lost,[]);
+ for(const id of ['pmu-smu-hybrid','pmu-smu-interleave'])assert.ok(templates.some(row=>row.id===id));
+ assert.deepEqual(lost,[]);
 });
 test('page_clone adds one same-routine configuration after the saved source, without carrying runtime state',()=>{
  const {call,basis,m,memory,effects,writes}=fixture(),all=call('test_types').templates;
@@ -391,7 +395,8 @@ test('page_clone adds one same-routine configuration after the saved source, wit
   assert.equal(JSON.stringify(copy).includes('private-'),false);
   assert.equal(call('preview',{pageId:copy.pageId}).templateId,id);
  }
- assert.equal(all.length,17);assert.equal(writes.length,all.length);assert.deepEqual(effects,[]);
+ assert.deepEqual(plain(all.map(x=>x.id).sort()),plain(m.KINDS.filter(x=>x.id!=='iv').map(x=>x.id).sort()));
+ assert.equal(writes.length,all.length);assert.deepEqual(effects,[]);
 });
 test('page_clone is a bounded, non-replayable Studio write, never an unconstrained page import',()=>{
  const {call,basis,memory,methods,commands,writes,effects,m}=fixture();
@@ -422,7 +427,7 @@ test('page_clone is a bounded, non-replayable Studio write, never an unconstrain
  assert.throws(()=>call('page_clone',{...basis(),pageId:req.pageId}),/128/);
  assert.equal(writes.length,2);assert.deepEqual(effects,[]);
 });
-test('page_rename preserves selection and every saved non-name field for all 17 templates',()=>{
+test('page_rename preserves selection and every saved non-name field for all built-in templates',()=>{
  const {call,m,memory,basis,writes,effects}=fixture(),all=call('test_types').templates;
  for(const {id} of all){
   const original=m.addDevice(m.initial(),id),pageId=original.activeId;
@@ -439,7 +444,8 @@ test('page_rename preserves selection and every saved non-name field for all 17 
   assert.equal(call('preview',{pageId}).templateId,id);
   assert.throws(()=>call('page_rename',{...cursor,pageId,name:prev}),/revision/);
  }
- assert.equal(all.length,17);assert.equal(writes.length,17);assert.deepEqual(effects,[]);
+ assert.deepEqual(plain(all.map(x=>x.id).sort()),plain(m.KINDS.filter(x=>x.id!=='iv').map(x=>x.id).sort()));
+ assert.equal(writes.length,all.length);assert.deepEqual(effects,[]);
 });
 test('page_rename refuses invalid cursors, unsupported fields, empty/no-op/duplicate names, busy and untrusted calls',()=>{
  const {m,memory,basis,call,commands,methods,writes,effects}=fixture(),op=commands.get('dkts.page_rename');

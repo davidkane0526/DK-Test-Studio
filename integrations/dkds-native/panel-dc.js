@@ -14,6 +14,16 @@
    format:list=>allowed.filter(name=>list.includes(name)).flatMap(name=>name==='Index'?[name]:[name+primary,name+partner]).join(', '),
    measured:list=>list.includes('I')||list.includes('V')});
  }
+ // Linked I/V labels are for two measured routes on the same PMU card.
+ // A fixed sweep companion drives bias only (compilePulsePair sets skipRead).
+ function measuredPulsePartner(settings,resolve){
+  const secondary=settings.testMode==='sequence'?settings.arbPartner:
+   settings.testMode==='sweep'&&settings.secondary?.role!=='condition'?settings.secondary:null;
+  if(!secondary||!['D','G','S','B'].includes(secondary.terminal)||secondary.terminal===settings.terminal)return null;
+  const primary=/^PMU([1-9])-(1|2)$/.exec(resolve(settings));
+  const companion=/^PMU([1-9])-(1|2)$/.exec(resolve({...settings,...secondary}));
+  return primary&&companion&&primary[1]===companion[1]&&primary[2]!==companion[2]?secondary.terminal.toLowerCase():null;
+ }
  function attach({ctx,app,late,ws}){
   const {pulsePort,tr,t,testTypeLabel,fsproField,numberField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
    terminalInputRow,dualSweepBox,timeHelp,sweepSegmentActions,segmentStepFor,nextSweepSegment,insertSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
@@ -122,10 +132,7 @@
     const signal=active.testMode==='smu-sweep'?'d':active.terminal.toLowerCase();
     dcSelect(refs,'Ref Node',ground,[ground],null,{key:'reference',size:'content',help:tr('脉冲参考为仪器地。','Pulse measurements use instrument ground.')});
     dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV',size:'content'});
-    const primaryPmu=active.testMode==='sequence'&&/^PMU([1-9])-(1|2)$/.exec(pulsePort(p,active).resource);
-    const secondaryPmu=primaryPmu&&active.arbPartner&&/^PMU([1-9])-(1|2)$/.exec(pulsePort(p,{...active,...active.arbPartner}).resource);
-    const partner=secondaryPmu&&secondaryPmu[1]===primaryPmu[1]&&secondaryPmu[2]!==primaryPmu[2]?
-     active.arbPartner.terminal.toLowerCase():null;
+    const partner=measuredPulsePartner(active,settings=>pulsePort(p,settings).resource);
     ws.parameterOutputs=pulseOutputsField(refs,settings,signal,partner);
     return;
    }
@@ -659,5 +666,5 @@
   }
 
  }
- window.DKDSPluginModules.define('com.dkts.keithley-4200','dcPanel',Object.freeze({attach,linkedPulseOutputs}),{replace:true});
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','dcPanel',Object.freeze({attach,linkedPulseOutputs,measuredPulsePartner}),{replace:true});
 })();

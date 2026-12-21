@@ -389,7 +389,7 @@
  }
 
  function sequenceFields(api){
-  const {model,page,num,select,text,count,toggle,length}=api,t=page.timing;
+  const {model,page,template,num,int,select,text,count,toggle,length,range,flag}=api,t=page.timing;
   pmuInputs(api,'timing.',t);
   toggle('timing.arbPartner');
   const partner=t.arbPartner,standalone={...t,arbPartner:null};
@@ -399,9 +399,26 @@
    pmuInputs(api,'timing.arbPartner.',partner,{shared:false});
    text('timing.arbPartner.voltageFormula',256);
   }
+  const interleaved=template==='pmu-smu-interleave';
+  if(interleaved&&t.interleave&&partner&&t.sequenceDrainBias){
+   const p='timing.interleave.';
+   count(p+'steps',1,128,{rule:'For one point all three axes must have equal endpoints.'});
+   for(const [axis,limit] of [['gate',Number(t.rangeV)],['body',Number(partner.rangeV)],['drain',21]])
+    for(const end of ['StartV','StopV'])num(p+axis+end,'V',-limit,limit);
+   num(p+'edgeUs','µs',0.1,1e6);
+   num(p+'holdUs','µs',1,1e6);
+   num(p+'recoveryUs','µs',0.1,1e6);
+   int(p+'settleMs','ms',0,60000);
+  }
   if(t.sequenceDrainBias){
-   num('timing.sequenceDrainBias.voltageV','V',-21,21);
-   num('timing.sequenceDrainBias.complianceA','A',0,0.1,positive);
+   const p='timing.sequenceDrainBias.';
+   if(!interleaved)num(p+'voltageV','V',-21,21);
+   num(p+'complianceA','A',0,0.1,positive);
+   range(p+'currentRangeA','A',0.1,{rule:'An explicit range must also pass the detected SMU model, preamp, voltage and compliance checks before a run.'});
+   if(template==='pmu-smu-hybrid')
+    int(p+'postBurstDelayMs','ms',0,60000,{fallback:'0',rule:'Wait after the complete PMU burst, before reapplying D read bias.'});
+   else if(!interleaved)
+    flag(p+'preTriggerSnapshot',{fallback:false,rule:'One read before triggering; requires |D| ≤ 1 V and compliance ≤ 10 mA. Not concurrent.'});
   }
   if(preset){
    const p='timing.'+preset+'.',raw=t[preset];

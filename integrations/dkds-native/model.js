@@ -1365,7 +1365,7 @@
  function validatePulseSecondary(v){
   const p=v.secondary;
   if(p===null)return;
-  if(!p||typeof p!=='object'||Array.isArray(p)||p.terminal===v.terminal||!['S','D','G'].includes(p.terminal))throw Error('Select a distinct second pulse terminal');
+  if(!p||typeof p!=='object'||Array.isArray(p)||p.terminal===v.terminal||!['S','D','G','B'].includes(p.terminal))throw Error('Select a distinct second pulse terminal');
   const required=['terminal','channel','rangeV','loadOhms','fixedV','start','stop','step','widthUs','riseUs','fallUs','delayUs','windowStartUs','windowTimeUs','currentRangeA'];
   const optional=['sweep','basePeakV','rangePolicy','llec','prePercent','postPercent','role','conditionV','direction'];
   if(Object.keys(p).some(key=>key==='segments'?!Array.isArray(p[key]):![...required,...optional].includes(key)||typeof p[key]!=='string')||
@@ -1458,7 +1458,10 @@
    if(tokens.length&&!tokens.some(token=>/^[IV][dgsb]$/i.test(token)))invalidField('outputs','Outputs needs a current or voltage');
   }
   if(kind==='time')return v.mode===TIME_PMU_MODE?timedSummary('pulse',v.pmu,context):timeSummary(v,context);
-  if(kind==='pulse'&&v.testMode==='smu-sweep')return smuPulseSummary(v.smu);
+  if(kind==='pulse'&&v.testMode==='smu-sweep'){
+   if(v.terminal==='B')invalidField('terminal','Body pulse requires a PMU port');
+   return smuPulseSummary(v.smu);
+  }
   if(kind==='pulse'&&v.testMode==='sweep'){
    validatePulseSecondary(v);
    if(!SWEEP_DIRECTIONS.includes(v.direction))invalidField('direction','Invalid sweep direction');
@@ -1507,7 +1510,8 @@
    v=resolveTimingVoltages(v);
    return v.testMode==='sequence'||v.biasPartner?capabilities.normalizeArbPair(v,context):capabilities.normalizeSegmentArb(v,context);
   }
-  if(!['S','D','G'].includes(v.terminal))throw Error('Select a Source, Drain or Gate terminal');
+  if(!['S','D','G'].includes(v.terminal)&&!(kind==='pulse'&&v.terminal==='B'&&v.testMode==='sweep'))
+   throw Error('Select a valid pulse terminal');
   const n=key=>numeric(v[key],key);
   if(kind==='retention'){
    if(v.readType!=='legacy')return retentionWindowPlan(v);

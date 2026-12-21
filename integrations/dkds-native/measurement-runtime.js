@@ -496,6 +496,10 @@ function stressStages(page,model,{prepare,scope,token}){
    // would silently select the PMU executor and activate an inactive parameter bank.
    if(explicitSmu)return {settings,resource:mapped,requiresPmu:'',needsPort:false,switched:false};
    const resource=resolvePulsePort(mapped,settings.channel);
+   // Ordinary body pulse is a PMU route only. Never auto-select the legacy
+   // drain SMU executor for a B mapping that cannot resolve as a pulse port.
+   if(logical==='B'&&!/^PMU[1-9]-[12]$/.test(resource))
+    return {settings,resource,requiresPmu:'B',needsPort:false,switched:false};
    const pmu=/^PMU[1-9](?:-[12])?$/.test(resource);
    const smu=/^SMU[1-8]$/.test(resource);
    const requiresPmu=smu&&settings.testMode==='sweep'?model.pmuSweepRequirement(settings):'';

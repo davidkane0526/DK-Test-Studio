@@ -564,7 +564,7 @@ function compilePulse(input,hardware){
  check(ids.length<=4&&ids.every((z,i)=>z===i+1)&&ch<=8,'核对 KCon 通道编号');
  const slot=cards.find(z=>z.family==='PMU'&&z.channel===card);check(slot?.physicalIdentityVerified&&slot.ratingsVerified,'PMU 模块未核验');
  const rpm=slot.rpmChannels?.includes(sub)===true;check(!rpm||input.wiringConfirmed===true,'请确认 RPM 接线');
- const role={D:'drain',G:'gate',S:'source'}[v.terminal];check(role,'测量端子无效');
+ const role={D:'drain',G:'gate',S:'source',B:'body'}[v.terminal];check(role,'测量端子无效');
  const autoLoad=v.loadOhms==='auto';
  const range=n('rangeV'),load=autoLoad?1e6:n('loadOhms'),fixed=n('fixedV'),a=n('start'),b=n('stop'),step=n('step'),bursts=n('pulseCount'),rate=n('rateHz'),points=s.points;
  check(['spot','waveform'].includes(v.mode)&&['amplitude','base'].includes(v.sweep)&&[10,40].includes(range),'脉冲模式无效');
