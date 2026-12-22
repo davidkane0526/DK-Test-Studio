@@ -117,3 +117,18 @@ jobs:
             dkts-shadow/DKTS-Tauri-Windows-Preview-Setup.exe
             dkts-shadow/DKTS_TAURI_INSTALLER.json
           if-no-files-found: error
+      - name: Compile protected DKTS UI updater feature without signing credentials
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[dkts-tauri-css-proof]')
+        working-directory: dkts-shadow
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          if ($pkg.name -cne 'dk-test-studio-host' -or $pkg.sdkExportIdentity.appName -cne 'DK Test Studio') { throw 'Unexpected branded host metadata.' }
+          $core = $pkg.sdkExportIdentity.coreVersion
+          node scripts/tauri-ui-hot-bundle.cjs . dkts 0.3.127 $core a1 "$env:RUNNER_TEMP/dkts-unsigned-ui-envelope.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Branded DKTS CSS envelope generation failed.' }
+          $manifest = Get-Content "$env:RUNNER_TEMP/dkts-unsigned-ui-envelope.json" -Raw | ConvertFrom-Json
+          if ($manifest.identity -cne 'studio.dk.test.tauripreview' -or $manifest.appVersion -cne '0.3.127' -or $manifest.coreVersion -cne $core -or $manifest.files.Count -ne 4) { throw 'Unexpected DKTS CSS identity/inventory.' }
+          cargo +stable build --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol,experimental-top,preview-updater
+          if ($LASTEXITCODE -ne 0) { throw 'Branded DKTS CSS updater feature failed.' }
+          Write-Output "PASS branded DKTS CSS updater feature, app 0.3.127 and Core $core; no signing key or publication."
