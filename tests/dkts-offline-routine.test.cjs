@@ -32,6 +32,7 @@ function fixture(){
  const flow=registry.get('aiWorkflow').create(ctx,{model,offlineRoutine:registry.get('offlineRoutine'),
   runtime:mock('runtime',{status:()=>({connection:{phase:'disconnected'},run:{running:false},saving:false,closing:false,shutdownUnknown:false})}),
   state:()=>s.state,newTestKinds:model.KINDS.filter(k=>k.id!=='iv'),editRevision:()=>s.revision,
+  workspaceEditBlocker:()=>s.workspaceEditBlocker??null,
   save:(next,msg,id,flags)=>{
    if(flags.offlineChange)assert.deepEqual(copy(next),copy(registry.get('offlineRoutine').change(model,s.state,flags.offlineChange).next));
    assert.equal(flags.separate,true);saved.push(s.state);s.state=model.validate(next);s.revision++;flow.invalidateSimulation();
@@ -48,6 +49,15 @@ function fixture(){
  const drain=()=>{let max=1100;while(ticks.length&&--max)ticks.shift().tick();assert.ok(max);};
  return {s,ctx,model,flow,commands,workflow,call,cursor,create,run,ref,status,drain,saved,effects,artifacts,clock,ticks};
 }
+test('read-only workspace readiness and append-only synthetic archive are advertised without granting destructive actions',()=>{
+ const {s,call,workflow}=fixture();
+ for(const blocker of ['RECOVERY_LOADING','RECOVERY_FAILED','EDITOR_BUSY',null]){
+  s.workspaceEditBlocker=blocker;assert.equal(call('status').workspaceEditBlocker,blocker);
+ }
+ const tools=workflow.tools();
+ assert.equal(tools.find(t=>t.id==='dkts.offline_routine_archive').preservesExistingData,true);
+ assert.equal(tools.find(t=>t.id==='dkts.page_delete').preservesExistingData,undefined);
+});
 test('discoverable Agent and MCP contract; device edits and test setup deletion share undo transactions',()=>{
  const {create,call,cursor,s,commands,workflow,effects,saved}=fixture();
  for(const [id,{config}] of commands){
@@ -128,6 +138,11 @@ test('I3: new project → complete multi-axis routine twice; read precise rows, 
  assert.equal(compare.comparison.paired,11);assert.equal(compare.comparison.previous.expected,11);assert.equal(compare.available,21);
  assert.equal(compare.comparison.maxAbsoluteDeltaA,0);
  assert.equal(JSON.stringify(read(original,{settingsStage:1})),snapshot);assert.equal(artifacts.length,0);
+ const collision={id:'dkts:offline:'+next.simulationId,kind:'data.table',rows:[{value:139}]};
+ artifacts.push(collision);
+ assert.throws(()=>call('offline_routine_archive',ref(next)),/不覆盖原数据/);
+ assert.equal(artifacts.length,1);assert.deepEqual(artifacts[0],collision);
+ artifacts.pop();
  const archive=call('offline_routine_archive',ref(next));
  assert.equal(archive.resultArtifactId,call('offline_routine_archive',ref(next)).resultArtifactId);
  assert.equal(artifacts.length,1);assert.equal(artifacts[0].metadata.synthetic,true);
