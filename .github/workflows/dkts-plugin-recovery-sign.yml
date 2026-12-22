@@ -1,0 +1,191 @@
+name: DKTS signed recovery-compatible plugin release
+on:
+  push:
+    branches: [feat/tauri-windows-shadow]
+permissions:
+  contents: read
+concurrency:
+  group: dkts-recovery-plugin-signer
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && contains(github.event.head_commit.message, '[dkts-plugin-recovery-publish]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      commit: ${{ steps.request.outputs.commit }}
+      version: ${{ steps.request.outputs.version }}
+      core: ${{ steps.request.outputs.core }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Validate exact approved release request
+        id: request
+        shell: bash
+        run: |
+          set -euo pipefail
+          node - <<'NODE' >> "$GITHUB_OUTPUT"
+          const r=require('./updates/plugin-recovery/request.json');
+          const {compare}=require('./tools/plugin-recovery-channel.cjs');
+          if(Object.keys(r).sort().join(',')!=='coreCommit,sourceCommit,version'||!/^[a-f0-9]{40}$/.test(r.sourceCommit)||!/^[a-f0-9]{40}$/.test(r.coreCommit)||!/^(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/.test(r.version)||compare(r.version,'0.8.259')<0)throw Error('Invalid approved recovery release request');
+          console.log(`commit=${r.sourceCommit}\nversion=${r.version}\ncore=${r.coreCommit}`);
+          NODE
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.request.outputs.commit }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: ${{ steps.request.outputs.core }}
+          path: core
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact compatible mainline sources
+        env:
+          APPROVED: ${{ steps.request.outputs.commit }}
+          CORE: ${{ steps.request.outputs.core }}
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$APPROVED"
+          git -C source merge-base --is-ancestor "$APPROVED" refs/remotes/origin/main
+          test "$(git -C core rev-parse HEAD)" = "$CORE"
+          git -C core merge-base --is-ancestor "$CORE" refs/remotes/origin/main
+          test "$(node -p 'require("./source/tools/dkds-pin.json").commit')" = "$CORE"
+          node -e 'const v=require("./core/package.json").version;if(!/^(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/.test(v)||require("./tools/plugin-recovery-channel.cjs").compare(v,"3.72.87")<0)process.exit(1)'
+          grep -q 'withRestoredIdentity' core/sdk/plugin-api.d.ts
+      - name: Build exact approved Format 2 ZIP without signing secrets
+        env:
+          DKTS_DKDS_SOURCE: ${{ github.workspace }}/core
+          APPROVED: ${{ steps.request.outputs.commit }}
+          VERSION: ${{ steps.request.outputs.version }}
+        run: |
+          set -euo pipefail
+          (cd source && node tools/build-dkds-native-plugin.cjs)
+          node tools/plugin-recovery-channel.cjs prepare source source/dist "$RUNNER_TEMP/dkts-plugin-unsigned" "$APPROVED" "$VERSION" core
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-plugin-unsigned
+          path: ${{ runner.temp }}/dkts-plugin-unsigned
+          if-no-files-found: error
+          retention-days: 4
+  sign:
+    needs: prepare
+    environment: dkts-tauri-preview-release
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: ${{ needs.prepare.outputs.core }}
+          path: core
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: recovery-plugin-unsigned
+          path: ${{ runner.temp }}/dkts-plugin-signed
+      - name: Verify candidate and install pinned signer before using key
+        shell: pwsh
+        env:
+          EXPECTED_FINGERPRINT: ${{ vars.DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256 }}
+          APPROVED: ${{ needs.prepare.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:EXPECTED_FINGERPRINT -cne '0b934e8cdf5b98d3700a95d0c67aed1d71ab3b4eb6b43e11bcfff7a8b0472a2e'){throw 'Protected DKTS key differs'}
+          $dir=Join-Path $env:RUNNER_TEMP 'dkts-plugin-signed'
+          $row=node tools/plugin-recovery-channel.cjs unsigned $dir core | ConvertFrom-Json
+          if($LASTEXITCODE -ne 0 -or $row.commit -cne $env:APPROVED -or $row.version -cne $env:VERSION){throw 'Unsigned candidate identity differs'}
+          npx --yes --package @tauri-apps/cli@2.12.1 tauri --version
+          if($LASTEXITCODE -ne 0){throw 'Pinned signer unavailable'}
+      - name: Sign the exact recovery catalog bytes
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.DKTS_TAURI_UPDATER_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.DKTS_TAURI_UPDATER_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if(!$env:TAURI_SIGNING_PRIVATE_KEY -or !$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD){throw 'Dedicated signer unavailable'}
+          $file=Join-Path $env:RUNNER_TEMP 'dkts-plugin-signed/latest-recovery.json'
+          $before=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+          $null=& npx --offline --yes --package @tauri-apps/cli@2.12.1 tauri signer sign --app-version $env:VERSION $file 2>&1
+          if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath ($file+'.sig')) -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -cne $before){throw 'Signing failed or changed approved catalog'}
+      - name: Independently verify signature and exact package
+        shell: pwsh
+        run: |
+          node tools/plugin-recovery-channel.cjs verify (Join-Path $env:RUNNER_TEMP 'dkts-plugin-signed') core
+          if($LASTEXITCODE -ne 0){throw 'Signed artifact verification failed'}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-plugin-signed
+          path: ${{ runner.temp }}/dkts-plugin-signed
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: [prepare, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: ${{ needs.prepare.outputs.core }}
+          path: core
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: recovery-plugin-signed
+          path: ${{ runner.temp }}/dkts-plugin-signed
+      - name: Publish immutable signed recovery bundle only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED: ${{ needs.prepare.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/dkts-plugin-signed"
+          row="$(node tools/plugin-recovery-channel.cjs verify "$dir" core)"
+          test "$(jq -r .commit <<< "$row")" = "$APPROVED"
+          test "$(jq -r .version <<< "$row")" = "$VERSION"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feat/tauri-windows-shadow" --jq .object.sha)" = "$GITHUB_SHA"
+          tag="dkts-plugin-recovery-v$VERSION"
+          # Never clobber an existing release or tag. Recover a matching draft only by explicit inspection.
+          if gh release view "$tag" >/dev/null 2>&1 || gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo 'Recovery version already exists; refusing overwrite' >&2; exit 1
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$APPROVED" >/dev/null
+          gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "DKTS recovery plugin $VERSION" --notes "Signed recovery-compatible plugin from $APPROVED"
+          gh release upload "$tag" "$dir/latest-recovery.json" "$dir/latest-recovery.json.sig" "$dir/DKTS-4200A-native-v$VERSION.dkplugin"
+          release="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -sc --arg tag "$tag" '[.[][] | select(.tag_name==$tag and .draft==true)] | if length==1 then .[0] else error("Exact draft not found") end')"
+          test "$(jq -r '.assets | length' <<< "$release")" = 3
+          for file in "$dir"/*; do
+            local_sha="sha256:$(sha256sum "$file" | cut -d' ' -f1)"; bytes="$(stat -c%s "$file")"; asset="$(basename "$file")"
+            # REST returns the hosted digest; require it, never assume upload completed.
+            jq -e --arg n "$asset" --arg h "$local_sha" --argjson b "$bytes" '[.assets[] | select(.name==$n and .digest==$h and .size==$b and .state=="uploaded")] | length==1' <<< "$release" >/dev/null
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$APPROVED"
+          gh release edit "$tag" --draft=false --prerelease --latest=false
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$APPROVED"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" | jq -e --arg tag "$tag" '.tag_name==$tag and .draft==false and .prerelease==true and (.assets|length)==3' >/dev/null
+          for file in "$dir"/*; do
+            bytes="$(stat -c%s "$file")"; asset="$(basename "$file")"
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 90 --max-filesize "$bytes" "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset" -o "$RUNNER_TEMP/public-$asset"
+            cmp "$file" "$RUNNER_TEMP/public-$asset"
+          done
