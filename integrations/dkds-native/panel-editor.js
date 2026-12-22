@@ -132,13 +132,10 @@
    'pmu-smu-corun':[
     ['并行采集（实验）','Concurrent acquisition (experimental)'],
     ['G / B：双通道 PMU 波形；D：独立 SMU 在波形期间按自己的时间节奏读取。','G / B: dual-channel PMU waveform; D: independent SMU reads on its own cadence during the waveform.'],
-    ['在扫描页设置波形和 D 偏置，在目标页设置 SMU 读取节奏。PMU 与 SMU 的时间轴独立，不假定完全同步。','Configure waveform and D bias in Scan; configure SMU cadence in Target. PMU and SMU keep independent clocks.']],
-   'smu-list-pulse':[
-    ['多 SMU 主从列表','Multi-SMU master/follower list'],
-    ['选一个主 SMU 和最多两个从 SMU，然后逐组填写脉冲与返回电平。','Select one master and up to two follower SMUs, then fill pulse and return levels for each pair.'],
-    ['原生列表同一步进；定时顺序模式不代表硬件同步。','Native list shares a step; the timed sequential engine is not hardware-synchronized.']]
+    ['在扫描页设置波形和 D 偏置，在目标页设置 SMU 读取节奏。PMU 与 SMU 的时间轴独立，不假定完全同步。','Configure waveform and D bias in Scan; configure SMU cadence in Target. PMU and SMU keep independent clocks.']]
   });
   function renderModeGuide(host,p){
+   if(model.isMixedTimelineTemplate?.(model.templateOf(p)))return;
    const guide=modeGuidance[p.template];if(!guide)return;
    const panel=units.panel.create(host,{variant:'headed',title:tr(...guide[0]),sizing:'content',className:'dkts-mode-guide'});
    units.note.create(panel.body,{variant:'meta',text:tr(...guide[1])});

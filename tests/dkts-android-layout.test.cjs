@@ -123,7 +123,7 @@ test('standard timing buttons attach cluster and cell Chrome only to their own L
   assert.deepEqual(node.attrs,part?{'data-dkds-row-action-chrome':part}:{});
  }
 });
-test('the pair has no second layout writer; retain both container gaps and the independent spec row',()=>{
+test('the pair has no second layout writer; retain both container gaps without a dead spec row',()=>{
  for(const rule of css.matchAll(/([^{}]+)\{([^{}]+)\}/g)){
   if(/\.dkts-(?:dc-segment-actions|row-action-cell)(?=[,:)\s\[]|$)/.test(rule[1].trim())&&!/\.dkts-dc-segment-actions\s+(?:button|:dkds)/.test(rule[1])){
    assert.doesNotMatch(rule[2],/(?:^|;)\s*(?:display|min-width|justify-content|align-items|place-items)\s*:/);
@@ -132,5 +132,5 @@ test('the pair has no second layout writer; retain both container gaps and the i
  assert.match(css,/\.dkts-dc-segment-actions\{gap:5px\}/);
  assert.doesNotMatch(css,/data-dkts-legacy-segment-align/);
  assert.match(css,/@container dkts-dc-page \(max-width:560px\)\{[^@]*?\.dkts-dc-segment-actions\{gap:3px\}/);
- assert.match(css,/\.dkts-dc-spec-row\{[^}]*display:flex;gap:5px;align-items:center;min-width:0;justify-content:space-between/);
+ assert.doesNotMatch(css,/\.dkts-dc-spec-row/);
 });

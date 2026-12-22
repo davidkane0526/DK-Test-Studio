@@ -46,7 +46,7 @@ test('the complete 4200 inventory has no parallel Core UI writer',()=>{
  // Four old handle-only selectors (including two rail cases) are gone; the
  // existing list/button geometry is now the only row layout owner.
  assert.ok(!css.some(row=>row.selector.includes('dkts-tree-sort-grip')));
- assert.deepEqual(counts.css,{A:179,D:1242});assert.deepEqual(lint,[]);
+ assert.deepEqual(counts.css,{A:179,D:1228});assert.deepEqual(lint,[]);
  // Scientific tick formatting is active and may be local. It is not a fallback writer for retired Core.
  assert.ok(calls.some(c=>c.name==='panel-preview.js'&&c.candidate==='E'));
  for(const file of [...JSON.parse(read('plugin.json')).scripts,'ui-page.css','ui-shell.css'])
@@ -124,7 +124,7 @@ test('editor tabs, compact panel body, and Endurance choose standard layouts',()
  assert.doesNotMatch(shell(),/\.dkts-editor-tabs>\.dkts-tab-bar\{/);
  assert.match(read('panel-editor.js'),/units\.layout\.apply\(tabBar\.element,\{variant:'identity',geometry:\{flex:'0 0 auto',width:'auto'\}\}\)/);
  const dc=read('panel-dc.js'),wave=read('panel-waveform.js');
- assert.equal(dc.match(/bodyGeometry:\{alignContent:'start'[,}]/g)?.length,4);
+ assert.equal(dc.match(/bodyGeometry:\{alignContent:'start'[,}]/g)?.length,3);
  assert.match(wave,/units\.layout\.apply\(node,\{variant:'identity',geometry:\{alignContent:'start'\}\}\)/);
  assert.match(wave,/units\.layout\.fieldGrid\(node,\{minCellPx:88,wide:\{atOrAbovePx:850,columns:'four-or-five'\}\}\)/);
  assert.deepEqual([...wave.matchAll(/enduranceFields\((\w+)\)/g)].map(m=>m[1]),['cycle','gate','timing','reading']);
@@ -136,7 +136,7 @@ test('editor tabs, compact panel body, and Endurance choose standard layouts',()
 test('DC padding, pulse limit Field and terminal reference overlay retain their exact scoped ownership',()=>{
  const dc=read('panel-dc.js'),pulse=read('panel-pulse.js'),s=shell();
  assert.doesNotMatch(s,/:is\(\.dkts-dc-bottom,\.dkts-dc-target,\.dkts-dc-strategy\) :dkds\(panel-body\)\{/);
- assert.equal(dc.match(/padding:'8px 10px'/g)?.length,10);
+ assert.equal(dc.match(/padding:'8px 10px'/g)?.length,9);
  assert.match(pulse,/'dkts-timing-panel',\{sizing:'fill',bodyGeometry:\{padding:'8px 10px'\}\}/);
  assert.doesNotMatch(s,/\.dkts-dc-limit-row>\.dkts-native-field\{flex:1\}/);
  assert.match(pulse,/units\.layout\.apply\(limit\.element,\{variant:'identity',geometry:\{flex:'1'(?:,alignContent:'start')?\}\}\)/);
@@ -243,4 +243,18 @@ test('ordinary plot/overlay/action chrome is standard; retain the exact 68-row d
  assert.deepEqual(text.slice(1).map(s=>s.split(',')[0]),Array.from({length:68},(_,i)=>'C'+String(i+1).padStart(2,'0')));
  assert.match(plugin(),/units\.panel\.fillColumn\(graphic\.body,true\);/);
  assert.match(plugin(),/units\.plotView\.legendChrome\(view,'fixed-items'\);/);
+});
+
+test('new timing-table layouts require mounted desktop and compact geometry checks before Pages upload',()=>{
+ const {VIEWS,KINDS}=require('../tools/verify-4200-timing-layout.cjs');
+ assert.deepEqual(KINDS,[['pmu-smu-timeline','mixed'],['smu-list-pulse','smu-list']]);
+ assert.ok(VIEWS.some(v=>v[0]===1639&&v[1]===846&&!v[4]));
+ assert.ok(VIEWS.some(v=>v[0]===940&&v[4])&&VIEWS.some(v=>v[0]===390&&v[4]));
+ for(const id of KINDS.map(k=>k[0])){
+  assert.ok(cases.some(c=>c[0]>=1591&&c[5].includes(id)));
+  assert.ok(cases.some(c=>c[0]===390&&c[5].includes(id)));
+ }
+ const pages=fs.readFileSync(path.resolve(__dirname,'../.github/workflows/core-pages.yml'),'utf8');
+ assert.ok(pages.indexOf('node tools/verify-4200-timing-layout.cjs dist/core-preview/host')>pages.indexOf('Build the same-source Core preview'));
+ assert.ok(pages.indexOf('node tools/verify-4200-timing-layout.cjs dist/core-preview/host')<pages.indexOf('Publish one native ZIP plugin'));
 });

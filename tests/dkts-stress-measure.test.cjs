@@ -85,11 +85,11 @@ test('stages publish with their stress phase and no routine cycle number',()=>{
  assert.match(runtime,/if\(page\?\.stress\)\{\n    const prepared=prepareStress\(page\);/);
  assert.match(runtime,/'应力–测量请单项运行'/);
 });
-test('the 应力 tab comes first, opens by default and lays out one row per panel',()=>{
+test('stress and read sweep share the Scan tab, with one row per panel',()=>{
  const editor=read('panel-editor.js'),dc=read('panel-dc.js');
- assert.match(editor,/const primaryTabs=p\.stress\?\[\['stress','Stress'\],\.\.\.PAGE_TABS\]:PAGE_TABS;/);
- assert.match(editor,/if\(p\.stress&&ws\.editorSection==='sweep'&&ws\.editorStressOpened!==p\.id\)\{ws\.editorSection='stress';ws\.editorStressOpened=p\.id;\}/);
- assert.match(dc,/else if\(ws\.editorSection==='stress'&&p\.stress\)renderDcStress\(surface,p\);/);
+ assert.match(editor,/const tabs=PAGE_TABS;/);
+ assert.match(editor,/ws\.editorSection==='stress'\|\|!tabs\.some/);
+ assert.match(dc,/if\(ws\.editorSection==='sweep'\)\{\s*if\(p\.stress\)renderDcStress\(surface,p\);\s*renderDcSweep\(surface,p,s,dc,redrawDc\);/);
  assert.equal((dc.match(/dcLayout\((?:bias|times),'dkts-dc-strategy-fields'\)/g)||[]).length,2);
  assert.match(read('ui-shell.js'),/"Stress": \[\n  "应力",/);
 });

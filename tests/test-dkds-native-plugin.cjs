@@ -25,7 +25,7 @@ assert.ok(manifest.requiresCore.includes('ui.scientific-plot'));
 assert.deepEqual(manifest.styles,['ui-shell.css','ui-page.css']);
 assert.doesNotMatch(css,/\.dkds-(?:plugin-workspace|analysis-|scientific-)/);
 assert.doesNotMatch(shell,/\bdocument\.(?:createElement|querySelector|getElementById)/);
-assert.deepEqual(manifest.scripts,['hardware-capabilities.js','kxci-protocol.js','identity-core.js','measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','bench-evidence.js','measurement-runtime.js','offline-parameters.js','offline-routine.js','ai-workflow.js','workspace-recovery.js','acquisition-chunks.js','language-en.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-controls.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-ordering.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js']);
+assert.deepEqual(manifest.scripts,['hardware-capabilities.js','kxci-protocol.js','corun-wire.js','corun-task.js','identity-core.js','measurement-plan.js','kxci-measurement.js','model.js','plot-lod.js','measurement-data.js','bench-evidence.js','measurement-runtime.js','offline-parameters.js','offline-routine.js','ai-workflow.js','workspace-recovery.js','acquisition-chunks.js','language-en.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-controls.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-mixed-timeline.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','plot-live.js','panel-plots.js','panel-history.js','panel-ordering.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js']);
 // workbenchSource() includes Core's own package reader. Check the shipped plugin scripts instead.
 const hostBypass=/\biframe\b|createElement\(\s*['"]iframe|\belectronAPI/i;
 for(const forbidden of ['window.electronAPI','window.electronAPINative',"window['electronAPI']","document.createElement('iframe')",'<IFRAME>'])
@@ -54,7 +54,7 @@ assert.match(js,/units\.tabs\.create\(editorTabs,\{variant:'compact'/);
 assert.ok(js.includes("const PAGE_TABS=[['sweep','Sweep'],['target','Target'],['strategy','Strategy']]"));
 assert.doesNotMatch(js,/renderSweepTriptych|pageInfoRegion/);
 assert.match(js,/renderPageInfo\(parameters,p,s\)/);
-for(const name of ['renderTargetPanel','renderStrategyPanel','renderLimitsPanel','renderVariablesPanel','renderAssociateSpecPanel'])
+for(const name of ['renderTargetPanel','renderStrategyPanel','renderLimitsPanel','renderVariablesPanel'])
  assert.match(js,new RegExp('function '+name+'\\('));
 assert.match(js,/renderSweepAxis\(input.body,p,'X'\)/);
 assert.match(js,/renderSweepAxis\(input.body,p,'P'\)/);
@@ -170,13 +170,20 @@ assert.equal(secondDevice.pages.length,3);
 assert.equal(secondDevice.activeDeviceId,secondDevice.devices[1].id);
 assert.equal(secondDevice.routines[1].deviceId,secondDevice.devices[1].id);
 assert.equal(secondDevice.pages[1].routineId,secondDevice.routines[1].id);
-const specOnSecond=api.addSpec(secondDevice);
+// Old projects with labels still round-trip with the original metadata.
+const legacySpecProject=JSON.parse(JSON.stringify(secondDevice));
+legacySpecProject.specs=[{id:'spec-1',deviceId:legacySpecProject.devices[1].id,name:'Legacy label'}];
+legacySpecProject.pages[1].associateSpecId='spec-1';
+const specOnSecond=api.validate(legacySpecProject);
+assert.equal(api.addSpec,undefined);
+assert.equal(api.associateSpec,undefined);
+assert.equal(api.removeDcSpec,undefined);
 assert.equal(specOnSecond.specs[0].deviceId,specOnSecond.devices[1].id);
 assert.equal(specOnSecond.pages[1].associateSpecId,specOnSecond.specs[0].id);
 const firstAgain=api.selectDevice(specOnSecond,specOnSecond.devices[0].id);
 assert.equal(firstAgain.activeId,'page-1');
 assert.equal(firstAgain.activeDeviceId,'device-1');
-assert.throws(()=>api.associateSpec(firstAgain,'spec-1'),/another Device/);
+assert.equal(firstAgain.specs[0].name,'Legacy label');
 const injected=api.initial();
 injected.specs=[{id:'spec-1',name:'Foreign',deviceId:'device-2'}];
 assert.throws(()=>api.validate(injected),/Invalid Spec or Device ownership/);
@@ -478,9 +485,14 @@ bad.terminals.G.ref='D';
 assert.throws(()=>api.editDc(dcProject,bad),/不能循环引用/);
 bad.terminals.G.role='X';
 assert.throws(()=>api.editDc(dcProject,bad),/exactly one Xsweep/);
-const dcWithSpecs=api.addSpec(api.addSpec(dcSaved));
+const legacyDc=JSON.parse(JSON.stringify(dcSaved));
+legacyDc.specs=[{id:'spec-1',deviceId:legacyDc.activeDeviceId,name:'Old DC label'},{id:'spec-2',deviceId:legacyDc.activeDeviceId,name:'Old second label'}];
+legacyDc.pages[1].dc.specIds=['spec-1','spec-2'];legacyDc.pages[1].associateSpecId='spec-1';
+const dcWithSpecs=api.validate(legacyDc);
 assert.deepEqual(Array.from(dcWithSpecs.pages[1].dc.specIds),['spec-1','spec-2']);
-assert.deepEqual(Array.from(api.removeDcSpec(dcWithSpecs,'spec-1').pages[1].dc.specIds),['spec-2']);
+assert.deepEqual(Array.from(api.editPage(dcWithSpecs,{note:'changed'}).pages[1].dc.specIds),['spec-1','spec-2']);
+assert.equal(JSON.stringify(api.dcSummary(dcWithSpecs.pages[1])),JSON.stringify(api.dcSummary(dcSaved.pages[1])));
+
 console.log('DKTS Core-native plugin: manifest, project state, independent DC plans and SMU range guards PASS');
 
 assert.match(css,/dkts-parameter-content/,'Page parameters own a bounded scroll region');

@@ -32,10 +32,12 @@ test('a manifest bump alone blocks stale runtime metadata; explicit sync updates
  assert.equal(fs.readFileSync(artifact).readUInt32LE(),0x04034b50);
  assert.equal(path.basename(artifact),'DKTS-4200A-native-v9.11.6.dkplugin');
  assert.deepEqual(pkg.manifest,manifest);
- assert.deepEqual(Object.keys(pkg.files).sort(),[...new Set([...manifest.scripts,...manifest.styles,...manifest.tasks.flatMap(t=>[t.entry,...t.imports])])].sort());
+ assert.deepEqual(Object.keys(pkg.files).sort(),[...new Set([...manifest.scripts,...manifest.styles,...manifest.tasks.flatMap(t=>[t.entry,...t.imports]),'resources/kult-v1.json'])].sort());
  const output=path.join(root,'host');
  stagePlugin(root,output);
- assert.deepEqual(fs.readdirSync(output).sort(),['plugin.json',...Object.keys(pkg.files)].sort());
+ const fileList=(dir,prefix='')=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?fileList(path.join(dir,entry.name),prefix+entry.name+'/'):[prefix+entry.name]);
+ assert.deepEqual(fileList(output).sort(),['plugin.json',...Object.keys(pkg.files)].sort());
+ assert.equal(require('node:crypto').createHash('sha256').update(pkg.files['resources/kult-v1.json']).digest('hex'),'e6f0496f02083b563d78eabdf1c52d95f5ad22b8a61b42bf05bb33eecadaa0dd');
  assert.deepEqual(json(path.join(output,'plugin.json')),manifest);
  for(const [name,content] of Object.entries(pkg.files))assert.equal(fs.readFileSync(path.join(output,name),'utf8'),content);
  fs.rmSync(path.join(src,manifest.scripts[0]));

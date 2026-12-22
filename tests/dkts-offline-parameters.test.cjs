@@ -38,6 +38,7 @@ const examples={
  'prog-erase':['timing.endurance.vPlus',1.5,'V'],'pe-loop':['timing.peLoop.vMax',4,'V'],
  'pmu-smu-hybrid':['timing.sequenceDrainBias.postBurstDelayMs',125,'ms'],
  'pmu-smu-interleave':['timing.interleave.gateStartV',-0.75,'V'],
+ 'pmu-smu-corun':['timing.sequenceDrainBias.voltageV',0.2,'V'],
  arb:['timing.arb.blocks.0.loops',2,'count'],cv:['sweep.xSegments.0.stop',1,'V'],
  stress:['stress.points',5,'count'],bti:['stress.points',5,'count'],hci:['stress.points',5,'count'],
  time:['timing.cycles',2,'count'],retention:['timing.points',5,'count'],pulse:['timing.stop',0.8,'V']

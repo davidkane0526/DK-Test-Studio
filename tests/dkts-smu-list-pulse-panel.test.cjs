@@ -6,8 +6,8 @@ function fixture({template='smu-list-pulse',section='sweep',engine='native-list'
  const ctx={console,window:{DKDSPluginModules:{define(_id,name,mod){if(name==='timePanel')attach=mod.attach;else offline=mod;}}}};
  vm.runInNewContext(fs.readFileSync(path.join(root,'panel-time.js'),'utf8'),ctx);
  vm.runInNewContext(fs.readFileSync(path.join(root,'offline-parameters.js'),'utf8'),ctx);
- const node=()=>({style:{setProperty(){}},setAttribute(){},removeAttribute(){}});
- const calls={selects:[],fields:[],inputs:[],notes:[],actions:[],updates:[],plots:[],redraw:0};
+ const node=()=>({attributes:{},children:[],style:{setProperty(){}},setAttribute(key,value){this.attributes[key]=value;},removeAttribute(key){delete this.attributes[key];}});
+ const calls={selects:[],fields:[],inputs:[],notes:[],actions:[],actionSlots:[],layouts:[],updates:[],plots:[],redraw:0};
  const timing=real?json(real.state.pages.at(-1).timing):{mode:'smu-timed',listEngine:engine,listMaster:'G',listFollowers:['B','D'],listDelayMs:'100',cycles:'1',
   integrationS:'',integrationPreset:'instrument',sampleStepS:'0.1',biasRelations:{},
   voltageLimitsV:{G:'10',B:'10',D:'10',S:'10'},sourceModes:{G:'voltage',B:'current',D:'voltage',S:'voltage'},
@@ -26,13 +26,13 @@ function fixture({template='smu-list-pulse',section='sweep',engine='native-list'
   smuListPulseSelection:t=>({master:t.listMaster,followers:t.listFollowers}),
   isLegacyNativeTime:()=>false,resolveTimeBias:t=>t,smuTimedContext:()=>({}),timeGrid:()=>null,
   timedSummary:()=>null,timePreviewGrid:()=>null,timeGroundNodes:()=>['GND']};
- const units={layout:{create:node},note:{create(_p,{text}){calls.notes.push(text);return node();}}};
+ const units={layout:{create(parent,spec){const child=node();child.spec=spec;calls.layouts.push(child);parent?.children?.push(child);return child;}},note:{create(_p,{text}){calls.notes.push(text);return node();}}};
  const app={model,units,timeDrafts:new Map(),
   ...(detected?{measurementRuntime:{status:()=>({connection:{phase:'connected',inventory:{slots:detected.map(channel=>({family:'SMU',channel}))}}})}}:{}),logicalNames:{G:'Gate',B:'Body',D:'Drain',S:'Source'},
-  controls4200:{LABELS:{cycles:['循环次数','Cycles']},rowActions(_line,o){calls.actions.push(o);}},
+  controls4200:{LABELS:{cycles:['循环次数','Cycles']},rowActions(line,o){calls.actionSlots.push(line);calls.actions.push(o);}},
   fieldColumnLabels(){},planSummary:node};
  const late={tr:(zh,en)=>en,t:v=>v,isSmu:term=>/^SMU/.test(term.resource),dcLayout:node,dcPanel:node,
-  scalarField(_p,label,value,change,_x,attributes){calls.fields.push({label,value,change,path:attributes['data-dkts-parameter-path']});return {label:node()};},
+  scalarField(_p,label,value,change,_x,attributes){calls.fields.push({label,value,change,path:attributes['data-dkts-parameter-path'],aria:attributes['aria-label']});return {label:node()};},
   dcSelect(_p,label,value,options,change,opts){calls.selects.push({label,value,change,opts,options});return {label:node()};},
   dcInput(_p,label,value,change,opts){calls.inputs.push({label,value,change,opts});return {control:{value}};},
   emptyPlanPlot:()=>({curves:[],rows:[],markers:[]}),createPlanPlot(_host,_p,_name,x,y,data){calls.plots.push({x,y,data});return {requestRender(){}};},
@@ -150,3 +150,18 @@ test('Unit selector commits through actual model as a native/timed round trip, i
  assert.equal(f.saved().pages.at(-1).timing.listEngine,'native-list');
  assert.equal(f.timing.listEngine,'timed');assert.match(f.calls.status,/Fix the plan issues/);
 });
+
+ test('list Unit table shares exact column identities and widths, accessible fields and a reserved action slot',()=>{
+ const f=fixture();f.render();
+ const parent=f.calls.layouts.find(row=>row.attributes['data-dkts-timing-scroll']==='smu-list');
+ const table=f.calls.layouts.find(row=>row.attributes['data-dkts-timing-table']==='smu-list');
+ assert.equal(parent.children[0],table);
+ assert.equal(table.attributes.role,'table');
+ assert.deepEqual(Array.from(table.children,row=>row.attributes['data-dkts-timing-row']),['header','data','data']);
+ for(const row of table.children){
+  assert.equal(row.spec.widthPolicy.items,table.children[0].spec.widthPolicy.items);
+  assert.deepEqual(Array.from(row.children,c=>c.attributes['data-dkts-timing-col']),['phase','G','B','D','actions']);
+ }
+ assert.deepEqual(f.calls.actionSlots,[table.children[2].children.at(-1)]);
+ assert.ok(f.calls.fields.filter(x=>x.path.startsWith('segments.')).every(x=>x.label===false&&x.aria));
+ });

@@ -84,7 +84,8 @@ async function exercise(page,{touch=false,mobileBundle=false,nativeFile=null}={}
  const changed=await matchRename('routine',fixture.routine,'栅极复测 🌱',before);
  await history('undo');assert.deepEqual(await state(),before);await history('redo');assert.deepEqual(await state(),changed);
  await right('page',fixture.pages.time);await menu.locator('[data-value="edit"]').click();
- const editor=page.locator(root+' [data-dkts-editor]'),info=editor.getByRole('tab',{name:'页面信息',exact:true});
+ const editor=page.locator(root+' [data-dkts-editor]'),info=editor.getByRole('tab',{name:'策略',exact:true});
+ assert.deepEqual(await editor.getByRole('tab').allTextContents(),['扫描','目标','策略']);
  await info.click();const meta=editor.locator('.dkts-page-info');
  assert.ok(await meta.isVisible());assert.equal(await meta.locator('textarea').count(),1);
  await meta.locator('textarea').fill('保留备注，切换菜单不丢失');await meta.locator('textarea').press('Tab');

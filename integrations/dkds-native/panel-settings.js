@@ -6,7 +6,7 @@
   const {tr,t,fsproField,state,commitTransaction,change,changeSweep,scalarField,numericField,validatedField,
    terminalPeaks,currentRanges,rangeChoices,terminalChoice,speedOptions,isSmu,renderSweepAxis,
    renderTerminalBadge,renderTerminalCaption}=late;
-  const {model,units,newTestKinds,fieldIssues,measurementRuntime,logicalNames}=app;
+  const {model,units,compactTestLabel,newTestKinds,fieldIssues,measurementRuntime,logicalNames}=app;
   Object.assign(app,{renderSweep,renderPageInfo,renderTargetPanel,renderStrategyPanel,renderVariablesPanel});
   function renderSweep(host,p,s){
    const cv=p.kind==='cv';
@@ -105,12 +105,12 @@
    fsproField(grid,{kind:'input',label:t('Page Name'),value:p.name,
     onBlur:event=>{if(event.target.value!==p.name)commitTransaction(
      ()=>model.editPage(state(),{name:event.target.value}));}});
-   const template=model.templateOf(p),kind=newTestKinds.find(row=>row.id===template);
+   const template=model.displayTemplateOf?.(p)??model.templateOf(p),kind=newTestKinds.find(row=>row.id===template);
    // Present the actual template, not its generic internal kind (e.g. pulse).
    // Keep the existing non-DC page type edit, but do not regenerate on a same-type selection.
    if(p.kind==='dc')fsproField(grid,{kind:'input',label:t('Test Type'),value:kind?t(kind.label):p.testType,readOnly:true});
    else fsproField(grid,{kind:'select',label:t('Test Type'),value:template,
-    options:newTestKinds.filter(row=>row.id!=='dc').map(row=>({value:row.id,label:t(row.label)})),
+    options:newTestKinds.filter(row=>row.id!=='dc').map(row=>({value:row.id,label:compactTestLabel(row)})),
     onChange:event=>{const next=event.target.value;if(next&&next!==template)commitTransaction(()=>model.editPage(state(),{kind:next,name:p.name}));}});
    if(p.timing){
     // Native timing cycles are configured by their own actual waveform/list parameters.

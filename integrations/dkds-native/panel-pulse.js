@@ -4,7 +4,7 @@
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
   const {tr,t,fsproField,state,scalarField,validatedField,sweepSegmentActions,nextSweepSegment,insertSweepSegment,editSweepSegment,focusParameter,orientStepInput,parameterInput,timeHelp,formatSi,
-   renderArbTiming,dcLayout,dcPanel,planMessage,updateEditorPlan,dcInput,dcSelect,redrawDc,renderDcLimitTable,
+   renderArbTiming,renderMixedTiming,dcLayout,dcPanel,planMessage,updateEditorPlan,dcInput,dcSelect,redrawDc,renderDcLimitTable,
    render,mountParameterIssue,createPlanPlot,emptyPlanPlot,terminalColor,formatSampleRate}=late;
   const {model,units,timingDrafts,hardware,measurementRuntime,logicalNames}=app;
   Object.assign(app,{pulsePort,pulseCaptureChecks,pulseCompatibility,plannedTimingDraft,terminalInputRow,dualSweepBox,
@@ -386,6 +386,7 @@
     'The drain returns to 0 V before this wait. Spacing also includes instrument overhead.'));
   }
   function renderTiming(host,p){
+   if(model.isMixedTimelineTemplate?.(model.templateOf(p))&&renderMixedTiming(host,p))return;
    const pulse=p.kind==='pulse',draft=ws.editorPlan.draft;
    const selected=pulse?measurementRuntime.pulseSweepPlan(p,draft.settings):null;
    const values=selected?.settings||draft.settings;
