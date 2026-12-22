@@ -4,5 +4,5 @@
   "platform": "windows-x86_64",
   "releaseTagPrefix": "dkts-tauri-preview-v",
   "installerPrefix": "DK-Test-Studio-Tauri-Preview-Setup-",
-  "state": "awaiting-dedicated-signing"
+  "state": "active"
 }
