@@ -6,6 +6,10 @@
 - **Bundled DKTS native plugin:** `0.8.254` (same source and exact KULT resource bytes as the independent update).
 - **Previous verified full release:** `V0.3.123 a528`.
 
+## 2026-12-22 · Independent plugin 0.8.256
+
+- Restore the read-only workspace readiness contract and the narrowly append-only synthetic archive capability used by both host families. Existing measurement data remains protected.
+
 ## 2026-12-22 · Independent plugin 0.8.255
 
 - All tests share Scan / Target / Strategy. Page information lives in Strategy. Removed unused Spec UI and association actions; legacy project metadata is preserved.
