@@ -60,10 +60,16 @@ function readSource(root=path.resolve(__dirname,'..'),{sync=false}={}){
  function read(name){
   const file=path.join(dir,name);
   if(!fs.lstatSync(file).isFile())throw Error('Plugin source must be a regular file: '+name);
-  return fs.readFileSync(file,'utf8');
+  const raw=fs.readFileSync(file),content=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(raw);
+  if(resources.includes(name))return content;
+  return content.replace(/\r\n/g,'\n');
  }
  const manifest=JSON.parse(read('plugin.json')),names=validate(manifest);
  const files=Object.fromEntries(names.map(name=>[name,read(name)]));
+ if(manifest.version==='0.8.259'){
+  const sha=require('node:crypto').createHash('sha256').update(files['resources/kult-v1.json']).digest('hex');
+  if(sha!=='e6f0496f02083b563d78eabdf1c52d95f5ad22b8a61b42bf05bb33eecadaa0dd')throw Error('Published DKTS 0.8.259 KULT source changed.');
+ }
  // The SDK and older hosts require an inline declaration in the entry script.
  // The normal build remains read-only: regenerate the tracked copy explicitly.
  const entry=manifest.entry,pattern=/^ const manifest=(\{.*\});$/gm;

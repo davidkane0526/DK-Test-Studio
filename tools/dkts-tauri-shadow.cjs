@@ -75,6 +75,8 @@ function derive(core,output){
       appVersion:config.version,coreVersion:candidate.version,plugin:plugin.id,pluginVersion:plugin.version,pluginApiVersion:plugin.apiVersion,
       protectExistingData:true,nativeAcceptance:false,hardwareTested:false};
     write(stage,'DKTS_TAURI_SHADOW.json',evidence);
+    const canonical=require('./native-plugin-source.cjs').readSource(dkts);
+    require('./dkts-tauri-canonical-package.cjs').stageCanonical(stage,canonical);
     invariant(!fs.existsSync(out),'Shadow output already exists.');
     fs.renameSync(stage,out);
     return evidence;
