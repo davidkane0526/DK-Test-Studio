@@ -11,7 +11,7 @@ const renderMarks=Object.freeze([
 const registryStates=Object.freeze(['absent','builtin-259-active','builtin-259-inactive','override-260-active','override-260-inactive','other']);
 const nativeMarks=Object.freeze([
  'host-setup','tauri-builder-returned','fixture-official-mailbox-ready','fixture-official-witness-start-failed',
- 'fixture-official-dispatch','fixture-official-document-ok','fixture-official-configured','fixture-official-configured-failed',
+ 'fixture-official-dispatch','fixture-official-generation-not-ready','fixture-official-document-rejected','fixture-official-document-ok','fixture-official-configured','fixture-official-configured-failed',
  'fixture-official-check-enter','fixture-official-check-catalog-failed','fixture-official-check-catalog-ok','fixture-official-check-core-ok',
  'fixture-official-install-enter','fixture-official-install-catalog-failed','fixture-official-install-catalog-ok',
  'fixture-official-archive-enter','fixture-official-consent-enter','fixture-official-dkts-archive-rejected','fixture-official-dkts-hold',

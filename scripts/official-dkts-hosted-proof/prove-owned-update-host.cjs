@@ -73,13 +73,15 @@ async function main(){
  async function click(control){
   let loc;
   if(control==='update'&&await call('prepare-update')!==true)throw Error('Could not prepare fixed update receipt');
-  try{loc=await wait(()=>call('geometry',control),'Native control '+control,12000);}
-  catch(e){if(control==='update'){try{const state=await call('update-state');if(['no-card','generic','missing','ambiguous','disabled','hidden','offscreen','hittable','covered'].includes(state))console.error('Owned update control state: '+state);}catch{}}throw e;}
-  if(control==='update'){
+  // The manager can still settle layout after opening. Do not click until
+  // two native-attested fresh samples match; no input retry on any failure.
+  try{loc=await wait(async()=>{
+   const first=await call('geometry',control);
+   if(control!=='update'||!first)return first;
    await sleep(120);const again=await call('geometry','update');
-   if(!again||['X','Y','Width','Height'].some(k=>Math.abs(loc[k]-again[k])>1)||loc.Scale!==again.Scale)throw Error('Owned update geometry moved before click');
-   loc=again;
-  }
+   return again&&!['X','Y','Width','Height'].some(k=>Math.abs(first[k]-again[k])>1)&&first.Scale===again.Scale?again:null;
+  },'Native control '+control,12000);}
+  catch(e){if(control==='update'){try{const state=await call('update-state');if(['no-card','generic','missing','ambiguous','disabled','hidden','offscreen','hittable','covered'].includes(state))console.error('Owned update control state: '+state);}catch{}}throw e;}
   native(host,script,'Click',loc);
   if(control==='update'){
    await sleep(120);const state=await call('update-action-state');

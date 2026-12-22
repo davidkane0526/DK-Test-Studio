@@ -107,6 +107,10 @@ function main(){
  // network validator, generation checks and user consent are unmodified.
  const phase=(needle,marker)=>{updater=one(updater,needle,'crate::startup_trace::mark('+JSON.stringify(marker)+');\n'+needle);};
  phase('let generation=crate::preview_update::host_document_generation(&app).ok_or("没有可用的 DKTS 主窗口。")?;','fixture-official-dispatch');
+ updater=one(updater,'let generation=crate::preview_update::host_document_generation(&app).ok_or("没有可用的 DKTS 主窗口。")?;',
+  'let generation=crate::preview_update::host_document_generation(&app).ok_or_else(||{crate::startup_trace::mark("fixture-official-generation-not-ready");"没有可用的 DKTS 主窗口。"})?;');
+ updater=one(updater,'native_document(&app,&window,generation)?;\n        let setup=app.clone();',
+  'native_document(&app,&window,generation).inspect_err(|_|crate::startup_trace::mark("fixture-official-document-rejected"))?;\n        let setup=app.clone();');
  phase('let setup=app.clone();','fixture-official-document-ok');
  updater=one(updater,'native_document(&app,&window,generation)?;\n        match request {',
   'native_document(&app,&window,generation)?;\n        crate::startup_trace::mark("fixture-official-configured");\n        match request {');
