@@ -1,0 +1,52 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {createHash} = require('node:crypto');
+const {channel, overlay, signedOverlay} = require('./dkts-tauri-installer.cjs');
+const config = {identifier: 'studio.dk.test.tauripreview', productName: 'DK Test Studio', version: '0.3.123'};
+const preview = {bundle: {targets: ['nsis'], windows: {nsis: {installMode: 'currentUser'}, allowDowngrades: false}, createUpdaterArtifacts: false}};
+const evidence = {identity: config.identifier, appVersion: config.version, nativeAcceptance: true, dkdsCandidate: '9c4077870a136d81896b824b419f672444b724b4'};
+const publicKey = Buffer.from('untrusted comment: minisign public key: test fixture\nRWRmaXh0dXJl\n').toString('base64');
+const publicKeySha256 = createHash('sha256').update(publicKey).digest('hex');
+const spec = {version: '0.3.124', publicKey, publicKeySha256};
+test('unsigned installer is isolated, current-user, and requires the native proof', () => {
+  const result = overlay(config, preview, evidence);
+  assert.equal(result.productName, 'DK Test Studio Tauri Preview');
+  assert.equal(result.bundle.active, true);
+  assert.equal(result.bundle.createUpdaterArtifacts, false);
+  assert.equal(result.plugins, undefined);
+  for (const [cfg, prev, proof] of [
+    [{...config, identifier: 'studio.dk.test'}, preview, evidence],
+    [{...config, plugins: {updater: {}}}, preview, evidence],
+    [config, preview, {...evidence, nativeAcceptance: false}],
+    [config, preview, {...evidence, appVersion: '0.3.122'}],
+    [config, {bundle: {...preview.bundle, targets: ['msi']}}, evidence],
+    [config, {bundle: {...preview.bundle, windows: {...preview.bundle.windows, allowDowngrades: true}}}, evidence],
+  ]) assert.throws(() => overlay(cfg, prev, proof));
+});
+test('signed configuration is scoped to DKTS shadow; sign the exact tested NSIS separately', () => {
+  const result = signedOverlay(config, preview, evidence, spec, publicKeySha256);
+  assert.equal(result.bundle.createUpdaterArtifacts, false);
+  assert.deepEqual(result.build.features, ['preview-updater']);
+  assert.deepEqual(result.plugins.updater.endpoints, ['https://raw.githubusercontent.com/davidkane0526/DK-Test-Studio/refs/heads/feat/tauri-windows-shadow/updates/tauri-preview/latest.json']);
+  assert.equal(result.plugins.updater.requireSignedVersion, true);
+  assert.equal(channel.releaseTagPrefix, 'dkts-tauri-preview-v');
+  for (const [proof, metadata, fingerprint] of [
+    [{...evidence, dkdsCandidate: 'unreviewed'}, spec, publicKeySha256],
+    [evidence, {...spec, version: config.version}, publicKeySha256],
+    [evidence, {...spec, version: '0.3.122'}, publicKeySha256],
+    [evidence, spec, undefined],
+    [evidence, {...spec, publicKeySha256: '0'.repeat(64)}, '0'.repeat(64)],
+  ]) assert.throws(() => signedOverlay(config, preview, proof, metadata, fingerprint));
+});
+test('exact shadow workflow only uploads artifacts; no credentials or release writes', () => {
+  const workflow = readFileSync(require.resolve('../.github/workflows/dkts-tauri-windows-shadow.yml'), 'utf8');
+  assert.match(workflow, /^    branches: \[feat\/tauri-windows-shadow\]$/m);
+  assert.match(workflow, /^    if: github\.ref == 'refs\/heads\/feat\/tauri-windows-shadow'$/m);
+  assert.match(workflow, /^permissions:\r?\n  contents: read$/m);
+  assert.match(workflow, /cargo \+stable build --locked --release .*--features custom-protocol,experimental-top/);
+  assert.match(workflow, /tauri bundle --ci --no-sign --no-binary-patching .*--bundles nsis/);
+  assert.match(workflow, /name: DKTS-Tauri-Windows-shadow-installer/);
+  assert.doesNotMatch(workflow, /secrets\.|contents: write|tauri build|signedOverlay|gh release/i);
+});

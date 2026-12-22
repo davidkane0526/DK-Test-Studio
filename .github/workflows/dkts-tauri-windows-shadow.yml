@@ -22,6 +22,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Check DKTS installer channel isolation
+        working-directory: dkts
+        run: node --test tools/dkts-tauri-installer.test.cjs
       - name: Resolve the explicitly pinned candidate
         id: candidate
         working-directory: dkts
@@ -90,4 +93,27 @@ jobs:
           path: |
             dkts-shadow/DKTS-Tauri-Windows-Preview.exe
             dkts-shadow/DKTS_TAURI_SHADOW.json
+          if-no-files-found: error
+      - name: Bundle and rehearse isolated DKTS NSIS preview
+        working-directory: dkts-shadow
+        shell: pwsh
+        run: |
+          node ../dkts/tools/dkts-tauri-installer.cjs . "$env:RUNNER_TEMP/dkts-tauri-installer.json"
+          if ($LASTEXITCODE -ne 0) { throw "Unexpected DKTS installer identity." }
+          npx --yes --package @tauri-apps/cli@2.12.1 tauri bundle --ci --no-sign --no-binary-patching --features custom-protocol,experimental-top --bundles nsis --config "$env:RUNNER_TEMP/dkts-tauri-installer.json"
+          if ($LASTEXITCODE -ne 0) { throw "DKTS Tauri installer bundling failed." }
+          $installers = @(Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" -File)
+          if ($installers.Count -ne 1) { throw "Expected exactly one DKTS preview installer." }
+          ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw "Installed DKTS preview smoke failed." }
+          $record = Get-Content DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
+          $record | Add-Member -NotePropertyName installerSha256 -NotePropertyValue ((Get-FileHash $installers[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant())
+          $record | ConvertTo-Json | Set-Content DKTS_TAURI_INSTALLER.json -Encoding utf8
+          Copy-Item -LiteralPath $installers[0].FullName -Destination DKTS-Tauri-Windows-Preview-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DKTS-Tauri-Windows-shadow-installer
+          path: |
+            dkts-shadow/DKTS-Tauri-Windows-Preview-Setup.exe
+            dkts-shadow/DKTS_TAURI_INSTALLER.json
           if-no-files-found: error
