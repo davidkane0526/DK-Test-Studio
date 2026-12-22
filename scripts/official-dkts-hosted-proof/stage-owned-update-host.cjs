@@ -47,6 +47,23 @@ function main(){
  updater=one(updater,'return Ok(json!({"cancelled":true}));','crate::startup_trace::mark("fixture-official-dkts-cancelled");\n                    return Ok(json!({"cancelled":true}));');
  updater=one(updater,'install(&base,&key,&floor,&row,record,||native_document(&host,&window,generation))',
   'install(&base,&key,&floor,&row,record,||native_document(&host,&window,generation)).inspect(|_|crate::startup_trace::mark("fixture-official-dkts-persisted"))');
+ // A disposable fixture observes only fixed stage labels. The signed input,
+ // network validator, generation checks and user consent are unmodified.
+ const phase=(needle,marker)=>{updater=one(updater,needle,'crate::startup_trace::mark('+JSON.stringify(marker)+');\n'+needle);};
+ phase('let generation=crate::preview_update::host_document_generation(&app).ok_or("没有可用的 DKTS 主窗口。")?;','fixture-official-dispatch');
+ phase('let setup=app.clone();','fixture-official-document-ok');
+ updater=one(updater,'native_document(&app,&window,generation)?;\n        match request {',
+  'native_document(&app,&window,generation)?;\n        crate::startup_trace::mark("fixture-official-configured");\n        match request {');
+ updater=one(updater,'configured(&setup)','configured(&setup).inspect_err(|_|crate::startup_trace::mark("fixture-official-configured-failed"))');
+ phase('let (_,_,row)=latest(&client()?,&key).await?;','fixture-official-check-enter');
+ updater=one(updater,'let (_,_,row)=latest(&client()?,&key).await?;',
+  'let (_,_,row)=latest(&client()?,&key).await.inspect_err(|_|crate::startup_trace::mark("fixture-official-check-catalog-failed"))?;crate::startup_trace::mark("fixture-official-check-catalog-ok");');
+ phase('let pending=tauri::async_runtime::spawn_blocking(move || {','fixture-official-check-core-ok');
+ phase('if version(&expected_version).is_none()||!hex(&sha256,64){','fixture-official-install-enter');
+ updater=one(updater,'let (index,signature,row)=latest(&http,&key).await?;',
+  'let (index,signature,row)=latest(&http,&key).await.inspect_err(|_|crate::startup_trace::mark("fixture-official-install-catalog-failed"))?;crate::startup_trace::mark("fixture-official-install-catalog-ok");');
+ phase('let bytes=fetch(&http,&row.url,row.bytes).await?;','fixture-official-archive-enter');
+ phase('let review=format!("已验证 DKTS 官方发布的插件 v{}。重启后生效，当前测量和工程不会改变。",row.version);','fixture-official-consent-enter');
  const runtime='dist/tauri-web/src/generated/runtime/app.js';
  const appRuntime=replaceFactory(read(runtime),'app/dedicated-plugin-windows','function configure(next){deps=next;return module.exports;}',
  `function configure(next){deps=next;
@@ -55,6 +72,10 @@ function main(){
    Object.assign(button.style,{position:'fixed',top:'72px',right:'42px',zIndex:'999999'});
    button.addEventListener('click',event=>{if(event.isTrusted)void openPluginActivityWindow('dkts-keithley-4200');});
    document.body.appendChild(button);
+   document.addEventListener('click',event=>{
+    if(event.isTrusted&&event.target?.closest?.(".plugin-manager-card[data-plugin-id='com.dkts.keithley-4200'] button[data-plugin-action$='check-update']"))
+     document.documentElement.dataset.dktsHostedUpdateClick='yes';
+   },true);
   }
   return module.exports;}`);
  const activities='src-tauri/src/activity_windows.rs';
