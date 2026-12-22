@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a525` (source-preview baseline; CI assigns the signed application build).
-- **Application source version:** `V0.3.122`.
-- **Pinned read-only DKDS source:** 3.72.81, see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.241` (byte-identical to the independent update).
-- **Previous verified full release:** `V0.3.121 a522`.
+- **Development identity:** CI assigns the signed application build.
+- **Application source version:** `V0.3.124`.
+- **Pinned read-only DKDS source:** 3.72.85, see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.254` (same source and exact KULT resource bytes as the independent update).
+- **Previous verified full release:** `V0.3.123 a528`.
+
+## 2026-12-22 · Follow DKDS Core 3.72.85
+
+- Windows hosts install pinned KULT plugin resources in the background. The plugin update 0.8.254 is already published; this builds the full Electron host for the same plugin.
+- Actual 4200A installation and measurement remain instrument-side testing. The host does not expose arbitrary command execution.
 
 ## 2026-12-19 · Full package update (R-20261219-006)
 
