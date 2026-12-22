@@ -4,6 +4,7 @@
  window.DKDSPluginModules.define('com.dkts.keithley-4200','languageEn',Object.freeze({
   "PMU / SMU 交错扫描":"PMU / SMU interleaved scan",
   "PMU + SMU 混合测试":"PMU + SMU hybrid",
+  "PMU + SMU 并行采集（实验）":"PMU + SMU concurrent acquisition (experimental)",
   "DKTS AI/MCP 请使用有类型的测量和数据工具。通用能力调用不开放给自动化。":"DKTS AI/MCP must use typed measurement and data tools. General capability calls are not open to automation.",
   "软件变更请提交 DKTS 源码提案，由独立工作区审查。":"Submit software changes as a DKTS source proposal, reviewed in its own workspace.",
   "旧版 DKDS 内置 4200 插件已退役；请使用 DK Test Studio 当前生成的独立插件包。":"The old DKDS 4200 plugin is retired; use the current plugin package from DK Test Studio.",

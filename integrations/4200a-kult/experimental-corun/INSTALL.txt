@@ -1,0 +1,8 @@
+DKTS 0.8.253 / PmusmuCorun (ABI 1) - instrument-side KULT module
+1. Copy this ZIP to the Windows computer INSIDE the Keithley 4200A and extract all files.
+2. Stop KXCI/Clarius for the one-time new library build.
+3. Run install-DKTSCoRun.cmd. It compiles the two source files with the installed KULT and refuses to overwrite any existing library, DLL or header.
+4. Restart KXCI, connect from DKTS and select Arbitrary Waveform > PMU + SMU parallel acquisition (experimental).
+5. Select two channels of the same PMU, D on an independent direct SMU, S on GNDU; verify RPM wiring and confirm DKTS alone controls the instrument. Set fixed SMU current range and limits, the pulse sequence and the SMU cadence.
+6. DKTS checks GD, starts the single KULT module, waits for idle and saves separate PMU and SMU clocks and raw samples. The Stop request waits for native completion and cleanup.
+No physical timing accuracy or electrical simultaneity is claimed. This module's real KULT compile was proven in isolation; active instrument installation and measurement must be tested by the owner. The installer does not drive output or alter measurements.

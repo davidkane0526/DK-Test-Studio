@@ -519,8 +519,28 @@ function stressStages(page,model,{prepare,scope,token}){
   const controller=identity.createIdentityController(tcp,protocol,{delay:createHostWait(ctx.ui?.dom),
    captureRejectedFrame:()=>Boolean(benchCapture),onExchange:row=>benchCapture?.recorder.observe(row)});
   const execution=plan.createExecutionCoordinator();
-  let topologyProfile=null;
-  function setTopologyProfile(profile){if(runner.status(0).running)throw Error('测量期间不能更改接线');topologyProfile=profile||null;}
+  let topologyProfile=null,corunReceipt=null;
+  function corunTopology(page){
+    const c=controller.status(),serial=c.identity?.serial,inventory=c.inventory;
+    if(!serial||!inventory||c.phase!=='connected'||c.inventoryPending||c.verificationPending)throw Error('请先连接并识别仪器');
+    const route=pulseRouting(page,page.timing),drain=page.terminals.find(t=>t.logical==='D')?.resource;
+    if(route.issues.length||route.resources.length!==2||!/^SMU[1-8]$/.test(drain||'')||page.terminals.find(t=>t.logical==='S')?.resource!=='GNDU')throw Error('请连接独立 G/B PMU、D SMU 和 S GNDU');
+    const matches=route.resources.map(r=>/^PMU([1-4])-([12])$/.exec(r));if(!matches.every(Boolean)||matches[0][1]!==matches[1][1]||matches[0][2]===matches[1][2])throw Error('双 PMU 必须同一块卡的 CH1/CH2');
+    const ports=protocol.portCatalog(inventory),rpms=ports.filter(p=>p.hasRpm);
+    const profile=rpms.length?topologyProfile:protocol.confirmTopology(inventory,serial,[]);
+    if(!profile||profile.serial!==serial||profile.signature!==protocol.topologySignature(inventory,serial))throw Error('请先在连接设置确认所有 RPM 接线');
+    const verified=protocol.confirmTopology(inventory,serial,profile.links);
+    if(verified.links.some(l=>l.smu===drain))throw Error('D SMU 接至 RPM，不能独立并行采集');
+    const card=Number(matches[0][1]),channels=[1,2].map(channel=>{const port=ports.find(p=>p.id==='PMU'+card+'-'+channel);if(!port?.verified)throw Error('PMU 模块未核验');return {card,channel,rpm:port.hasRpm===true}});
+    const smu=Number(drain.slice(3));
+    if(!ports.some(p=>p.id===drain&&p.family==='SMU'&&p.verified))throw Error('D SMU 未核验');
+    return {serial,signature:verified.signature,sessionId:c.sessionId,verified:true,pmuCard:card,channels,smu,smuDirect:true,rpmMappedSmu:verified.links.filter(l=>l.smu!=='None').map(l=>Number(l.smu.slice(3))),rpmMappingComplete:true};
+  }
+  function confirmCorunTopology(page){if(runner.status(0).running)throw Error('测试进行中');corunReceipt=corunTopology(page);return true;}
+  function corunTopologyConfirmed(page){try{return !!corunReceipt&&JSON.stringify(corunReceipt)===JSON.stringify(corunTopology(page))}catch{return false}}
+  function clearCorunTopology(){corunReceipt=null;}
+
+  function setTopologyProfile(profile){if(runner.status(0).running)throw Error('测量期间不能更改接线');topologyProfile=profile||null;corunReceipt=null;}
   function resolvePulsePort(resource,legacyChannel){const c=controller.status();return protocol.resolvePulseResource(c.inventory,c.identity?.serial,topologyProfile,resource,legacyChannel);}
   function pulseSweepPlan(page,settings=page.timing){
    if(!['sweep','smu-sweep'].includes(settings.testMode))return {settings,resource:null};
@@ -609,6 +629,7 @@ function stressStages(page,model,{prepare,scope,token}){
    return [key+' '+range,'限 '+limit,dc.preset==='optimized'?'优化':'逐点'].join(' · ');
   }
   function savedColumns(page,prepared){
+   if(prepared?.compiled?.corun)return null;
    const input=prepared?.input||{},roles={d:'drain',g:'gate',s:'source',b:'body'};
    const key=signal=>{const m=/^([IV])([dgsb])$/i.exec(String(signal||'').trim());return m?roles[m[2].toLowerCase()]+(m[1].toUpperCase()==='I'?'CurrentA':'VoltageV'):null;};
    const signals=list=>(Array.isArray(list)?list:[]).map(key).filter(Boolean);
@@ -644,6 +665,7 @@ function stressStages(page,model,{prepare,scope,token}){
   const measurementScope=(page,prepared)=>({
    pageId:page.id,routineId:page.routineId,pageName:page.name,pageKind:page.kind,
    settings:JSON.parse(JSON.stringify(page)),settingsSummary:settingsSummary(page),
+   ...(prepared.compiled?.corun?{corun:{independentTimebases:true},xColumn:'corunHostBeginS',outputColumns:['drainCurrentA','drainVoltageV']}:{}),
    // R-20261209-006: compliance points are flagged only when the test asks for it.
    markCompliance:page.dc?.strategy?.markCompliance===true,
    // Preserve the compiler's physical-channel to logical-terminal mapping, including the partner.
@@ -778,6 +800,10 @@ function stressStages(page,model,{prepare,scope,token}){
      // User mode switches these RPMs to SMU itself (R-20261201-008).
      input.rpmRoutes=routes;
     }
+    if(page.template==='pmu-smu-corun'){
+     if(!corunTopologyConfirmed(page))throw Error('请确认 D SMU 直连且仪器由 DKTS 独占控制。');
+     input={...input,executionMode:'pmu-smu-corun',corunTopology:{...corunReceipt}};
+    }
     // R-20261211-018: instrument-wide SMU OV limits and PMU connection compensation.
     const instrumentSettings=options.getInstrumentSettings?.();
     if(instrumentSettings)input={...input,instrumentSettings};
@@ -786,7 +812,7 @@ function stressStages(page,model,{prepare,scope,token}){
     });
     const protocolPolicy=hardwareCapabilities.DATABASE?.safetyPolicies?.kxci||{};
     const userMode=protocolPolicy.smuUserModeManualVerified===true&&protocolPolicy.allowUserModeOutput===true;
-    const modeVerified=compiled.system?.retentionSmu?userMode:compiled.smuPulse?protocolPolicy.smuPulseKultManualVerified===true&&protocolPolicy.allowSmuPulseOutput===true:compiled.pulse?protocolPolicy.pmuModeManualVerified===true&&protocolPolicy.allowPulseModeOutput===true&&(!compiled.pulse.arb||protocolPolicy.segmentArbManualVerified===true&&protocolPolicy.allowSegmentArbOutput===true):compiled.system?protocolPolicy.smuSystemModeManualVerified===true&&protocolPolicy.allowSystemModeOutput===true:userMode;
+    const modeVerified=compiled.corun?protocolPolicy.pmuModeManualVerified===true&&protocolPolicy.allowPulseModeOutput===true&&protocolPolicy.segmentArbManualVerified===true&&protocolPolicy.allowSegmentArbOutput===true&&protocolPolicy.smuPulseKultManualVerified===true&&protocolPolicy.allowSmuPulseOutput===true:compiled.system?.retentionSmu?userMode:compiled.smuPulse?protocolPolicy.smuPulseKultManualVerified===true&&protocolPolicy.allowSmuPulseOutput===true:compiled.pulse?protocolPolicy.pmuModeManualVerified===true&&protocolPolicy.allowPulseModeOutput===true&&(!compiled.pulse.arb||protocolPolicy.segmentArbManualVerified===true&&protocolPolicy.allowSegmentArbOutput===true):compiled.system?protocolPolicy.smuSystemModeManualVerified===true&&protocolPolicy.allowSystemModeOutput===true:userMode;
     const protocolVerified=modeVerified&&(!compiled.pulse?.drainPreTriggerRead||userMode);
     let reason='';
     if(compiled.blockedReason)reason=compiled.blockedReason;
@@ -825,6 +851,7 @@ function stressStages(page,model,{prepare,scope,token}){
    }catch(e){return {ready:false,canExecute:false,reason:String(e.message||e)};}
   }
   function prepareRoutine(pages,repeat){
+   if(pages.some(p=>p.template==='pmu-smu-corun'))return {canExecute:false,reason:'并行采集当前独立运行，不能混入其他流程阶段。'};
    const legacy=Array.isArray(pages)&&pages.some(page=>page?.kind==='time'&&model.isLegacyNativeTime?.(page.timing));
    if(legacy){
     for(const page of pages){
@@ -1069,7 +1096,7 @@ function stressStages(page,model,{prepare,scope,token}){
    if(!prepared.ready||!prepared.canExecute)throw Error(prepared.reason||'测量方案未通过硬件安全校验');
    const connection=controller.status();
    const runId='dkts-kxci-'+Date.now()+'-'+(++runSequence);
-   const input=prepared.compiled.smuPulse?{...prepared.input,token:(Date.now()+runSequence)%2147483646+1}:prepared.input;
+   const input=(prepared.compiled.smuPulse||prepared.compiled.corun)?{...prepared.input,token:(Date.now()+runSequence)%2147483646+1}:prepared.input;
    const scope=isHybridPage(page)?{routineSequence:true,routineId:page.routineId,pageId:page.id}:measurementScope(page,prepared);
    const initial=startOwned(input,connection,runId,scope,{kind:'test',name:page.name,pageId:page.id,routineId:page.routineId});
    return Object.freeze({...initial,runId,prepared:{pointCount:prepared.pointCount,channels:prepared.channels,active:prepared.active}});
@@ -1145,7 +1172,7 @@ function stressStages(page,model,{prepare,scope,token}){
   }
   return Object.freeze({smuPreamp:resource=>smuPreamp(controller.status(),resource),flushPendingResults,prepareToClose,acknowledgeShutdown,connect,inspectModules,connectAndInspect,checkConnection,disconnect,
    currentTcp:()=>hasShared()?shared('current'):null,
-   prepare:page=>page?.stress?prepareStress(page):prepare(page),prepareRoutine,measurePmuCompensation,start,startRoutine,stop,status,livePlotState,readLivePlotRows,telemetry,waitForCompletion,dispose,setTopologyProfile,topologyReceipt,confirmWiring,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
+   prepare:page=>page?.stress?prepareStress(page):prepare(page),prepareRoutine,measurePmuCompensation,start,startRoutine,stop,status,livePlotState,readLivePlotRows,telemetry,waitForCompletion,dispose,setTopologyProfile,topologyReceipt,confirmWiring,confirmCorunTopology,corunTopologyConfirmed,clearCorunTopology,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
    drainFixedCurrentRanges:(resource,voltage,compliance)=>{
     const connection=controller.status(),channel=/^SMU([1-8])$/.exec(resource||'');
     if(connection.phase!=='connected'||connection.verificationPending||connection.inventoryPending||

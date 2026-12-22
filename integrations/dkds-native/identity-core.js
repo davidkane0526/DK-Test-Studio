@@ -1,5 +1,8 @@
 (() => {
   'use strict';
+  // All controllers in this plugin realm share the instrument serial lock.
+  // Different external applications/processes still require the user's explicit exclusive-control confirmation.
+  const corunSerialOwners=new Map();
   function isIPv4(input){const parts=String(input).split('.');return parts.length===4&&parts.every(p=>/^\d{1,3}$/.test(p)&&Number(p)<=255);}
   function integer(value,fallback,min,max,label){const n=value===undefined||value===''?fallback:Number(value);if(!Number.isSafeInteger(n)||n<min||n>max)throw Error(label+' 必须是 '+min+' 至 '+max+' 的整数');return n;}
   function normalizeSettings(input={}){
@@ -34,6 +37,7 @@
     function status(){return {phase,sessionId:connection?.sessionId||'',identity,inventory,inventoryError,inventoryTrace,inventoryPending:Boolean(inventoryPending),verificationPending:Boolean(verificationPending),route:connection?{localAddress:connection.localAddress,remoteAddress:connection.remoteAddress,remotePort:connection.remotePort,interfaceName:connection.interfaceName,routeStrategy:connection.routeStrategy}:null,summary:phase==='connected'?'4200A 已识别':phase==='connecting'?'正在连接':phase==='error'?summarizeError(diagnostic):'未连接',diagnostic};}
     async function closeCurrent(){const id=connection?.sessionId;connection=null;identity=null;inventory=null;inventoryError='';inventoryTrace=[];if(id)await tcp.close({sessionId:id}).catch(()=>{});}
     async function connect(payload={},reuseSessionId=''){
+      if(systemProgram?.corunOwner)throw Error('并行采集期间不能更换仪器连接');
       if(pending)return pending;
       const task=(async()=>{
         const next=normalizeSettings(payload);
@@ -60,6 +64,7 @@
       })();pending=task;try{return await task;}finally{if(pending===task)pending=null;}
     }
     async function inspectModules({refresh=false}={}){
+      if(systemProgram?.corunOwner)throw Error('并行采集期间不能重新扫描模块');
       if(pending)await pending;
       if(verificationPending)await verificationPending;
       if(!connection||!identity||phase!=='connected')throw Error('必须先验证 4200A 仪器身份');
@@ -201,6 +206,7 @@
     }
     async function verifyLiveConnection(){
       if(verificationPending)return verificationPending;
+      if(systemProgram?.corunOwner)return status();
       if(pending||inventoryPending||phase!=='connected'||!connection)return status();
       const id=connection.sessionId;
       const request=(async()=>{
@@ -220,9 +226,9 @@
     // Internal measurement-only path. UI receives no raw-command endpoint.
     const trace=[];
     let exchangeSequence=0,inFlight=null;
-    let systemProgram=null;
+    let systemProgram=null,lastCorunSerial=null;
     function beginSystemProgram(program){
-      if(systemProgram)throw Error('已有 System Mode 任务');
+      if(systemProgram||corunSerialOwners.has(identity?.serial))throw Error('已有 System Mode 或并行任务');
       const reads=new Set(program.reads);
       if(program.rpmRoutes?.length)reads.add(':PMU:TEST:STATUS?');
       const pulseChannels=program.pulseChannel?(program.channels||[program]):[];
@@ -235,7 +241,47 @@
       };
       if(program.pulseChannel)systemProgram.commands.add(':PMU:EXECUTE');
     }
-    function endSystemProgram(){systemProgram=null;}
+    function endSystemProgram(){if(systemProgram?.corunOwner)throw Error('并行采集拥有独立执行租约');systemProgram=null;}
+    // Only the runtime's verified topology and explicit whole-instrument use
+    // authorization create this private lease. No raw command endpoint is exposed.
+    function acquireCorun(topology,attemptId){
+      if(systemProgram||pending||inventoryPending||verificationPending||inFlight||phase!=='connected'||!connection||!identity||!inventory?.physicalModelsVerified||!inventory?.hardwareLimitsVerified)
+        throw Error('仪器连接未空闲或未核验');
+      if(!topology||topology.serial!==identity.serial||topology.sessionId!==connection.sessionId||topology.verified!==true||!attemptId)throw Error('缺少并行采集接线确认');
+      const wire=typeof module!=='undefined'&&module.exports?require('./corun-wire.js'):window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-corun-wire');
+      const owner=Symbol('corun-owner'),id=connection.sessionId,serial=identity.serial;
+      if(corunSerialOwners.has(serial))throw Error('此仪器已有并行采集或输出未确认');
+      corunSerialOwners.set(serial,owner);lastCorunSerial=serial;
+      const lease={active:true,exclusive:true,id,serial};
+      const active=()=>lease.active&&systemProgram?.corunOwner===owner&&connection?.sessionId===id&&identity?.serial===serial;
+      const state={corunOwner:owner,commands:new Set(['SP',':PMU:TEST:STATUS?','UL','DE']),reads:new Set(['SP',':PMU:TEST:STATUS?']),rdNames:new Set(),count:0,pulseFields:new Map(),moduleExecute:null};
+      systemProgram=state;
+      return Object.freeze({
+        evidence:()=>({lease:{...lease,active:active()},topology,attemptId}),
+        bindPlan(plan){
+          if(!active()||!wire.isPlan(plan)||plan.leaseId!==id||plan.serial!==serial||plan.attemptId!==attemptId||state.plan)throw Error('并行执行计划未绑定或重复');
+          state.plan=plan;state.moduleExecute=plan.execute;
+          for(const c of [plan.description,plan.execute,plan.metaQuery,plan.receiptQuery])state.commands.add(c);
+          for(const c of [plan.description,plan.metaQuery,plan.receiptQuery])state.reads.add(c);
+        },
+        bindHeader(plan,header){
+          if(!active()||state.plan!==plan||!state.exAttempted||state.header||!wire.isHeaderForPlan(plan,header))throw Error('并行结果头未绑定本次执行');
+          state.header=header;for(const c of header.queries.filter(Boolean)){state.commands.add(c);state.reads.add(c)}
+        },
+        exchange:(cmd,reply)=>{
+          if(cmd===state.moduleExecute){if(state.exAttempted)throw Error('禁止重复 EX');state.exAttempted=true}
+          if(/^GP /.test(cmd)&&!state.exAttempted)throw Error('没有本次 EX，禁止读取旧结果');
+          return measurementExchange(cmd,reply,owner);
+        },
+        async release({uncertain}={}){
+          if(systemProgram?.corunOwner!==owner)throw Error('并行执行租约已失效');
+          const stale=!active();lease.active=false;systemProgram=null;
+          if(uncertain||stale){corunSerialOwners.set(serial,'uncertain');await closeCurrent();phase='error';diagnostic='并行采集连接隔离；输出状态未确认。';}
+          else if(corunSerialOwners.get(serial)===owner)corunSerialOwners.delete(serial);
+        }
+      });
+    }
+    function acknowledgeCorunShutdown(){if(lastCorunSerial&&corunSerialOwners.get(lastCorunSerial)==='uncertain')corunSerialOwners.delete(lastCorunSerial);}
     function measurementTrace(){return trace.map(x=>({...x}));}
     function clearMeasurementTrace(){trace.length=0;exchangeSequence=0;inFlight=null;}
     function exchangeRecords(after=0,limit=40){
@@ -251,12 +297,15 @@
     const PMU_LATCH_RELEASE=['UL','EX SystemUtil systeminfo(,2048,)','GN result'];
     // User-mode RPM routing: page commands, PMU output off and RP to SMU (2) or PMU (0) only.
     const USER_RPM_SWITCH=['SS','ZE',':PMU:TEST:STATUS?'],USER_RPM_PATTERN=/^(?:RP PMU[1-9]-[12], [02]|:PMU:OUTPUT:STATE [1-8],0)$/;
-    async function measurementExchange(text,expectReply=false){
+    async function measurementExchange(text,expectReply=false,corunOwner=null){
       if(phase!=='connected'||!connection||!identity||inventoryPending||verificationPending||
          inventory?.physicalModelsVerified!==true||
          inventory?.hardwareLimitsVerified!==true)
         throw Error('仪器及物理模块尚未完成身份核验');
       const cmd=String(text||'');
+      if(corunSerialOwners.has(identity?.serial)&&corunSerialOwners.get(identity.serial)!==corunOwner)throw Error('此仪器并行采集已独占或关断未确认');
+      if(systemProgram?.corunOwner&&(systemProgram.corunOwner!==corunOwner||!systemProgram.commands.has(cmd)))throw Error('并行采集仅允许本次精确指令');
+      if(corunOwner&&systemProgram?.corunOwner!==corunOwner)throw Error('并行采集租约已失效');
       if(systemProgram?.pulseFields.size&&/^TI[1-9]$/.test(cmd)&&
          (cmd!==systemProgram.drainPreTriggerRead||systemProgram.drainReadAttempted||systemProgram.pulseTriggerAttempted))
         throw Error('PMU 期间禁止 SMU 电流查询；只允许已规划的一次 D 触发前快照。');
@@ -301,7 +350,7 @@
       let wire=null,byteCount=null,transport='host-error',hostWrote=false;
       try{
        const answer=await tcp.exchange({sessionId:id,base64:btoa(cmd+'\0'),responseTerminator:'nul',
-         noReply:false,readTimeoutMs:settings?.timeoutMs||5000,idleTimeoutMs:expectReply?120:30,maxBytes:systemRead?262144:8192,
+         noReply:false,readTimeoutMs:settings?.timeoutMs||5000,idleTimeoutMs:expectReply?120:30,maxBytes:systemRead?(systemProgram?.corunOwner?1048576:262144):8192,
          ...(capture?{captureRejectedFrame:'rejected-prefix-v1'}:{})});
        const fault=capture&&answer?.rejectedFrame;
        if(fault){
@@ -319,6 +368,7 @@
         if(cmd!==':ERROR:LAST:GET'&&(raw.toUpperCase()==='ACK'||!raw&&!blockAllowed))throw Error('查询未返回数据');
         return raw;
        }
+       if(systemProgram?.corunOwner&&cmd===systemProgram.moduleExecute&&/^[+-]?\d+$/.test(raw)&&Number.isInteger(Number(raw))&&Number(raw)<=0&&Number(raw)>=-2147483648)return raw;
        if(raw.toUpperCase()!=='ACK'&&!(cmd===systemProgram?.moduleExecute&&/^[+-]?(?:0+(?:\.0*)?|\.0+)(?:E[+-]?\d+)?$/i.test(raw)))
         throw Error('未收到 ACK 或成功状态：'+raw);
        return '';
@@ -328,9 +378,9 @@
        if(capture)try{onExchange?.({...item,wire,byteCount,transport,hostWrote});}catch{}
       }
     }
-    async function disconnect(){if(inventoryPending)await inventoryPending.catch(()=>{});if(pending)await pending.catch(()=>{});if(verificationPending)await verificationPending.catch(()=>{});await closeCurrent();phase='disconnected';diagnostic='';settings=null;return status();}
+    async function disconnect(){if(systemProgram?.corunOwner)throw Error('并行采集期间先等待模块完成');if(inventoryPending)await inventoryPending.catch(()=>{});if(pending)await pending.catch(()=>{});if(verificationPending)await verificationPending.catch(()=>{});await closeCurrent();phase='disconnected';diagnostic='';settings=null;return status();}
     async function dispose(){await disconnect();tcp.closeAll?.();}
-    return Object.freeze({connect,inspectModules,verifyLiveConnection,disconnect,status,dispose,measurementExchange,measurementTrace,exchangeRecords,clearMeasurementTrace,beginSystemProgram,endSystemProgram});
+    return Object.freeze({connect,inspectModules,verifyLiveConnection,disconnect,status,dispose,measurementExchange,measurementTrace,exchangeRecords,clearMeasurementTrace,beginSystemProgram,endSystemProgram,acquireCorun,acknowledgeCorunShutdown});
   }
   const api=Object.freeze({createIdentityController,normalizeSettings,summarizeError});
   if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-identity-core',api,{replace:true});

@@ -12,7 +12,7 @@ function loadModules(protocolVerified=false){
   require:(id,name)=>{assert.equal(id,OWNER);if(!modules.has(name))throw Error('missing module '+name);return modules.get(name);}
  };
  const sandbox={window,atob,btoa,console,setTimeout,clearTimeout,Date,Math,Promise,Object,Array,Number,String,RegExp,Error,RangeError,Map,Set,Symbol};
- for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.js',
+ for(const file of ['hardware-capabilities.js','kxci-protocol.js','corun-wire.js','corun-task.js','identity-core.js',
   'measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','measurement-runtime.js','ai-workflow.js'])
   vm.runInNewContext(fs.readFileSync(path.join(dir,file),'utf8'),sandbox,{filename:file});
  if(!protocolVerified){
@@ -42,7 +42,7 @@ function configuredPage(model){
 function makeInstrumentContext(modules,options={}){
  const commands=[],published=[],status=[];let closed=false;
  let lastQuery='',measurementStarted=false,syntaxPending=false,firstOutput=true,systemRun=false,pulseBusy=false,pulseReadCount=0;
- let kultBusy=false,kultToken=0,kultList=[],nativeCount=2;const ex={};
+ let kultBusy=false,kultToken=0,kultList=[],nativeCount=2,corunBusy=false,corunToken=0;const ex={};
  const instrumentInfo=[
   'slotno:1,name:SMU1,model:KISMU4200,serialno:SMU001,hwver:1.0,fwver:1.0,caldate:Jan 01, 2025,caldue:Jan 01, 2026',
   'slotno:2,name:SMU2,model:KISMU4200,serialno:SMU002,hwver:1.0,fwver:1.0,caldate:Jan 01, 2025,caldue:Jan 01, 2026',
@@ -85,6 +85,16 @@ function makeInstrumentContext(modules,options={}){
      if(command===':PMU:DATA:GET 2,0,2,VH,IH,TH,SH\0'&&options.pmuPair)
       return reply('1.01,2E-9,0.00003,0;1.02,2.1E-9,0.000061,0\0');
      if(/^:PMU:(?:INIT |LOAD |LLEC:CONFIGURE |SOURCE:RANGE |MEASURE:(?:RANGE|MODE|PIV) |SAMPLE:RATE |PULSE:(?:BURST:COUNT|TIMES|TRAIN) |SWEEP:PULSE:AMPLITUDE |TIMES:PIV |SARB:|OUTPUT:STATE |ABORT\0)/.test(command))return reply('ACK\0');
+    }
+    if(options.corun){
+     if(command==='GD DKTSCoRunCompile PmusmuCorun\0')return reply(modules.get('dkts-corun-task').signature.split(';').map(x=>x.split(':').join(',')+',,,').join(';')+'\0');
+     if(command.startsWith('EX DKTSCoRunCompile PmusmuCorun(')){const args=command.slice(command.indexOf('(')+1,-2).split(',');assert.equal(args.length,18);corunToken=Number(args[8]);corunBusy=true;return reply('ACK\0')}
+     if(command==='SP\0'&&corunBusy){corunBusy=false;return reply('16\0')}
+     if(command==='GP 16 32\0'){const m=Array(32).fill(1e22);Object.assign(m,{0:0,2:10,3:2,4:2,5:1,6:1,7:1,8:1,14:0,15:0,16:0,17:0,23:0,24:0,25:0,26:1,27:1,28:0,30:0,31:0});return reply(m.join(';')+'\0')}
+     if(command==='GP 18\0')return reply(String(corunToken)+'\0');
+     if(command==='GP 10 18\0')return reply('0;0;0.05;0.055;1;1;0;-2e-6;1;0;1;0.056;0.06;1;1;0;0.1;1\0');
+     if(command==='GP 12 4\0')return reply('0.5;-1e-9;0.0001;2147483648\0');
+     if(command==='GP 14 4\0')return reply('-0.5;2e-9;0.0002;0\0');
     }
     if(options.smuPulse){
      // GD replies as captured from a real 4200A (Clarius V1.14) after install-DKTSsmu.cmd: the parameter list.
@@ -2288,4 +2298,25 @@ test('MCP submits a saved 30-cycle routine once; the host archives it or stops a
    if(fail)assert.throws(()=>call('start',{...req,requestId:'new'}));
   }finally{flow.revoke();await runtime.dispose();}
  }
+});
+
+test('DKTS new parallel page reaches actual controller path in KXCI mock, preserves separate clocks and archive',async()=>{
+ const {modules}=loadModules(true),model=modules.get('model'),fixture=makeInstrumentContext(modules,{pmu:true,corun:true});
+ const runtime=modules.get('measurementRuntime').createRuntime(fixture.ctx,{wait:async()=>{}});
+ try{
+  await runtime.connectAndInspect({host:'169.254.111.118',expectedSerial:'1498377'});
+  let project=model.add(model.validate(model.initial()),'pmu-smu-corun');project=model.edit(project,'D',{resource:'SMU1'});project=model.edit(project,'G',{resource:'PMU1-1'});project=model.edit(project,'B',{resource:'PMU1-2'});
+  const page=project.pages.find(x=>x.id===project.activeId);
+  assert.equal(runtime.prepare(page).canExecute,false);
+  runtime.confirmCorunTopology(page);
+  const p=runtime.prepare(page);assert.equal(p.canExecute,true,p.reason);
+  runtime.start(page,true);
+  const result=await runtime.waitForCompletion();
+  assert.equal(result.run.state,'completed',result.run.error);assert.equal(result.run.shutdown,'commands-sent');
+  assert.equal(result.rows,4);assert.equal(result.published?.canonical,true,result.publishError);assert.equal(fixture.published.length,3);
+  assert.equal(result.run.rows[2].corunHostBeginS,.05);assert.equal(result.run.rows[2].drainCurrentA,-2e-6);assert.equal(result.run.rows[3].drainVoltageV,.1);
+  const commands=fixture.commands.map(x=>x.command);
+  assert.equal(commands.filter(x=>x.startsWith('EX DKTSCoRunCompile')).length,1);
+  assert(!commands.includes('AB\0'));assert(commands.includes('GP 10 18\0'));
+ }finally{await runtime.dispose()}
 });
