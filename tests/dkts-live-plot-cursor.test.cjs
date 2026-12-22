@@ -92,3 +92,28 @@ test('cancel promotes the last announced RD prefix without duplicate overlap or 
  assert.equal(sent.filter(c=>c==='ME1').length,2);
  assert.ok(sent.includes('ME4')&&sent.includes('ZE'));
 });
+
+test('Point By Point publishes readable signed points before the run finishes using only the production progress signal',async()=>{
+ const input={...single,executionMode:'user',sweepProgram:{...single.sweepProgram,xSweep:axes('drain',3)}};
+ const observed=[],sent=[];
+ let runner,index=0;
+ const controller={status:()=>({phase:'connected'}),async measurementExchange(command){
+  sent.push(command);
+  if(command==='SP')return '0';
+  if(command==='TI1')return ['NAI-1E-9','NAI+0E+0','NAI+1E-9'][index++];
+  return 'ACK';
+ }};
+ runner=createRunner({controller,execution:{begin:()=>({end(){}})},wait:async()=>{},
+  onProgressSignal(){
+   const state=runner.plotReadState();
+   if(!state?.running||!state.committed)return;
+   const {rows}=runner.readPlotRows({jobId:state.jobId,start:state.committed-1,limit:1,fields});
+   observed.push([state.committed,rows[0].drainCurrentA,rows[0].plannedXVoltageV]);
+  }});
+ runner.start(input,hardware,'CONFIRM_WIRING_AND_OUTPUT');
+ const finished=await runner.waitForCompletion();
+ assert.equal(finished.state,'completed',finished.error);
+ assert.deepEqual(observed,[[1,-1e-9,0],[2,0,.001],[3,1e-9,.002]]);
+ assert.equal(finished.totalRows,3);
+ assert.ok(sent.includes('DV1'),'the normal output-off command is unchanged');
+});

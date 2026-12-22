@@ -44,3 +44,85 @@ test('bias readback off by more than the tolerance stops before the pulse',async
  assert.equal(r.state,'failed');assert.match(r.error,/不符/);
  assert.ok(!sent.includes(':PMU:EXECUTE'));
 });
+
+test('opt-in D snapshot reads TI after validated TV and before EXECUTE, never into waveform rows',async()=>{
+ const sent=[],rows=[],p=biasPulse(5);
+ p.smuBias=[{...p.smuBias[0],logical:'D'}];p.drainPreTriggerRead='TI5';
+ const io=fakeIo(()=> 'NGV+5.0000E-01',sent),command=io.command;
+ io.command=(c,...args)=>c==='TI5'?(sent.push(c),Promise.resolve('NEI+2.0000E-05')):command(c,...args);
+ io.onBatch=batch=>rows.push(...batch);
+ const r=await k.executePulseTask(p,io);
+ assert.equal(r.state,'completed');
+ assert.deepEqual(r.drainPreTriggerSnapshot,{phase:'before-pmu-trigger',channel:5,voltageV:0.5,currentA:2e-5,voltageStatus:'N',currentStatus:'N'});
+ assert.ok(sent.indexOf('TV7')<sent.indexOf('TI5')&&sent.indexOf('TI5')<sent.indexOf(':PMU:EXECUTE'));
+ assert.equal(sent.filter(c=>c==='TI5').length,1);
+ assert.equal(rows.length,150);assert.ok(rows.every(row=>!Object.hasOwn(row,'drainPreTriggerSnapshot')));
+});
+
+test('D snapshot rejects wrong frame, compliance, non-current reply and current beyond cap before trigger',async()=>{
+ for(const reply of ['NBI+2.0000E-05','CEI+2.0000E-05','NEV+5.0000E-01','NEI+2.0000E-03']){
+  const sent=[],p=biasPulse(5),io=fakeIo(()=> 'NGV+5.0000E-01',sent),command=io.command;
+  p.smuBias=[{...p.smuBias[0],logical:'D'}];p.drainPreTriggerRead='TI5';
+  io.command=(c,...args)=>c==='TI5'?(sent.push(c),Promise.resolve(reply)):command(c,...args);
+  const r=await k.executePulseTask(p,io);
+  assert.equal(r.state,'failed');assert.equal(r.drainPreTriggerSnapshot,undefined);
+  assert.ok(!sent.includes(':PMU:EXECUTE'));assert.ok(sent.includes('DV5,0,0,1E-3'));
+ }
+});
+
+test('D snapshot default off and cancellation after TV both avoid any TI request',async()=>{
+ for (const snapshot of [false,true]){
+  const sent=[],p=biasPulse(5);
+  if(snapshot){p.smuBias=[{...p.smuBias[0],logical:'D'}];p.drainPreTriggerRead='TI5';}
+  const io=fakeIo(()=> 'NGV+5.0000E-01',sent);
+  io.cancelled=()=>snapshot&&sent.includes('TV7');
+  const r=await k.executePulseTask(p,io);
+  assert.equal(r.state,snapshot?'stopped':'completed');assert.equal(r.drainPreTriggerSnapshot,undefined);
+  assert.ok(!sent.some(c=>c.startsWith('TI')));
+  assert.equal(sent.includes(':PMU:EXECUTE'),!snapshot);
+ }
+});
+
+test('stop while the pre-trigger TI is pending: no new reads or trigger, normal OFF cleanup',async()=>{
+ const sent=[],p=biasPulse(5),io=fakeIo(()=> 'NGV+5.0000E-01',sent),command=io.command;
+ p.smuBias=[{...p.smuBias[0],logical:'D'}];p.drainPreTriggerRead='TI5';
+ let stopped=false,sawRead,finishRead;
+ const waiting=new Promise(resolve=>{sawRead=resolve;});
+ io.command=(c,...args)=>c==='TI5'?(sent.push(c),sawRead(),new Promise(resolve=>{finishRead=resolve;})):command(c,...args);
+ io.cancelled=()=>stopped;
+ const running=k.executePulseTask(p,io);
+ await waiting;
+ stopped=true;
+ finishRead('NEI+2.0000E-05');
+ const result=await running;
+ assert.equal(result.state,'stopped');
+ assert.equal(result.drainPreTriggerSnapshot,undefined);
+ assert.ok(!sent.includes(':PMU:EXECUTE'));
+ const cleanup=sent.slice(sent.indexOf('TI5')+1);
+ assert.equal(cleanup[0],p.offCommand);
+ assert.ok(cleanup.includes('DV5,0,0,1E-3')&&cleanup.includes('DV5'));
+});
+
+test('D range precedes TV/TI and trigger; rejection or stop prevents both reads and trigger',async()=>{
+ for(const outcome of ['success','reject','stop']){
+  const sent=[],p=biasPulse(5),io=fakeIo(()=> 'NGV+5.0000E-01',sent),command=io.command;
+  p.smuBias=[{...p.smuBias[0],logical:'D'}];p.drainPreTriggerRead='TI5';p.drainRangeCommand='RI 5,0.001,0.001';
+  io.command=(c,...args)=>{
+   if(c===p.drainRangeCommand&&outcome==='reject'){sent.push(c);throw Error('test rejection');}
+   if(c==='TI5'){sent.push(c);return 'NEI-2.0000E-05';}
+   return command(c,...args);
+  };
+  io.cancelled=()=>outcome==='stop'&&sent.includes(p.drainRangeCommand);
+  const result=await k.executePulseTask(p,io);
+  assert.ok(sent.indexOf(p.smuBias[0].on)<sent.indexOf(p.drainRangeCommand));
+  assert.ok(sent.includes('DV5'));
+  if(outcome==='success'){
+   assert.equal(result.state,'completed',result.error);
+   assert.equal(result.drainPreTriggerSnapshot.currentA,-2e-5);
+   assert.ok(sent.indexOf(p.drainRangeCommand)<sent.indexOf('TV7')&&sent.indexOf('TI5')<sent.indexOf(':PMU:EXECUTE'));
+  }else{
+   assert.equal(result.state,outcome==='stop'?'stopped':'failed');
+   assert.ok(!sent.some(c=>['TV7','TI5',':PMU:EXECUTE'].includes(c)));
+  }
+ }
+});

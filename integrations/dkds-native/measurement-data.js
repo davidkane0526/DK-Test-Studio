@@ -10,6 +10,8 @@
  const FIELDS=[
   ['sequence','Index','','index'],['routineSequence','Routine Index','','index'],['routineCycle','Routine Cycle','','index'],['stageIndex','Stage','','index'],['timeSegment','Time Segment','','index'],['timeS','Time','s','x'],
   ['plannedTimeS','Time set','s','raw'],
+  ['interleavePoint','Interleave Point','','index'],['programmedGatePmuV','PMU Vg set','V','raw'],
+  ['programmedBodyPmuV','PMU Vb set','V','raw'],['programmedDrainSmuV','SMU Vd set','V','raw'],
   ['segmentStartS','Segment Start','s','raw'],['plannedSegmentStartS','Segment Start set','s','raw'],['segmentWidthS','Segment Width','s','raw'],['readDurationS','Read Duration','s','raw'],
   ['retentionTriggerS','Read Trigger','s','raw'],['retentionInstrumentTimeS','Instrument Time','s','raw'],
   ['retentionRead','Read Window','','index'],['retentionOffsetS','Time in Read Window','s','raw'],
@@ -525,7 +527,7 @@
    !key.startsWith('pulse')&&!['plannedPBaseV','plannedPPeakV'].includes(key)&&(key==='complianceFlag'?markCompliance:ALWAYS_KEPT.has(key)&&rows.some(row=>key in row)||rows.some(row=>row[key]!=null))).map(([key,name,unit,role])=>({
    key,unit,dtype:'float64',
    // U7: PMU spot readings carry the sample time inside each pulse, not when the pulse ran.
-   ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'Time in Pulse',role:'raw'}:{name:columnName(key,name,scope),role}),
+   ...(pulseRun&&key==='timeS'&&rows[0].pulseMode==='spot'?{name:'Time in Pulse',role:'raw'}:{name:scope?.hybrid?.phase==='post-burst'&&key==='timeS'?'Delay After PMU Idle':columnName(key,name,scope),role}),
    values:rows.map(row=>key==='complianceFlag'?(row.measurementStatus==='C'?1:row.measurementStatus==='N'?0:NaN):row[key]==null?NaN:Number(row[key]))
   }));
   // R-20261209-014: what Outputs lists is what is shown and saved. Besides those signals a table keeps
@@ -568,7 +570,7 @@
    semanticType:'science.transport.iv',
    transient:false,
    source:source||{name:'KI4200A '+instrument},
-   metadata:{instrument:'KI4200A',instrumentSerial:instrument,...(benchRunId?{benchRunId}:{}),...(scope?.stress?{dktsStress:{...scope.stress}}:{}),
+   metadata:{instrument:'KI4200A',instrumentSerial:instrument,...(benchRunId?{benchRunId}:{}),...(scope?.stress?{dktsStress:{...scope.stress}}:{}),...(scope?.hybrid?{dktsHybrid:{...scope.hybrid}}:{}),
     // Opaque payloads avoid copying per-row objects during catalog listings.
     dktsQuality:qualitySummary(rows,runState),
     ...(omitted?{dktsOmittedColumns:omitted}:{}),
@@ -647,10 +649,16 @@ function publishSequence(ctx,opts){
   if(row.stageSequence!==rows.length+1||rows[0]&&row.pageId!==rows[0].pageId)throw Error('Routine stage row sequence mismatch');
   rows.push({...row,routineSequence:row.sequence,sequence:row.stageSequence});
  }
- const artifacts=[],errors=[];
+ const artifacts=[],errors=[],interleaved=new Map();
  for(const [key,rows] of groups){
   const stage=stageResults.find(s=>s.routineCycle===rows[0].routineCycle&&s.stageIndex===rows[0].stageIndex);
   if(!stage||stage.pageId!==rows[0].pageId){errors.push('Stage '+key+' status missing');continue;}
+  if(stage.hybrid?.interleaved&&stage.hybrid.phase==='post-burst'){
+   if(rows.length!==1||rows[0].interleavePoint!==stage.hybrid.burst){errors.push('Interleave point '+key+' provenance mismatch.');continue;}
+   const id=stage.routineCycle+':'+stage.pageId,entry=interleaved.get(id)||{stage,rows:[],phases:[]};
+   entry.rows.push(rows[0]);entry.phases.push({point:stage.hybrid.burst,pmuIdleObservedAtMs:stage.hybrid.pmuIdleObservedAtMs});
+   interleaved.set(id,entry);continue;
+  }
   // Keep the complete acquisition-time scope for every stage, including ordinary repeats.
   // Result fields are stage-local diagnostics, not part of the saved measurement settings.
   const {state,shutdown,error,rows:rowCount,stress,...recordedScope}=stage;
@@ -658,6 +666,19 @@ function publishSequence(ctx,opts){
    ...(stage.stress?{stress:stage.stress}:{})};
   try{const p=publishRun(ctx,{...opts,scope,runId:opts.runId+'-c'+stage.routineCycle+'-s'+stage.stageIndex,runState:stage.state,rows});artifacts.push(...(p.artifacts||[p]));}
   catch(e){errors.push('Stage '+key+': '+String(e.message||e));}
+ }
+ for(const {stage,rows,phases} of interleaved.values()){
+  const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName.replace(/ · SMU 段后 \d+$/,' · 交错扫描'),
+   pageKind:'smu-post-burst',routineCycle:stage.routineCycle,routineRunId:opts.runId,
+   hybrid:{phase:'post-burst',interleaved:true,timeOrigin:'host-observed-pmu-idle',phases},
+   savedColumns:['interleavePoint','programmedGatePmuV','programmedBodyPmuV','programmedDrainSmuV','drainCurrentA','drainVoltageV','timeS'],
+   xColumn:'programmedGatePmuV',outputColumns:['drainCurrentA','drainVoltageV']};
+  try{
+   const ordinal=stage.stageIndex;
+   const p=publishRun(ctx,{...opts,scope,runId:opts.runId+'-c'+stage.routineCycle+'-interleaved-'+ordinal,
+    rows:rows.map((row,index)=>({...row,sequence:index+1}))});
+   artifacts.push(...(p.artifacts||[p]));
+  }catch(e){errors.push('Interleave '+stage.pageId+': '+String(e.message||e));}
  }
  return {rows:opts.rows.length,artifacts,errors,canonical:true,unprocessed:true};
 }

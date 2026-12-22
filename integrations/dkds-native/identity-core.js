@@ -229,7 +229,9 @@
       systemProgram={
         commands:new Set([...program.setup,...reads,...program.cleanup,'ME1','SP',':ERROR:LAST:CLEAR',':ERROR:LAST:GET']),
         reads,rdNames:new Set(program.rdNames),count:program.count,moduleExecute:program.moduleExecute,
-        pulseFields:new Map(pulseChannels.map(channel=>[channel.pulseChannel,channel.fields]))
+        pulseFields:new Map(pulseChannels.map(channel=>[channel.pulseChannel,channel.fields])),
+        drainRangeCommand:program.drainRangeCommand||null,drainRangeAttempted:false,
+        drainPreTriggerRead:program.drainPreTriggerRead||null,drainReadAttempted:false,pulseTriggerAttempted:false
       };
       if(program.pulseChannel)systemProgram.commands.add(':PMU:EXECUTE');
     }
@@ -255,6 +257,9 @@
          inventory?.hardwareLimitsVerified!==true)
         throw Error('仪器及物理模块尚未完成身份核验');
       const cmd=String(text||'');
+      if(systemProgram?.pulseFields.size&&/^TI[1-9]$/.test(cmd)&&
+         (cmd!==systemProgram.drainPreTriggerRead||systemProgram.drainReadAttempted||systemProgram.pulseTriggerAttempted))
+        throw Error('PMU 期间禁止 SMU 电流查询；只允许已规划的一次 D 触发前快照。');
       const rd=/^RD '([A-Z0-9]+)',([1-9][0-9]*)$/.exec(cmd);
       const block=/^:PMU:DATA:GET ([1-8]),(0|[1-9][0-9]*),([1-9][0-9]*),([A-Z,]+)$/.exec(cmd);
       const blockAllowed=Boolean(systemProgram&&block&&systemProgram.pulseFields.get(Number(block[1]))===block[4]&&Number(block[3])<=2048&&Number(block[2])+Number(block[3])<=systemProgram.count);
@@ -264,6 +269,9 @@
       const dv=new RegExp('^DV([1-9]),0,('+n+'),('+n+')$').exec(cmd);
       const ri=new RegExp('^RI ([1-9]),('+n+'),('+n+')$').exec(cmd);
       const rg=new RegExp('^RG ([1-9]),('+n+')$').exec(cmd);
+      if(systemProgram?.pulseFields.size&&(ri||rg)&&
+         (cmd!==systemProgram.drainRangeCommand||systemProgram.drainRangeAttempted||systemProgram.pulseTriggerAttempted))
+        throw Error('PMU 仅允许触发前设定一次已规划的漏极 SMU 量程。');
       if(dv&&!(Math.abs(Number(dv[2]))<=210&&Number(dv[3])>0&&Number(dv[3])<=1.05))
         throw Error('KXCI DV 指令值越过绝对硬件边界');
       if(ri&&!(Number(ri[2])>0&&Number(ri[2])<=0.1&&Number(ri[3])>0&&Number(ri[3])<=1.05))
@@ -279,6 +287,11 @@
         throw Error('此 KXCI 指令没有测量响应');
       if(!expectReply&&(systemRead||/^TI[1-9]$/.test(cmd)||/^TV(?:[1-4]|[7-9]|10)$/.test(cmd)||['SP',':ERROR:LAST:GET','GN result',':PMU:TEST:STATUS?'].includes(cmd)))
         throw Error('数据查询不能丢弃响应');
+      if(systemProgram?.pulseFields.size){
+        if(ri||rg)systemProgram.drainRangeAttempted=true;
+        if(/^TI[1-9]$/.test(cmd))systemProgram.drainReadAttempted=true;
+        if(cmd===':PMU:EXECUTE')systemProgram.pulseTriggerAttempted=true;
+      }
       const id=connection.sessionId;
       // Ethernet KXCI returns one NUL-terminated response for every command.
       // Always consume it; otherwise ACK from DV/US/RI/RG can poison the next TI.

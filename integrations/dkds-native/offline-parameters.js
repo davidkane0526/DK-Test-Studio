@@ -186,9 +186,30 @@
 
  function timeFields(api){
   const {model,page,num,select,text,length,count,range}=api,t=page.timing;
+  if(page.template==='smu-list-pulse'){
+   const native=t.listEngine!=='timed',mapped=available(page),selected=[t.listMaster,...(t.listFollowers||[])];
+   const keys=selected.filter(k=>mapped.includes(k)&&page.terminals.some(term=>term.logical===k&&/^SMU[1-8]$/.test(term.resource)));
+   count('timing.cycles',1,10000);
+   select('timing.integrationPreset',Object.keys(model.SMU_INTEGRATION_PLC));
+   if(native)num('timing.listDelayMs','ms',0,6553,{rule:'Common instrument settling per list step. Not a physical pulse width.'});
+   else num('timing.sampleStepS','s',0.001,3600,{rule:'Explicit timed engine; source edges and readings are sequential.'});
+   // The generic offline length/membership setters cannot represent an
+   // atomic pulse/return pair or all channel side effects. Use the editor.
+   for(const k of keys){
+    const mode='timing.sourceModes.'+k;
+    if(t.sourceModes[k]==='current')num('timing.voltageLimitsV.'+k,'V',0,210,{...positive});
+    for(const [i] of t.segments.entries()){
+     const prefix='timing.segments.'+i+'.';
+     if(!native&&k===keys[0])num(prefix+'durationS','s',0.001,3600,{rule:'Explicit timed engine only.'});
+     num(prefix+'bias.'+k,'V',-210,210,{dependency:get(mode,'voltage')});
+     num(prefix+'currentBias.'+k,'A',-1.05,1.05,{dependency:get(mode,'current')});
+    }
+   }
+   return;
+  }
   const legacy=model.isLegacyNativeTime(t),timed=t.mode===model.SMU_TIMED_MODE;
   const plan=t.mode==='linear-step',list=t.mode==='native-list';
-  const keys=available(page).filter(k=>plan||k!=='B');
+  const keys=available(page).filter(k=>!legacy||k!=='B');
   if(legacy)select('timing.mode',['native-fixed','native-list'],{rule:'Switch only one-segment plans with identical event schedules. Preserves the number of readings.'});
   else select('timing.mode',[model.SMU_TIMED_MODE,'linear-step',model.TIME_PMU_MODE],
    {rule:'Changes the active settings bank; other modes retain their own values.'});
@@ -389,7 +410,7 @@
  }
 
  function sequenceFields(api){
-  const {model,page,num,select,text,count,toggle,length}=api,t=page.timing;
+  const {model,page,template,num,int,select,text,count,toggle,length,range,flag}=api,t=page.timing;
   pmuInputs(api,'timing.',t);
   toggle('timing.arbPartner');
   const partner=t.arbPartner,standalone={...t,arbPartner:null};
@@ -399,9 +420,26 @@
    pmuInputs(api,'timing.arbPartner.',partner,{shared:false});
    text('timing.arbPartner.voltageFormula',256);
   }
+  const interleaved=template==='pmu-smu-interleave';
+  if(interleaved&&t.interleave&&partner&&t.sequenceDrainBias){
+   const p='timing.interleave.';
+   count(p+'steps',1,128,{rule:'For one point all three axes must have equal endpoints.'});
+   for(const [axis,limit] of [['gate',Number(t.rangeV)],['body',Number(partner.rangeV)],['drain',21]])
+    for(const end of ['StartV','StopV'])num(p+axis+end,'V',-limit,limit);
+   num(p+'edgeUs','µs',0.1,1e6);
+   num(p+'holdUs','µs',1,1e6);
+   num(p+'recoveryUs','µs',0.1,1e6);
+   int(p+'settleMs','ms',0,60000);
+  }
   if(t.sequenceDrainBias){
-   num('timing.sequenceDrainBias.voltageV','V',-21,21);
-   num('timing.sequenceDrainBias.complianceA','A',0,0.1,positive);
+   const p='timing.sequenceDrainBias.';
+   if(!interleaved)num(p+'voltageV','V',-21,21);
+   num(p+'complianceA','A',0,0.1,positive);
+   range(p+'currentRangeA','A',0.1,{rule:'An explicit range must also pass the detected SMU model, preamp, voltage and compliance checks before a run.'});
+   if(template==='pmu-smu-hybrid')
+    int(p+'postBurstDelayMs','ms',0,60000,{fallback:'0',rule:'Wait after the complete PMU burst, before reapplying D read bias.'});
+   else if(!interleaved)
+    flag(p+'preTriggerSnapshot',{fallback:false,rule:'One read before triggering; requires |D| ≤ 1 V and compliance ≤ 10 mA. Not concurrent.'});
   }
   if(preset){
    const p='timing.'+preset+'.',raw=t[preset];

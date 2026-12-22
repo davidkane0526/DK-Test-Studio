@@ -3,7 +3,7 @@
  // Starting a test and the notices around it.
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
-  const {tr,t,state,openRunResults,revealSweepIssue,pageParameterIssue,render}=late;
+  const {tr,t,state,openRunResults,revealSweepIssue,pageParameterIssue,pulseEditorInfo,render}=late;
   const {model,units,measurementRuntime}=app;
   Object.assign(app,{askRunCount,compactAlert,openExecution});
   // R-20261201-007: the only input remains the run count. Show any timed-stop
@@ -42,8 +42,14 @@
     ctx.status.set(tr('参数已变化，请重新检查后执行。','The parameters changed. Review them and run again.'));
     return;
    }
-   const {pulse,smuPulse}=prepared.compiled;
-   if(pulse||smuPulse){
+   const {pulse,smuPulse}=prepared.compiled||{};
+   if(prepared.deferredCompilation){
+    const latestRoute=pulseEditorInfo(page);
+    if(!latestRoute?.canExecute||latestRoute.signature!==prepared.signature){
+     ctx.status.set(latestRoute?.reason||tr('脉冲输出路径已变化，请重新检查后执行。','The pulse output path changed. Review it and run again.'));
+     return;
+    }
+   }else if(pulse||smuPulse){
     const latestPrepared=measurementRuntime.prepare(page);
     if(!latestPrepared.canExecute||JSON.stringify(latestPrepared.input)!==JSON.stringify(prepared.input)){
      ctx.status.set(tr('脉冲输出路径已变化，请重新检查后执行。','The pulse output path changed. Review it and run again.'));
@@ -54,8 +60,8 @@
    try{
     if(count>1){
      // Repeated runs use the native routine executor: one record per run.
-     const repeated=measurementRuntime.prepareRoutine([page],String(count));
-     if(!repeated.canExecute){
+     const repeated=prepared.deferredCompilation?null:measurementRuntime.prepareRoutine([page],String(count));
+     if(repeated&&!repeated.canExecute){
       await compactAlert({title:tr('执行前检查','Execution preflight'),message:repeated.reason||tr('此测试暂不支持多次执行。','This test cannot run repeatedly.')});
       return;
      }
@@ -65,7 +71,10 @@
      ws.runPageId=page.id;
      started=measurementRuntime.start(page,true);
     }
-    ctx.status.set(tr('4200A 测量已启动 · 计划 ','4200A started · Planned ')+(count>1?count+' × ':'')+prepared.pointCount.toLocaleString()+tr(' 点',' points'));
+    const points=prepared.deferredCompilation?(started?.totalPoints??started?.prepared?.pointCount):prepared.pointCount;
+    const countText=!prepared.deferredCompilation&&count>1?count+' × ':'';
+    ctx.status.set(tr('4200A 测量已启动','4200A started')+(Number.isSafeInteger(points)?
+     tr(' · 计划 ',' · Planned ')+countText+points.toLocaleString()+tr(' 点',' points'):''));
    }catch(error){
     ws.runPageId=null;
     ctx.status.set(tr('测量启动失败：','Unable to start: ')+String(error.message||error));
@@ -89,7 +98,7 @@
     return;
    }
    if(['dc','time','pulse','retention'].includes(page.kind)){
-    const prepared=measurementRuntime.prepare(page);
+    const prepared=pulseEditorInfo(page)||measurementRuntime.prepare(page);
     if(!prepared.canExecute){
      await compactAlert({title:tr('执行前检查','Execution preflight'),message:prepared.compiled?.blockedReason||prepared.reason||tr('执行前检查未通过','Execution preflight failed')});
      return;

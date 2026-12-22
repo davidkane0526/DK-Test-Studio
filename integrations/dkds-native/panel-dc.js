@@ -2,8 +2,30 @@
  'use strict';
  // DC, transfer and output parameters.
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
+ // The present PMU recording policy saves a quantity on both acquired
+ // channels. Represent that honestly as one linked choice, not two toggles.
+ function linkedPulseOutputs(primary,partner){
+  if(!/^[dgsb]$/.test(primary)||!/^[dgsb]$/.test(partner)||primary===partner)return null;
+  const labels={I:'I'+primary+' / I'+partner,V:'V'+primary+' / V'+partner,Index:'Index'};
+  const tokens=new Map(Object.entries({['i'+primary]:'I',['i'+partner]:'I',['v'+primary]:'V',['v'+partner]:'V',index:'Index'}));
+  const allowed=['I','V','Index'];
+  return Object.freeze({allowed,labels,
+   parse:text=>{const found=new Set(String(text||'').split(/[\s,，;；]+/).map(token=>tokens.get(token.toLowerCase())));return allowed.filter(x=>found.has(x));},
+   format:list=>allowed.filter(name=>list.includes(name)).flatMap(name=>name==='Index'?[name]:[name+primary,name+partner]).join(', '),
+   measured:list=>list.includes('I')||list.includes('V')});
+ }
+ // Linked I/V labels are for two measured routes on the same PMU card.
+ // A fixed sweep companion drives bias only (compilePulsePair sets skipRead).
+ function measuredPulsePartner(settings,resolve){
+  const secondary=settings.testMode==='sequence'?settings.arbPartner:
+   settings.testMode==='sweep'&&settings.secondary?.role!=='condition'?settings.secondary:null;
+  if(!secondary||!['D','G','S','B'].includes(secondary.terminal)||secondary.terminal===settings.terminal)return null;
+  const primary=/^PMU([1-9])-(1|2)$/.exec(resolve(settings));
+  const companion=/^PMU([1-9])-(1|2)$/.exec(resolve({...settings,...secondary}));
+  return primary&&companion&&primary[1]===companion[1]&&primary[2]!==companion[2]?secondary.terminal.toLowerCase():null;
+ }
  function attach({ctx,app,late,ws}){
-  const {tr,t,testTypeLabel,fsproField,numberField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
+  const {pulsePort,tr,t,testTypeLabel,fsproField,numberField,state,commitTransaction,openNumericPad,currentRanges,rangeChoices,
    terminalInputRow,dualSweepBox,timeHelp,sweepSegmentActions,segmentStepFor,nextSweepSegment,insertSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
    render}=late;
   const {popoverWithBody,model,units,timingDrafts,dcDrafts,stressDrafts,hardware,measurementRuntime,touchNumeric}=app;
@@ -98,7 +120,11 @@
   function renderIvControls(host,p){
    const row=dcLayout(host,'dkts-dc-reference dkts-page-reference');
    row?.setAttribute?.('data-dkts-iv-controls','true');
-   renderIvType(dcLayout(row,'dkts-dc-preset'),p);
+   const type=dcLayout(row,'dkts-dc-preset');
+   if(['pmu-smu-hybrid','pmu-smu-interleave'].includes(p.template))dcSelect(type,tr('类型','Type'),'fixed',
+    [{value:'fixed',label:p.template==='pmu-smu-interleave'?tr('PMU / SMU 交错扫描','PMU / SMU interleaved scan'):
+     tr('PMU + SMU 混合测试','PMU + SMU hybrid')}],null,{key:'test-type',disabled:true,size:'content'});
+   else renderIvType(type,p);
    const refs=dcLayout(row,'dkts-dc-reference-fields'),settings=ws.editorPlan.draft.settings;
    if(p.kind==='pulse'){
     const ground=p.terminals.find(term=>term.resource==='GNDU')?.logical||'GND';
@@ -106,7 +132,8 @@
     const signal=active.testMode==='smu-sweep'?'d':active.terminal.toLowerCase();
     dcSelect(refs,'Ref Node',ground,[ground],null,{key:'reference',size:'content',help:tr('脉冲参考为仪器地。','Pulse measurements use instrument ground.')});
     dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV',size:'content'});
-    ws.parameterOutputs=pulseOutputsField(refs,settings,signal);
+    const partner=measuredPulsePartner(active,settings=>pulsePort(p,settings).resource);
+    ws.parameterOutputs=pulseOutputsField(refs,settings,signal,partner);
     return;
    }
    const dc=settings,terminals=model.dcTerminals(p);
@@ -135,7 +162,17 @@
    const keep=model.pulseOutputQuantities(settings);
    return [...(keep.I?['I'+signal]:[]),...(keep.V?['V'+signal]:[]),...(keep.N?['Index']:[])].join(', ');
   }
-  function pulseOutputsField(refs,settings,signal){
+  function pulseOutputsField(refs,settings,signal,partner){
+   const linked=linkedPulseOutputs(signal,partner);
+   if(linked){
+    const keep=model.pulseOutputQuantities(settings);
+    const initial=linked.format([...(keep.I?['I']:[]),...(keep.V?['V']:[]),...(keep.N?['Index']:[])]);
+    const apply=text=>{const picked=linked.parse(text);if(linked.measured(picked))settings.outputs=linked.format(picked);};
+    const field=dcInput(refs,'Outputs',initial,apply,{key:'outputs',path:'outputs',
+     help:tr('两个 PMU 通道一起采样。电流或电压按两路一组保存；独立 SMU 不属于这个波形。','Both PMU channels acquire together. Save current or voltage for both as a group; an independent SMU is not part of this waveform.')});
+    outputsPicker(field,linked.allowed,value=>{apply(value);updateEditorPlan('outputs');},linked.measured,linked);
+    return field;
+   }
    const allowed=['I'+signal,'V'+signal,'Index'];
    const measured=list=>list.some(name=>name!=='Index');
    const apply=value=>{
@@ -149,14 +186,15 @@
   }
   // R-20261209-012: Outputs lists the allowed signals; a click adds or removes one and the field
   // is rewritten as "Id, Vg" (canonical case, no duplicates). Typing stays possible.
-  function outputsPicker(field,allowed,commit,valid=list=>list.length>0){
+  function outputsPicker(field,allowed,commit,valid=list=>list.length>0,linked=null){
    const input=field?.control;
    if(!input||!allowed.length)return;
    // R-20261211-003: on a touch screen Outputs is filled from the signal picker, never the system keyboard.
    if(touchNumeric)input.inputMode='none';
    const canonical=new Map(allowed.map(name=>[name.toLowerCase(),name]));
-   const parse=text=>[...new Set(String(text||'').split(/[\s,，;；]+/).filter(Boolean).map(name=>canonical.get(name.toLowerCase())||name))];
-   const write=list=>{const next=list.join(', ');if(input.value!==next){input.value=next;commit(next);}};
+   const parse=linked?.parse||(text=>[...new Set(String(text||'').split(/[\s,，;；]+/).filter(Boolean).map(name=>canonical.get(name.toLowerCase())||name))]);
+   const write=list=>{if(linked&&!valid(list))list=linked.parse(ws.editorPlan?.draft?.settings?.outputs);
+    const next=linked?linked.format(valid(list)?list:['I','V']):list.join(', ');if(input.value!==next){input.value=next;commit(next);}};
    let pop=null,buttons=[];
    const sync=()=>{const list=parse(input.value);for(const [name,button] of buttons)button?.setAttribute?.('aria-pressed',String(list.includes(name)));};
    const open=()=>{
@@ -165,7 +203,7 @@
     pop=popoverWithBody(null,{variant:'picker',title,className:'dkts-axis-picker dkts-outputs-picker',role:'dialog',ariaLabel:title,
      anchor:input,placement:'bottom-start',offset:4,dismissOnOutside:true,onClose:()=>{pop=null;buttons=[];}},{display:'grid',gap:'0px'},{stack:'foreground-picker',compactBody:true});
     const grid=units.layout.create(pop.body,{variant:'identity',className:'dkts-axis-column dkts-outputs-grid'});
-    buttons=allowed.map(name=>[name,app.actionPresentation(units.action.create(grid,{id:'outputs-'+name,label:name,variant:'quiet',direct:true,onInvoke:()=>{
+    buttons=allowed.map(name=>[name,app.actionPresentation(units.action.create(grid,{id:'outputs-'+name,label:linked?.labels[name]||name,variant:'quiet',direct:true,onInvoke:()=>{
      const list=parse(input.value),index=list.indexOf(name);
      if(index>=0)list.splice(index,1);else list.push(name);
      if(!valid(list))return; // keep at least one measured signal
@@ -628,5 +666,5 @@
   }
 
  }
- window.DKDSPluginModules.define('com.dkts.keithley-4200','dcPanel',Object.freeze({attach}),{replace:true});
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','dcPanel',Object.freeze({attach,linkedPulseOutputs,measuredPulsePartner}),{replace:true});
 })();

@@ -144,10 +144,10 @@
       'This SMU holds the voltage during the pulse; 0 V leaves it idle. RPM-attached SMUs (SMU1/SMU2) cannot be used with the PMU at the same time.'));
      continue;
     }
-    if(logical==='B')continue;
     const ground=!config&&mapping==='GNDU',role=primary?'x':outer?config.role||'psweep':'off';
     const constant=ground||role==='condition';
     const port=pulsePort(page,{...values,...config,terminal:logical});
+    if(logical==='B'&&!/^PMU[1-9]-[12]$/.test(port.resource))continue;
     const {band,identity,settings,modeFields,segments}=terminalInputRow(host,logical,port.resource);
     band?.setAttribute?.('data-dkts-pulse-terminal',logical);
     band?.setAttribute?.('data-dkts-pulse-role',ground?'ground':role);

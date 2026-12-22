@@ -227,14 +227,17 @@ function compileSystemPlan(compiled,input,inventory){
  setup.push('LI '+signals.map(s=>"'"+s.name+"'").join(','),'MD');
  // Checked on 4200A 1498377: DO 'V1T' only answers ACK (no data), while
  // RD 'CH1T' returns the timestamps. Use the Rev F CH<n>T name for DO as well.
- const timestamp='CH'+channels.drain+'T';
+ const timestampRole=timeList?.timestampRole??'drain';
+ if(timeList?.timestampRole!==undefined)
+  assert(input.smuListPulse?.engine==='native-list'&&input.executionMode==='system'&&input.pageKind==='time'&&timestampRole===x.terminal&&active.includes(timestampRole)&&Number.isInteger(channels[timestampRole]),'主从列表时间戳必须使用实际主 SMU');
+ const timestamp='CH'+channels[timestampRole]+'T';
  const reads=[...signals.map(s=>"DO '"+s.name+"'"),"DO '"+timestamp+"'"];
  // Rev F 5-20 ST standby only applies when a test completes; 5-26 ZE turns all
  // SMU outputs off. Always send SS+ZE after ME4, then return RPMs to pulse.
  const cleanup=['MD','ME4','SS','ZE',...rpmRoutes.map(r=>'RP '+r.pmu+', 0'),'DE',...active.map(r=>'CH'+channels[r])];
  // Only these exact validated setup/read/stop strings may pass the internal
  // transport lease. RD indices are separately bounded by count.
- return Object.freeze({setup:Object.freeze(setup),reads:Object.freeze(reads),signals:Object.freeze(signals),timestamp,cleanup:Object.freeze(cleanup),count,cycles:plan.loops,xValues,pValues,active,channels,rpmRoutes:Object.freeze(rpmRoutes.slice()),xRole:x.terminal,pRole:p?.terminal||null,xMode:current(x.terminal)?'current':'voltage',pMode:p?(current(p.terminal)?'current':'voltage'):null,requestedOutputs:input.requestedOutputs||['Id'],timing,dcList:dcList?Object.freeze({...dcList,pValues:Object.freeze(dcList.pValues.slice()),multiChannel:Object.keys(followers).length>0}):null,timeList:timeList?Object.freeze({segmentIndices:Object.freeze(timeList.segmentIndices.slice()),multiChannel:Object.keys(followers).length>0}):null,rdNames:Object.freeze([...signals.map(s=>s.name),'CH'+channels.drain+'T'])});
+ return Object.freeze({setup:Object.freeze(setup),reads:Object.freeze(reads),signals:Object.freeze(signals),timestamp,cleanup:Object.freeze(cleanup),count,cycles:plan.loops,xValues,pValues,active,channels,rpmRoutes:Object.freeze(rpmRoutes.slice()),xRole:x.terminal,pRole:p?.terminal||null,xMode:current(x.terminal)?'current':'voltage',pMode:p?(current(p.terminal)?'current':'voltage'):null,requestedOutputs:input.requestedOutputs||['Id'],timing,dcList:dcList?Object.freeze({...dcList,pValues:Object.freeze(dcList.pValues.slice()),multiChannel:Object.keys(followers).length>0}):null,timeList:timeList?Object.freeze({segmentIndices:Object.freeze(timeList.segmentIndices.slice()),multiChannel:Object.keys(followers).length>0}):null,rdNames:Object.freeze([...signals.map(s=>s.name),timestamp])});
 }
 function parseSystemValues(raw){
  // A real 4200A (serial 1498377) separates DO/RD readings with SO (0x0E) instead of
@@ -564,7 +567,7 @@ function compilePulse(input,hardware){
  check(ids.length<=4&&ids.every((z,i)=>z===i+1)&&ch<=8,'核对 KCon 通道编号');
  const slot=cards.find(z=>z.family==='PMU'&&z.channel===card);check(slot?.physicalIdentityVerified&&slot.ratingsVerified,'PMU 模块未核验');
  const rpm=slot.rpmChannels?.includes(sub)===true;check(!rpm||input.wiringConfirmed===true,'请确认 RPM 接线');
- const role={D:'drain',G:'gate',S:'source'}[v.terminal];check(role,'测量端子无效');
+ const role={D:'drain',G:'gate',S:'source',B:'body'}[v.terminal];check(role,'测量端子无效');
  const autoLoad=v.loadOhms==='auto';
  const range=n('rangeV'),load=autoLoad?1e6:n('loadOhms'),fixed=n('fixedV'),a=n('start'),b=n('stop'),step=n('step'),bursts=n('pulseCount'),rate=n('rateHz'),points=s.points;
  check(['spot','waveform'].includes(v.mode)&&['amplitude','base'].includes(v.sweep)&&[10,40].includes(range),'脉冲模式无效');
@@ -751,8 +754,8 @@ async function executePulseTask(p,io){
  const integerReply=(s,max)=>{const raw=String(s).trim().replace(/,\s*$/,'');if(!/^\d+$/.test(raw)||Number(raw)>max)throw Error('PMU 状态或点数无效');return Number(raw)};
  const status=async()=>integerReply(await command(p.statusQuery,true),1);
  const verify=async()=>{const s=parseStatusByte(await command('SP',true));if(s.syntaxError)throw Error('仪器指令错误：'+(kxciLastError(await command(':ERROR:LAST:GET',true))||'请查看仪器 KXCI Console'));return s};
- let touched=false,started=false,acknowledged=false,state='completed',error='',shutdown='not-started',sequence=0,biasTouched=false,biasReadback=[];
- let incompleteWindowRows=0;
+ let touched=false,started=false,acknowledged=false,state='completed',error='',shutdown='not-started',sequence=0,biasTouched=false,biasReadback=[],drainPreTriggerSnapshot=null;
+ let incompleteWindowRows=0,pmuIdleObservedAtMs=null;
  const channels=p.channels||[p],closed=new Set(),cursors=new Map(channels.map(c=>[c.pulseChannel,0])),counts=new Map();
  // TEST STATUS is the PMU task state; SP busy is the KXCI command state.
  // Neither proves physical output-off. Keep the existing commands-sent contract.
@@ -834,7 +837,15 @@ async function executePulseTask(p,io){
    }
    if(p.smuBias?.length&&!cancelled()){
      biasTouched=true;await command(USER_MODE);
-     for(const b of p.smuBias){await command(b.on);if((await verify()).busy)throw Error('SMU'+b.channel+' 固定偏置配置期间 Busy');
+     for(const b of p.smuBias){
+       if(cancelled())break;
+       await command(b.on);if((await verify()).busy)throw Error('SMU'+b.channel+' 固定偏置配置期间 Busy');
+       if(cancelled())break;
+       if(b.logical==='D'&&p.drainRangeCommand){
+        await command(p.drainRangeCommand);
+        if((await verify()).busy)throw Error('漏极 SMU 量程设定期间 Busy');
+        if(cancelled())break;
+       }
        // Read the output back before pulsing: proof the bias is really applied.
        // R-20261211-006: Rev F TV numbers SMU5-8 as 7-10 (5/6 are VM1/VM2), so
        // use the shared trigger map and strict parser: the reply must name the
@@ -844,11 +855,24 @@ async function executePulseTask(p,io){
        if(tv.status!=='N')throw Error('SMU'+b.channel+' 固定偏置回读状态为 '+tv.status+'（非正常 N），不启动脉冲');
        if(Math.abs(tv.voltageV-b.voltageV)>0.02+Math.abs(b.voltageV)*0.01)throw Error('SMU'+b.channel+' 固定偏置回读 '+tv.voltageV+' V，与设定 '+b.voltageV+' V 不符');}
    }
+   if(p.drainPreTriggerRead&&!cancelled()){
+     const b=p.smuBias?.[0],tv=biasReadback[0],query=p.drainPreTriggerRead;
+     if(p.smuBias?.length!==1||b.logical!=='D'||query!=='TI'+b.channel||tv?.status!=='N'||
+       !Number.isFinite(tv.voltageV)||Math.abs(tv.voltageV)>1||!(b.complianceA>0&&b.complianceA<=0.01))
+      throw Error('不符合漏极触发前快照的电压、限流或通道条件。');
+     const ti=parseWithEvidence(await command(query,true),raw=>parseTi(raw,b.channel),io.onRejectedReply,query,'drain-pre-trigger');
+     if(!cancelled()){
+      if(ti.status!=='N'||Math.abs(ti.currentA)>=b.complianceA)throw Error('漏极触发前电流限流或状态异常，不启动脉冲。');
+      if((await verify()).busy)throw Error('漏极触发前快照后仪器忙，不启动脉冲。');
+      if(!cancelled())drainPreTriggerSnapshot=Object.freeze({phase:'before-pmu-trigger',channel:b.channel,
+        voltageV:tv.voltageV,currentA:ti.currentA,voltageStatus:tv.status,currentStatus:ti.status});
+     }
+   }
    if(!cancelled()){
      started=true;io.onTrigger?.();await command(':PMU:EXECUTE');acknowledged=true;
      while(!cancelled()){
        const busy=await status();if(!cancelled())await verify();
-       if(!busy){started=false;break}
+       if(!busy){started=false;pmuIdleObservedAtMs=Date.now();break}
        for(const c of channels){if(cancelled())break;await drain(c,true)}
        if(!cancelled())await waitForPoll(100);
      }
@@ -901,7 +925,7 @@ async function executePulseTask(p,io){
      }
    }
  }
- return biasReadback.length?{state,shutdown,error,smuBiasReadback:biasReadback}:{state,shutdown,error};
+ return {state,shutdown,error,pmuIdleObservedAtMs,...(biasReadback.length?{smuBiasReadback:biasReadback}:{}),...(drainPreTriggerSnapshot?{drainPreTriggerSnapshot}:{})};
 }
 function compilePulsePair(input,hardware){
  const a=input.settings,b=input.secondary.settings,as=input.summary,bs=input.secondary.summary;
@@ -1133,7 +1157,7 @@ function compileSmuTimed(input,hardware){
  const roles=t.channels.map(c=>c.role);
  // Object.fromEntries below must never hide an earlier active SMU (and its OV).
  check(new Set(roles).size===roles.length,'时间偏置端子重复，无法逐通道核实过压上限');
- check(t.channels.every(c=>['drain','gate','source'].includes(c.role)&&['voltage','current'].includes(c.mode)),'时间偏置端子或源模式无效');
+ check(t.channels.every(c=>['drain','gate','source','body'].includes(c.role)&&['voltage','current'].includes(c.mode)),'时间偏置端子或源模式无效');
  const routes=checkUserRpmRoutes(input.rpmRoutes||[],roles,Object.fromEntries(t.channels.map(c=>[c.role,channelNumber(c.resource)])),inventory);
  const chans=t.channels.map(c=>{
   const channel=/^SMU[1-8]$/.test(c.resource)?channelNumber(c.resource):null;
@@ -1151,7 +1175,7 @@ function compileSmuTimed(input,hardware){
   check(irange,c.resource+' 没有能覆盖'+(current?'电流偏置':'限流')+'的固定电流量程');
   // The plan's reading times assume this range (and preamplifier when known); a plan made for a
   // different range could overrun its readings and delay the next edge.
-  const assumed=plan.ranges?.[{drain:'D',gate:'G',source:'S'}[c.role]];
+  const assumed=plan.ranges?.[{drain:'D',gate:'G',source:'S',body:'B'}[c.role]];
   check(assumed&&Math.abs(assumed.rangeA/irange-1)<1e-6&&(assumed.preamp===null||assumed.preamp===limits.preamplifier),
    c.resource+' 的计划电流量程与仪器不符，请重新打开时间页让计划按实际量程计算');
   const route=routes.find(r=>r.smu===c.resource),m=route&&/^PMU([1-9])-([12])$/.exec(route.pmu);
@@ -1159,7 +1183,7 @@ function compileSmuTimed(input,hardware){
  });
  check(new Set(chans.map(c=>c.channel)).size===chans.length,'时间偏置端口重复');
  const index=Object.fromEntries(chans.map((c,i)=>[c.role,i]));
- const ROLE={D:'drain',G:'gate',S:'source'};
+ const ROLE={D:'drain',G:'gate',S:'source',B:'body'};
  const signals=t.signals.map(s=>{
   const role=ROLE[s.terminal];
   check(index[role]!==undefined&&SMU_TIMED_FIELD[s.quantity],'采集信号必须对应实装 SMU');
@@ -1428,7 +1452,7 @@ function compileNativeSequence(input,hardware){
 }
 async function executeNativeSequence(compiled,io){
  if(compiled.blockedReason)return {state:'failed',shutdown:'not-started',error:compiled.blockedReason,stageResults:[]};
- const results=[];let sequence=0,lastShutdown='not-started',state='completed',error='';
+ const results=[];let sequence=0,lastShutdown='not-started',state='completed',error='',lastHybridBurst=null;
  for(let cycle=1;cycle<=compiled.repeat&&!io.cancelled();cycle++){
   for(const stage of compiled.stages){
    if(io.cancelled())break;
@@ -1436,12 +1460,25 @@ async function executeNativeSequence(compiled,io){
    // Keep the full settings once per stage, not in every row and journal chunk.
    const {pageId,routineId,stageKey}=stage.scope;
    const rowScope={pageId,routineId,...(stageKey?{stageKey}:{}),routineCycle:cycle,stageIndex:stage.index};
+   const post=stage.scope.hybrid?.phase==='post-burst';
+   const anchor=lastHybridBurst;
+   if(post&&(anchor?.pageId!==pageId||anchor.cycle!==cycle||anchor.burst!==stage.scope.hybrid.burst))
+    return {state:'failed',shutdown:lastShutdown,error:'缺少同一序列的 PMU 完成与正常关断回执；不启动段后读数。',stageResults:results};
+   lastHybridBurst=null;
+
    let local=0,result,entered=false;
    try{
     io.onStage?.(stageInfo);
     const program=stage.compiled.pulse||stage.compiled.smuPulse||stage.compiled.system;
     // R-20261209-035: a Point By Point (user mode) stage runs through the runner's user-mode executor.
-    if(!program)result=await io.executeUser(stage.compiled,rows=>io.onBatch(rows.map(row=>({...row,...rowScope,stageSequence:++local,sequence:++sequence}))));
+    if(!program)result=await io.executeUser(stage.compiled,rows=>io.onBatch(rows.map(row=>{
+     const elapsed=post?Date.now()-anchor.pmuIdleObservedAtMs:null;
+     return {...row,...rowScope,stageSequence:++local,sequence:++sequence,...(post?{
+      timeS:elapsed>=0?elapsed/1000:null,timeOrigin:'host-observed-pmu-idle',
+      pulseReadPhase:'post-burst',pulseBurst:anchor.burst,pmuIdleObservedAtMs:anchor.pmuIdleObservedAtMs,
+      ...(stage.scope.hybrid.interleaved?{interleavePoint:anchor.burst,programmedGatePmuV:stage.scope.hybrid.gateV,
+       programmedBodyPmuV:stage.scope.hybrid.bodyV,programmedDrainSmuV:stage.scope.hybrid.drainV}:{})}: {})};
+    })));
     else{
     io.beginProgram(program);entered=true;
     result=await (stage.compiled.pulse?executePulseTask:stage.compiled.smuPulse?executeSmuPulseTask:executeSystemProgram)(program,{onRejectedReply:io.onRejectedReply,command:io.command,wait:io.wait,waitForPoll:io.waitForPoll,cancelled:io.cancelled,onShutdown:io.onShutdown,
@@ -1455,8 +1492,12 @@ async function executeNativeSequence(compiled,io){
    finally{if(entered)try{io.endProgram();}catch(e){result={state:'failed',shutdown:'unconfirmed',error:String(e.message||e)};}
     if(typeof io.onPreviewWindow==='function')io.onPreviewWindow([]);else io.onPreview([]);}
    lastShutdown=result.shutdown;
+   if(stage.scope.hybrid?.phase==='burst'&&result.state==='completed'&&lastShutdown==='commands-sent'&&
+      Number.isFinite(result.pmuIdleObservedAtMs))
+    lastHybridBurst={pageId,cycle,burst:stage.scope.hybrid.burst,pmuIdleObservedAtMs:result.pmuIdleObservedAtMs};
    const timedCompletion=result.timedModuleCompletedBeforeStop?{timedModuleCompletedBeforeStop:true}:{};
-   const record={...stageInfo,state:result.state,shutdown:result.shutdown,error:result.error,rows:local,...timedCompletion};results.push(record);io.onStageResult?.(record);
+   const record={...stageInfo,...(post?{hybrid:{...stageInfo.hybrid,pmuIdleObservedAtMs:anchor.pmuIdleObservedAtMs,
+    timeOrigin:'host-observed-pmu-idle'}}:{}),state:result.state,shutdown:result.shutdown,error:result.error,rows:local,...timedCompletion,...(result.drainPreTriggerSnapshot?{drainPreTriggerSnapshot:result.drainPreTriggerSnapshot}:{})};results.push(record);io.onStageResult?.(record);
    if(result.state!=='completed'||result.shutdown!=='commands-sent'){state=result.state==='stopped'&&result.shutdown!=='unconfirmed'?'stopped':'failed';error=result.error|| (state==='failed'?'流程阶段未确认安全关闭':'');return {state,shutdown:lastShutdown,error,stageResults:results,...timedCompletion};}
   }
  }
@@ -1489,9 +1530,28 @@ async function executeNativeSequence(compiled,io){
     bias.logical!=='D'||Number(bias.voltageV)!==Number(drain.voltageV)||Number(bias.complianceA)!==Number(drain.complianceA))
     throw Error('双栅同步需要 G、B 两路 PMU 及已经规划的 D 固定偏置。');
    const slot=hardware.inventory?.slots?.find(item=>item.family==='SMU'&&item.channel===bias.channel);
-   if(!slot?.physicalIdentityVerified||!slot.ratingsVerified||
-    !hardware.capabilities.getSmuLimits(slot,bias.voltageV,bias.complianceA).known)throw Error('漏极 SMU 型号或额定值未核验。');
-   return withSmuBias(compileSegmentArbPair(input,hardware),input);
+   const rating=hardware.capabilities.getSmuLimits(slot,bias.voltageV,bias.complianceA);
+   if(!slot?.physicalIdentityVerified||!slot.ratingsVerified||!rating.known)throw Error('漏极 SMU 型号或额定值未核验。');
+   const range=drain.currentRangeA===undefined?'auto':drain.currentRangeA;
+   if(range!=='auto'&&(typeof range!=='string'||!hardware.capabilities.drainFixedCurrentRanges(rating,bias.complianceA).includes(Number(range))))
+    throw Error('漏极 SMU 固定电流量程与该模块或限流不匹配；请调整限流或选 Auto。');
+   // DV starts the bias; select the range before TV/TI or the PMU trigger.
+   if(range!=='auto'&&Number(numeric(Number(bias.complianceA)))>Number(bias.complianceA))
+    throw Error('限值无法按 KXCI 数值格式无上调地表示');
+   const drainRangeCommand=range==='auto'
+    ?'RG '+bias.channel+','+numeric(rating.preamplifier?1e-9:1e-7)
+    :'RI '+bias.channel+','+numeric(Number(range))+','+numeric(Number(bias.complianceA));
+   const snapshot=drain.preTriggerSnapshot;
+   if(snapshot!==undefined&&typeof snapshot!=='boolean')throw Error('漏极触发前快照设置无效。');
+   if(snapshot&&(input.drainSnapshotRouteConfirmed!==true||Math.abs(Number(bias.voltageV))>1||
+     !(Number(bias.complianceA)>0&&Number(bias.complianceA)<=0.01)))
+    throw Error('漏极触发前快照仅支持双栅同步、D 直连 SMU、S 接 GNDU、|D| ≤ 1 V 且限流 ≤ 10 mA。');
+   const compiled=withSmuBias(compileSegmentArbPair(input,hardware),input);
+   compiled.pulse=Object.freeze({...compiled.pulse,drainRangeCommand});
+   if(!snapshot)return compiled;
+   const query='TI'+bias.channel;
+   return {...compiled,pulse:Object.freeze({...compiled.pulse,drainPreTriggerRead:query,
+     reads:Object.freeze([...compiled.pulse.reads,query])})};
   }
   function compilePmuRetention(input,hardware){
    const plan=input.retentionPlan,v=input.settings,cap=hardware.capabilities;
@@ -1584,10 +1644,13 @@ async function executeNativeSequence(compiled,io){
     const plan=planner.normalizeSweepProgram(input,hardware);
     const active=ROLES.filter(role=>channelNumber(plan.terminals[role])!==null);
     const channels=Object.fromEntries(active.map(role=>[role,channelNumber(plan.terminals[role])]));
-    if(!channels.drain)throw Error('当前 KXCI 执行需要漏极 SMU');
+    const listRole=input.timeList?.timestampRole;
+    const nativeMasterList=typeof listRole==='string'&&input.smuListPulse?.engine==='native-list'&&input.executionMode==='system'&&input.pageKind==='time'&&listRole===plan.xSweep.terminal&&active.includes(listRole);
+    const measurementRole=nativeMasterList?listRole:'drain';
+    if(!channels[measurementRole])throw Error('当前 KXCI 执行需要漏极 SMU');
     // KXCI SMU current-mode TI responses map SMU1..SMU8 to A..H.
     // An SMU9 assignment must not be accepted without protocol evidence.
-    if(channels.drain>8)throw Error('当前 KXCI TI 电流回读仅核验 SMU1 至 SMU8，不能选择 SMU9 测量');
+    if(channels[measurementRole]>8)throw Error('当前 KXCI TI 电流回读仅核验 SMU1 至 SMU8，不能选择 SMU9 测量');
     if(active.some(role=>channels[role]>8))
       throw Error('当前用户模式要求所有启用 SMU 均支持 TI 通道回读（SMU1 至 SMU8）');
     const unsupported=ROLES.filter(role=>{
@@ -1641,7 +1704,7 @@ async function executeNativeSequence(compiled,io){
     return Object.freeze({plan,channels,active,system,physicalVerified,userRpmRoutes,userReads,autoFloors,roleMaxV:Object.freeze(roleMaxV),
       capabilityVerified:limitRoles,requiresInterlock,
       canExecute:physicalVerified&&limitRoles&&!requiresInterlock,
-      commandMode:system?'KXCI-SYSTEM-ME1':'KXCI-US-DV-TI',measurementChannel:channels.drain,
+      commandMode:system?'KXCI-SYSTEM-ME1':'KXCI-US-DV-TI',measurementChannel:channels[measurementRole],
       stopOnCompliance:input.stopOnCompliance!==false,markCompliance:input.markCompliance===true,totalPoints:input.retentionPlan?.totalPoints??schedule?.length??plan.totalPoints,integration:input.systemIntegration||'IT2',timeProgram:input.timeProgram||null});
   }
 // Signals such as Id, Ig, Vd → per role whether to read current (TI) and voltage (TV).
@@ -1812,7 +1875,7 @@ function parseStatusByte(raw){
         ...(j.stopRequestedAt?{stopRequestedAt:j.stopRequestedAt}:{}),
         ...(j.timedModuleCompletedBeforeStop?{timedModuleCompletedBeforeStop:true}:{}),
         ...(running&&stopCapability?{activeStopCapability:stopCapability,stopPhase:j.timedPhase||'before-module'}:{}),
-        shutdown:j.shutdown,startedAt:j.startedAt,finishedAt:j.finishedAt,...(j.autoLoad?{autoLoad:j.autoLoad}:{})};
+        shutdown:j.shutdown,startedAt:j.startedAt,finishedAt:j.finishedAt,...(j.autoLoad?{autoLoad:j.autoLoad}:{}),...(j.drainPreTriggerSnapshot?{drainPreTriggerSnapshot:j.drainPreTriggerSnapshot}:{})};
     }
     async function command(cmd,reply=false){
       const r=await controller.measurementExchange(cmd,reply);
@@ -1891,7 +1954,7 @@ function parseStatusByte(raw){
     }
     // R-20261209-035: KXCI user mode (Point By Point and user-mode time tests), for a single run and for
     // every stage and cycle of a routine. Settles j.state and j.shutdown; the caller ends the lease.
-    async function executeUserMode(j){
+    async function executeUserMode(j,onPointAccepted=progress){
       const plan=j.compiled.plan;
       const lastCommands=Object.create(null);
       let previousP=null,timeOrigin=null;
@@ -2074,7 +2137,7 @@ function parseStatusByte(raw){
                 Math.abs(readings.drain.voltageV/readings.drain.currentA):null,retentionHold:true}:{}),
               rawKxciResponse:Object.values(readings).map(value=>value.rawResponse||value.voltageRaw).find(Boolean),source:'4200A-KXCI-TI'
             }));
-            try{onProgress(publicState(0));}catch{}
+            onPointAccepted?.();
           }
           if(timing&&Date.now()>deadline+timing.windowS*1000&&!j.cancelled)throw Error('I–T 超出采样窗口，已保留真实读数并停止');
           if(readError)throw readError;
@@ -2121,7 +2184,8 @@ function parseStatusByte(raw){
       const stage={compiled,rows,state:'running',error:'',shutdown:'pending',
         get cancelled(){return outer.cancelled;},set cancelled(value){},
         get wake(){return outer.wake;},set wake(value){outer.wake=value;}};
-      await executeUserMode(stage);
+      // Stage batches are already published once by the enclosing routine.
+      await executeUserMode(stage,null);
       return {state:stage.state,shutdown:stage.shutdown,error:stage.error};
     }
     function start(input,hardware,authorization){
@@ -2136,8 +2200,6 @@ function parseStatusByte(raw){
       if(compiled.blockedReason)throw Error(compiled.blockedReason);
       const policy=hardware.capabilities?.DATABASE?.safetyPolicies?.kxci||{};
       const stages=compiled.stages||[];
-      if([compiled,...stages.map(stage=>stage.compiled)].some(c=>c.system?.timeList?.multiChannel||c.system?.dcList?.multiChannel)&&policy.allowMultiChannelListOutput!==true)
-        throw Error('多通道原生列表尚待实机验收');
       function checkPulsePolicy(pulse,context=''){
         if(policy.allowPulseModeOutput!==true||policy.pmuModeManualVerified!==true)
           throw Error(context+'当前策略未开放 PMU 实机输出');

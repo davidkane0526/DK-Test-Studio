@@ -39,7 +39,8 @@ test('discovery follows all built-in editor presets, not the legacy iv model or 
   assert.equal(policy.destructive,false);assert.equal(policy.replayable,false);
  }
  const {templates}=call('test_types');
- assert.equal(templates.length,17);assert.equal(templates.length,newTestKinds.length);
+ assert.deepEqual(Array.from(templates,x=>x.id).sort(),Array.from(newTestKinds,x=>x.id).sort());
+ for(const id of ['pmu-smu-hybrid','pmu-smu-interleave'])assert.equal(templates.find(t=>t.id===id)?.groupId,'arb');
  assert.equal(templates.find(t=>t.id==='pund').groupId,'arb');
  assert.equal(templates.find(t=>t.id==='cv').planOnly,true);
  assert.ok(!templates.some(t=>t.id==='iv'));

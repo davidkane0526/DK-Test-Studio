@@ -92,7 +92,7 @@
   const shutdown=run.shutdown||'unknown',diagnostics=recorder.snapshot();
   return {schema,runId,run:{...description,state:run.state,plannedOrEstimatedRows:integer(run.totalPoints),collectedRows:integer(run.totalRows),
     startedAt:run.startedAt??null,finishedAt:run.finishedAt??null,error:run.error||null,
-    stages:copy(run.stageResults||[])},software:{pluginVersion:pluginVersion||null},
+    stages:copy(run.stageResults||[]),...(run.drainPreTriggerSnapshot?{drainPreTriggerSnapshot:copy(run.drainPreTriggerSnapshot)}:{})},software:{pluginVersion:pluginVersion||null},
    equipment:hardware,wiring:copy(wiring),protection:copy(protection),settings:copy(scope),
    shutdown:{state:shutdown,physicalConfidence:shutdown==='checked-on-instrument'?'confirmed':shutdown==='not-started'?'not-started':'unknown',
     failedToConfirm:['failed','unconfirmed'].includes(shutdown),

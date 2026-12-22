@@ -269,7 +269,9 @@
       throw Error('扫描电极必须分配能输出电压的仪器通道');
     // For DC drain-current characterization, a VS-only/VM channel cannot
     // provide the current measurement. The drain must be a true SMU.
-    if(!/^SMU[1-9]$/.test(terminalChannels.drain))
+    const listPulse=input.smuListPulse?.engine==='native-list'&&input.executionMode==='system'&&input.pageKind==='time'&&
+      input.timeList?.timestampRole===x.terminal&&/^SMU[1-8]$/.test(terminalChannels[x.terminal])&&!p;
+    if(!listPulse&&!/^SMU[1-9]$/.test(terminalChannels.drain))
       throw Error('I–V、转移特性和输出特性必须为漏极分配可测量电流的 SMU 通道');
     const loops=count(program.loops??1,'整体循环次数',1,10000);
     const totalPoints=x.points*x.repeats*(p?p.points*p.repeats:1)*loops;
@@ -306,6 +308,13 @@
       const current=sourceModes[role]==='current',max=current?1.05:210;
       const numbers=values.map(v=>finite(v,role+' 从属列表电平',-max,max));
       listFollowers[role]=Object.freeze({values:Object.freeze(numbers),segments:Object.freeze(numbers.map(v=>Object.freeze(current?{startA:v,stopA:v,rangeA:'auto'}:{startV:v,stopV:v,rangeA:'auto'})))});
+    }
+    if(listPulse){
+      const selected=DC_ROLES.filter(role=>!['None','GNDU'].includes(terminalChannels[role]));
+      if(selected.length<2||selected.length>3||selected.length!==Object.keys(listFollowers).length+1||
+         selected.some(role=>!/^SMU[1-8]$/.test(terminalChannels[role])||role!==x.terminal&&!listFollowers[role])||
+         new Set(selected.map(role=>terminalChannels[role])).size!==selected.length)
+        throw Error('主从列表需要 2–3 个独立的 SMU1–8，且所有从通道须有同长列表');
     }
     const caps=capabilityApi(hardware);
     const inventory=hardware.inventory;

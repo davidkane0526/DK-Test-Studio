@@ -449,3 +449,61 @@ test('R-20261212-006: unified template identity, single bottom plan check card, 
  assert.doesNotMatch(read('panel-time.js'),/mountParameterIssue\(/,'time panel delegates issues to the single bottom card');
  assert.doesNotMatch(read('panel-waveform.js'),/mountParameterIssue\(/,'waveform panel delegates issues to the single bottom card');
 });
+
+test('paired gate PMU Outputs shows both measured signals and uses honest linked quantity toggles',()=>{
+ const modules=new Map(),window={DKDSPluginModules:{define:(_owner,name,value)=>modules.set(name,value)}};
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const source=fs.readFileSync(path.join(__dirname,'../integrations/dkds-native/panel-dc.js'),'utf8');
+ vm.runInNewContext(source,{window});
+ const make=modules.get('dcPanel').linkedPulseOutputs,paired=make('g','b');
+ const parse=text=>Array.from(paired.parse(text));
+ assert.equal(paired.format(parse('Ig, Vg')),'Ig, Ib, Vg, Vb');
+ assert.equal(paired.format(parse('Ib, Vb, Index')),'Ig, Ib, Vg, Vb, Index');
+ assert.equal(paired.format(parse('Ig, Ib')),'Ig, Ib');
+ assert.equal(paired.format(parse('Id, Vd')),'');
+ assert.equal(paired.labels.I,'Ig / Ib');
+ assert.equal(make('g','g'),null);
+ const partner=modules.get('dcPanel').measuredPulsePartner;
+ const p={terminal:'G',channel:'1'},b={terminal:'B',channel:'2'};
+ const resolve=term=>({G:'PMU1-1',B:'PMU1-2',D:'SMU3'})[term.terminal]||'None';
+ assert.equal(partner({...p,testMode:'sequence',arbPartner:b},resolve),'b');
+ assert.equal(partner({...p,testMode:'sweep',secondary:b},resolve),'b');
+ assert.equal(paired.format(parse('Ig, Vg')),'Ig, Ib, Vg, Vb');
+ assert.equal(partner({...p,testMode:'sweep',secondary:{...b,role:'condition'}},resolve),null);
+ assert.equal(partner({...p,testMode:'sweep',secondary:{terminal:'D'}},resolve),null);
+ assert.equal(partner({...p,testMode:'sweep',secondary:{terminal:'G'}},resolve),null);
+ for(const bad of ['PMU1-1','PMU2-2','None'])
+  assert.equal(partner({...p,testMode:'sweep',secondary:b},term=>term.terminal==='G'?'PMU1-1':bad),null);
+ // UI catalog follows the same order as the compile plan's count/read
+ // channels. The configured condition drives PMU2 but skipRead suppresses it.
+ const k=require('../integrations/dkds-native/kxci-measurement.js');
+ const h=require('../integrations/dkds-native/hardware-capabilities.js');
+ const hardware={inventory:{physicalModelsVerified:true,hardwareLimitsVerified:true,
+  slots:[{family:'PMU',channel:1,type:'PMURPM',rpmCount:2,rpmChannels:[1,2],physicalIdentityVerified:true,ratingsVerified:true}]},capabilities:h};
+ const base={testMode:'sweep',rangeV:'10',loadOhms:'1000000',sweep:'amplitude',fixedV:'0',
+  start:'0.1',stop:'0.3',step:'0.1',widthUs:'1',periodUs:'5',riseUs:'0.1',fallUs:'0.1',
+  delayUs:'0',holdUs:'0',baseDelayUs:'0',windowStartUs:'0.2',windowTimeUs:'0.6',pulseCount:'2',
+  mode:'spot',rateHz:'10000000',currentRangeA:'0.00001'};
+ const summary={points:3,pulseCount:2,rateHz:10000000,rangeV:10,peakV:.3,windowS:6e-7,loadOhms:1000000};
+ const realResolve=term=>({G:'PMU1-1',D:'PMU1-2',B:'SMU3'})[term.terminal]||'None';
+ const compile=condition=>{
+  const settings={...base,...p};
+  const second={...base,...b,terminal:'D',...(condition?{role:'condition',start:'0',stop:'0',step:'0'}:{})};
+  const pulse=k.compilePulsePair({executionMode:'pulse',settings,summary,resource:'PMU1-1',wiringConfirmed:true,
+   secondary:{settings:second,summary:condition?{...summary,points:1,peakV:0}:summary,resource:'PMU1-2',wiringConfirmed:true}},hardware).pulse;
+  return {pulse,settings:{...settings,secondary:second}};
+ };
+ const both=compile(false);
+ assert.deepEqual(both.pulse.reads.slice(1),both.pulse.channels.map(c=>c.countQuery));
+ const output=make('g',partner(both.settings,realResolve));
+ assert.equal(output.format(Array.from(output.parse('Ig, Vd, Index'))),'Ig, Id, Vg, Vd, Index');
+ const rows=both.pulse.channels.map(c=>k.parsePulseBlock('0.2,1E-9,0,0',c,0)[0]);
+ assert.equal(rows[0].gateCurrentA,1e-9);
+ assert.equal(rows[1].drainVoltageV,.2);
+ assert.ok(rows.every(row=>row.bodyVoltageV===undefined&&row.bodyCurrentA===undefined));
+ assert.ok(both.pulse.channels.every(channel=>channel.resource.startsWith('PMU')));
+ const condition=compile(true);
+ assert.equal(condition.pulse.channels[1].skipRead,true);
+ assert.deepEqual(condition.pulse.reads.slice(1),[condition.pulse.channels[0].countQuery]);
+ assert.equal(partner(condition.settings,realResolve),null);
+});

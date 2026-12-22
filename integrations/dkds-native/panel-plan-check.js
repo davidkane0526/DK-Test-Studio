@@ -6,7 +6,7 @@
   const {tr,state,saveProject,isSmu,pulsePort,pulseCaptureChecks,pulseCompatibility,timePageOutputs,render,parameterInput}=late;
   const {model,measurementRuntimeModule,units,planOnlyKinds,segmentDrafts,timingDrafts,dcDrafts,timeDrafts,
    fieldIssues,runButtons,hardware,measurementRuntime}=app;
-  Object.assign(app,{planMessage,pageParameterIssue,syncRunButton,refreshParameterIssue,updateEditorPlan,jumpToParameter,planAdvice});
+  Object.assign(app,{planMessage,pageParameterIssue,syncRunButton,refreshParameterIssue,updateEditorPlan,jumpToParameter,planAdvice,pulseEditorInfo});
   const dcLayout=(host,className)=>units.layout.create(host,{variant:'identity',className});
   // R-20261211-001/002: onHeader(host) adds controls at the right of the title (the panel +/−).
   // Unit stage 3: geometry the editor needs on a panel's own body or header goes through the public Layout
@@ -108,7 +108,7 @@
     'SMU pulse timing requires 5–20000 whole milliseconds':'请输入 5–20,000 整毫秒。',
     'SMU pulse supports up to 256 points per run':'SMU 脉冲单次最多 256 点。',
     'SMU pulse programmed waits exceed 120 s per run':'SMU 脉冲单次设定等待总和最多 120 s。',
-    'SMU pulse commissioning requires levels within ±21 V':'SMU 脉冲验收范围为 ±21 V。',
+    'SMU pulse levels must be within ±21 V':'SMU 脉冲电压必须在 ±21 V 内。',
     'SMU pulse compliance must be greater than zero and at most 1 A':'限流须大于 0，且不得超过 1 A。',
     'The planned sampling grid exceeds 65,536 points per cycle':'每周期最多规划 65,536 个采样点。请降低采样率或增大采样间隔。',
     'The planned sampling grid needs at least one point per cycle':'每周期至少规划 1 个采样点。请提高采样率或缩短采样间隔。',
@@ -416,6 +416,11 @@
     visit(pulse);
     for(const bias of pulse.smuBias||[])unread.push(bias.logical+'/SMU'+bias.channel);
     if(read.length)parts.push(tr('计划采集 V/I：','Planned V/I: ')+read.join(', '));
+    if(pulse.drainPreTriggerRead){
+     const drain=pulse.smuBias.find(bias=>bias.logical==='D');
+     if(drain)parts.push(tr('D 触发前快照：','D pre-trigger snapshot: ')+'D/SMU'+drain.channel+' Id/Vd · '+
+      tr('不随 PMU 波形逐点采样','not sampled with the PMU waveform'));
+    }
     for(const probe of probes.values()){
      const details=[probe.resource];
      if(Number.isFinite(probe.probeV))details.push(probe.probeV+' V');
@@ -470,8 +475,45 @@
    if(c.inventoryError||!c.inventory)return c.inventoryError||tr('请先扫描仪器模块','Scan installed modules first');
    return '';
   }
-  // The pulse editors replace their own counters synchronously after edits. Add
-  // one note to the existing card afterwards, debouncing compilation on typing.
+  // The editor needs routing and acquisition intent, not a command program.
+  // The explicit Run path still compiles and verifies the complete program.
+  function pulseEditorInfo(page,status=measurementRuntime.status({summary:true})){
+   const cfg=page.kind==='pulse'?measurementRuntime.pulseSweepPlan(page,page.timing).settings:
+    page.kind==='time'&&page.timing?.mode===model.TIME_PMU_MODE?page.timing.pmu:
+    page.kind==='retention'&&page.timing?.readType!=='legacy'&&page.timing?.instrument==='pmu'?
+     {...page.timing,terminal:'D',channel:page.timing.channel||'1'}:null;
+   if(!cfg)return null;
+   const c=status.connection,labels=[],parts=[];
+   let warning=runBlock(status),path='';
+   if(cfg.testMode==='smu-sweep'){
+    const routing=measurementRuntime.smuPulseRouting(page,{gate:cfg.smu?.gateRole==='condition'});
+    if(routing.drain)labels.push('D/'+routing.drain);
+    if(labels.length)parts.push(tr('计划采集：','Planned reads: ')+labels.join(', ')+' I/V');
+   }else{
+    const route=measurementRuntime.pulseRouting(page,cfg),
+     companion=cfg.testMode==='sweep'?cfg.secondary:cfg.testMode==='bias-steps'?cfg.biasPartner:cfg.arbPartner;
+    [cfg,companion].filter(Boolean).forEach((source,i)=>{
+     const resource=route.resources?.[i];
+     if(/^PMU[1-9]-[12]$/.test(resource||''))labels.push(source.terminal+'/'+resource);
+    });
+    if(labels.length)parts.push(tr('已配置的 PMU 通道：','Configured PMU channels: ')+labels.join(', '));
+    if(!warning&&(cfg.loadOhms==='auto'||companion?.loadOhms==='auto')){
+     warning=tr('PMU 自动负载探测当前不可执行，请填写已知负载（Ω）。',
+      'PMU automatic load probing is not available for execution. Enter the known load (Ω).');
+     path=cfg.loadOhms==='auto'?'autoLoad':cfg.testMode==='sweep'?'secondary.loadOhms':
+      cfg.testMode==='bias-steps'?'pmu.biasPartner.loadOhms':'arbPartner.loadOhms';
+    }
+    if(!warning&&route.issues.length){warning=measurementRuntimeModule.pulseRouteMessage(route.issues,ws.language);path='port.'+route.issues[0].logical;}
+    if(['pmu-smu-hybrid','pmu-smu-interleave'].includes(page.template))
+     parts.push(tr('漏极 SMU 在 PMU 段后读取 Id/Vd。','Drain SMU reads Id/Vd after each PMU slot.'));
+   }
+   parts.push(tr('完整仪器指令在开始执行时生成。','Instrument commands are built when the test starts.'));
+   return {canExecute:!warning,reason:warning,path,parts,deferredCompilation:true,
+    signature:JSON.stringify([c?.route,c?.identity?.serial,labels,measurementRuntime.topologyReceipt?.(),
+     c?.inventory?.slots?.map(row=>[row.family,row.channel,row.physicalType,row.physicalSerialNo,row.rpmChannels])])};
+  }
+  // Only light presentation is refreshed after edits. Non-pulse plans still
+  // use their existing detailed readback path.
   let cancelBrief=null,briefNote=null,briefRevision=0;
   function refreshPlanBrief(page,issue){
    const revision=++briefRevision;
@@ -486,12 +528,14 @@
     if(ws.planSummary!==host||host.isConnected===false||ws.editorPageId!==page.id||ws.editorOpen===false)return;
     const latest=state().pages.find(row=>row.id===page.id);
     if(!latest)return;
-    const status=measurementRuntime.status(),block=runBlock(status),parts=[];
+    const status=measurementRuntime.status({summary:true}),block=runBlock(status),parts=[];
     if(status.run.running)return;
     let warning=block,path='';
     try{
+     const pulseInfo=pulseEditorInfo(latest,status);
+     if(pulseInfo){warning=pulseInfo.reason;path=pulseInfo.path;parts.push(...pulseInfo.parts);}
      // prepareStress allocates run tokens; leave that to the explicit Run action.
-     if(!block&&!latest.stress){
+     else if(!block&&!latest.stress){
       const prepared=measurementRuntime.prepare(latest);
       if(!prepared.canExecute)warning=prepared.compiled?.blockedReason||prepared.reason||tr('执行前检查未通过','Execution preflight failed');
       if(prepared.compiled?.blockedReason&&prepared.compiled.pulse)path='autoLoad';

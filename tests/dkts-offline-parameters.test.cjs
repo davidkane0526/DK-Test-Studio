@@ -36,10 +36,13 @@ const examples={
  dualgate:[g+'stop',1.5,'V'],'dualgate-sync':[g+'stop',1.5,'V'],
  pund:['timing.pund.vp',2,'V'],endurance:['timing.endurance.vPlus',1.5,'V'],
  'prog-erase':['timing.endurance.vPlus',1.5,'V'],'pe-loop':['timing.peLoop.vMax',4,'V'],
+ 'pmu-smu-hybrid':['timing.sequenceDrainBias.postBurstDelayMs',125,'ms'],
+ 'pmu-smu-interleave':['timing.interleave.gateStartV',-0.75,'V'],
  arb:['timing.arb.blocks.0.loops',2,'count'],cv:['sweep.xSegments.0.stop',1,'V'],
  stress:['stress.points',5,'count'],bti:['stress.points',5,'count'],hci:['stress.points',5,'count'],
  time:['timing.cycles',2,'count'],retention:['timing.points',5,'count'],pulse:['timing.stop',0.8,'V']
 };
+if(m.KINDS.some(k=>k.id==='smu-list-pulse'))examples['smu-list-pulse']=['timing.listDelayMs',125,'ms'];
 test('the editor matrix equals every built-in template, not a hand-selected supported subset',()=>{
  assert.deepEqual(Object.keys(examples).sort(),Array.from(m.KINDS,k=>k.id).filter(k=>k!=='iv').sort());
 });
@@ -260,4 +263,39 @@ test('retention resets only legacy bias, covers current and follows native pulse
  const pulse=commit(create('pulse'),['timing.xSegments.length',1,'count'],['timing.stop',0.8,'V']);
  assert.equal(page(pulse).timing.xSegments[0].start,'0.8');
  assert.equal(request(pulse,['timing.baseDelayUs',1,'µs']).issue.code,'RANGE');
+});
+
+test('interleaved template exposes signed axes and point timing, not fixed bias or either one-shot read mode',()=>{
+ const p='timing.interleave.',d='timing.sequenceDrainBias.',s=create('pmu-smu-interleave');
+ for(const key of ['voltageV','preTriggerSnapshot','postBurstDelayMs'])
+  assert.equal(byPath(page(s),d+key),undefined);
+ const changed=commit(s,[p+'gateStartV',-10,'V'],[p+'gateStopV',10,'V'],[p+'bodyStartV',5,'V'],
+  [p+'bodyStopV',-5,'V'],[p+'drainStartV',-21,'V'],[p+'drainStopV',21,'V'],[p+'steps',3,'count'],
+  [p+'edgeUs',0.1,'µs'],[p+'holdUs',500,'µs'],[p+'recoveryUs',0.5,'µs'],[p+'settleMs',19,'ms'],
+  [d+'complianceA',0.008,'A'],[d+'currentRangeA',0.01,'A']);
+ assert.deepEqual(plain(m.interleavePlan(page(changed).timing).map(x=>[x.gateV,x.bodyV,x.drainV,x.settleMs])),
+  [[-10,5,-21,19],[0,0,0,19],[10,-5,21,19]]);
+ for(const [key,value,unit] of [['gateStartV',-10.01,'V'],['bodyStopV',10.01,'V'],['drainStartV',-21.01,'V'],
+  ['edgeUs',0.09,'µs'],['holdUs',0.99,'µs'],['recoveryUs',0.09,'µs'],['settleMs',0.25,'ms'],['steps',129,'count']])
+  assert.equal(request(s,[p+key,value,unit]).issue.code,'RANGE',key);
+ assert.equal(request(s,[p+'steps',1,'count']).issue.code,'MODEL_CHECK');
+ const wider=commit(s,[p+'gateStartV',-20,'V'],['timing.rangeV',40,'V']);
+ assert.equal(byPath(page(wider),p+'gateStopV').max,40);
+ assert.equal(byPath(page(wider),p+'bodyStopV').max,10);
+});
+test('drain read fields follow hybrid and synchronous gate templates, enforce bounds and reopen',()=>{
+ const d='timing.sequenceDrainBias.',s=create('pmu-smu-hybrid');
+ const changed=commit(s,[d+'voltageV',-0.2,'V'],[d+'postBurstDelayMs',60000,'ms'],[d+'currentRangeA',0.01,'A']);
+ commit(changed,[d+'currentRangeA','auto','A']);
+ assert.equal(byPath(page(s),d+'preTriggerSnapshot'),undefined);
+ for(const [key,value,unit] of [['postBurstDelayMs',-1,'ms'],['postBurstDelayMs',60001,'ms'],
+  ['postBurstDelayMs',3.5,'ms'],['currentRangeA',0,'A'],['currentRangeA',0.11,'A'],['voltageV',-21.01,'V']])
+  assert.equal(request(s,[d+key,value,unit]).issue.code,'RANGE',key);
+ const sync=m.setIvType(create('dualgate-sync'),'pulse-sequence');
+ assert.equal(byPath(page(sync),d+'postBurstDelayMs'),undefined);
+ assert.equal(byPath(page(sync),d+'preTriggerSnapshot').inputValue,false);
+ const on=commit(sync,[d+'preTriggerSnapshot',true],[d+'voltageV',-1,'V'],[d+'complianceA',0.01,'A']);
+ assert.equal(request(on,[d+'voltageV',-1.01,'V']).issue.path,d+'preTriggerSnapshot');
+ assert.equal(request(on,[d+'complianceA',0.01001,'A']).issue.code,'MODEL_CHECK');
+ commit(on,[d+'preTriggerSnapshot',false],[d+'voltageV',-2,'V']);
 });

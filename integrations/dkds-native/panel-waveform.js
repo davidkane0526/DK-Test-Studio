@@ -2,11 +2,27 @@
  'use strict';
  // Segment Arb waveform editor.
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
+ const PMU_ROUTE=/^PMU([1-9])(?:-([12]))?$/;
+ function waveformTerminalChoices(resolve,other){
+  const peer=other&&PMU_ROUTE.exec(resolve(other.terminal,other));
+  return ['S','D','G','B'].filter(key=>{
+   if(key===other?.terminal)return false;
+   return [1,2].some(n=>{
+    const candidate=PMU_ROUTE.exec(resolve(key,{channel:String(n)}));
+    return candidate&&(!peer||(candidate[1]===peer[1]&&
+     (!candidate[2]||!peer[2]||candidate[2]!==peer[2])));
+   });
+  });
+ }
+ function waveformChannelField(resource,preferred){
+  const route=PMU_ROUTE.exec(resource);
+  return {value:route?(route[2]||String(preferred)):'',disabled:!route||Boolean(route[2])};
+ }
  function attach({ctx,app,late,ws}){
    const {tr,t,fsproField,scalarField,pulsePort,createPlanPlot,emptyPlanPlot,arbSegmentColor,timeHelp,formatSi,
    reciprocal,renderSamplingField,dcLayout,dcPanel,dcInput,dcSelect,redrawDc,terminalColor,
-   renderTimeMode,render,mountParameterIssue,timingTableHeader,timingTablePager,formatSampleRate}=late;
-  const {model,units,hardware,logicalNames}=app;
+   renderTimeMode,render,mountParameterIssue,timingTableHeader,timingTablePager,formatSampleRate,rangeChoices}=late;
+  const {model,units,hardware,logicalNames,measurementRuntime}=app;
   Object.assign(app,{renderArbTiming});
   function renderArbTiming(host,p,values,put,panel,timeSettings){
    const draft=ws.editorPlan.draft,byBias=values.testMode==='bias-steps',path=byBias?'biasSteps':'arb';
@@ -155,18 +171,16 @@
    let sequenceLayout,rangeDisplay,currentRangeControl,partnerRangeControl,rangeOptions,editEndurance;
    if(ws.editorSection==='sweep'){
     const setup=byBias||values.endurance?dcLayout(host,'dkts-time-setup dkts-pmu-setup'):host;
-    // R-20261210-030: a terminal on GNDU can never be a PMU channel, so it is not offered.
-    const mappedTo=key=>p.terminals.find(term=>term.logical===key)?.resource||'None';
-    const candidates=['S','D','G'].filter(key=>key!==values.terminal&&mappedTo(key)!=='GNDU');
+    // Resolve the actual assigned ports, including confirmed RPM mappings. A standalone
+    // SMU or GNDU is never a PMU input, and B is a valid independent terminal.
+    const routed=(terminal,config)=>pulsePort(p,{...values,...config,terminal}).resource;
+    const candidates=waveformTerminalChoices(routed,values);
     const otherChannelOf=values.channel==='1'?'2':'1';
     const addPartner=()=>{
      const otherChannel=otherChannelOf,port=pulsePort(p,values);
-     // R-20261210-030: take the terminal wired to the other channel of the same PMU card (PMU1-1 → PMU1-2),
-     // else any terminal on a PMU channel.
-     const card=/^PMU(\d)/.exec(port.resource)?.[1];
-     const resourceOf=key=>pulsePort(p,{...values,terminal:key,channel:otherChannel}).resource;
-     const terminal=candidates.find(key=>card&&resourceOf(key)==='PMU'+card+'-'+otherChannel)||
-      candidates.find(key=>/^PMU/.test(resourceOf(key)))||candidates[0];
+     const card=PMU_ROUTE.exec(port.resource)?.[1];
+     const terminal=candidates.find(key=>card&&routed(key,{channel:otherChannel})==='PMU'+card+'-'+otherChannel)||candidates[0];
+     if(!terminal)return;
      if(byBias){
       put('biasPartner',{terminal,channel:otherChannel,loadOhms:values.loadOhms,currentRangeA:'',mode:values.mode});
       put('biasSteps',{...values.biasSteps,segments:values.biasSteps.segments.map(row=>({...row,partnerBiasV:row.partnerBiasV??'0'}))});
@@ -197,7 +211,6 @@
     // R-20261212-007: range and load choices come from the 4200 control library, as in every other PMU test.
     const lib=app.controls4200,currentLabel=lib.label('currentRange');
     const fixedRanges=rangeOptions=lib.pmuCurrentRangeOptions;
-    const otherChannel=values.channel==='1'?'2':'1';
     const portLabel=(key,config)=>t(logicalNames[key])+' · '+pulsePort(p,{...values,...config,terminal:key}).resource;
     // Row 1: the terminal and its output; the + in the panel title adds the second terminal (row 2).
     const mainRow=dcLayout(input,'dkts-pmu-port-row');
@@ -205,14 +218,14 @@
      options.map(option=>Array.isArray(option)?{value:option[0],label:option[1]}:option),
      value=>{if(key==='rangeV')setVoltageRange(key,value,key);else{put(key,value);render();}},
      {key:'arb-'+key,path:(byBias?'pmu.':'')+key,disabled});
-    mainSelect('terminal',tr('端子','Terminal'),['S','D','G'].filter(k=>k!==partner?.terminal&&mappedTo(k)!=='GNDU')
+    mainSelect('terminal',tr('端子','Terminal'),waveformTerminalChoices(routed,partner)
      .map(key=>[key,portLabel(key,{channel:values.channel})]));
     const port=pulsePort(p,values);
-    // R-20261210-030: both rows always show 卡内通道 so their columns line up; a port that names its channel
-    // (PMU1-2) shows it greyed.
-    const channelField=(row,config,onChange,key,path)=>dcSelect(row,tr('卡内通道','Card channel'),
-     pulsePort(p,{...values,...config}).match?.[3]||String(config.channel),[{value:'1',label:'CH1'},{value:'2',label:'CH2'}],
-     onChange,{key,path,disabled:Boolean(pulsePort(p,{...values,...config}).match?.[3])});
+    const channelField=(row,config,onChange,key,path)=>{
+     const {value,disabled}=waveformChannelField(pulsePort(p,{...values,...config}).resource,config.channel);
+     const options=value?[{value:'1',label:'CH1'},{value:'2',label:'CH2'}]:[{value:'',label:'—'}];
+     return dcSelect(row,tr('卡内通道','Card channel'),value,options,onChange,{key,path,disabled});
+    };
     channelField(mainRow,values,value=>{put('channel',value);render();},'arb-channel',(byBias?'pmu.':'')+'channel');
     if(!byBias)mainSelect('rangeV',lib.label('voltageRange'),lib.pmuVoltageRangeOptions());
     lib.pmuLoad(mainRow,values.loadOhms,v=>put('loadOhms',v),render,
@@ -263,6 +276,7 @@
      const link=byBias?secondRow:dcLayout(input,'dkts-waveform-voltage-link');
      const linkLabel=tr('电压关系','Voltage relation');
      const putFormula=formula=>put(partnerKey,{...values[partnerKey],voltageFormula:formula},pathFor('voltageFormula'));
+     if(p.template!=='pmu-smu-interleave'){
      const relation=dcSelect(link,linkLabel,derived?'function':'manual',[
       {value:'manual',label:tr('独立设定','Independent')},
       {value:'function',label:pc.terminal+' = f('+values.terminal+')'}
@@ -280,6 +294,7 @@
       if(!byBias)app.fieldInlineSize(formula,'fill');
       timeHelp(formula.label,label,tr('getx() 取主端子电压，例如 0.5*getx()。按各段端点计算，段内线性过渡。',
        'getx() is the main terminal voltage, e.g. 0.5*getx(). Each endpoint is calculated, with linear ramps between endpoints.'),true);
+     }
      }
     }
     if(byBias){
@@ -370,12 +385,49 @@
     }
     // R-20261211-015/-019: endurance is one cycle (a + and a − pulse) repeated, with reads taken a set number
     // of times. Program/erase is the same waveform with one program and one erase pulse, each read back.
+    if(p.template==='pmu-smu-interleave'){
+     const grid=panel('交错扫描：每点 PMU → SMU','Interleaved scan: PMU → SMU at each point');
+     for(const [key,zh,en] of [
+      ['steps','扫描点数','Points'],['gateStartV','G 起点 (V)','G start (V)'],['gateStopV','G 终点 (V)','G stop (V)'],
+      ['bodyStartV','B 起点 (V)','B start (V)'],['bodyStopV','B 终点 (V)','B stop (V)'],
+      ['drainStartV','D 读偏置起点 (V)','D read bias start (V)'],['drainStopV','D 读偏置终点 (V)','D read bias stop (V)'],
+      ['edgeUs','PMU 边沿 (µs)','PMU edge (µs)'],['holdUs','PMU 平台 (µs)','PMU plateau (µs)'],
+      ['recoveryUs','PMU 归零 (µs)','PMU zero (µs)'],['settleMs','SMU 稳定 (ms)','SMU settling (ms)']
+     ])field(grid,tr(zh,en),values.interleave[key],v=>put('interleave',{...values.interleave,[key]:v},'interleave.'+key),'interleave.'+key,false,false,false);
+     timeHelp(grid,tr('交错时序','Interleaved timing'),tr('起点等于终点则保持固定设定。每点单独驱动 G/B，双路收尾后才执行 D 的这一步。切换耗时以真实记录为准。',
+      'Equal endpoints keep a fixed setpoint. G/B run once per point, then D is read after the PMU finishes. Switching overhead is recorded, not guaranteed.'));
+    }
     if(values.sequenceDrainBias){
      const drain=panel('漏极 · SMU 固定偏置','Drain · Fixed SMU bias');
-     const bias=values.sequenceDrainBias;
-     for(const [key,zh,en] of [['voltageV','偏置电压 (V)','Bias voltage (V)'],['complianceA','限流 (A)','Current limit (A)']])
-      field(drain,tr(zh,en),bias[key],value=>put('sequenceDrainBias',{...bias,[key]:value},'sequenceDrainBias.'+key),'sequenceDrainBias.'+key,false,false,false);
-     timeHelp(drain,tr('漏极读数','Drain readback'),tr('SMU 在波形启动前校验偏置电压。波形只同步采集 G、B，D 无逐点电流。','The SMU verifies the bias before the waveform. Only G and B are sampled together; the drain has no synchronized current trace.'));
+     const rangePath='sequenceDrainBias.currentRangeA';
+     const valueOf=()=>values.sequenceDrainBias.currentRangeA??'auto';
+     const readRanges=()=>measurementRuntime.drainFixedCurrentRanges(p.terminals.find(term=>term.logical==='D')?.resource,
+      values.sequenceDrainBias.voltageV,values.sequenceDrainBias.complianceA);
+     let rangeField;
+     const changeBias=(key,value)=>{
+      const path='sequenceDrainBias.'+key;
+      put('sequenceDrainBias',{...values.sequenceDrainBias,[key]:value},path);
+      rangeField?.setOptions?.(rangeChoices(readRanges(),valueOf()).choices,{value:valueOf()});
+     };
+     for(const [key,zh,en] of [...(p.template==='pmu-smu-interleave'?[]:[['voltageV','偏置电压 (V)','Bias voltage (V)']]),['complianceA','限流 (A)','Current limit (A)']])
+      field(drain,tr(zh,en),values.sequenceDrainBias[key],value=>changeBias(key,value),'sequenceDrainBias.'+key,false,false,false);
+     const ranges=readRanges(),rangeView=rangeChoices(ranges,valueOf());
+     rangeField=dcSelect(drain,tr('SMU 电流量程','SMU current range'),valueOf(),rangeView.choices,
+      value=>changeBias('currentRangeA',value),
+      {key:'drain-smu-current-range',path:rangePath,help:ranges===null?rangeView.help:
+       tr('固定档按 SMU 型号、前放、电压和限流筛选。换档不会修改限流。','Fixed ranges are filtered by SMU model, preamp, voltage and current limit. Selecting a range does not change the current limit.')});
+     if(p.template==='pmu-smu-hybrid'){
+      field(drain,tr('段后等待 (ms)','Post-burst wait (ms)'),values.sequenceDrainBias.postBurstDelayMs??'0',
+       value=>changeBias('postBurstDelayMs',value),'sequenceDrainBias.postBurstDelayMs',false,false,false);
+      timeHelp(drain,tr('SMU 段后读','SMU post-burst read'),
+       tr('每个序列全部重复结束并关闭输出后，SMU 重新加读偏置，再读 Id/Vd。不在脉冲平台内读。','After each sequence and all repeats finish, outputs are turned off and SMU read bias is reapplied for Id/Vd. This is not an in-pulse read.'));
+     }else if(p.template!=='pmu-smu-interleave'){
+     dcSelect(drain,tr('漏极触发前快照','Drain pre-trigger snapshot'),values.sequenceDrainBias.preTriggerSnapshot?'on':'off',
+      [{value:'off',label:tr('关闭','Off')},{value:'on',label:tr('开启（一次）','On (one read)')}],
+      value=>changeBias('preTriggerSnapshot',value==='on'),
+      {key:'drain-pre-trigger-snapshot',path:'sequenceDrainBias.preTriggerSnapshot'});
+     timeHelp(drain,tr('漏极读数','Drain readback'),tr('SMU 在波形启动前校验偏置。开启后仅在触发前读一次漏极电流，不与 G、B 同步。','The SMU verifies bias before triggering. If enabled, one pre-trigger drain current is read; it is not synchronized with G and B.'));
+     }
     }
     if(!byBias&&values.endurance){
      const e=values.endurance,progErase=e.purpose==='prog-erase',resistance=progErase||e.readType==='resistance';
@@ -471,6 +523,18 @@
       }
       if(!resistance)endField(reading,'areaUm2',tr('电容面积 (µm²)','Capacitor area (µm²)'));
      }
+    }
+    if(p.template==='pmu-smu-interleave'){
+     try{
+      const points=model.interleavePlan(values);
+      const summary=panel('执行顺序预览','Execution order preview');
+      const chosen=points.length<=8?points:[...points.slice(0,4),null,...points.slice(-3)];
+      for(const row of chosen){
+       const item=dcLayout(summary,'dkts-timing-fields');
+       item.textContent=row?String(row.index)+' · PMU G '+row.gateV+' V / B '+row.bodyV+' V → SMU D '+row.drainV+' V':'…';
+      }
+     }catch{}
+     return;
     }
     const levelView=!byBias&&!showDetails;
     const pageFor=count=>Math.max(0,Math.min(Math.ceil(count/32)-1,draft.arbPage||0));
@@ -1042,5 +1106,5 @@
    refresh();
   }
  }
- window.DKDSPluginModules.define('com.dkts.keithley-4200','waveformPanel',Object.freeze({attach}),{replace:true});
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','waveformPanel',Object.freeze({attach,waveformTerminalChoices,waveformChannelField}),{replace:true});
 })();

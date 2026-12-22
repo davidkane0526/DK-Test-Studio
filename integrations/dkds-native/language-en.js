@@ -2,6 +2,8 @@
  'use strict';
  // English of 4200A texts that are written in Chinese only. "§" stands for a value.
  window.DKDSPluginModules.define('com.dkts.keithley-4200','languageEn',Object.freeze({
+  "PMU / SMU 交错扫描":"PMU / SMU interleaved scan",
+  "PMU + SMU 混合测试":"PMU + SMU hybrid",
   "DKTS AI/MCP 请使用有类型的测量和数据工具。通用能力调用不开放给自动化。":"DKTS AI/MCP must use typed measurement and data tools. General capability calls are not open to automation.",
   "软件变更请提交 DKTS 源码提案，由独立工作区审查。":"Submit software changes as a DKTS source proposal, reviewed in its own workspace.",
   "旧版 DKDS 内置 4200 插件已退役；请使用 DK Test Studio 当前生成的独立插件包。":"The old DKDS 4200 plugin is retired; use the current plugin package from DK Test Studio.",
@@ -169,6 +171,9 @@
   "已有 System Mode 任务":"A System Mode task already exists",
   "仪器及物理模块尚未完成身份核验":"The instrument and its modules are not verified yet",
   "KXCI DV 指令值越过绝对硬件边界":"The KXCI DV value exceeds the hardware limit",
+  "漏极 SMU 电流量程无效。":"Invalid drain SMU current range.",
+  "漏极 SMU 固定电流量程与该模块或限流不匹配；请调整限流或选 Auto。":"The fixed drain SMU range is not compatible with this module or current limit. Adjust the limit or choose Auto.",
+  "PMU 仅允许触发前设定一次已规划的漏极 SMU 量程。":"Only one planned drain SMU range command is allowed before the PMU trigger.",
   "KXCI RI 参数越界":"KXCI RI argument out of range",
   "KXCI RG 参数越界":"KXCI RG argument out of range",
   "禁止非测量白名单 KXCI 指令":"KXCI command not on the measurement list",
@@ -369,7 +374,6 @@
   "上一次输出关断未获确认":"The previous output off was not confirmed",
   "必须确认实际接线、电流保护及现场安全条件":"Confirm the wiring, current protection and safety on site",
   "4200A 未连接":"4200A not connected",
-  "多通道原生列表尚待实机验收":"Multi-channel native lists await bench acceptance",
   "当前策略未开放 PMU 实机输出":"PMU output is not open in this policy",
   "当前策略未开放 Segment Arb 实机输出":"Segment Arb output is not open in this policy",
   "流程阶段":"Routine stage",
