@@ -69,9 +69,19 @@ async function main(){
  async function startHost(){phase='native-startup';launch();await wait(()=>{if(host.exitCode!==null||host.signalCode!==null||diagnostics.has('spawn-error'))throw Error('Owned host exited before native startup');const t=marker();return t.includes('tauri-builder-returned')&&t.includes('fixture-official-mailbox-ready')},'Owned native startup',75000);phase='manager';await manager();phase='version';}
  async function click(control){
   let loc;
+  if(control==='update'&&await call('prepare-update')!==true)throw Error('Could not prepare fixed update receipt');
   try{loc=await wait(()=>call('geometry',control),'Native control '+control,12000);}
   catch(e){if(control==='update'){try{const state=await call('update-state');if(['no-card','generic','missing','ambiguous','disabled','hidden','offscreen','hittable','covered'].includes(state))console.error('Owned update control state: '+state);}catch{}}throw e;}
+  if(control==='update'){
+   await sleep(120);const again=await call('geometry','update');
+   if(!again||['X','Y','Width','Height'].some(k=>Math.abs(loc[k]-again[k])>1)||loc.Scale!==again.Scale)throw Error('Owned update geometry moved before click');
+   loc=again;
+  }
   native(host,script,'Click',loc);
+  if(control==='update'){
+   await sleep(120);const state=await call('update-action-state');
+   if(['probe-missing','no-pointer','pointer-target-no-click','pointer-other','trusted-other','native-capability-missing','recovery-capability-missing','check-failed','install-failed','up-to-date','checking','verifying','measurement-active','native-present-other'].includes(state))console.log('Owned update action receipt: '+state);
+  }
  }
  async function manager(){await wait(()=>call('ready'),'Actual DKTS Core ready',90000);await click('manage');await click('manager');}
  async function version(want){await wait(async()=>await call('version')===want,'Actual plugin manager version '+want,15000);}
@@ -127,7 +137,7 @@ async function main(){
   await wait(()=>marker().includes('fixture-official-dkts-top-verified'),'Actual isolated TOP receives signed .260 worker bytes');
   console.log('PASS isolated TOP requested as trusted input, emitted Ready with exact signed .260 worker source');
   console.log('PASS native Cancel, native Approve, persistence without live replacement, restart .260, real Core settlement');
- }catch(e){failed=true;let t='';try{t=marker()}catch{};const marks=['host-setup','tauri-builder-returned','fixture-official-mailbox-ready','fixture-official-witness-start-failed','fixture-official-dispatch','fixture-official-document-ok','fixture-official-configured','fixture-official-configured-failed','fixture-official-check-enter','fixture-official-check-catalog-failed','fixture-official-check-catalog-ok','fixture-official-check-core-ok','fixture-official-install-enter','fixture-official-install-catalog-failed','fixture-official-install-catalog-ok','fixture-official-archive-enter','fixture-official-consent-enter','fixture-official-dkts-archive-rejected','fixture-official-dkts-hold'].filter(x=>t.includes(x));let actionState=null;try{if(host?.exitCode===null&&['approval','update'].includes(phase)){const value=await call('update-action-state');if(['no-trusted-click','native-capability-missing','recovery-capability-missing','check-failed','install-failed','up-to-date','checking','verifying','measurement-active','native-present-other'].includes(value))actionState=value;}}catch{};console.error(JSON.stringify({proofStage:phase,exitCode:host?.exitCode??null,signalled:!!host?.signalCode,diagnostics:[...diagnostics],marks,actionState}));throw e;
+ }catch(e){failed=true;let t='';try{t=marker()}catch{};const marks=['host-setup','tauri-builder-returned','fixture-official-mailbox-ready','fixture-official-witness-start-failed','fixture-official-dispatch','fixture-official-document-ok','fixture-official-configured','fixture-official-configured-failed','fixture-official-check-enter','fixture-official-check-catalog-failed','fixture-official-check-catalog-ok','fixture-official-check-core-ok','fixture-official-install-enter','fixture-official-install-catalog-failed','fixture-official-install-catalog-ok','fixture-official-archive-enter','fixture-official-consent-enter','fixture-official-dkts-archive-rejected','fixture-official-dkts-hold'].filter(x=>t.includes(x));let actionState=null;try{if(host?.exitCode===null&&['approval','update'].includes(phase)){const value=await call('update-action-state');if(['probe-missing','no-pointer','pointer-target-no-click','pointer-other','trusted-other','native-capability-missing','recovery-capability-missing','check-failed','install-failed','up-to-date','checking','verifying','measurement-active','native-present-other'].includes(value))actionState=value;}}catch{};console.error(JSON.stringify({proofStage:phase,exitCode:host?.exitCode??null,signalled:!!host?.signalCode,diagnostics:[...diagnostics],marks,actionState}));throw e;
  }finally{
   try{await stop(host);for(const name of ['local','roam','wv2','trace','mailbox'])fs.rmSync(path.join(root,name),{recursive:true,force:true});}
   catch(cleanup){if(!failed)throw cleanup;console.error('Owned cleanup failed after original proof failure');}
