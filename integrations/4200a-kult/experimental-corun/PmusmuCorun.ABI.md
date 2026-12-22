@@ -118,3 +118,34 @@ Primary references:
 ## Native compilation evidence (2026-12-22 11:16 SGT)
 
 On David's Windows, KULT V1.12 original `new_lib` / `bld_lib` for the exact `0ec54be7` candidate built `DKTSCoRunCompile.dll` (57,049 bytes; SHA-256 `071b5eaadbde9c980a3748f181b334a346117c4caa9f35004b592a7dfa50856f`). The actual generated `w_PmusmuCorun.c` wrapper compiled with all 18 arguments: four input arrays at indices 0/2/4/6, size fields 1/3/5/7, token 8, four result arrays 9/11/13/15 with size fields 10/12/14/16, and long receipt 17. The original KULT linked the genuine LPT import libraries. The active installed library root was confirmed unchanged. This is real native compilation, not EX/GP invocation, hardware operation, or evidence of electrical overlap.
+
+### Experimental host-side wire adapter
+
+`corun-wire.cjs` is a **pure, unregistered** host-side ABI compiler/parser; it
+does not connect to KXCI, send commands or install a library. It serializes the
+exact flat eighteen-parameter `EX DKTSCoRunCompile PmusmuCorun(...)` wrapper
+compiled in the isolated KULT proof (not an installed production library). It
+validates explicit source ranges, signed levels, equal timebases, 10 ns grid,
+conservative capacity and a caller-resolved topology record. `cfg[20]` is
+generated only after the caller's explicit exclusive lease and complete RPM
+mapping record match the card, channels and direct SMU. This is **not** itself
+a real transport lease or proof of wiring.
+
+Under KXCI Rev E, GP uses one-based parameter indexes: metadata `GP 16 32`,
+receipt `GP 18`, then `GP 10 <SMU rows*9>`, `GP 12 <A rows*4>`,
+`GP 14 <B rows*4>`. Zero-count queries are omitted. All arrays contain strictly
+fewer than 16000 doubles. The parser requires matching lease, device serial,
+per-attempt ID/receipt token, externally established EX completion/idle and an
+opaque result header tied to its exact prepared plan; the future transport
+must establish that binding, serialize each EX and revoke ownership on
+disconnect. Negative return with zero receipt is diagnostic-only and must not
+be treated as completed data. The raw arrays retain independent PMU and host
+timebases, unsigned 32-bit status, missing/invalid sentinel and row kinds.
+No result is automatically stored or labeled physical simultaneous sampling.
+
+Eight Node tests cover exact parameter positions, rejected unknown topology,
+negative signed levels, duration/range/capacity checks, result/receipt binding,
+partial raw rows, zero-count/invalid GP handling and malformed classifications.
+Run `node --test integrations/4200a-kult/experimental-corun/corun-wire.test.cjs`.
+Real DKTS exclusive-session integration, remote module signature verification,
+actual GP exchange and calibrated physical testing remain separate.
