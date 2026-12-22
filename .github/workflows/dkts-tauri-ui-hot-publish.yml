@@ -1,0 +1,113 @@
+name: DKTS dedicated Tauri CSS patch
+on:
+  push:
+    branches: [feat/tauri-windows-shadow]
+permissions: {}
+concurrency:
+  group: dkts-tauri-preview-release
+  cancel-in-progress: false
+env:
+  DKTS_TAURI_SHADOW: '1'
+  DKDS_TAURI_TOP_PREVIEW: '1'
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+jobs:
+  sign:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && contains(github.event.head_commit.message, '[dkts-tauri-ui-hot-publish]') && !contains(github.event.head_commit.message, '[dkts-tauri-ui-hot-published]')
+    runs-on: windows-latest
+    environment: dkts-tauri-preview-release
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.prepare.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dkts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: ./dkts/.github/actions/prepare-dkts-ui-hot
+      - name: Install pinned public tools (no private key)
+        run: |
+          rustup toolchain install stable --profile minimal
+          npx --yes --package @tauri-apps/cli@2.12.1 tauri --version
+      - name: Verify active installer and immutable baseline, preflight candidate
+        id: prepare
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256: ${{ vars.DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256 }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "dkts-signed-ui"
+          New-Item -ItemType Directory -Path $out | Out-Null
+          node dkts/tools/dkts-ui-hot-distribute.cjs prepare "$env:RUNNER_TEMP" $out dkts-shadow dkds-candidate
+          if ($LASTEXITCODE -ne 0) { throw "UI preflight failed." }
+      - name: Sign only verified CSS envelope
+        if: steps.prepare.outputs.changed == 'true'
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.DKTS_TAURI_UPDATER_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.DKTS_TAURI_UPDATER_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY -or -not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { throw "Dedicated Tauri signing secrets missing." }
+          $file = Join-Path $env:RUNNER_TEMP "dkts-signed-ui/bundle.json"
+          $sign = & npx --offline --yes --package @tauri-apps/cli@2.12.1 tauri signer sign $file 2>&1
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath "$file.sig")) { throw "UI patch signing failed." }
+      - uses: actions/upload-artifact@v4
+        if: steps.prepare.outputs.changed == 'true'
+        with:
+          name: dkts-signed-ui
+          path: ${{ runner.temp }}/dkts-signed-ui/*
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    if: needs.sign.outputs.changed == 'true'
+    needs: sign
+    runs-on: windows-latest
+    environment: dkts-tauri-preview-release
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dkts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: ./dkts/.github/actions/prepare-dkts-ui-hot
+      - uses: actions/download-artifact@v4
+        with:
+          name: dkts-signed-ui
+          path: ${{ runner.temp }}/dkts-signed-ui
+      - run: rustup toolchain install stable --profile minimal
+      - name: Independently reverify exact candidate and atomically publish two files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256: ${{ vars.DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256 }}
+        shell: pwsh
+        run: |
+          node dkts/tools/dkts-ui-hot-distribute.cjs publish "$env:RUNNER_TEMP" "$env:RUNNER_TEMP/dkts-signed-ui" dkts-shadow dkds-candidate
+          if ($LASTEXITCODE -ne 0) { throw "DKTS UI publication failed." }
+  disposable-rehearsal:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && contains(github.event.head_commit.message, '[dkts-tauri-ui-hot-proof]') && !contains(github.event.head_commit.message, '[dkts-tauri-ui-hot-publish]')
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dkts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: ./dkts/.github/actions/prepare-dkts-ui-hot
+      - run: rustup toolchain install stable --profile minimal
+      - env:
+          DKTS_HOT_PROOF_CORE: dkds-candidate
+        run: node --test dkts/tools/dkts-ui-hot-distribution.test.cjs

@@ -1,0 +1,28 @@
+name: Stage exact DKTS Tauri CSS candidate
+description: Validate isolated Core/DKTS pin and stage CSS without signing or building an installer.
+runs:
+  using: composite
+  steps:
+    - name: Resolve reviewed Core candidate
+      id: pin
+      shell: bash
+      working-directory: dkts
+      run: node -e "const p=require('./tools/dkts-tauri-shadow.cjs').readCandidate(); require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT,'commit='+p.commit+'\n');"
+    - uses: actions/checkout@v4
+      with:
+        repository: davidkane0526/DK-Data-Studio
+        ref: ${{ steps.pin.outputs.commit }}
+        path: dkds-candidate
+        persist-credentials: false
+    - name: Derive exact isolated DKTS product
+      shell: bash
+      run: |
+        node dkts/tools/dkts-tauri-shadow.cjs dkds-candidate dkts-shadow
+        git -C dkts diff --exit-code HEAD -- tools/dkds-pin.json
+    - name: Stage packaged renderer CSS and validate packed plugin
+      shell: bash
+      working-directory: dkts-shadow
+      run: |
+        npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+        node scripts/prepare-tauri-desktop.cjs
+        node ../dkts/tools/check-dkts-tauri-plugin-export.cjs .
