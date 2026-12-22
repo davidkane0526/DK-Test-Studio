@@ -28,7 +28,7 @@ function client(host,dir){
    try{fd=fs.openSync(res,'r');}catch(e){if(e.code==='ENOENT')return null;throw Error('Cannot read owned reply');}
    try{const b=Buffer.alloc(4225),n=fs.readSync(fd,b,0,b.length,0);if(n<1||n>=b.length)throw Error('Native reply invalid');return JSON.parse(b.subarray(0,n));}
    finally{fs.closeSync(fd);fs.unlinkSync(res);}
-  },'Owned native reply',6500);
+  },'Owned native reply',15000);
   if(body.pid!==host.pid||body.sequence!==sequence)throw Error('Native witness identity mismatch');
   if(body.error==='not-attested'||body.error==='wrong-source')return null;
   if(body.error==='owner-replaced')throw Error('Native witness owner-replaced');
@@ -53,15 +53,20 @@ async function main(){
  const local=fresh('local'),roam=fresh('roam'),wv=fresh('wv2'),trace=fresh('trace');
  const record=path.join(local,App,'official-dkts-plugin-v1','selected.json');
  const script=path.join(root,'official-dkts-proof-native-input.ps1');
- let host,call;
+ let host,call,failed=false,phase='launch',diagnostics=new Set();
  function launch(){
   const slot=path.join(root,'mailbox');fs.mkdirSync(slot);
-  host=spawn(exe,['--diagnose-startup'],{stdio:'ignore',windowsHide:false,env:{...process.env,
+  host=spawn(exe,['--diagnose-startup'],{stdio:['ignore','pipe','pipe'],windowsHide:false,env:{...process.env,
    APPDATA:roam,LOCALAPPDATA:local,WEBVIEW2_USER_DATA_FOLDER:wv,DKDS_FIXTURE_NATIVE_MAILBOX:slot,TMP:trace,TEMP:trace,
    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:''}});
+  diagnostics=new Set();
+  const flags=[['setup-failed','error encountered during setup'],['scope-refused','hosted native witness scope refused'],['profile-refused','actual native application storage outside fixture profile'],['missing-main','missing native fixture main'],['panic','panicked at']];
+  for(const stream of [host.stdout,host.stderr]){let tail='';stream.on('data',chunk=>{tail=(tail+String(chunk)).slice(-4096).toLowerCase();for(const [flag,match] of flags)if(tail.includes(match))diagnostics.add(flag);});}
+  host.on('error',()=>diagnostics.add('spawn-error'));
   call=client(host,slot);
  }
- const marker=()=>{const o=path.join(trace,'dkds-startup-'+host.pid+'.tsv');return fs.existsSync(o)?fs.readFileSync(o,'utf8'):'';};
+ const marker=()=>{if(!host?.pid)return '';const o=path.join(trace,'dkds-startup-'+host.pid+'.tsv');try{return fs.readFileSync(o,'utf8')}catch(e){if(e.code==='ENOENT')return '';throw e;}};
+ async function startHost(){phase='native-startup';launch();await wait(()=>{if(host.exitCode!==null||host.signalCode!==null||diagnostics.has('spawn-error'))throw Error('Owned host exited before native startup');const t=marker();return t.includes('tauri-builder-returned')&&t.includes('fixture-official-mailbox-ready')},'Owned native startup',75000);phase='manager';await manager();phase='version';}
  async function click(control){
   const loc=await wait(()=>call('geometry',control),'Native control '+control,12000);
   native(host,script,'Click',loc);
@@ -73,7 +78,8 @@ async function main(){
   native(host,script,action);
  }
  try{
-  launch();await manager();await version('0.8.259');
+  await startHost();await version('0.8.259');
+  phase='update';
   if(process.argv[4]==='stale'){
    await click('update');
    await wait(()=>marker().includes('fixture-official-dkts-hold'),'Fixture reached archive hold');
@@ -98,15 +104,17 @@ async function main(){
    console.log('PASS tampered archive failed before native consent or persistence');
    return;
   }
+  phase='approval';
   await approval('CancelShare');
   await wait(()=>marker().includes('fixture-official-dkts-cancelled'),'Native cancellation receipt');
   assert.ok(!fs.existsSync(record),'Cancel unexpectedly wrote verified selection');
   await approval('ConfirmShare');
   await wait(()=>marker().includes('fixture-official-dkts-persisted'),'Native accepted persistence receipt');
   await version('0.8.259');
+  phase='restart';
   await stop(host);
   fs.rmSync(path.join(root,'mailbox'),{recursive:true});
-  launch();await manager();await version('0.8.260');
+  await startHost();await version('0.8.260');
   await wait(()=>{try{
    const s=fs.lstatSync(record);
    if(!s.isFile()||s.size>30*1024*1024)throw Error('Unexpected native selection file');
@@ -117,9 +125,10 @@ async function main(){
   await wait(()=>marker().includes('fixture-official-dkts-top-verified'),'Actual isolated TOP receives signed .260 worker bytes');
   console.log('PASS isolated TOP requested as trusted input, emitted Ready with exact signed .260 worker source');
   console.log('PASS native Cancel, native Approve, persistence without live replacement, restart .260, real Core settlement');
+ }catch(e){failed=true;let t='';try{t=marker()}catch{};const marks=['host-setup','tauri-builder-returned','fixture-official-mailbox-ready','fixture-official-witness-start-failed'].filter(x=>t.includes(x));console.error(JSON.stringify({proofStage:phase,exitCode:host?.exitCode??null,signalled:!!host?.signalCode,diagnostics:[...diagnostics],marks}));throw e;
  }finally{
-  await stop(host);
-  for(const name of ['local','roam','wv2','trace','mailbox'])fs.rmSync(path.join(root,name),{recursive:true,force:true});
+  try{await stop(host);for(const name of ['local','roam','wv2','trace','mailbox'])fs.rmSync(path.join(root,name),{recursive:true,force:true});}
+  catch(cleanup){if(!failed)throw cleanup;console.error('Owned cleanup failed after original proof failure');}
  }
 }
 main().catch(e=>{console.error(e instanceof Error&&e.message.length<160?e.message:'Native signed proof failed');process.exitCode=1;});

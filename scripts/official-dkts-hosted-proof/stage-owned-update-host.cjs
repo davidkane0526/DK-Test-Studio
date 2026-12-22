@@ -25,7 +25,7 @@ function main(){
  const cfg=JSON.parse(read('src-tauri/tauri.conf.json'));
  const root=cfg.app.windows.find(row=>row.label==='main');
  if(!root||root.url!=='src/index.html')throw Error('Main window configuration changed');
- write(path.join(dir,'owned-overlay.json'),JSON.stringify({identifier:app,app:{windows:cfg.app.windows.map(w=>w!==root?w:{...root,title:'DKTS Disposable Signed Plugin Witness'})}}));
+ write(path.join(dir,'owned-overlay.json'),JSON.stringify({identifier:app,app:{appDirectoriesOverride:path.join(dir,'local',app),windows:cfg.app.windows.map(w=>w!==root?w:{...root,title:'DKTS Disposable Signed Plugin Witness'})}}));
  const owner='src-tauri/src/main.rs', official='src-tauri/src/official_dkts_plugin.rs';
  let mod=witness(read('scripts/tauri-project-follower-native-witness.rs'));
  const start='    let root = fs::canonicalize(get("RUNNER_TEMP")?)?;';
@@ -35,8 +35,9 @@ function main(){
     if application_root.file_name().and_then(|name| name.to_str()) != Some(FIXTURE) || fs::canonicalize(application_root.parent().ok_or("missing profile")?)? != expected_local {
         return Err("actual native application storage outside fixture profile".into());
     }`);
+ mod=one(mod,'    let mut pinned_document = None;','    crate::startup_trace::mark("fixture-official-mailbox-ready");\n    let mut pinned_document = None;');
  const source=one(one(read(owner),'mod preview_update;','mod preview_update;\n#[cfg(all(windows, feature = "preview-updater"))]\nmod official_dkts_hosted_witness;'),'let builder = builder.setup(|app| {',
-  'let builder = builder.setup(|app| {\n        #[cfg(all(windows, feature = "preview-updater"))]\n        official_dkts_hosted_witness::start(app.handle())?;');
+  'let builder = builder.setup(|app| {\n        #[cfg(all(windows, feature = "preview-updater"))]\n        official_dkts_hosted_witness::start(app.handle()).inspect_err(|_|crate::startup_trace::mark("fixture-official-witness-start-failed"))?;');
  let updater=read(official);
  if(!updater.includes('HOSTED FIXTURE KEY; NEVER DISTRIBUTE'))throw Error('Refusals must only apply to fixture source');
  updater=one(updater,'compatible_top(&host,&verify_zip(&row,&bytes)?)?;',
