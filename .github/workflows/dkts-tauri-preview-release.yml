@@ -34,7 +34,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Dedicated DKTS updater overlay failed.' }
           Push-Location dkts-shadow
           try {
-            ./scripts/build-tauri-preview-release.ps1 -Overlay "$env:RUNNER_TEMP/dkts-preview-overlay.json"
+            ./scripts/build-tauri-preview-release.ps1 -Overlay "$env:RUNNER_TEMP/dkts-preview-overlay.json" -UiBaselineSnapshot "$env:RUNNER_TEMP/dkts-staged-ui-baseline"
             if ($LASTEXITCODE -ne 0) { throw 'DKTS release build failed.' }
             $installers = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
             if ($installers.Count -ne 1) { throw 'Expected one dedicated DKTS installer.' }
@@ -57,6 +57,23 @@ jobs:
           $file = Join-Path $env:RUNNER_TEMP "dkts-signed-preview/DK-Test-Studio-Tauri-Preview-Setup-$version-x64.exe"
           $sign = & npx --offline --yes --package @tauri-apps/cli@2.12.1 tauri signer sign --app-version $version $file 2>&1
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath "$file.sig")) { throw 'DKTS updater signing failed.' }
+      - name: Bind exact staged DKTS CSS baseline to signed installer (no private key)
+        shell: pwsh
+        env:
+          DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256: ${{ vars.DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256 }}
+        run: |
+          node dkts/tools/dkts-tauri-preview-release.cjs baseline "$env:RUNNER_TEMP/dkts-signed-preview" "$env:RUNNER_TEMP/dkts-staged-ui-baseline"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not bind DKTS UI baseline.' }
+      - name: Sign exact DKTS UI baseline
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.DKTS_TAURI_UPDATER_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.DKTS_TAURI_UPDATER_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY -or -not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { throw 'Dedicated DKTS updater secrets missing.' }
+          $file = Join-Path $env:RUNNER_TEMP "dkts-signed-preview/DKTS-Tauri-UI-baseline.json"
+          $sign = & npx --offline --yes --package @tauri-apps/cli@2.12.1 tauri signer sign $file 2>&1
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath "$file.sig")) { throw 'DKTS UI baseline signing failed.' }
       - uses: actions/upload-artifact@v4
         with:
           name: dkts-signed-tauri-preview
@@ -126,7 +143,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'DKTS temporary signer overlay failed.' }
           Push-Location dkts-shadow
           try {
-            ./scripts/build-tauri-preview-release.ps1 -Overlay (Join-Path $proof 'overlay.json')
+            ./scripts/build-tauri-preview-release.ps1 -Overlay (Join-Path $proof 'overlay.json') -UiBaselineSnapshot (Join-Path $proof 'staged-ui-baseline')
             if ($LASTEXITCODE -ne 0) { throw 'DKTS temporary signed-config build failed.' }
             $installers = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
             if ($installers.Count -ne 1) { throw 'Expected one DKTS installer.' }

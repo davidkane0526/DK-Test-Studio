@@ -110,6 +110,39 @@ async function verifyTag(tag,expected){
  const target=await github('/repos/'+repo+'/git/ref/tags/'+tag);
  if(target.object?.type!=='commit'||target.object?.sha!==expected)throw Error('Release tag is not the tested commit');
 }
+const baseName='DKTS-Tauri-UI-baseline.json';
+function corePin(){return JSON.parse(fs.readFileSync(path.join(root,'tools/dkds-tauri-candidate.json'),'utf8'));}
+function installerIndex(version,publicKeyFile,directory,publishedAt){
+ const artifact=path.join(directory,channel.installerName(version)),signatureFile=artifact+'.sig';
+ return {artifact,signatureFile,latest:channel.index({releaseVersion:version,publicKeyFile,artifact,signatureFile,publishedAt,notes:'DKTS Tauri Preview '+version})};
+}
+async function generateBaseline(directory,staged){
+ const expected=exactRuntime(),{releaseVersion:version,publicKeyFile}=request();
+ const {artifact,signatureFile,latest}=installerIndex(version,publicKeyFile,directory,new Date().toISOString().replace(/\.\d+Z$/,'Z'));
+ const temp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'dkts-baseline-index-'));
+ try{
+  const indexPath=path.join(temp,'latest.json');fs.writeFileSync(indexPath,JSON.stringify(latest),{flag:'wx'});
+  const row=await require('./dkts-provenance.cjs').generate({sourceCommit:expected,staged,buildFloor:0,corePin:corePin(),indexPath,installerPath:artifact,installerSigPath:signatureFile});
+  fs.writeFileSync(path.join(directory,baseName),JSON.stringify(row),{flag:'wx'});
+ }finally{fs.rmSync(temp,{recursive:true,force:true});}
+}
+async function verifyBaseline(directory,expected,latest,publicKeyFile,artifact,signatureFile,expectedPin){
+ const temp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'dkts-baseline-verify-'));
+ try{
+  const index=path.join(temp,'latest.json');fs.writeFileSync(index,JSON.stringify(latest),{flag:'wx'});
+  const verifyEnv={...process.env};
+  for(const key of ['GH_TOKEN','GITHUB_TOKEN','TAURI_SIGNING_PRIVATE_KEY','TAURI_SIGNING_PRIVATE_KEY_PATH','TAURI_SIGNING_PRIVATE_KEY_PASSWORD'])delete verifyEnv[key];
+  const run=args=>require('node:child_process').execFileSync('cargo',['+stable','run','--locked','--quiet','--manifest-path',
+   path.join(root,'tools/fixtures/tauri-preview-update-verifier/Cargo.toml'),'--',...args],{stdio:'pipe',env:verifyEnv});
+  const baseline=path.join(directory,baseName);
+  const evidence=await require('./verify-dkts-provenance.cjs').verify({baseline,signature:baseline+'.sig',pubkey:publicKeyFile,
+   publicKeySha256:process.env.DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256,index,installer:artifact,installerSig:signatureFile,
+   installerVerifier:run,detachedVerifier:run,output:path.join(temp,'assets')});
+  if(evidence.sourceCommit!==expected||evidence.buildFloor!==0||evidence.coreVersion!==expectedPin.version||
+     evidence.coreCommit!==expectedPin.commit||evidence.coreSourceTreeSha256!==expectedPin.sourceTreeSha256)
+   throw Error('DKTS UI baseline differs from exact tested app/Core release source');
+ }finally{fs.rmSync(temp,{recursive:true,force:true});}
+}
 async function publish(directory){
  const expected=exactRuntime(),{releaseVersion:version,publicKeyFile}=request();
  if(await branchHead()!==expected)throw Error('Preview branch advanced; revalidate release before publishing.');
@@ -117,6 +150,8 @@ async function publish(directory){
  validatePrior(prior?JSON.parse(Buffer.from(prior.content,'base64').toString('utf8')):null,version);
  const name=channel.installerName(version),artifact=path.join(directory,name),signatureFile=artifact+'.sig';
  const latest=channel.index({releaseVersion:version,publicKeyFile,artifact,signatureFile,publishedAt:new Date().toISOString().replace(/\.\d+Z$/,'Z'),notes:'DKTS Tauri Preview '+version});
+ await verifyBaseline(directory,expected,latest,publicKeyFile,artifact,signatureFile,corePin());
+ const baseline=path.join(directory,baseName),files=[artifact,signatureFile,baseline,baseline+'.sig'];
  const tag=channel.channel.releaseTagPrefix+version;
  // Immutable names; never overwrite or delete a previous release or tag.
  let release=await existingRelease(tag);
@@ -132,8 +167,8 @@ async function publish(directory){
  if(!Number.isSafeInteger(release.id)||release.tag_name!==tag||!release.prerelease)throw Error('Unexpected release identity');
  if(release.draft){
    const assets=await github('/repos/'+repo+'/releases/'+release.id+'/assets?per_page=100');
-   if(assets.some(a=>![name,name+'.sig'].includes(a.name)))throw Error('Unexpected existing asset in preview draft.');
-   for(const file of [artifact,signatureFile]){
+   if(assets.some(a=>!files.some(file=>path.basename(file)===a.name)))throw Error('Unexpected existing asset in preview draft.');
+   for(const file of files){
      const existing=assets.find(a=>a.name===path.basename(file));
      if(existing)await matchingDraftAsset(existing,file);else await upload(release.id,file);
    }
@@ -143,6 +178,8 @@ async function publish(directory){
  await verifyTag(tag,expected);
  const url=latest.platforms['windows-x86_64'].url;
  await verifyPublicDownload(url,artifact);await verifyPublicDownload(url+'.sig',signatureFile);
+ const releaseBase=url.slice(0,url.lastIndexOf('/')+1);
+ await verifyPublicDownload(releaseBase+baseName,baseline);await verifyPublicDownload(releaseBase+baseName+'.sig',baseline+'.sig');
  // Publish the index LAST via an expected-head atomic commit. No main writes.
  await commitIndex(expected,latest);
  console.log('Published independent Tauri preview '+version+'; versioned installer, signature and index verified.');
@@ -165,11 +202,25 @@ async function recoverPublishedIndex(directory){
  fs.writeFileSync(artifact,await fetchPublic(base,200*1024*1024),{flag:'wx'});
  fs.writeFileSync(signatureFile,await fetchPublic(base+'.sig',16384),{flag:'wx'});
  const latest=channel.index({releaseVersion:version,publicKeyFile,artifact,signatureFile,publishedAt:release.published_at.replace(/\.\d+Z$/,'Z'),notes:'DKTS Tauri Preview '+version});
+ const assets=await github('/repos/'+repo+'/releases/'+release.id+'/assets?per_page=100');
+ const pair=verifiedBaselinePair(assets,version);
+ if(pair.length===2){
+  for(const name of pair)fs.writeFileSync(path.join(directory,name),await fetchPublic(base.slice(0,base.lastIndexOf('/')+1)+name,name.endsWith('.sig')?4096:2*1024*1024),{flag:'wx'});
+  const pinFile=await github('/repos/'+repo+'/contents/tools/dkds-tauri-candidate.json?ref='+resumeCommit);
+  const oldPin=JSON.parse(Buffer.from(pinFile.content,'base64').toString('utf8'));
+  await verifyBaseline(directory,resumeCommit,latest,publicKeyFile,artifact,signatureFile,oldPin);
+ }
  await commitIndex(expected,latest);
  console.log('Verified immutable public preview assets and repaired index for '+version);
 }
 
-module.exports={validateRequest,newer,validatePrior};
+function verifiedBaselinePair(assets,version){
+ const pair=[baseName,baseName+'.sig'].filter(name=>assets.some(a=>a.name===name));
+ if(pair.length!==2&&!(pair.length===0&&['0.3.124','0.3.125','0.3.126'].includes(version)))
+    throw Error('Published DKTS UI baseline pair is incomplete.');
+ return pair;
+}
+module.exports={validateRequest,newer,validatePrior,verifiedBaselinePair};
 if(require.main===module){
  const [command,arg,stage]=process.argv.slice(2);
  if(command==='overlay'){
@@ -179,6 +230,7 @@ if(require.main===module){
    fs.writeFileSync(arg,JSON.stringify(cfg,null,2)+'\n',{flag:'wx'});
    console.log(base.releaseVersion);
  }else if(command==='version'){exactRuntime();console.log(request().releaseVersion);}
+ else if(command==='baseline'){generateBaseline(arg,stage).catch(e=>{console.error(e.message);process.exitCode=1;});}
  else if(command==='publish'){publish(arg).catch(e=>{console.error(e.message);process.exitCode=1;});}
  else if(command==='recover-index'){recoverPublishedIndex(arg).catch(e=>{console.error(e.message);process.exitCode=1;});}
  else throw Error('Expected overlay|version|publish command.');

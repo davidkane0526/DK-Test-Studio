@@ -31,3 +31,11 @@ test('rehearsal and protected release share the tested build with separate dedic
  assert.match(prepare,/--features custom-protocol,dkts-shadow-ci/);assert.match(prepare,/tools\/smoke-dkts-tauri-shadow\.cjs/);
  assert.match(prepare,/git -C dkts diff --exit-code HEAD -- tools\/dkds-pin\.json/);
 });
+
+test('only the known pre-baseline DKTS Tauri versions can recover without both signed UI assets',()=>{
+ const {verifiedBaselinePair}=require('./dkts-tauri-preview-release.cjs'),baseline='DKTS-Tauri-UI-baseline.json';
+ for(const version of ['0.3.124','0.3.125','0.3.126'])assert.deepEqual(verifiedBaselinePair([],version),[]);
+ assert.throws(()=>verifiedBaselinePair([],'0.3.127'),/incomplete/);
+ assert.throws(()=>verifiedBaselinePair([{name:baseline}],'0.3.126'),/incomplete/);
+ assert.deepEqual(verifiedBaselinePair([{name:baseline},{name:baseline+'.sig'}],'0.3.127'),[baseline,baseline+'.sig']);
+});
