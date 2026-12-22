@@ -68,7 +68,9 @@ async function main(){
  const marker=()=>{if(!host?.pid)return '';const o=path.join(trace,'dkds-startup-'+host.pid+'.tsv');try{return fs.readFileSync(o,'utf8')}catch(e){if(e.code==='ENOENT')return '';throw e;}};
  async function startHost(){phase='native-startup';launch();await wait(()=>{if(host.exitCode!==null||host.signalCode!==null||diagnostics.has('spawn-error'))throw Error('Owned host exited before native startup');const t=marker();return t.includes('tauri-builder-returned')&&t.includes('fixture-official-mailbox-ready')},'Owned native startup',75000);phase='manager';await manager();phase='version';}
  async function click(control){
-  const loc=await wait(()=>call('geometry',control),'Native control '+control,12000);
+  let loc;
+  try{loc=await wait(()=>call('geometry',control),'Native control '+control,12000);}
+  catch(e){if(control==='update'){try{const state=await call('update-state');if(['no-card','generic','missing','ambiguous','disabled','hidden','offscreen','hittable','covered'].includes(state))console.error('Owned update control state: '+state);}catch{}}throw e;}
   native(host,script,'Click',loc);
  }
  async function manager(){await wait(()=>call('ready'),'Actual DKTS Core ready',90000);await click('manage');await click('manager');}

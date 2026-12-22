@@ -20,14 +20,15 @@ impl Control {
 }
 #[derive(Clone, Copy, Deserialize)]
 #[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
-enum Request { Ready, Version, Reload, Geometry { control: Control } }
+enum Request { Ready, Version, Reload, UpdateState, Geometry { control: Control } }
 impl Request {
     fn script(self, _: u16) -> String {
         let body = match self {
             Self::Reload => "return false;".into(),
             Self::Ready => "return document.readyState==='complete'&&!!document.getElementById('manageMenuBtn')&&!!window.DKDSPlugins;".into(),
             Self::Version => "const row=document.querySelector('.plugin-manager-card[data-plugin-id=\"com.dkts.keithley-4200\"] .plugin-card-id');return row?.textContent.trim().match(/ · v(0\\.8\\.25[89]|0\\.8\\.260)$/)?.[1]??null;".into(),
-            Self::Geometry { control } => format!("const rows=document.querySelectorAll({});if(rows.length!==1)return null;const e=rows[0];if(e.disabled)return null;const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(r.width<10||r.height<10||!e.contains(document.elementFromPoint(x,y)))return null;return {{X:x,Y:y,Width:innerWidth,Height:innerHeight,Scale:devicePixelRatio}};", serde_json::to_string(control.selector()).expect("fixed selector")),
+            Self::UpdateState => "const card=document.querySelector(\".plugin-manager-card[data-plugin-id='com.dkts.keithley-4200']\");if(!card)return 'no-card';const es=card.querySelectorAll(\"button[data-plugin-action$='check-update']\");if(!es.length)return card.querySelector(\"[data-plugin-action='host.package-upgrade']\")?'generic':'missing';if(es.length!==1)return 'ambiguous';const e=es[0];if(e.disabled)return 'disabled';const r=e.getBoundingClientRect();if(r.width<10||r.height<10)return 'hidden';const x=r.left+r.width/2,y=r.top+r.height/2;if(x<0||y<0||x>=innerWidth||y>=innerHeight)return 'offscreen';return e.contains(document.elementFromPoint(x,y))?'hittable':'covered';".into(),
+            Self::Geometry { control } => format!("const rows=document.querySelectorAll({});if(rows.length!==1)return null;const e=rows[0];if(e.disabled)return null;if({})e.scrollIntoView({{block:'center',inline:'nearest',behavior:'instant'}});const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(r.width<10||r.height<10||!e.contains(document.elementFromPoint(x,y)))return null;return {{X:x,Y:y,Width:innerWidth,Height:innerHeight,Scale:devicePixelRatio}};", serde_json::to_string(control.selector()).expect("fixed selector"), matches!(control,Control::Update)),
         };
         format!("(()=>{{if(window!==window.top||location.href!=='{TARGET}')return null;{body}}})()")
     }
@@ -38,7 +39,7 @@ impl Request {
  s=s.slice(0,start)+body+s.slice(end);
  const v=s.indexOf('Request::Ready | Request::PrepareSettings'),geometry=s.indexOf('Request::Geometry { .. } =>',v);
  if(v<0||geometry<v)throw Error('Native validation seam changed');
- s=s.slice(0,v)+'Request::Ready | Request::Reload => value.is_boolean(),\n        Request::Version => value.is_null() || matches!(value.as_str(), Some("0.8.258" | "0.8.259" | "0.8.260")),\n        '+s.slice(geometry);
+ s=s.slice(0,v)+'Request::Ready | Request::Reload => value.is_boolean(),\n        Request::Version => value.is_null() || matches!(value.as_str(), Some("0.8.258" | "0.8.259" | "0.8.260")),\n        Request::UpdateState => matches!(value.as_str(),Some("no-card"|"generic"|"missing"|"ambiguous"|"disabled"|"hidden"|"offscreen"|"hittable"|"covered")),\n        '+s.slice(geometry);
  const a=s.indexOf('        Request::Snapshot =>'),b=s.indexOf('    };\n    valid.then_some(value)',a);
  if(a<0||b<a)throw Error('Native snapshot seam changed');
  s=s.slice(0,a)+s.slice(b);
