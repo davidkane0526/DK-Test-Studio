@@ -104,7 +104,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "DKTS Tauri installer bundling failed." }
           $installers = @(Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" -File)
           if ($installers.Count -ne 1) { throw "Expected exactly one DKTS preview installer." }
-          ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName
+          ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName -RequireDirectMain
           if ($LASTEXITCODE -ne 0) { throw "Installed DKTS preview smoke failed." }
           $record = Get-Content DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
           $record | Add-Member -NotePropertyName installerSha256 -NotePropertyValue ((Get-FileHash $installers[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant())

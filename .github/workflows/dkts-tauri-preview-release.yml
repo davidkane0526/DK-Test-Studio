@@ -38,7 +38,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'DKTS release build failed.' }
             $installers = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
             if ($installers.Count -ne 1) { throw 'Expected one dedicated DKTS installer.' }
-            ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName -ExpectedUpdaterVersion $version
+            ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName -ExpectedUpdaterVersion $version -RequireDirectMain
             if ($LASTEXITCODE -ne 0) { throw 'DKTS installed updater smoke failed.' }
             $out = Join-Path $env:RUNNER_TEMP 'dkts-signed-preview'
             New-Item -ItemType Directory -Path $out | Out-Null
@@ -147,7 +147,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'DKTS temporary signed-config build failed.' }
             $installers = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
             if ($installers.Count -ne 1) { throw 'Expected one DKTS installer.' }
-            ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName -ExpectedUpdaterVersion $version
+            ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName -ExpectedUpdaterVersion $version -RequireDirectMain
             if ($LASTEXITCODE -ne 0) { throw 'DKTS installed updater smoke failed.' }
             $installer = $installers[0].FullName
           } finally { Pop-Location }
