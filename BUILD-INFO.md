@@ -1,10 +1,24 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a525` (source-preview baseline; CI assigns the signed application build).
-- **Application source version:** `V0.3.122`.
-- **Pinned read-only DKDS source:** 3.72.81, see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.241` (byte-identical to the independent update).
-- **Previous verified full release:** `V0.3.121 a522`.
+- **Development identity:** `a540` (published full-app build; preview may use its own CI identity).
+- **Application source version:** `V0.3.125`.
+- **Pinned read-only DKDS source:** 3.72.85, see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.254` (same source and exact KULT resource bytes as the independent update).
+- **Previous verified full release:** `V0.3.123 a528`.
+
+## 2026-12-22 · Independent plugin 0.8.256
+
+- Restore the read-only workspace readiness contract and the narrowly append-only synthetic archive capability used by both host families. Existing measurement data remains protected.
+
+## 2026-12-22 · Independent plugin 0.8.255
+
+- All tests share Scan / Target / Strategy. Page information lives in Strategy. Removed unused Spec UI and association actions; legacy project metadata is preserved.
+- Clearer names, phase guidance, and parameter organization for PMU/SMU hybrid, interleaved, concurrent and multi-SMU list modes. The signed a540 app remains unchanged.
+
+## 2026-12-22 · Follow DKDS Core 3.72.85
+
+- Windows hosts install pinned KULT plugin resources in the background. The plugin update 0.8.254 is already published; this builds the full Electron host for the same plugin.
+- Actual 4200A installation and measurement remain instrument-side testing. The host does not expose arbitrary command execution.
 
 ## 2026-12-19 · Full package update (R-20261219-006)
 

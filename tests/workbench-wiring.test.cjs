@@ -10,7 +10,11 @@ for(const [name,text] of sources){
  for(const [,names] of text.matchAll(/Object\.assign\(app,\{([^}]*)\}\);/g))for(const item of list(names)){
   assert.ok(!offered.has(item),item+' offered twice: '+offered.get(item)+' and '+name);offered.set(item,name);
  }
+ for(const [,nameOfExport] of text.matchAll(/Object\.assign\(app,\{\s*(\w+):Object\.freeze\(\{/g)){
+  assert.ok(!offered.has(nameOfExport),nameOfExport+' offered twice: '+offered.get(nameOfExport)+' and '+name);offered.set(nameOfExport,name);
+ }
  for(const [,id] of text.matchAll(/define\('com\.dkts\.keithley-4200','(\w+)Panel'/g))modules.add(id);
+ if(/const ID='com\.dkts\.keithley-4200'/.test(text))for(const [,id] of text.matchAll(/define\(ID,'(\w+)Panel'/g))modules.add(id);
 }
 test('every borrowed workbench name is offered by another file',()=>{
  for(const [name,text] of sources)for(const [,names] of text.matchAll(/const \{([^}]*)\}=(?:late|app);/g))for(const item of list(names)){

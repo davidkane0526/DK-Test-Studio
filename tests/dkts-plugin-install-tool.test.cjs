@@ -7,7 +7,7 @@ const js=require('./workbench-source.cjs').workbenchSource();
 const {readPinnedPluginPackage}=require(require('../tools/dkds-source.cjs').file('desktop/plugin-package-reader.js'));
 const {nativeZip,digest}=require('./plugin-zip-fixture.cjs');
 const {bytes,args,info,source}=nativeZip();
-const block=js.slice(js.indexOf('  function assertPluginInstallAllowed'),js.indexOf('  async function installPluginUpdate'));
+const block=js.slice(js.indexOf('  function assertInstrumentIdle'),js.indexOf('  async function installPluginUpdate'));
 
 function harness({idle=true,shutdownUnknown=false,version='0.8.61',channel=null,subtle=true}={}){
  const installs=[],statuses=[];
@@ -17,7 +17,7 @@ function harness({idle=true,shutdownUnknown=false,version='0.8.61',channel=null,
   pluginInstaller:()=>async(pkg,options)=>{installs.push({pkg,options});return {requiresRestart:true,installationKind:'override'};},
   newerVersion,sha256Hex:bytes=>sha256Hex(bytes,subtle?globalThis.crypto:{}),
   ctx:{packages:{readPackage:readPinnedPluginPackage},status:{set:s=>statuses.push(s)}},PLUGIN_CHANNEL:'https://example.invalid/plugin/',
-  pluginUpdatePrefs:{set(){}},rememberInstalled:()=>{},
+  pluginUpdatePrefs:{set(){}},rememberInstalled:()=>{},official:()=>undefined,app:{recoveryCapabilities:{deferred:false}},ws:{},
   fetch:async url=>{
    if(!channel)throw Error('offline');
    if(url.includes('latest.json'))return new Response(JSON.stringify(channel.info));

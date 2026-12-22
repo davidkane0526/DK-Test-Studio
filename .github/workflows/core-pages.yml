@@ -42,7 +42,7 @@ jobs:
             contains(github.event.workflow_run.head_commit.message, '[DKTS-FINAL-BUILD]') &&
             !contains(github.event.workflow_run.head_commit.message, '[DKTS-STAGE]'))) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,6 +69,14 @@ jobs:
           node tools/build-same-source-preview.cjs compat/dkds dist/core-preview
           node tools/build-core-pages.cjs dist/core-preview dist/web-ui-demo "$GITHUB_SHA"
           diff -qr dist/core-preview/host/src/generated/plugins dist/web-ui-demo/core/src/generated/plugins
+      - name: Verify mounted timing tables against the actual pinned Core before publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save --ignore-scripts --no-package-lock --no-audit --no-fund playwright@1.52.0
+          export DKTS_CHROMIUM="$(command -v google-chrome || command -v chromium)"
+          test -x "$DKTS_CHROMIUM"
+          node tools/verify-4200-timing-layout.cjs dist/core-preview/host
       - name: Read the existing plugin channel (never stage from an unknown version)
         env:
           PLUGIN_ONLY_SHA: ${{ inputs.plugin_only_sha }}
@@ -79,13 +87,10 @@ jobs:
           fi
           curl -fsS --retry 2 --max-time 20 --max-filesize 16384 -H 'Cache-Control: no-cache' \
             "https://davidkane0526.github.io/DK-Test-Studio/plugin-2/latest.json?before=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o dist/previous-plugin.json
-      - name: Publish one native ZIP plugin for desktop and Android
-        env:
-          DKTS_DKDS_SOURCE: compat/dkds
+      - name: Assemble legacy and signed recovery-compatible official plugin lanes
         run: |
           set -euo pipefail
-          node tools/build-dkds-native-plugin.cjs
-          node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin-2 "$GITHUB_SHA" dist/previous-plugin.json
+          node tools/stage-plugin-recovery-pages.cjs dist/web-ui-demo/plugin-2 compat/dkds updates/plugin-recovery/lock.json dist/previous-plugin.json dist/previous-recovery-checkpoint.json
       - name: Include versioned independent KULT co-run installer
         run: |
           set -euo pipefail
@@ -164,6 +169,7 @@ jobs:
               "https://davidkane0526.github.io/DK-Test-Studio/$1?after=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" | cmp - "$2"
           }
           compare_live plugin-2/latest.json dist/previous-plugin.json
+          node tools/stage-plugin-recovery-pages.cjs --recheck dist/previous-recovery-checkpoint.json
           if [[ -n "$PLUGIN_ONLY_SHA" ]]; then
             compare_live app/releases.json dist/web-ui-demo/app/releases.json
           fi

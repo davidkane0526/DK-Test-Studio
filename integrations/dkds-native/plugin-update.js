@@ -16,6 +16,15 @@
       pluginUpdatePrefs.get('pending')===manifest.version)pluginUpdatePrefs.set({pending:''});
   });
   const pluginInstaller=()=>ctx.packages.install;
+  // Host support is a real capability, not the branded app version number.
+  // A host with a signed recovery lane never retries an unsigned lane.
+  const officialHost=()=>ctx.packages.officialDktsUpdate;
+  const official=()=>{
+   const native=officialHost();
+   if(native&&(typeof ctx.project?.withRestoredIdentity!=='function'||app.recoveryCapabilities?.deferred!==true))
+    throw Error(tr('当前主程序缺少安全恢复能力，请先更新 DKTS。','Update DKTS before using the signed recovery channel.'));
+   return native;
+  };
   let pluginUpdateBusy=false;
   // R-20261208-021: DKDS compares an update with the version already installed and waiting for a
   // restart, not with the running one. Remember that version so the same package is not offered again.
@@ -27,8 +36,10 @@
    pluginUpdateBusy=true;
    try{
     if(manual)ctx.status.set(tr('正在检查 DKTS 插件更新…','Checking for DKTS plugin updates…'));
-    const info=await readChannelInfo();
-    const pending=pendingVersion(),baseline=pending||manifest.version;
+    const native=official();
+    const info=native?await native.check():await readChannelInfo();
+    const staged=native?String(info.pendingVersion||''):pendingVersion();
+    const pending=staged&&newerVersion(staged,manifest.version)?staged:'',baseline=pending||manifest.version;
     const available=newerVersion(info.version,baseline)?info:null;
     ws.pluginUpdate=available;
     if(!available){
@@ -37,19 +48,23 @@
      return;
     }
     ctx.status.set(tr('DKTS 插件有新版本 v','DKTS plugin update available: v')+available.version);
-    if(manual||pluginUpdatePrefs.get('dismissed')!==available.version)await promptPluginUpdate(available);
+    // Tauri shows one exact locally parented native approval, only on an
+    // explicit request. Normal startup merely reports that an update exists.
+    if(manual||(!native&&pluginUpdatePrefs.get('dismissed')!==available.version))await promptPluginUpdate(available);
    }catch(error){if(manual)ctx.status.set(tr('检查插件更新失败：','Plugin update check failed: ')+String(error.message||error));}
    finally{pluginUpdateBusy=false;}
   }
   async function promptPluginUpdate(info){
-   const result=await ctx.ui.dialogs.show({title:tr('发现 DKTS 插件更新','DKTS plugin update'),tone:'info',
+   if(!officialHost()){
+    const result=await ctx.ui.dialogs.show({title:tr('发现 DKTS 插件更新','DKTS plugin update'),tone:'info',
     message:'v'+manifest.version+' → v'+info.version,
     detail:tr('安装后重启 DKTS 生效，可在插件管理中恢复内置版本。测量进行中不会安装。',
      'Restart DKTS after installing; the built-in version can be restored in the plugin manager. Updates never install during a measurement.')+
      (info.commit?'\n'+tr('来源提交 ','Source commit ')+String(info.commit).slice(0,7):''),
     defaultAction:'later',cancelAction:'later',
     actions:[{id:'later',label:tr('稍后','Later'),kind:'secondary'},{id:'install',label:tr('安装更新','Install update'),kind:'primary',autofocus:true}]});
-   if(result!=='install'){pluginUpdatePrefs.set({dismissed:info.version});return;}
+    if(result!=='install'){pluginUpdatePrefs.set({dismissed:info.version});return;}
+   }
    try{await installPluginUpdate(info);}
    catch(error){
     // A newer or the same version is already installed and only waits for a restart.
@@ -64,9 +79,12 @@
     ctx.status.set(tr('插件更新失败：','Plugin update failed: ')+String(error.message||error));
     await ctx.ui.dialogs.alert({title:tr('插件更新失败','Plugin update failed'),message:String(error.message||error)});}
   }
-  function assertPluginInstallAllowed(){
+  function assertInstrumentIdle(){
    if(!instrumentIdle()||measurementRuntime.status().shutdownUnknown)
     throw Error(tr('测量进行中或关断未确认，结束后再安装插件更新','Finish the measurement before installing the update'));
+  }
+  function assertPluginInstallAllowed(){
+   assertInstrumentIdle();
    const install=pluginInstaller();
    if(typeof install!=='function')throw Error(tr('当前宿主不支持安装插件','This host cannot install plugins'));
    return install;
@@ -109,21 +127,36 @@
    if(bytes.length!==info.bytes)throw Error(tr('插件包大小与更新通道不一致','Package size does not match the channel'));
    return verifiedPluginPackage(bytes,info);
   }
+  const semver=value=>typeof value==='string'&&/^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(value);
+  const canReadRecoveryChannel=()=>semver(manifest.version)&&(manifest.version==='0.8.259'||newerVersion(manifest.version,'0.8.259'))&&typeof ctx.project?.withRestoredIdentity==='function'&&app.recoveryCapabilities?.deferred===true;
   async function readChannelInfo(){
-   const body=await channelBytes('latest.json?t='+Date.now(),16384);
+   const recoveryLane=canReadRecoveryChannel();
+   const body=await channelBytes((recoveryLane?'latest-recovery.json':'latest.json')+'?t='+Date.now(),16384);
    const info=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body));
-   const semver=value=>typeof value==='string'&&/^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(value);
    const valid=row=>typeof row?.file==='string'&&/^[\w-][\w.-]{0,127}\.dkplugin$/.test(row.file)&&
     Number.isSafeInteger(row.bytes)&&row.bytes>0&&row.bytes<=10*1024*1024&&
     typeof row.sha256==='string'&&/^[0-9a-f]{64}$/.test(row.sha256);
    const invalid=()=>Error(tr('更新通道信息无效','Invalid update channel data'));
    if(info?.schema!=='dkts-plugin-channel-v1'||info.id!==manifest.id||!semver(info.version)||!semver(info.apiVersion)||
       info.packageFormat!==2||!valid(info))throw invalid();
+   if(recoveryLane&&(info.minimumCoreVersion!=='3.72.87'||info.apiVersion!=='1.19.0'||(info.version!=='0.8.259'&&!newerVersion(info.version,'0.8.259'))||typeof info.commit!=='string'||!/^[a-f0-9]{40}$/.test(info.commit)||info.file!=='DKTS-4200A-native-v'+info.version+'.dkplugin'||info.url!==PLUGIN_CHANNEL+info.file))throw invalid();
    const {id,version,apiVersion,commit,file,bytes,sha256}=info;
    return Object.freeze({id,version,apiVersion,commit:typeof commit==='string'?commit.slice(0,40):'',file,bytes,sha256,packageFormat:2});
   }
   // JSON-RPC transports ZIP bytes as base64, never as a text plugin.
   async function installPluginForAutomation({packageBase64,version:target,apiVersion=manifest.apiVersion,sha256,channel,allowDowngrade},source){
+   assertInstrumentIdle();
+   const native=official();
+   if(native){
+    if(channel!==true)throw Error(tr('Tauri 只允许安装已签名的官方插件。','Tauri accepts only signed official plugin updates.'));
+    const info=await native.check();
+    assertInstrumentIdle();
+    const result=await native.install({version:info.version,sha256:info.sha256});
+    if(result?.cancelled)return {ok:false,cancelled:true};
+    if(result?.pendingVersion!==info.version||result.requiresRestart!==true)throw Error(tr('官方插件尚未安装。','The official plugin was not staged.'));
+    ws.pluginUpdate=null;rememberInstalled(info.version);
+    return {ok:true,id:manifest.id,previousVersion:manifest.version,installedVersion:info.version,requiresRestart:true,installationKind:'override'};
+   }
    assertPluginInstallAllowed();
    let pkg;
    if(channel===true)pkg=await fetchChannelPackage(await readChannelInfo());
@@ -141,11 +174,19 @@
     requiresRestart:result?.requiresRestart!==false,installationKind:result?.installationKind||null};
   }
   async function installPluginUpdate(info){
-   assertPluginInstallAllowed();
-   const pkg=await fetchChannelPackage(info);
-   // The measurement, shutdown status or host installer may have changed
-   // during download/verification. Recheck at handoff; this is not a host lease.
-   await assertPluginInstallAllowed()(pkg,{enable:true});
+   assertInstrumentIdle();
+   const native=official();
+   if(native){
+    ctx.status.set(tr('正在验证官方 DKTS 插件 v','Verifying the official DKTS plugin v')+info.version);
+    const result=await native.install({version:info.version,sha256:info.sha256});
+    if(result?.cancelled)return;
+    if(result?.pendingVersion!==info.version||result.requiresRestart!==true)throw Error(tr('官方插件尚未安装。','The official plugin was not staged.'));
+   }else{
+    assertPluginInstallAllowed();
+    const pkg=await fetchChannelPackage(info);
+    // The measurement may have changed during download; recheck at handoff.
+    await assertPluginInstallAllowed()(pkg,{enable:true});
+   }
    ws.pluginUpdate=null;rememberInstalled(info.version);
    ctx.status.set(tr('DKTS 插件 v','DKTS plugin v')+info.version+tr(' 已安装，重启 DKTS 后生效',' installed; restart DKTS to use it'));
    await ctx.ui.dialogs.alert({title:tr('插件更新已安装','Plugin update installed'),
