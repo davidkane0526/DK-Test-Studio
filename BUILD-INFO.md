@@ -1,10 +1,14 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a546` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.126`.
-- **Pinned read-only DKDS source:** 3.72.88, see `tools/dkds-pin.json`.
+- **Development identity:** `a548` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.127`.
+- **Pinned read-only DKDS source:** 3.72.89, see `tools/dkds-pin.json`.
 - **Bundled DKTS native plugin:** `0.8.259` (same source and exact KULT resource bytes as the independent update).
-- **Previous verified full release:** `V0.3.125 a546`.
+- **Previous verified full release:** `V0.3.126 a548`.
+
+## 2026-12-22 · Core 3.72.89
+
+- Restore the shared Core data protection script in dedicated plugin windows; the embedded 4200 plugin remains 0.8.259.
 
 ## 2026-12-22 · Independent plugin 0.8.256
 
