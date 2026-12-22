@@ -50,3 +50,14 @@ test('exact shadow workflow only uploads artifacts; no credentials or release wr
   assert.match(workflow, /name: DKTS-Tauri-Windows-shadow-installer/);
   assert.doesNotMatch(workflow, /secrets\.|contents: write|tauri build|signedOverlay|gh release/i);
 });
+
+test('DKTS shadow permits only the official plugin update directory in connect-src', () => {
+  const {withPluginUpdateCsp}=require('./dkts-tauri-shadow.cjs');
+  const base="default-src 'self'; script-src 'self' http://dkds-plugin.localhost/; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'";
+  const official="https://davidkane0526.github.io/DK-Test-Studio/plugin-2/";
+  const fixed=withPluginUpdateCsp(base);
+  assert.equal(fixed,base.replace("connect-src 'self' ipc: http://ipc.localhost","connect-src 'self' ipc: http://ipc.localhost "+official));
+  assert.equal(withPluginUpdateCsp(fixed),fixed);
+  for(const bad of [null, "default-src 'self'", "connect-src *", base+"; connect-src https:"]) assert.throws(()=>withPluginUpdateCsp(bad));
+  assert.match(readFileSync(require.resolve('./dkts-tauri-shadow.cjs'),'utf8'),/config\.app\.security\.csp=withPluginUpdateCsp\(config\.app\.security\.csp\)/);
+});

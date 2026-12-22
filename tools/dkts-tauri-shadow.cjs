@@ -9,6 +9,18 @@ const invariant=(ok,message)=>{if(!ok)throw Error(message);};
 const read=(root,name)=>JSON.parse(fs.readFileSync(path.join(root,name),'utf8'));
 const write=(root,name,value)=>fs.writeFileSync(path.join(root,name),JSON.stringify(value,null,2)+'\n');
 const git=(root,...args)=>cp.execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
+// Plugin updates use browser fetch, not Tauri's native application updater.
+// Keep the host policy closed except the existing DKTS ZIP channel path.
+const pluginChannelSource='https://davidkane0526.github.io/DK-Test-Studio/plugin-2/';
+function withPluginUpdateCsp(csp){
+  invariant(typeof csp==='string','Expected an explicit Tauri CSP.');
+  const directives=csp.split(';'), indices=directives.map((part,i)=>/^\s*connect-src(?:\s|$)/i.test(part)?i:-1).filter(i=>i>=0);
+  invariant(indices.length===1,'Expected exactly one connect-src policy.');
+  const i=indices[0], baseline="connect-src 'self' ipc: http://ipc.localhost", prior=directives[i].trim();
+  invariant(prior===baseline||prior===baseline+' '+pluginChannelSource,'Unexpected base connect-src policy.');
+  if(prior===baseline) directives[i]+=' '+pluginChannelSource;
+  return directives.join(';');
+}
 function readCandidate(env=process.env){
   invariant(!env.DKTS_FINAL_BUILD&&env.DKTS_TAURI_SHADOW==='1','This is an explicit nonpublishing preview only.');
   if(env.CI||env.GITHUB_ACTIONS){
@@ -53,6 +65,7 @@ function derive(core,output){
     config.productName=product.name;
     config.identifier='studio.dk.test.tauripreview';
     config.version=pkg.version;
+    config.app.security.csp=withPluginUpdateCsp(config.app.security.csp);
     config.bundle.active=false;
     config.bundle.createUpdaterArtifacts=false;
     invariant(!config.plugins?.updater,'Shadow cannot carry updater configuration.');
@@ -67,7 +80,7 @@ function derive(core,output){
     return evidence;
   }finally{fs.rmSync(scratch,{recursive:true,force:true});}
 }
-module.exports={readCandidate,derive};
+module.exports={readCandidate,derive,withPluginUpdateCsp};
 if(require.main===module){
   const [core,out]=process.argv.slice(2);
   invariant(core&&out,'Usage: dkts-tauri-shadow.cjs <exact DKDS candidate> <new staging directory>');
