@@ -37,7 +37,6 @@
    const options=units.layout.create(host,{variant:'identity',className:'dkts-sweep-options'});
    if(!cv)renderLimitsPanel(options,p);
    renderVariablesPanel(options,p);
-   renderAssociateSpecPanel(options,p,s);
    if(!cv)renderTerminalSettings(host,p);
   }
   function renderTerminalSettings(host,p){
@@ -106,10 +105,17 @@
    fsproField(grid,{kind:'input',label:t('Page Name'),value:p.name,
     onBlur:event=>{if(event.target.value!==p.name)commitTransaction(
      ()=>model.editPage(state(),{name:event.target.value}));}});
-   fsproField(grid,{kind:'select',label:t('Test Type'),value:p.kind,
-    options:newTestKinds.filter(kind=>kind.id!=='dc').map(kind=>({value:kind.id,label:t(kind.label)})),
-    onChange:event=>commitTransaction(()=>model.editPage(state(),{kind:event.target.value,name:p.name}))});
-   scalarField(grid,t('循环次数'),p.sweep.loops,value=>changeSweep('loops',value));
+   const template=model.templateOf(p),kind=newTestKinds.find(row=>row.id===template);
+   // Present the actual template, not its generic internal kind (e.g. pulse).
+   // Keep the existing non-DC page type edit, but do not regenerate on a same-type selection.
+   if(p.kind==='dc')fsproField(grid,{kind:'input',label:t('Test Type'),value:kind?t(kind.label):p.testType,readOnly:true});
+   else fsproField(grid,{kind:'select',label:t('Test Type'),value:template,
+    options:newTestKinds.filter(row=>row.id!=='dc').map(row=>({value:row.id,label:t(row.label)})),
+    onChange:event=>{const next=event.target.value;if(next&&next!==template)commitTransaction(()=>model.editPage(state(),{kind:next,name:p.name}));}});
+   if(p.timing){
+    // Native timing cycles are configured by their own actual waveform/list parameters.
+    fsproField(grid,{kind:'input',label:t('循环次数'),value:p.timing.cycles??tr('按扫描方案','As configured in Scan'),readOnly:true});
+   }else scalarField(grid,t('循环次数'),p.sweep.loops,value=>changeSweep('loops',value));
    const device=s.devices.find(row=>row.id===s.activeDeviceId);
    fsproField(grid,{kind:'input',label:t('Device Name'),value:device?.name||'',
     onBlur:event=>{if(event.target.value!==(device?.name||''))commitTransaction(
@@ -171,7 +177,7 @@
     onChange:event=>changeSweep('mode',event.target.value)});
    fsproField(grid,{kind:'select',label:t('测试速度'),value:p.sweep.speed,
     options:speedOptions(),onChange:event=>changeSweep('speed',event.target.value)});
-   for(const [key,label] of [['pointDelay','点间延迟 (ms)'],['loops','扫描循环']])
+   for(const [key,label] of [['pointDelay','点间延迟 (ms)']])
     validatedField(grid,t(label),p.sweep[key],key,value=>model.editSweep(state(),{[key]:value}));
   }
   function renderLimitsPanel(host,p){
@@ -222,20 +228,7 @@
      })});
    }
   }
-  function renderAssociateSpecPanel(host,p,s){
-   const available=s.specs.filter(spec=>spec.deviceId===s.activeDeviceId);
-   const panel=units.panel.create(host,{variant:'headed',title:t('Associate Spec'),meta:'',sizing:'content',
-    className:'dkts-spec-panel',actions:[{id:'add-spec-inline',label:t('＋ Spec'),title:t('新建并关联规格'),
-     variant:'quiet',onInvoke:()=>commitTransaction(()=>model.addSpec(state()))}]});
-   app.panelBodyBox(panel.body,{paddingPx:12});
-   const label=tr('关联器件规格','Associate device specification');
-   fsproField(panel.body,{kind:'select',label:false,value:p.associateSpecId||'',
-    options:[{value:'',label:t('未关联')},...available.map(spec=>({value:spec.id,label:spec.name}))],
-    attributes:{'aria-label':label},controlDataset:{dktsAssociateSpec:'true'},disabled:!available.length,
-    dataset:available.length?{}:{dkdsTooltip:tr('可使用标题栏的＋规格新建。','Use ＋ Spec to add a device specification.')},
 
-    onChange:event=>commitTransaction(()=>model.associateSpec(state(),event.target.value||null))});
-  }
  }
  window.DKDSPluginModules.define('com.dkts.keithley-4200','settingsPanel',Object.freeze({attach}),{replace:true});
 })();

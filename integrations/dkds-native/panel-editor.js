@@ -120,6 +120,30 @@
    if(ws.parameterJump)ws.parameterJump.hidden=true;
    if(box)box.hidden=true;
   }
+  const modeGuidance=Object.freeze({
+   'pmu-smu-hybrid':[
+    ['段后回读','Post-burst read'],
+    ['G / B：PMU 输出一整段波形 → D：SMU 重新加读偏置并读 Id、Vd。','G / B: PMU completes the waveform → D: SMU reapplies read bias and reads Id, Vd.'],
+    ['适合写入后读取，不是在脉冲平台中读取。','For a read after writing, not during the pulse plateau.']],
+   'pmu-smu-interleave':[
+    ['交错扫描','Interleaved scan'],
+    ['每一点：G / B 的 PMU 脉冲 → 结束 → D 的 SMU 读数 → 下一点。','Each point: G / B PMU pulse → finish → D SMU read → next point.'],
+    ['在扫描表内设定 G、B、D 的起点与终点；相同起止值表示固定偏置。','Set G, B and D start/stop values. Equal endpoints hold a fixed bias.']],
+   'pmu-smu-corun':[
+    ['并行采集（实验）','Concurrent acquisition (experimental)'],
+    ['G / B：双通道 PMU 波形；D：独立 SMU 在波形期间按自己的时间节奏读取。','G / B: dual-channel PMU waveform; D: independent SMU reads on its own cadence during the waveform.'],
+    ['在扫描页设置波形和 D 偏置，在目标页设置 SMU 读取节奏。PMU 与 SMU 的时间轴独立，不假定完全同步。','Configure waveform and D bias in Scan; configure SMU cadence in Target. PMU and SMU keep independent clocks.']],
+   'smu-list-pulse':[
+    ['多 SMU 主从列表','Multi-SMU master/follower list'],
+    ['选一个主 SMU 和最多两个从 SMU，然后逐组填写脉冲与返回电平。','Select one master and up to two follower SMUs, then fill pulse and return levels for each pair.'],
+    ['原生列表同一步进；定时顺序模式不代表硬件同步。','Native list shares a step; the timed sequential engine is not hardware-synchronized.']]
+  });
+  function renderModeGuide(host,p){
+   const guide=modeGuidance[p.template];if(!guide)return;
+   const panel=units.panel.create(host,{variant:'headed',title:tr(...guide[0]),sizing:'content',className:'dkts-mode-guide'});
+   units.note.create(panel.body,{variant:'meta',text:tr(...guide[1])});
+   units.note.create(panel.body,{variant:'meta',text:tr(...guide[2])});
+  }
   function renderEditor(p,s){
    closeTimeTimingTip();
    ws.disposeTimePreview?.();
@@ -129,20 +153,12 @@
     p.timing?{id:p.id,draft:plannedTimingDraft(p)}:null;
    ws.parameterStatus=null;
    ws.parameterOutputs=null;
-   // R-20261210-010 / R-20261212-012 item 4: a stress–measure test leads with its 应力 tab (the stress bias and
-   // the measurement times), which is what sets it apart from a plain DC sweep; it opens there.
-   const primaryTabs=p.stress?[['stress','Stress'],...PAGE_TABS]:PAGE_TABS;
-   // The metadata editor used to be reachable only through the tree's rename slot.
-   // Keep the existing three primary editor tabs first; no new tree action or icon.
-   const tabs=p.kind==='dc'?primaryTabs:[...primaryTabs,['info','Page Information']];
-   // Background renders (including Agent-created tests) must not consume
-   // the first opening of the stress editor while the plot is visible.
-   if(ws.editorOpen){
-    if(p.stress&&ws.editorSection==='sweep'&&ws.editorStressOpened!==p.id){ws.editorSection='stress';ws.editorStressOpened=p.id;}
-   }
-   if(ws.editorSection!=='info'&&!tabs.some(([id])=>id===ws.editorSection))ws.editorSection=p.stress?'stress':'sweep';
+   // Every test has exactly the same three editor tabs. A stress test puts
+   // its stress schedule inside Scan, and page metadata lives in Strategy.
+   const tabs=PAGE_TABS;
+   if(ws.editorSection==='info')ws.editorSection='strategy';
+   if(ws.editorSection==='stress'||!tabs.some(([id])=>id===ws.editorSection))ws.editorSection='sweep';
    ws.editorTabs.replaceChildren();
-   if(p.kind==='dc'&&ws.editorSection==='info')ws.editorSection='sweep';
    ws.editor?.setAttribute?.('data-dkts-editor-kind',p.kind);
    // R-20261210-030: DC and pulse pages use the time sweep's editor frame (tabs, margins, top row).
    ws.editor?.setAttribute?.('data-dkts-iv-editor','false');
@@ -173,13 +189,14 @@
     ctx.status.set(tr(
      '此测试已改用工程共享端口。运行前请核对原映射与当前接线。','This test now uses the shared mapping. Check the original mapping against the wiring before running.')+
      ' '+Object.entries(p.previousPortMapping).map(([key,value])=>key+' '+value).join(' · '));
+   if(ws.editorSection==='sweep')renderModeGuide(ws.parameters,p);
    if(p.kind==='dc')renderDc(ws.parameters,p,s);
-   else if(ws.editorSection==='info')renderPageInfo(ws.parameters,p,s);
    else if(p.kind==='time')renderTime(ws.parameters,p);
    else if(p.timing)renderTiming(ws.parameters,p);
    else if(ws.editorSection==='sweep')renderSweep(ws.parameters,p,s);
    else if(ws.editorSection==='target')renderTargetPanel(ws.parameters,p);
    else if(ws.editorSection==='strategy')renderStrategyPanel(ws.parameters,p);
+   if(ws.editorSection==='strategy')renderPageInfo(ws.parameters,p,s);
    if(checkPanel)ws.parameters.appendChild(checkPanel);
    refreshParameterIssue(p);
   }

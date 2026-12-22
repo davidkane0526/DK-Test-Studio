@@ -2215,6 +2215,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   }
   if(!Array.isArray(state.specs))state.specs=[];
   if(state.specs.length>100)throw Error('Too many Specs');
+  // Legacy inert labels are preserved and validated when opening old projects.
+  // No editor or execution path creates or consumes them as test settings.
   const specIds=new Set(),specOwners=new Map();
   for(const spec of state.specs){
    if(!spec.deviceId)spec.deviceId=state.devices[0].id;
@@ -2906,32 +2908,6 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   routine.loops=String(positiveInt(loops,10000,'Routine loops'));
   return s;
  }
- function addSpec(s){
-  s=validate(s);
-  if(s.specs.length>=100)throw Error('Maximum 100 Specs');
-  const id='spec-'+(s.specs.length+1);
-  if(s.specs.some(spec=>spec.id===id))throw Error('Duplicate Spec ID');
-  s.specs.push({id,deviceId:s.activeDeviceId,name:'Spec '+(s.specs.length+1)});
-  return associateSpec(s,id);
- }
- function associateSpec(s,specId){
-  s=validate(s);
-  if(specId!==null&&!s.specs.some(spec=>spec.id===specId&&
-      spec.deviceId===s.activeDeviceId))
-   throw Error('Spec belongs to another Device or is unknown');
-  const active=s.pages.find(p=>p.id===s.activeId);
-  active.associateSpecId=specId;
-  if(active.kind==='dc'&&specId&&!active.dc.specIds.includes(specId))active.dc.specIds.push(specId);
-  return validate(s);
- }
- function removeDcSpec(s,specId){
-  s=validate(s);
-  const page=s.pages.find(p=>p.id===s.activeId);
-  if(page.kind!=='dc')throw Error('Select a DC test');
-  page.dc.specIds=page.dc.specIds.filter(id=>id!==specId);
-  if(page.associateSpecId===specId)page.associateSpecId=page.dc.specIds[0]||null;
-  return validate(s);
- }
  // R-20261211-020: delete a routine with its tests. The project keeps at least one routine and one test.
  function removeRoutine(s,routineId){
   s=validate(s);
@@ -3427,7 +3403,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({gridLevel,interleavePlan,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,removeDcSpec,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,addSpec,associateSpec,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuListPulseSelection,smuTimedUsesBody,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
+ const api=Object.freeze({gridLevel,interleavePlan,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuListPulseSelection,smuTimedUsesBody,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
  if(typeof window==='undefined')globalThis.DKTSPlotWorkerModel=api;
  else window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

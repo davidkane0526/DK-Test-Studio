@@ -23,7 +23,6 @@
    else if(classes.includes('dkts-dc-input-panel'))app.panelBodyBox(panel.body,{gapPx:0});
    else if(classes.includes('dkts-dc-plot'))app.panelBodyBox(panel.body,{grid:2,gapPx:[8,12]});
    else if(classes.includes('dkts-dc-quote'))app.panelBodyBox(panel.body,{grid:'auto',gapPx:4});
-   else if(classes.includes('dkts-dc-specs'))app.panelBodyBox(panel.body,{grid:'auto',gapPx:5});
    // SMU pulse Limits uses its separately declared responsive body row flow.
    else if(classes.includes('dkts-dc-limits')&&!host?.classList?.contains?.('dkts-smu-pulse-options'))
     app.panelBodyBox(panel.body,{grid:'auto',gapPx:5});

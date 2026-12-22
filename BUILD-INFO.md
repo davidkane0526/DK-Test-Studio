@@ -6,6 +6,11 @@
 - **Bundled DKTS native plugin:** `0.8.254` (same source and exact KULT resource bytes as the independent update).
 - **Previous verified full release:** `V0.3.123 a528`.
 
+## 2026-12-22 · Independent plugin 0.8.255
+
+- All tests share Scan / Target / Strategy. Page information lives in Strategy. Removed unused Spec UI and association actions; legacy project metadata is preserved.
+- Clearer names, phase guidance, and parameter organization for PMU/SMU hybrid, interleaved, concurrent and multi-SMU list modes. The signed a540 app remains unchanged.
+
 ## 2026-12-22 · Follow DKDS Core 3.72.85
 
 - Windows hosts install pinned KULT plugin resources in the background. The plugin update 0.8.254 is already published; this builds the full Electron host for the same plugin.

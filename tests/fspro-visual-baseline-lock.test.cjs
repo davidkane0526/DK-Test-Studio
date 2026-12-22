@@ -23,8 +23,9 @@ test('accepted FS-Pro Web source and reference screenshot remain immutable',()=>
 test('LabExpress main tabs and lower scan settings retain their own levels',()=>{
  assert.ok(plugin.includes("const PAGE_TABS=[['sweep','Sweep'],['target','Target'],['strategy','Strategy']]"));
  assert.match(plugin,/renderSweep\(parameters,p,s\)/);
- assert.match(plugin,/renderFixedBias\(input.body,p\)[\s\S]*renderLimitsPanel\(options,p\)[\s\S]*renderVariablesPanel\(options,p\)[\s\S]*renderAssociateSpecPanel\(options,p,s\)[\s\S]*renderTerminalSettings\(host,p\)/);
- assert.doesNotMatch(plugin,/id:'(?:validate-sweep-plan|back-to-graphs|dkts-language-compact)'/);
+ assert.match(plugin,/renderFixedBias\(input.body,p\)[\s\S]*renderLimitsPanel\(options,p\)[\s\S]*renderVariablesPanel\(options,p\)[\s\S]*renderTerminalSettings\(host,p\)/);
+ assert.doesNotMatch(plugin,/id:'(?:validate-sweep-plan|back-to-graphs|dkts-language-compact|add-spec-inline|dc-add-spec)'/);
+ assert.match(plugin,/if\((?:ws\.)?editorSection==='strategy'\)renderPageInfo\((?:ws\.)?parameters,p,s\)/);
 });
 
 test('Xsweep and Psweep preserve the FS-Pro scan table columns and header controls',()=>{

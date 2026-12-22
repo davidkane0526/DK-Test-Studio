@@ -259,9 +259,9 @@ const ctx={
  assert.deepEqual(Array.from(record.fields.find(row=>row.spec.label==='漏极 · D').spec.options,row=>row.value),
   ['None','GNDU','SMU1','SMU2','SMU3','SMU4','PMU1-1','PMU1-2','PMU2-1','PMU2-2','PMU3-1','PMU3-2','PMU4-1','PMU4-2']);
  assert.ok(record.actions.some(row=>row.id.startsWith('dkts-run-')));
- assert.equal(record.tabs.at(-1).items.length,4);
+ assert.equal(record.tabs.at(-1).items.length,3);
  assert.deepEqual(Array.from(record.tabs.at(-1).items,row=>row.id),
-  ['sweep','target','strategy','info']);
+  ['sweep','target','strategy']);
  assert.equal(record.panels.some(row=>row.title==='Xsweep'),true);
  assert.equal(record.panels.some(row=>row.title==='Psweep'),true);
  assert.equal(record.panels.some(row=>row.title==='端子量程与保护'),true);
@@ -289,12 +289,12 @@ const ctx={
  const beforeStrategy=record.fields.length;
  record.tabs.at(-1).onChange('strategy');
  const strategyFields=record.fields.slice(beforeStrategy);
- for(const label of ['扫描模式','测试速度','点间延迟 (ms)','扫描循环'])
+ for(const label of ['扫描模式','测试速度','点间延迟 (ms)','循环次数','页面名称','测试类型','器件名称','备注'])
   assert.ok(strategyFields.some(row=>row.spec.label===label));
  strategyFields.find(row=>row.spec.label==='点间延迟 (ms)').spec.onBlur({target:{value:'25'}});
  assert.equal(state.pages[0].sweep.pointDelay,'25');
  assert.ok(state.pages[0].sweep.xSegments.every(row=>row.delayMs==='25'));
- // Limits, Page Var and Associate Spec are independent tabs.
+ // Limits and Page Var remain in Scan; the unused spec feature is absent.
  const beforeLimits=record.fields.length;
  record.tabs.at(-1).onChange('sweep');
  assert.ok(record.fields.length>beforeLimits);
@@ -302,11 +302,10 @@ const ctx={
  assert.ok(varsPanel?.actions?.some(row=>row.id==='add-var'));
  varsPanel.actions.find(row=>row.id==='add-var').onInvoke();
  assert.equal(state.pages[0].variables.length,1);
- const specPanel=[...record.panels].reverse().find(row=>row.title==='关联规格');
- assert.ok(specPanel?.actions?.some(row=>row.id==='add-spec-inline'));
- specPanel.actions.find(row=>row.id==='add-spec-inline').onInvoke();
- assert.equal(state.specs.length,1);
- assert.equal(state.pages[0].associateSpecId,'spec-1');
+ assert.ok(!record.panels.some(row=>row.title==='关联规格'));
+ assert.ok(!record.actions.some(row=>['add-spec','add-spec-inline','dc-add-spec'].includes(row.id)));
+ assert.equal(state.specs.length,0);
+ assert.equal(state.pages[0].associateSpecId,null);
  // Sweep retains the seven-column FS-Pro table and independent X/P controls.
  record.tabs.at(-1).onChange('strategy');
  const beforeSweep=record.fields.length;

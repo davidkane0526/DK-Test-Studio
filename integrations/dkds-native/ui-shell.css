@@ -236,7 +236,6 @@
 #dktsKeithley4200Page .dkts-strategy-panel,
 #dktsKeithley4200Page .dkts-limits-panel,
 #dktsKeithley4200Page .dkts-variables-panel,
-#dktsKeithley4200Page .dkts-spec-panel{max-width:980px;width:100%;align-self:flex-start}
 #dktsKeithley4200Page .dkts-fspro-info-grid{gap:14px;padding:8px}
 #dktsKeithley4200Page .dkts-page-note{grid-column:1/-1}
 #dktsKeithley4200Page .dkts-page-var-row{align-items:end}
@@ -250,11 +249,10 @@
 }
 
 #dktsKeithley4200Page .dkts-sweep-options{
- display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px
 }
 #dktsKeithley4200Page .dkts-sweep-options>.dkts-limits-panel,
-#dktsKeithley4200Page .dkts-sweep-options>.dkts-variables-panel,
-#dktsKeithley4200Page .dkts-sweep-options>.dkts-spec-panel{align-self:stretch;min-width:0}
+#dktsKeithley4200Page .dkts-sweep-options>.dkts-variables-panel{align-self:stretch;min-width:0}
 
 #dktsKeithley4200Page .dkts-project-navigation [data-dkts-workspace-heading]{padding-inline:0}
 #dktsKeithley4200Page :is(.dkts-navigation-scroll,.dkts-project-plot-area)>[data-dkts-workspace-heading]{
@@ -515,9 +513,8 @@
 /* R-20261213-001 item 3: a − or + that cannot be used stays in place, dimmed. */
 
 #dktsKeithley4200Page .dkts-dc-segment-actions{gap:5px}
-#dktsKeithley4200Page .dkts-dc-spec-row{display:flex;gap:5px;align-items:center;min-width:0;justify-content:space-between}
-/* R-20261210-008: the limits table keeps its one-line headers; variables and specs give up the width. */
-#dktsKeithley4200Page .dkts-dc-bottom{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr);align-items:stretch}
+/* R-20261210-008: the limits table keeps its one-line headers; variables give up the width. */
+#dktsKeithley4200Page .dkts-dc-bottom{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:stretch}
 #dktsKeithley4200Page .dkts-smu-pulse-options{grid-template-columns:minmax(0,1fr)}
 #dktsKeithley4200Page .dkts-dc-bottom>*{min-width:0;align-self:stretch}
 

@@ -32,10 +32,6 @@
   "变量",
   "Page Variables"
  ],
- "Associate Spec": [
-  "关联规格",
-  "Associate Spec"
- ],
  "Page Information": [
   "页面信息",
   "Page Information"
@@ -240,14 +236,6 @@
   "+ 页面",
   "+ Page"
  ],
- "+ Spec": [
-  "+ 规格",
-  "+ Spec"
- ],
- "＋ Spec": [
-  "＋ 规格",
-  "＋ Spec"
- ],
  "＋ Target": [
   "＋ 目标",
   "＋ Target"
@@ -364,29 +352,9 @@
   "尚未定义页面变量。",
   "No page variables."
  ],
- "关联规格": [
-  "关联规格",
-  "Linked Specs"
- ],
- "新建并关联规格": [
-  "新建并关联规格",
-  "Create and link spec"
- ],
- "将当前 Page 关联至器件 Spec": [
-  "关联此页面到器件规格",
-  "Link this page to a device spec"
- ],
- "关联 Spec": [
-  "关联规格",
-  "Linked spec"
- ],
  "未关联": [
   "未关联",
   "Unlinked"
- ],
- "当前器件尚无规格，可使用标题栏的＋ Spec 新建。": [
-  "当前器件暂无规格。",
-  "This device has no specs."
  ],
  "端口": [
   "端口",
