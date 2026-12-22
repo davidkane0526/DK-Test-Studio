@@ -1,0 +1,8 @@
+{
+  "applicationId": "studio.dk.test.tauripreview",
+  "index": "https://raw.githubusercontent.com/davidkane0526/DK-Test-Studio/refs/heads/feat/tauri-windows-shadow/updates/tauri-preview/latest.json",
+  "platform": "windows-x86_64",
+  "releaseTagPrefix": "dkts-tauri-preview-v",
+  "installerPrefix": "DK-Test-Studio-Tauri-Preview-Setup-",
+  "state": "awaiting-dedicated-signing"
+}

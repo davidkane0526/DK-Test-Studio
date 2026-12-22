@@ -1,0 +1,33 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const api=require('./dkts-tauri-update-channel.cjs'),release=require('./dkts-tauri-preview-release.cjs');
+const root=path.resolve(__dirname,'..');
+test('DKTS has a distinct preview channel with dedicated tag, asset and version',()=>{
+ api.validateChannel();assert.equal(api.channel.applicationId,'studio.dk.test.tauripreview');
+ assert.equal(api.channel.releaseTagPrefix,'dkts-tauri-preview-v');assert.equal(api.channel.index,'https://raw.githubusercontent.com/davidkane0526/DK-Test-Studio/refs/heads/feat/tauri-windows-shadow/updates/tauri-preview/latest.json');
+ assert.equal(api.installerName('0.3.124'),'DK-Test-Studio-Tauri-Preview-Setup-0.3.124-x64.exe');
+ for(const v of ['0.3.124-beta','3.72.83-a1','../latest','0.03.1'])assert.throws(()=>api.installerName(v));
+ if(api.channel.state==='awaiting-dedicated-signing')assert.equal(fs.existsSync(path.join(root,'updates/tauri-preview/latest.json')),false);
+});
+test('protected release request and prior index require correct key and newer DKTS version',()=>{
+ const key=Buffer.from('fixture public key'),fp=crypto.createHash('sha256').update(key).digest('hex');
+ assert.equal(release.validateRequest({version:'0.3.124',publicKeySha256:fp},key,'0.3.123'),'0.3.124');
+ assert.throws(()=>release.validateRequest({version:'0.3.124',publicKeySha256:fp},Buffer.from('different key'),'0.3.123'));
+ assert.throws(()=>release.validateRequest({version:'0.3.123',publicKeySha256:fp},key,'0.3.123'));
+ const v='0.3.124',url='https://github.com/davidkane0526/DK-Test-Studio/releases/download/dkts-tauri-preview-v'+v+'/'+api.installerName(v);
+ const old={version:v,platforms:{'windows-x86_64':{url}}};release.validatePrior(old,'0.3.125');
+ assert.throws(()=>release.validatePrior(old,v));
+ assert.throws(()=>release.validatePrior({...old,platforms:{'windows-x86_64':{url:url.replace('DK-Test-Studio','DK-Data-Studio')}}},'0.3.125'));
+});
+test('rehearsal and protected release share the tested build with separate dedicated secrets',()=>{
+ const flow=fs.readFileSync(path.join(root,'.github/workflows/dkts-tauri-preview-release.yml'),'utf8');
+ const prepare=fs.readFileSync(path.join(root,'.github/actions/prepare-dkts-tauri-release/action.yml'),'utf8');
+ assert.match(flow,/branches: \[feat\/tauri-windows-shadow\]/);
+ assert.equal((flow.match(/uses: \.\/dkts\/\.github\/actions\/prepare-dkts-tauri-release/g)||[]).length,2);
+ assert.equal((flow.match(/scripts\/build-tauri-preview-release\.ps1/g)||[]).length,2);
+ assert.equal((flow.match(/-ExpectedUpdaterVersion \$version/g)||[]).length,2);
+ assert.match(flow,/secrets\.DKTS_TAURI_UPDATER_PRIVATE_KEY/);assert.doesNotMatch(flow,/secrets\.DKDS_|latest\.yml|plugin-2\//);
+ const disposable=flow.split('  disposable-release-rehearsal:')[1];assert.doesNotMatch(disposable,/secrets\.|contents: write|GH_TOKEN/);
+ assert.match(prepare,/--features custom-protocol,dkts-shadow-ci/);assert.match(prepare,/tools\/smoke-dkts-tauri-shadow\.cjs/);
+ assert.match(prepare,/git -C dkts diff --exit-code HEAD -- tools\/dkds-pin\.json/);
+});

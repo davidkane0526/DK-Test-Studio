@@ -1,0 +1,145 @@
+name: DKTS independent Tauri signed preview release
+on:
+  push:
+    branches: [feat/tauri-windows-shadow]
+permissions:
+  contents: read
+concurrency:
+  group: dkts-tauri-preview-release
+  cancel-in-progress: false
+env:
+  DKTS_TAURI_SHADOW: '1'
+  DKDS_TAURI_TOP_PREVIEW: '1'
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+jobs:
+  package:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && contains(github.event.head_commit.message, '[dkts-tauri-preview-publish]') && !contains(github.event.head_commit.message, '[dkts-tauri-preview-publish-proof]')
+    environment: dkts-tauri-preview-release
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dkts
+          persist-credentials: false
+      - uses: ./dkts/.github/actions/prepare-dkts-tauri-release
+      - name: Build dedicated DKTS updater-capable installer without private key
+        shell: pwsh
+        env:
+          DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256: ${{ vars.DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256 }}
+        run: |
+          $version = node dkts/tools/dkts-tauri-preview-release.cjs version
+          if ($LASTEXITCODE -ne 0) { throw 'Dedicated DKTS release request required.' }
+          node dkts/tools/dkts-tauri-preview-release.cjs overlay "$env:RUNNER_TEMP/dkts-preview-overlay.json" dkts-shadow
+          if ($LASTEXITCODE -ne 0) { throw 'Dedicated DKTS updater overlay failed.' }
+          Push-Location dkts-shadow
+          try {
+            ./scripts/build-tauri-preview-release.ps1 -Overlay "$env:RUNNER_TEMP/dkts-preview-overlay.json"
+            if ($LASTEXITCODE -ne 0) { throw 'DKTS release build failed.' }
+            $installers = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
+            if ($installers.Count -ne 1) { throw 'Expected one dedicated DKTS installer.' }
+            ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName -ExpectedUpdaterVersion $version
+            if ($LASTEXITCODE -ne 0) { throw 'DKTS installed updater smoke failed.' }
+            $out = Join-Path $env:RUNNER_TEMP 'dkts-signed-preview'
+            New-Item -ItemType Directory -Path $out | Out-Null
+            Copy-Item -LiteralPath $installers[0].FullName -Destination (Join-Path $out "DK-Test-Studio-Tauri-Preview-Setup-$version-x64.exe")
+          } finally { Pop-Location }
+      - name: Sign the exact tested DKTS installer
+        shell: pwsh
+        env:
+          DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256: ${{ vars.DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256 }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.DKTS_TAURI_UPDATER_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.DKTS_TAURI_UPDATER_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY -or -not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { throw 'Dedicated DKTS updater secrets missing.' }
+          $version = node dkts/tools/dkts-tauri-preview-release.cjs version
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid DKTS release request.' }
+          $file = Join-Path $env:RUNNER_TEMP "dkts-signed-preview/DK-Test-Studio-Tauri-Preview-Setup-$version-x64.exe"
+          $sign = & npx --offline --yes --package @tauri-apps/cli@2.12.1 tauri signer sign --app-version $version $file 2>&1
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath "$file.sig")) { throw 'DKTS updater signing failed.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dkts-signed-tauri-preview
+          path: ${{ runner.temp }}/dkts-signed-preview/*
+          if-no-files-found: error
+          retention-days: 3
+  publish:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && contains(github.event.head_commit.message, '[dkts-tauri-preview-publish]') && !contains(github.event.head_commit.message, '[dkts-tauri-preview-publish-proof]')
+    needs: package
+    environment: dkts-tauri-preview-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: dkts-signed-tauri-preview
+          path: ${{ runner.temp }}/dkts-signed-preview
+      - run: rustup toolchain install stable --profile minimal
+      - name: Verify versioned DKTS package and publish index last
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256: ${{ vars.DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256 }}
+        run: node tools/dkts-tauri-preview-release.cjs publish "$RUNNER_TEMP/dkts-signed-preview"
+  recover-index:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && contains(github.event.head_commit.message, '[dkts-tauri-preview-recover-index]') && !contains(github.event.head_commit.message, '[dkts-tauri-preview-publish]')
+    environment: dkts-tauri-preview-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: rustup toolchain install stable --profile minimal
+      - name: Restore the index only for the immutable verified DKTS prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256: ${{ vars.DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256 }}
+        run: node tools/dkts-tauri-preview-release.cjs recover-index "$RUNNER_TEMP/dkts-verified-existing-release"
+  disposable-release-rehearsal:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && contains(github.event.head_commit.message, '[dkts-tauri-preview-publish-proof]') && !contains(github.event.head_commit.message, '[dkts-tauri-preview-publish]')
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dkts
+          persist-credentials: false
+      - uses: ./dkts/.github/actions/prepare-dkts-tauri-release
+      - name: Rehearse dedicated DKTS release with temporary key
+        shell: pwsh
+        run: |
+          $proof = Join-Path $env:RUNNER_TEMP 'dkts-disposable-preview-proof'
+          $version = node dkts/tools/prove-dkts-tauri-release.cjs prepare $proof dkts-shadow
+          if ($LASTEXITCODE -ne 0) { throw 'DKTS temporary signer overlay failed.' }
+          Push-Location dkts-shadow
+          try {
+            ./scripts/build-tauri-preview-release.ps1 -Overlay (Join-Path $proof 'overlay.json')
+            if ($LASTEXITCODE -ne 0) { throw 'DKTS temporary signed-config build failed.' }
+            $installers = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
+            if ($installers.Count -ne 1) { throw 'Expected one DKTS installer.' }
+            ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName -ExpectedUpdaterVersion $version
+            if ($LASTEXITCODE -ne 0) { throw 'DKTS installed updater smoke failed.' }
+            $installer = $installers[0].FullName
+          } finally { Pop-Location }
+          node dkts/tools/prove-dkts-tauri-release.cjs sign $proof dkts-shadow $installer
+          if ($LASTEXITCODE -ne 0) { throw 'DKTS temporary signature verification failed.' }
+      - name: Remove disposable signer
+        if: always()
+        shell: pwsh
+        run: |
+          $root = [IO.Path]::GetFullPath($env:RUNNER_TEMP)
+          $target = [IO.Path]::GetFullPath((Join-Path $root 'dkts-disposable-preview-proof'))
+          if ($target.StartsWith($root+[IO.Path]::DirectorySeparatorChar) -and (Test-Path -LiteralPath $target)) { Remove-Item -LiteralPath $target -Recurse -Force }

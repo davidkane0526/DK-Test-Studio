@@ -1,0 +1,63 @@
+name: Derive and test exact DKTS Tauri release stage
+description: Prepare the same isolated Core and DKTS product for disposable and signed builds, without a signing secret.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Check exact candidate and channel guards
+      id: candidate
+      working-directory: dkts
+      shell: pwsh
+      run: |
+        node --test tools/dkts-tauri-installer.test.cjs tools/dkts-tauri-preview-release.test.cjs
+        if ($LASTEXITCODE -ne 0) { throw 'DKTS dedicated preview channel tests failed.' }
+        node -e "const p=require('./tools/dkts-tauri-shadow.cjs').readCandidate(); require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT,'commit='+p.commit+'\n');"
+        if ($LASTEXITCODE -ne 0) { throw 'DKTS exact candidate resolution failed.' }
+    - uses: actions/checkout@v4
+      with:
+        repository: davidkane0526/DK-Data-Studio
+        ref: ${{ steps.candidate.outputs.commit }}
+        path: dkds-candidate
+        persist-credentials: false
+    - name: Derive exact isolated product
+      shell: pwsh
+      run: |
+        node dkts/tools/dkts-tauri-shadow.cjs dkds-candidate dkts-shadow
+        if ($LASTEXITCODE -ne 0) { throw 'DKTS exact shadow stage failed.' }
+        git -C dkts diff --exit-code HEAD -- tools/dkds-pin.json
+        if ($LASTEXITCODE -ne 0) { throw 'Stable Core pin changed.' }
+    - name: Stage and verify SDK and plugin
+      working-directory: dkts-shadow
+      shell: pwsh
+      run: |
+        npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+        if ($LASTEXITCODE -ne 0) { throw 'DKTS dependencies failed.' }
+        node scripts/prepare-tauri-desktop.cjs
+        if ($LASTEXITCODE -ne 0) { throw 'DKTS renderer staging failed.' }
+        node ../dkts/tools/check-dkts-tauri-plugin-export.cjs .
+        if ($LASTEXITCODE -ne 0) { throw 'DKTS plugin package verification failed.' }
+        $expected = Get-Content DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
+        $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path 'src/generated/dkds-sdk-export.zip'))
+        try {
+          $reader = [IO.StreamReader]::new($archive.GetEntry('SDK_MANIFEST.json').Open())
+          try { $sdk = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+          if ($sdk.appName -ne 'DK Test Studio' -or $sdk.appVersion -ne $expected.appVersion -or
+              $sdk.coreVersion -ne $expected.coreVersion -or $sdk.pluginApiVersion -ne $expected.pluginApiVersion -or
+              $sdk.minimumAppVersionAppliesTo -ne 'coreVersion') { throw 'Unexpected SDK identities.' }
+        } finally { $archive.Dispose() }
+    - name: Test actual DKTS Windows WebView2 and cache locked build tools
+      shell: pwsh
+      run: |
+        rustup toolchain install stable --profile minimal
+        if ($LASTEXITCODE -ne 0) { throw 'Rust setup failed.' }
+        npx --yes --package @tauri-apps/cli@2.12.1 tauri --version
+        if ($LASTEXITCODE -ne 0) { throw 'Tauri CLI setup failed.' }
+        cargo +stable build --locked --release --manifest-path dkts-shadow/src-tauri/Cargo.toml --features custom-protocol,dkts-shadow-ci
+        if ($LASTEXITCODE -ne 0) { throw 'DKTS native fixture failed.' }
+        node dkts/tools/smoke-dkts-tauri-shadow.cjs dkts-shadow
+        if ($LASTEXITCODE -ne 0) { throw 'DKTS native offline smoke failed.' }
+        $record = Get-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
+        $record.nativeAcceptance = $true
+        $record | ConvertTo-Json | Set-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Encoding utf8
