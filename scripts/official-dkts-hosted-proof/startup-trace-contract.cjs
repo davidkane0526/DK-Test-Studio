@@ -6,7 +6,8 @@ const id='com.dkts.keithley-4200';
 const renderMarks=Object.freeze([
  'scan-enter','scan-native-missing','scan-native-enter','scan-native-error','scan-native-empty','scan-native-selected',
  'scan-native-fallback','load-enter','load-ok','load-failed','activate-enter','activate-active','activate-failed',
- 'keep-enter','keep-ok','keep-failed','restore-enter','restore-ok','restore-failed'
+ 'keep-enter','keep-ok','keep-failed','restore-enter','restore-ok','restore-failed',
+ 'top-click','top-route-native','top-route-embedded','top-resolved-native','top-resolved-other','top-rejected'
 ]);
 const registryStates=Object.freeze(['absent','builtin-259-active','builtin-259-inactive','override-260-active','override-260-inactive','other']);
 const nativeMarks=Object.freeze([
@@ -21,7 +22,8 @@ const nativeMarks=Object.freeze([
  'fixture-official-list-top-failed','fixture-official-list-build-failed','fixture-official-list-loaded-trial',
  'fixture-official-list-loaded-kept','fixture-official-list-fallback-loaded','fixture-official-list-fallback',
  'fixture-official-settle-keep-enter','fixture-official-settle-restore-enter','fixture-official-settle-refused',
- 'fixture-official-settle-keep-saved','fixture-official-settle-restore-saved'
+ 'fixture-official-settle-keep-saved','fixture-official-settle-restore-saved',
+ 'fixture-top-enter','fixture-top-catalog-builtin','fixture-top-signed-grant','fixture-top-signed-refused','fixture-top-spec-ok','fixture-top-session-refused','fixture-top-child-built','fixture-top-child-build-failed','fixture-top-bootstrap','fixture-top-ready-mismatch','fixture-top-failed'
 ]);
 function exactKeys(obj,keys){
  return !!obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).sort().join(',')===keys;
