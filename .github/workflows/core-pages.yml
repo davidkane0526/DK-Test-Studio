@@ -103,6 +103,8 @@ jobs:
           PYZIP
           unzip -t dist/web-ui-demo/kult/DKTS-CoRun-0.8.253.zip
           (cd dist/web-ui-demo/kult && sha256sum DKTS-CoRun-0.8.253.zip > DKTS-CoRun-0.8.253.zip.sha256)
+          cp integrations/dkds-native/resources/kult-v1.json dist/web-ui-demo/kult/DKTS-KULT-resources-v1.json
+          (cd dist/web-ui-demo/kult && sha256sum DKTS-KULT-resources-v1.json > DKTS-KULT-resources-v1.json.sha256)
       - name: Preserve the single catalog-pinned DKDS 4200 bootstrap asset
         uses: ./.github/actions/preserve-4200-bootstrap
       - name: Publish the full-package update channel

@@ -15,6 +15,7 @@ const allowed=new Set([
  'panel-time.js','panel-waveform.js','plugin-update.js','plugin.js','ui-shell.js',
  'ui-page.css','ui-shell.css','workspace-recovery.js'
 ]);
+const resources=Object.freeze(['resources/kult-v1.json']);
 const dependencies=[
  ['hardware-capabilities.js','kxci-protocol.js','identity-core.js'],
  ['corun-wire.js','corun-task.js','identity-core.js','kxci-measurement.js'],
@@ -37,14 +38,14 @@ function validate(manifest){
  const expected=[{id:'project-plot-rows',entry:'plot-lod-task.js',imports:['model.js','plot-lod.js']}];
  assert.deepStrictEqual(manifest.tasks,expected,'Unexpected native plot task');
  for(const imp of expected[0].imports)if(!scripts.includes(imp))throw Error('Missing native plot task import');
- const names=[...scripts,...styles,expected[0].entry];
+ const names=[...scripts,...styles,expected[0].entry,...resources];
  for(const [group,suffix] of [[scripts,'.js'],[styles,'.css']]){
   for(const name of group){
    if(typeof name!=='string'||!allowed.has(name)||!name.endsWith(suffix))
     throw Error('Unapproved plugin source: '+String(name));
   }
  }
- if(names.length!==allowed.size||new Set(names).size!==allowed.size)
+ if(names.length!==allowed.size+resources.length||new Set(names).size!==allowed.size+resources.length)
   throw Error('Missing or duplicate native plugin sources');
  for(const chain of dependencies)for(let i=1;i<chain.length;i++)
   if(names.indexOf(chain[i-1])>=names.indexOf(chain[i]))
@@ -80,7 +81,7 @@ function stagePlugin(root,output){
  const {manifest,files}=readSource(root);
  fs.mkdirSync(output,{recursive:true});
  fs.writeFileSync(path.join(output,'plugin.json'),JSON.stringify(manifest,null,2)+'\n');
- for(const [name,content] of Object.entries(files))fs.writeFileSync(path.join(output,name),content);
+ for(const [name,content] of Object.entries(files)){const target=path.join(output,name);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,content);}
  return manifest;
 }
 module.exports={readSource,validate,stagePlugin};
