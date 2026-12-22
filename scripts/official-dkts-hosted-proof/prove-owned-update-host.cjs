@@ -46,6 +46,8 @@ async function stop(host){
 }
 async function main(){
  if(process.platform!=='win32'||process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||process.argv.length!==5||!['valid','tamper','stale'].includes(process.argv[4]))throw Error('Hosted Windows proof only');
+ const ownerMode=process.env.DKDS_PROOF_OWNER;
+ if(!['production','experimental'].includes(ownerMode))throw Error('Expected exact hosted proof owner mode');
  const runner=fs.realpathSync(process.env.RUNNER_TEMP),root=fs.realpathSync(process.argv[2]),exe=fs.realpathSync(process.argv[3]);
  if(path.dirname(root).toLowerCase()!==runner.toLowerCase()||!/^dkts-official-proof-[a-f0-9]{32}$/i.test(path.basename(root))||
  !exe.toLowerCase().startsWith(runner.toLowerCase()+path.sep)||path.basename(exe)!=='dkds-tauri-desktop.exe')throw Error('Expected fixture paths beneath runner temp');
@@ -58,7 +60,7 @@ async function main(){
  const recordStates={};let firstHostMarks=[],firstHostRenderer=null;
  function launch(){
   const slot=path.join(root,'mailbox');fs.mkdirSync(slot);
-  host=spawn(exe,['--diagnose-startup'],{stdio:['ignore','pipe','pipe'],windowsHide:false,env:{...process.env,
+  host=spawn(exe,ownerMode==='production'?['--diagnose-startup']:['--experimental-lan-current-project','--experimental-lan-committed-mirror','--experimental-lan-project-index','--diagnose-startup'],{stdio:['ignore','pipe','pipe'],windowsHide:false,env:{...process.env,
    APPDATA:roam,LOCALAPPDATA:local,WEBVIEW2_USER_DATA_FOLDER:wv,DKDS_FIXTURE_NATIVE_MAILBOX:slot,TMP:trace,TEMP:trace,
    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:''}});
   diagnostics=new Set();
@@ -68,18 +70,20 @@ async function main(){
   call=client(host,slot);
  }
  const marker=()=>{if(!host?.pid)return '';const o=path.join(trace,'dkds-startup-'+host.pid+'.tsv');try{return fs.readFileSync(o,'utf8')}catch(e){if(e.code==='ENOENT')return '';throw e;}};
- async function startHost(restart=false){const prefix=restart?'restart-':'';phase=prefix+'native-startup';launch();await wait(()=>{if(host.exitCode!==null||host.signalCode!==null||diagnostics.has('spawn-error'))throw Error('Owned host exited before native startup');const t=marker();return t.includes('tauri-builder-returned')&&t.includes('fixture-official-mailbox-ready')},'Owned native startup',75000);phase=prefix+'manager';await manager();phase=prefix+'version';}
+ async function startHost(restart=false){const prefix=restart?'restart-':'';phase=prefix+'native-startup';launch();await wait(()=>{if(host.exitCode!==null||host.signalCode!==null||diagnostics.has('spawn-error'))throw Error('Owned host exited before native startup');const t=marker();return t.includes('tauri-builder-returned')&&t.includes('fixture-official-mailbox-ready')&&t.includes('native-project-owner-observer-installed')&&t.includes('native-project-owner-document-attested')&&t.includes('native-project-mirror-bootstrap-registered')},'Owned native startup',75000);phase=prefix+'manager';await manager();phase=prefix+'version';}
  async function rendered(){try{return rendererState(await call('startup-state'));}catch{return null;}}
  async function click(control){
   let loc;
   if(control==='update'&&await call('prepare-update')!==true)throw Error('Could not prepare fixed update receipt');
-  try{loc=await wait(()=>call('geometry',control),'Native control '+control,12000);}
+  // The manager can still settle layout after opening. Do not click until
+  // two native-attested fresh samples match; no input retry on any failure.
+  try{loc=await wait(async()=>{
+   const first=await call('geometry',control);
+   if(!['update','top'].includes(control)||!first)return first;
+   await sleep(120);const again=await call('geometry',control);
+   return again&&!['X','Y','Width','Height'].some(k=>Math.abs(first[k]-again[k])>1)&&first.Scale===again.Scale?again:null;
+  },'Native control '+control,12000);}
   catch(e){if(control==='update'){try{const state=await call('update-state');if(['no-card','generic','missing','ambiguous','disabled','hidden','offscreen','hittable','covered'].includes(state))console.error('Owned update control state: '+state);}catch{}}throw e;}
-  if(control==='update'){
-   await sleep(120);const again=await call('geometry','update');
-   if(!again||['X','Y','Width','Height'].some(k=>Math.abs(loc[k]-again[k])>1)||loc.Scale!==again.Scale)throw Error('Owned update geometry moved before click');
-   loc=again;
-  }
   native(host,script,'Click',loc);
   if(control==='update'){
    await sleep(120);const state=await call('update-action-state');
@@ -142,6 +146,7 @@ async function main(){
   }catch(e){if(e.code==='ENOENT')return false;throw e;}},'Native settlement after Core activation');
   recordStates.afterSettlement=recordState(record);
   console.log(JSON.stringify({proofStage:'settled',recordStates,firstHostMarks,firstHostRenderer,marks:nativeState(marker()),renderer:await rendered()}));
+  phase='top';
   await click('top');
   await wait(()=>marker().includes('fixture-official-dkts-top-verified'),'Actual isolated TOP receives signed .260 worker bytes');
   console.log('PASS isolated TOP requested as trusted input, emitted Ready with exact signed .260 worker source');
