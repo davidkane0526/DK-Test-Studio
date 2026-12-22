@@ -23,13 +23,16 @@ test('the app checks the CORS-enabled Pages channel and confirms before installi
  assert.match(js,/crypto\.subtle\.digest\('SHA-256'/);
  assert.match(js,/if\(!instrumentIdle\(\)\|\|measurementRuntime\.status\(\)\.shutdownUnknown\)/);
  assert.match(js,/id:'install',label:tr\('安装更新'/);
- assert.match(workflow,/publish-plugin-channel\.cjs dist dist\/web-ui-demo\/plugin-2 /);
+ assert.match(workflow,/stage-plugin-recovery-pages\.cjs dist\/web-ui-demo\/plugin-2 compat\/dkds updates\/plugin-recovery\/lock\.json/);
+ assert.match(js,/latest-recovery\.json/);
+ const assembler=require('../tools/stage-plugin-recovery-pages.cjs');assert.equal(assembler.legacy.version,'0.8.258');assert.equal(assembler.legacy.archiveSha256,'ace8a9a7f61923ab2a417f5101041772a52591ec42e3436acb32935c073a702f');
  assert.doesNotMatch(workflow,/--old-hosts|--with-format2|--retain-|\.dkplugin|retained-/);
 });
 test('Pages stages against the pinned Core, checks exact plugin head, and keeps the app feed',()=>{
  const build=workflow.split('uses: actions/upload-pages-artifact@')[0];
  assert.ok(build.includes('"$PLUGIN_ONLY_SHA" == "$GITHUB_SHA"'));
- assert.ok(build.includes('DKTS_DKDS_SOURCE: compat/dkds'));
+ assert.ok(build.includes('node tools/stage-plugin-recovery-pages.cjs dist/web-ui-demo/plugin-2 compat/dkds'));
+ assert.ok(build.includes('node tools/stage-plugin-recovery-pages.cjs --recheck dist/previous-recovery-checkpoint.json'));
  assert.ok(build.includes('node tools/publish-app-channel.cjs dist/web-ui-demo/app'));
  for(const check of ['plugin-2/latest.json dist/previous-plugin.json','app/releases.json dist/web-ui-demo/app/releases.json'])
   assert.ok(build.indexOf('compare_live '+check)>build.indexOf('node tools/publish-app-channel.cjs'));

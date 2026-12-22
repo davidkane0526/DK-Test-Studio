@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.258","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.259","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -97,6 +97,7 @@
   const store=ctx.state.create(model.initial(),{projectSlice:'settings'});
   // Assigned with the recovery block below; declared early because store patches may run first.
   let recovery=null,recoveryReady=false,recoveryFailed=false,cancelRecoverySave=null;
+  let startup=null,activeRecovery=null;
   const targetPlotKeys=[];
   let wb=null,plot=null,plotView=null; ws.plots=[]; let plotViews=[]; ws.frameCards=[]; ws.frameSelections=['','','','']; ws.frameKinds=['iv','transfer','it','raw']; ws.frameGroup=null; ws.frameTableHosts=[]; ws.framePlotHosts=[]; ws.lodSlots=[]; ws.frameTables=[]; ws.frameTableEmpty=[]; ws.frameLayout='4'; ws.nav=null; ws.parameters=null; let dataNote=null; ws.pad=null; ws.portPopover=null; ws.editorTabs=null; ws.terminalRegion=null;
   ws.editorSection='sweep'; ws.editorOpen=false; ws.plotScope='project'; ws.foregroundRun=null; ws.workRegion=null; ws.editorRegion=null; ws.plotRegion=null; ws.projectSurface=null;
@@ -892,7 +893,7 @@
    // Another project is open now: its edits start a new history.
    if(meta.reason!=='undo'&&meta.reason!=='redo'){editHistory.past.length=0;editHistory.future.length=0;ctx.ui.edit?.changed?.({reason:meta.reason});}
    ws.routineSettings?.close();dropDrafts();
-   render();
+   if(startup&&ctx.project?.current?.())render();
   });
   const restoreProjectResults=()=>ctx.ui.dom?.frame?.(()=>{
    aiWorkflow.flush();
@@ -909,6 +910,7 @@
   const recoveryModule=ctx.modules.require('workspaceRecovery').attach(ctx.recovery);
   const recoveryStorage=recoveryModule?.indexedDbStorage?.(globalThis.indexedDB);
   recovery=recoveryStorage?recoveryModule.create(recoveryStorage):null;
+  app.recoveryCapabilities=Object.freeze({deferred:typeof recovery?.loadDeferred==='function'});
   const recoveryLog=error=>console.warn('DKTS recovery',error);
   const dktsArtifactIds=()=>(ctx.data.artifacts.listMetadata?.()||[]).map(row=>String(row?.id||'')).filter(id=>id.startsWith('dkts:kxci:'));
   const freshWorkspace=()=>JSON.stringify(state())===JSON.stringify(model.validate(model.initial()))&&!dktsArtifactIds().length&&!benchEvidence.reports(ctx.data.artifacts).length;
@@ -930,7 +932,6 @@
   const isCurrent=origin=>recoveryModule.current(ctx.project,origin);
   Object.assign(app,{owner,isCurrent});
   const recoverySnapshot=()=>({state:state(),artifactIds:dktsArtifactIds(),projectId:owner().projectId});
-  let startup=null;
   async function persistPublication({result,published,kind},origin,interrupted=false){
    if(!recoveryReady&&startup)await startup;
    if(!recoveryReady)throw Error('Workspace recovery not ready; journal kept');
@@ -952,71 +953,132 @@
    });
   }
   async function restoreWorkspace(){
-   if(!recovery)return;
+   const original=owner(),controller=new AbortController(),job={scope:original,controller};
+   const yieldFrame=()=>new Promise(resolve=>{
+    const signal=controller.signal;
+    if(signal.aborted||typeof ctx.ui.dom?.timeout!=='function'){resolve();return;}
+    let cancel=null;
+    const finish=()=>{
+     signal.removeEventListener('abort',finish);cancel?.();resolve();
+    };
+    signal.addEventListener('abort',finish,{once:true});
+    cancel=ctx.ui.dom.timeout(finish,0);
+   });
+   let rendered=false;
+   const showWorkspace=()=>{
+    if(rendered||!ctx.project?.current?.())return;
+    render();refreshData();rendered=true;
+   };
+   const current=()=>{
+    if(controller.signal.aborted||!job.scope||!isCurrent(job.scope))
+     throw Error('Project switched during history restore; original data kept');
+   };
+   if(!recovery){showWorkspace();return;}
+   activeRecovery=job;
    try{
-    const original=owner();
-    const fresh=freshWorkspace();
-    const saved=fresh?await recovery.load():null;
+    const saved=!freshWorkspace()?null:await (typeof recovery.loadDeferred==='function'?recovery.loadDeferred():recovery.load());
+    current();
     if(saved){
-     if(!isCurrent(original)||!freshWorkspace())throw Error('Project changed while loading recovery');
-     if(saved.projectId&&saved.projectId!==original.projectId&&
-        !ctx.project?.restoreIdentity?.(saved.projectId,original.tabId))throw Error('Recovery project identity not available');
-     const restoring=owner();
-     // R-20261209-037: the tests show at once; the records load in the background, one per frame,
-     // so the app stays usable while the history fills in.
+     if(!freshWorkspace())throw Error('Project changed while loading recovery');
      const restored=model.validate(saved.state);
-     dropDrafts();
-     store.patch(restored);ctx.project.capture?.();
-     render();
-     // R-20261210-017: while records load, plots and tables stay still (plot 1 shows the progress, not
-     // each record), the project is captured once at the end, and the work is cut into slices of about
-     // 8 ms so input and painting go on between them. The history list updates at most every 1.5 s.
-     let runs=0,lastList=Date.now();
-     const yieldFrame=()=>new Promise(resolve=>{if(!ctx.ui.dom?.timeout?.(resolve,0))resolve();});
-     const loadingLabel=()=>tr('正在后台加载历史数据 ','Loading history in the background ')+ws.historyLoading.done+' / '+ws.historyLoading.total;
-     if(saved.runs.length){ws.historyLoading={done:0,total:saved.runs.length};ctx.status.set(loadingLabel());}
+     // Only the preview uses restored settings. The Core document stays
+     // completely unchanged and any ordinary Save or close-save sees it.
+     showWorkspace();
+     const preview=units.panel.create(ws.workspace,{variant:'headed',sizing:'content',
+      title:tr('恢复预览（尚未载入工程）','Recovery preview (not loaded into the project)')});
+     ws.workspace?.prepend?.(preview.element);
+     preview.element?.setAttribute?.('data-dkts-recovery-preview','true');
+     units.note.create(preview.body,{variant:'meta',text:tr('正在校验历史记录。此预览不会保存到工程。','Checking history. This preview is not saved into the project.')});
+     const activePage=restored.pages.find(page=>page.id===restored.activeId);
+     if(activePage)units.note.create(preview.body,{variant:'meta',text:activePage.name+' · '+activePage.testType});
+     const names=restored.pages.slice(0,5).map(page=>page.name).join(' · ');
+     units.note.create(preview.body,{variant:'meta',text:names+(restored.pages.length>5?' …':'')});
+     units.note.create(preview.body,{variant:'meta',text:Object.entries(restored.portMapping).map(([id,port])=>id+' / '+port).join(' · ')});
+     job.preview=preview.element;
+     const staged=recoveryModule.stageWorkspace(ctx);
+     await yieldFrame();
+     current();
+     let runs=0;
+     const loadingLabel=()=>tr('正在后台加载历史数据','Loading history in the background')+
+      (ws.historyLoading?.total?' '+ws.historyLoading.done+' / '+ws.historyLoading.total:'');
+     if(saved.artifactIds.length){ws.historyLoading={done:0,total:0};ctx.status.set(loadingLabel());}
      try{
+      const history=typeof saved.loadHistory==='function'?await saved.loadHistory({signal:controller.signal}):saved.runs;
+      current();
+      if(!Array.isArray(history))throw Error('Recovery history is unreadable');
+      const remaining=new Set(saved.artifactIds);
+      if(history.length){ws.historyLoading={done:0,total:history.length};ctx.status.set(loadingLabel());}
       let slice=Date.now();
-      // R-20261211-001: newest records first, so the latest results are there soonest; the count shows in
-      // the status bar only, and a measurement started meanwhile is not held up.
       const stamp=run=>Date.parse(run.result?.startedAt||run.result?.finishedAt||'')||0;
-      for(const run of saved.runs.slice().sort((a,b)=>stamp(b)-stamp(a))){
+      for(const run of history.slice().sort((a,b)=>stamp(b)-stamp(a))){
        if(Date.now()-slice>=8){await yieldFrame();slice=Date.now();}
-       if(!isCurrent(restoring))throw Error('Project switched during history restore');
-       try{
-        const published=(run.kind==='sequence'?measurementData.publishSequence:measurementData.publishRun)(ctx,{...run.result,capture:false});
-        if(published?.errors?.length)throw Error(published.errors.join('；'));
-        if(run.result.benchEvidence)try{benchEvidence.publish(ctx,run.result.benchEvidence,(published?.artifacts||[published]).map(a=>a?.artifactId),{capture:false});}catch(error){recoveryLog(error);}
-        runs++;
-       }
-       catch(error){recoveryLog(error);}
+       current();
+       const {published}=recoveryModule.restoreTables(staged.staged,measurementData,run.result,
+        {write:true,kind:run.kind,expectedArtifactIds:run.artifactIds,checkCurrent:current});
+       if(run.result.benchEvidence)benchEvidence.publish(staged.staged,run.result.benchEvidence,
+        (published?.artifacts||[published]).map(a=>a?.artifactId),{capture:false});
+       for(const id of run.artifactIds)remaining.delete(id);
+       runs++;
        ws.historyLoading.done++;
-       if(Date.now()-lastList>=1500){lastList=Date.now();if(ws.historyHost)renderHistory(state());ctx.status.set(loadingLabel());}
+       if(runs%16===0)ctx.status.set(loadingLabel());
       }
+      if(remaining.size)throw Error('Recovery snapshot has unretained artifact references; original data kept');
      }finally{ws.historyLoading=null;}
-     refreshData();
+     current();
+     if(!freshWorkspace())throw Error('Project changed during recovery preview; original data kept');
+     const before=state();
+     // Commit only after the full candidate and its annotations have passed.
+     // Scope identity changes once and never leaks into the preview document.
+     const rebind=fn=>{
+      if(!saved.projectId||saved.projectId===original.projectId)return fn();
+      if(typeof ctx.project?.withRestoredIdentity!=='function')
+       throw Error('This Core cannot atomically restore this separate project; original data kept');
+      const committed=ctx.project.withRestoredIdentity(saved.projectId,original.tabId,()=>{
+       job.scope=owner();
+       if(job.scope.tabId!==original.tabId||(original.history&&job.scope.history!==original.history))
+        throw Error('Recovery tab changed');
+       return fn();
+      });
+      if(!committed)throw Error('Recovery project identity not available');
+      return true;
+     };
+     try{
+      staged.commit({check:current,withIdentity:rebind,applyState:()=>store.patch(restored),rollbackState:()=>store.patch(before)});
+     }catch(error){job.scope=original;throw error;}
+     dropDrafts();
+     job.preview?.remove?.();job.preview=null;
+     render();refreshData();
      ctx.project.capture?.();
      ctx.status.set(tr('已恢复上次未保存的工程：','Restored the last unsaved project: ')+restored.pages.length+
       tr(' 个测试页，',' tests, ')+runs+tr(' 条测量记录。',' measurement records.'));
-    }
+    }else showWorkspace();
+    current();
     recoveryReady=true;
    }catch(error){
-    // Leave recoveryReady false: never overwrite a snapshot we could not read.
+    // Leave recoveryReady false: neither a partial restore nor closing or
+    // switching tabs mid-restore can replace/prune the original recovery data.
     recoveryFailed=true;
     recoveryLog(error);
-    ctx.status.set(tr('工程恢复数据读取失败，本次不会覆盖：','Recovery data unreadable; it will not be overwritten: ')+String(error?.message||error));
-   }
+    if(!controller.signal.aborted&&job.scope&&isCurrent(job.scope)){
+     showWorkspace();
+     ctx.status.set(tr('工程恢复数据读取失败，本次不会覆盖：','Recovery data unreadable; it will not be overwritten: ')+String(error?.message||error));
+    }
+   }finally{job.preview?.remove?.();if(activeRecovery===job)activeRecovery=null;}
   }
   function patchStore(value){store.patch(value);scheduleRecoverySave();}
   listen('dkds:project-changed',()=>scheduleRecoverySave());
   // R-20261209-041: a project closed without saving is gone; never bring it back on the next start.
   listen('dkds:project-closed',event=>{
    if(!recovery||event?.detail?.saved)return;
+   if(!recoveryReady){
+    if(activeRecovery?.scope&&(!isCurrent(activeRecovery.scope)||event?.detail?.id===activeRecovery.scope.tabId))
+     activeRecovery.controller.abort();
+    return;
+   }
    cancelRecoverySave?.();cancelRecoverySave=null;
-   const current=recoveryReady&&!freshWorkspace()?recoverySnapshot():null;
+   const current=!freshWorkspace()?recoverySnapshot():null;
    recoveryModule.forgetProject(recovery,recoveryStorage,current).catch(recoveryLog);
   });
-  render();refreshData();
   // Journal recovery is data-only: never resend a plan or touch an instrument.
   const deferredRuns=new Set();
   let offerQueue=Promise.resolve(),lastOffered=null;
@@ -1093,7 +1155,11 @@
    startup=restoreWorkspace();
    void startup.then(checkJournal);
   }
-  listen('dkds:project-changed',()=>{if(!startup)startRecovery();else if(recoveryReady)checkJournal();});
+  listen('dkds:project-changed',()=>{
+   if(!startup)startRecovery();
+   else if(activeRecovery?.scope&&!isCurrent(activeRecovery.scope))activeRecovery.controller.abort();
+   else if(recoveryReady)checkJournal();
+  });
   startRecovery();
   function showOfflineStatus(){ctx.status.set(tr('DK Test Studio · 4200A 离线','DK Test Studio · 4200A offline'));}
   const isInstrumentSession=(session,saved)=>session&&!session.owner&&
@@ -1143,6 +1209,7 @@
   if(measurementRuntime.status().shutdownUnknown)ctx.status.set(shutdownWarning());
   else void restoreInstrument();
   return {async deactivate(){
+   activeRecovery?.controller.abort();
    aiWorkflow.disposeSimulation?.();
    aiWorkflow.revoke();
    const safe=await measurementRuntime.dispose().catch(()=>false);

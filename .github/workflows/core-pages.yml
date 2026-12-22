@@ -87,13 +87,10 @@ jobs:
           fi
           curl -fsS --retry 2 --max-time 20 --max-filesize 16384 -H 'Cache-Control: no-cache' \
             "https://davidkane0526.github.io/DK-Test-Studio/plugin-2/latest.json?before=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o dist/previous-plugin.json
-      - name: Publish one native ZIP plugin for desktop and Android
-        env:
-          DKTS_DKDS_SOURCE: compat/dkds
+      - name: Assemble legacy and signed recovery-compatible official plugin lanes
         run: |
           set -euo pipefail
-          node tools/build-dkds-native-plugin.cjs
-          node tools/publish-plugin-channel.cjs dist dist/web-ui-demo/plugin-2 "$GITHUB_SHA" dist/previous-plugin.json
+          node tools/stage-plugin-recovery-pages.cjs dist/web-ui-demo/plugin-2 compat/dkds updates/plugin-recovery/lock.json dist/previous-plugin.json dist/previous-recovery-checkpoint.json
       - name: Include versioned independent KULT co-run installer
         run: |
           set -euo pipefail
@@ -172,6 +169,7 @@ jobs:
               "https://davidkane0526.github.io/DK-Test-Studio/$1?after=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" | cmp - "$2"
           }
           compare_live plugin-2/latest.json dist/previous-plugin.json
+          node tools/stage-plugin-recovery-pages.cjs --recheck dist/previous-recovery-checkpoint.json
           if [[ -n "$PLUGIN_ONLY_SHA" ]]; then
             compare_live app/releases.json dist/web-ui-demo/app/releases.json
           fi

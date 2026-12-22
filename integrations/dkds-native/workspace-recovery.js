@@ -98,16 +98,19 @@
  // Assemble all tables with the real publisher before touching Data Center. A
  // stage error, same-ID conflict, partial table or cancellation cannot replace
  // an existing measurement. A retry writes only missing child tables.
- function restoreTables(ctx,data,result,{write=false}={}){
+ function restoreTables(ctx,data,result,{write=false,kind,expectedArtifactIds,checkCurrent=()=>{}}={}){
   const tables=new Map(),missing=[];
   const stage={data:{model:ctx.data.model,artifacts:{publish(table){
    if(tables.has(table.id))throw Error('Duplicate recovery table: '+table.id);
    tables.set(table.id,table);return {changed:false};
   }}}};
-  const published=(result.scope?.routineSequence?data.publishSequence:data.publishRun)(stage,{...result,capture:false});
+  const published=(kind==='sequence'||!kind&&result.scope?.routineSequence?data.publishSequence:data.publishRun)(stage,{...result,capture:false});
   if(published?.errors?.length)throw Error(published.errors.join('；'));
   const children=published?.artifacts||[published];
   if(!tables.size||tables.size!==children.length||children.some(a=>tables.get(a.artifactId)?.rowCount!==a.rows))throw Error('Incomplete recovery table set');
+  if(expectedArtifactIds&&(new Set(expectedArtifactIds).size!==tables.size||expectedArtifactIds.some(id=>!tables.has(id))))
+   throw Error('Recovery publication does not match its saved artifacts');
+
   for(const [id,table] of tables){
    const existing=ctx.data.artifacts.get(id);
    if(!existing){missing.push(table);continue;}
@@ -123,9 +126,75 @@
    if(!same)throw Error('Conflicting existing measurement; kept journal: '+id);
   }
   if(missing.length&&!write)return null;
-  for(const table of missing)ctx.data.artifacts.publish(table);
-  receipt(ctx,result,published);
+  for(const table of missing){checkCurrent();ctx.data.artifacts.publish(table);}
+  checkCurrent();receipt(ctx,result,published);
   return {published,inserted:missing.length};
+ }
+ // Exact comparison is intentional: a short fingerprint alone is not
+ // enough to skip a same-ID table or bench annotation with different contents.
+ function sameArtifact(a,b,root=true){
+  if(Object.is(a,b))return true;
+  if(!a||!b||typeof a!=='object'||typeof b!=='object')return false;
+  if(Array.isArray(a)||ArrayBuffer.isView(a)||Array.isArray(b)||ArrayBuffer.isView(b)){
+   return (Array.isArray(a)||ArrayBuffer.isView(a))&&(Array.isArray(b)||ArrayBuffer.isView(b))&&
+    a.length===b.length&&Array.prototype.every.call(a,(value,i)=>sameArtifact(value,b[i],false));
+  }
+  const keys=o=>Object.keys(o).filter(k=>!root||!['createdAt','updatedAt'].includes(k)).sort();
+  const ak=keys(a),bk=keys(b);
+  return ak.length===bk.length&&ak.every((key,i)=>key===bk[i]&&sameArtifact(a[key],b[key],false));
+ }
+ function stageWorkspace(ctx){
+  // Never materialize a raw row in the live project before all records,
+  // provenance and annotations are ready, or expose it to a regular Save.
+  const model=ctx.data.model,prepared=new Map();
+  const staged={data:{model,artifacts:{
+   get:id=>prepared.get(id)||null,
+   listMetadata:({id}={})=>id?[prepared.get(id)].filter(Boolean):[...prepared.values()],
+   publish(artifact){
+    const previous=prepared.get(artifact.id);
+    if(previous){
+     if(!sameArtifact(previous,artifact))throw Error('Conflicting staged recovery artifact: '+artifact.id);
+     return {changed:false};
+    }
+    const verified=model.validateArtifact(artifact);
+    if(!verified.ok)throw Error(verified.errors.join(' '));
+    // The existing publisher creates/normalizes this artifact. Keep the
+    // staged object instead of allocating a second store backing/copy.
+    prepared.set(artifact.id,artifact);
+    return {changed:true};
+   },
+  }}};
+  function commit({check,applyState,rollbackState,withIdentity=fn=>fn()}){
+   const artifacts=[...prepared.values()];
+   if(typeof ctx.data.artifacts.batch!=='function')throw Error('Recovery requires Core artifact batching');
+   return ctx.data.artifacts.batch(live=>{
+    check();
+    if(!live?.get||!live.add||!live.remove)throw Error('Recovery requires append-only Core artifact access');
+    const missing=artifacts.filter(artifact=>{
+     const existing=live.get(artifact.id);
+     if(!existing)return true;
+     if(!sameArtifact(existing,artifact))throw Error('Conflicting existing recovery artifact: '+artifact.id);
+     return false;
+    });
+    return withIdentity(()=>{
+    const added=[];
+    let patched=false;
+    try{
+     for(const artifact of missing){
+      check();live.add(artifact,{replace:false});added.push(artifact.id);
+     }
+     check();patched=true;applyState();check();
+     return true; // Core batch must not retry a falsy callback outside the batch.
+    }catch(error){
+     try{if(patched)rollbackState();}finally{
+      for(const id of added.reverse())live.remove(id);
+     }
+     throw error;
+    }
+    });
+   });
+  }
+  return Object.freeze({staged,commit});
  }
  // Completion is ordered: durable raw publication -> durable referencing
  // snapshot -> journal receipt. Neither a tab switch nor a storage exception
@@ -150,7 +219,7 @@
   return proof;
  }
 
- const attach=host=>Object.freeze({SCHEMA,forgetProject,owner,current,pendingHere,recoveredResult,restoreTables,persist,
+ const attach=host=>Object.freeze({SCHEMA,forgetProject,owner,current,pendingHere,recoveredResult,restoreTables,stageWorkspace,persist,
   create:(storage,options={})=>host.create(storage,{...options,schema:SCHEMA,validResult}),
   memoryStorage:()=>host.memoryStorage(),
   indexedDbStorage:(factory,name='dkts-workspace-recovery-v1')=>host.indexedDbStorage(factory,name)});

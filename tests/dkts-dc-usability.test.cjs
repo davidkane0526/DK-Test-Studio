@@ -258,21 +258,26 @@ test('R-20261210-007: sweep direction is a dropdown; a bipolar cycle mirrors one
  assert.doesNotMatch(pulse,/units\.check\.create\(host,\{kind:'checkbox',label:tr\('双向扫描'/);
 });
 // R-20261209-037 … 043.
-test('R-20261209-037/041: startup restores tests first and loads records in the background; a project closed unsaved is not restored',()=>{
+test('R-20261209-037/041: startup previews tests while staging history; close never discards unfinished recovery',()=>{
  const plugin=read('plugin.js');
- // R-20261210-017: slices of about 8 ms, no per-record capture, plots still until the end.
- assert.match(plugin,/if\(Date\.now\(\)-slice>=8\)\{await yieldFrame\(\);slice=Date\.now\(\);\}/);
- assert.match(plugin,/\(ctx,\{\.\.\.run\.result,capture:false\}\)/);
- assert.match(plugin,/\}finally\{ws\.historyLoading=null;\}\s*refreshData\(\);\s*ctx\.project\.capture\?\.\(\);/);
- assert.doesNotMatch(plugin,/index%10===9\)refreshData/);
- // R-20261211-001: a run started during the load still shows; newest records load first; no progress in plot 1.
+ const restore=plugin.slice(plugin.indexOf('async function restoreWorkspace()'),plugin.indexOf('function patchStore('));
+ // Yield through the lifecycle-owned Core scheduler, keep raw data staged,
+ // and publish only after the entire history belongs to the current tab.
+ assert.match(restore,/if\(Date\.now\(\)-slice>=8\)\{await yieldFrame\(\);slice=Date\.now\(\);\}/);
+ assert.match(restore,/cancel=ctx\.ui\.dom\.timeout\(finish,0\)/);
+ assert.match(restore,/recoveryModule\.restoreTables\(staged\.staged,measurementData,run\.result/);
+ assert.match(restore,/history\.slice\(\)\.sort\(\(a,b\)=>stamp\(b\)-stamp\(a\)\)/);
+ assert.ok(restore.indexOf("'data-dkts-recovery-preview','true'")<restore.indexOf('await saved.loadHistory('));
+ assert.ok(restore.indexOf('if(remaining.size)throw')<restore.indexOf('staged.commit('));
+ assert.ok(restore.indexOf('staged.commit(')<restore.indexOf('ctx.project.capture?.();'));
+ assert.doesNotMatch(restore,/index%10===9\)refreshData/);
  assert.match(read('panel-results.js'),/if\(ws\.historyLoading&&!status\.activeProjectRun\)return \[\];/);
- assert.match(plugin,/saved\.runs\.slice\(\)\.sort\(\(a,b\)=>stamp\(b\)-stamp\(a\)\)/);
  assert.doesNotMatch(read('panel-plots.js'),/正在后台加载历史数据/);
  assert.match(read('measurement-data.js'),/if\(capture!==false\)ctx\.project\?\.capture\?\.\(\);/);
- assert.ok(plugin.indexOf('store.patch(restored)')<plugin.indexOf('await yieldFrame()'),'the tests show before the records load');
- assert.match(plugin,/listen\('dkds:project-closed',event=>\{\s*if\(!recovery\|\|event\?\.detail\?\.saved\)return;/);
- assert.match(plugin,/recoveryModule\.forgetProject\(recovery,recoveryStorage,current\)/);
+ const closed=plugin.slice(plugin.indexOf("listen('dkds:project-closed'"),plugin.indexOf('// Journal recovery is data-only'));
+ assert.match(closed,/if\(!recovery\|\|event\?\.detail\?\.saved\)return;/);
+ assert.match(closed,/if\(!recoveryReady\)\{[\s\S]*activeRecovery\.controller\.abort\(\);\s*return;\s*\}/);
+ assert.match(closed,/recoveryModule\.forgetProject\(recovery,recoveryStorage,current\)/);
  assert.doesNotMatch(plugin,/recovery\.clear\(\)/,'closing one project never wipes the records of another');
 });
 test('R-20261209-038: the programmed sweep is named after its terminal, never Xsweep',()=>{

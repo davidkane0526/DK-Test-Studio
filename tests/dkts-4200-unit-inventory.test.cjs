@@ -256,5 +256,5 @@ test('new timing-table layouts require mounted desktop and compact geometry chec
  }
  const pages=fs.readFileSync(path.resolve(__dirname,'../.github/workflows/core-pages.yml'),'utf8');
  assert.ok(pages.indexOf('node tools/verify-4200-timing-layout.cjs dist/core-preview/host')>pages.indexOf('Build the same-source Core preview'));
- assert.ok(pages.indexOf('node tools/verify-4200-timing-layout.cjs dist/core-preview/host')<pages.indexOf('Publish one native ZIP plugin'));
+ assert.ok(pages.indexOf('node tools/verify-4200-timing-layout.cjs dist/core-preview/host')<pages.indexOf('Assemble legacy and signed recovery-compatible official plugin lanes'));
 });

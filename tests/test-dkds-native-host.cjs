@@ -10,7 +10,7 @@ const sandbox={
   require:(id,name)=>registry.get(id+':'+name)}},
  DKDSPlugins:{define:(manifest,activate)=>definitions.push({manifest,activate})},
  document:{querySelectorAll:()=>[],querySelector:()=>null,createElement:()=>el(),addEventListener(){},removeEventListener(){},body:{appendChild(){}}},
- console
+ console,AbortController
 };
 for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.js',
  'measurement-plan.js','kxci-measurement.js','model.js','plot-lod.js','plot-live.js','measurement-data.js',
@@ -200,7 +200,7 @@ const ctx={
   assert.deepEqual(Array.from(init.pages,page=>page.kind),['dc','time']);
   state=ctx.modules.require('model').editPage(init,{kind:'iv'});
   return {get:()=>state,patch:delta=>{state={...state,...delta};},set:value=>{state=value;}}}},
- project:{capture:()=>record.captures++},
+ project:{current:()=>({id:'test-project-tab',projectId:'project-'+'1'.repeat(32)}),capture:()=>record.captures++},
  status:{set:text=>record.status.push(text)},
  workspace:{openPage:id=>record.opened=id},
  events:{emit(){},on:(kind,cb)=>{record.onEvent={kind,cb};(record.eventHandlers??=new Map()).set(kind,cb);return()=>record.disposals++}},
