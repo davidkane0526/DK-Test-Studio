@@ -50,7 +50,7 @@ function rendererStartupTrace(runtime){
  add('function create({loadOverridePackage,loadBundledRow}) {',`function create({loadOverridePackage,loadBundledRow}) {
   // Disposable fixture only. Keep one bounded ordered set of constant labels.
   function trace(mark){
-    if(window!==window.top||location.href!=='http://tauri.localhost/src/index.html')return;
+    if(window!==window.top||location.href!=='http://tauri.localhost/src/index.html?dkdsNativeOwner=1')return;
     const d=document.documentElement.dataset,old=(d.dktsHostedStartupTrace||'').split(',').filter(Boolean);
     if(old.length<24&&!old.includes(mark))d.dktsHostedStartupTrace=old.concat(mark).join(',');
   }
@@ -107,6 +107,10 @@ function main(){
  // network validator, generation checks and user consent are unmodified.
  const phase=(needle,marker)=>{updater=one(updater,needle,'crate::startup_trace::mark('+JSON.stringify(marker)+');\n'+needle);};
  phase('let generation=crate::preview_update::host_document_generation(&app).ok_or("没有可用的 DKTS 主窗口。")?;','fixture-official-dispatch');
+ updater=one(updater,'let generation=crate::preview_update::host_document_generation(&app).ok_or("没有可用的 DKTS 主窗口。")?;',
+  'let generation=crate::preview_update::host_document_generation(&app).ok_or_else(||{crate::startup_trace::mark("fixture-official-generation-not-ready");"没有可用的 DKTS 主窗口。"})?;');
+ updater=one(updater,'native_document(&app,&window,generation)?;\n        let setup=app.clone();',
+  'native_document(&app,&window,generation).inspect_err(|_|crate::startup_trace::mark("fixture-official-document-rejected"))?;\n        let setup=app.clone();');
  phase('let setup=app.clone();','fixture-official-document-ok');
  updater=one(updater,'native_document(&app,&window,generation)?;\n        match request {',
   'native_document(&app,&window,generation)?;\n        crate::startup_trace::mark("fixture-official-configured");\n        match request {');
@@ -126,10 +130,10 @@ function main(){
  const runtime='dist/tauri-web/src/generated/runtime/app.js';
  const appRuntime=replaceFactory(read(runtime),'app/dedicated-plugin-windows','function configure(next){deps=next;return module.exports;}',
  `function configure(next){deps=next;
-  if(window===window.top&&location.href==='http://tauri.localhost/src/index.html'&&!document.getElementById('dktsHostedTopProof')){
+  if(window===window.top&&location.href==='http://tauri.localhost/src/index.html?dkdsNativeOwner=1'&&!document.getElementById('dktsHostedTopProof')){
    const button=document.createElement('button');button.id='dktsHostedTopProof';button.textContent='Hosted TOP proof';
    Object.assign(button.style,{position:'fixed',top:'72px',right:'42px',zIndex:'999999'});
-   button.addEventListener('click',event=>{if(event.isTrusted)void openPluginActivityWindow('dkts-keithley-4200');});
+   button.addEventListener('click',event=>{if(!event.isTrusted)return;const trace=mark=>{const d=document.documentElement.dataset,old=(d.dktsHostedStartupTrace||'').split(',').filter(Boolean);if(old.length<24&&!old.includes(mark))d.dktsHostedStartupTrace=old.concat(mark).join(',');};trace('top-click');trace(window.DKDSTauriActivityHost?.experimentalEnabled?'top-route-native':'top-route-embedded');void openPluginActivityWindow('dkts-keithley-4200').then(result=>trace(typeof result?.label==='string'?'top-resolved-native':'top-resolved-other'),()=>trace('top-rejected'));});
    document.body.appendChild(button);
    document.addEventListener('click',event=>{
     if(event.isTrusted&&event.target?.closest?.(".plugin-manager-card[data-plugin-id='com.dkts.keithley-4200'] button[data-plugin-action$='check-update']"))
@@ -150,8 +154,18 @@ function main(){
           }))
     });
     if !session.start_result(true) {`);
- const witnessedTop=one(top,'    Ok(session.observation_identity().is_some())',
+ let witnessedTop=one(top,'    Ok(session.observation_identity().is_some())',
  '    if fixture_top { crate::startup_trace::mark("fixture-official-dkts-top-verified"); }\n    Ok(session.observation_identity().is_some())');
+ witnessedTop=one(witnessedTop,"    local_main(&window)?;\n    if !cfg!(feature = \"experimental-top\") {","    crate::startup_trace::mark(\"fixture-top-enter\");\n    local_main(&window)?;\n    if !cfg!(feature = \"experimental-top\") {");
+ witnessedTop=one(witnessedTop,"let official=if builtin[\"pluginId\"]==\"com.dkts.keithley-4200\"{","let official=if builtin[\"pluginId\"]==\"com.dkts.keithley-4200\"{crate::startup_trace::mark(\"fixture-top-catalog-builtin\");");
+ witnessedTop=one(witnessedTop,"crate::official_dkts_plugin::activity(&app,builtin,grant)?","crate::official_dkts_plugin::activity(&app,builtin,grant).inspect_err(|_|crate::startup_trace::mark(\"fixture-top-signed-refused\"))?");
+ witnessedTop=one(witnessedTop,"if let Some(official)=official{(official.spec.clone(),Some(official))}","if let Some(official)=official{crate::startup_trace::mark(\"fixture-top-signed-grant\");(official.spec.clone(),Some(official))}");
+ witnessedTop=one(witnessedTop,"let mut session=Session::new(label.clone(),request,spec.clone())?;","crate::startup_trace::mark(\"fixture-top-spec-ok\");let mut session=Session::new(label.clone(),request,spec.clone()).inspect_err(|_|crate::startup_trace::mark(\"fixture-top-session-refused\"))?;");
+ witnessedTop=one(witnessedTop,"Ok(child) => crate::appearance_ipc::reconcile_child(&child,theme_revision),","Ok(child) => {crate::startup_trace::mark(\"fixture-top-child-built\");crate::appearance_ipc::reconcile_child(&child,theme_revision)},");
+ witnessedTop=one(witnessedTop,"windows.forget(&label);\n            return Err(error.to_string());","crate::startup_trace::mark(\"fixture-top-child-build-failed\");windows.forget(&label);\n            return Err(error.to_string());");
+ witnessedTop=one(witnessedTop,"child_session(window.label(), &mut slot)?.bootstrap().map(Value::clone)","child_session(window.label(), &mut slot)?.bootstrap().map(Value::clone).inspect(|_|crate::startup_trace::mark(\"fixture-top-bootstrap\"))");
+ witnessedTop=one(witnessedTop,"if fixture_top { crate::startup_trace::mark(\"fixture-official-dkts-top-verified\"); }","if fixture_top { crate::startup_trace::mark(\"fixture-official-dkts-top-verified\"); } else { crate::startup_trace::mark(\"fixture-top-ready-mismatch\"); }");
+ witnessedTop=one(witnessedTop,"child_session(window.label(), &mut slot)?.start_result(false);","child_session(window.label(), &mut slot)?.start_result(false);crate::startup_trace::mark(\"fixture-top-failed\");");
  write('src-tauri/src/official_dkts_hosted_witness.rs',mod);
  write(path.join(dir,'official-dkts-proof-native-input.ps1'),input(read('scripts/tauri-project-follower-native-input.ps1')));
  fs.writeFileSync(owner,source);fs.writeFileSync(official,updater);
