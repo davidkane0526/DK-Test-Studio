@@ -13,7 +13,7 @@ function fixture(mode){
  const target={manifest:{id,version:'0.8.260'}},baseline={manifest:{id,version:'0.8.259'}};
  let def=null;const settle=[];
  const native={list:async()=>{if(mode==='scan-error')throw Error('private source path');return {packages:[target],trialIds:[id]};},settle:async(version,keep)=>{settle.push([version,keep]);return {ok:true};}};
- const scope={window:{DKDSTauriPluginStageHost:{officialDkts:mode==='missing'?null:native}},location:{href:'http://tauri.localhost/src/index.html?dkdsNativeOwner=1'},document:{documentElement:{dataset}}};
+ const scope={window:{DKDSTauriPluginStageHost:{officialDkts:mode==='missing'?null:native}},location:{href:'http://tauri.localhost/src/index.html'},document:{documentElement:{dataset}}};
  scope.window.top=scope.window;
  const mod={exports:{}},factory=vm.runInNewContext('({\n'+traced+'\n})',scope)['kernel/override-startup'];
  factory(mod,mod.exports,name=>({
