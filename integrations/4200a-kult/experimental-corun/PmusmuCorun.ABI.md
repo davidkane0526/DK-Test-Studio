@@ -1,8 +1,6 @@
 # Experimental flat KULT UTM: PmusmuCorun
 
-**Candidate source only. Not installed, published, or validated on a 4200A.** The earlier
-KULT CLI proof on David's Windows compiled a no-output UTM, not this module.
-23 simulated ABI cases pass; the generated native KULT library has not been built for this source. The module is intentionally separate from the installed DKTSsmu library and official
+**Native compile verified; not deployed, published, or validated on a 4200A.**\n23 simulated ABI cases pass; the full UTM has also compiled on the real Windows KULT SDK. The module is intentionally separate from the installed DKTSsmu library and official
 plugin channel. The next step is native KULT compilation on the real installed SDK,
 then a test on the instrument with independently wired channels.
 
@@ -109,10 +107,14 @@ gcc -std=c99 -Wall -Wextra -Werror -I mock -I .   PmusmuCorun.c mock/test_corun_
 
 23 standalone mock cases pass with GCC C99 -Wall -Wextra -Werror and UndefinedBehaviorSanitizer. The mock header is a hand-written test double using the manual's signatures.
 It is **not** vendor SDK evidence; do not include mock/ when building KULT.
-Use build-isolated-kult.ps1 on the actual available Windows KULT environment to compile PmusmuCorun.c and corun_plan.h into an isolated temporary library; the script is authored but not run for this candidate yet. A self-contained KULT installer and DKTS EX
+Use build-isolated-kult.ps1 on the actual available Windows KULT environment to compile PmusmuCorun.c and corun_plan.h into an isolated temporary library; this script compiled the exact candidate on David's Windows on 2026-12-22. A self-contained KULT installer and DKTS EX
 transport are still required, with no overwrite of existing library or data.
 
 Primary references:
 - Keithley [4200A-LPT-907-01 Rev D May 2024](https://download.tek.com/manual/4200A-LPT-907-01D_LPT_May_2024.pdf), §1-8, §4-15/20, §6-10/12/17–20/22/27/36/40/44/54/64/68–72, §7-2.
 - [Keithley KXCI Rev E March 2025](https://download.tek.com/manual/4200A-KXCI-907-01E_March2025.pdf), EX and GP array length strictly below 16,000. A later explicit chunk/cursor protocol is needed for longer recordings, not repeated GP reads treated as pagination.
 - [4200A-PMU-900-01 Rev B March 2023](https://download.tek.com/manual/4200A-PMU-900-01B_March_2023.pdf), §3 fixed ranges, §4 power budget. Its valid system configurations include high-power SMUs with PMUs, not a promise of independent simultaneous LPT readings.
+
+## Native compilation evidence (2026-12-22 11:16 SGT)
+
+On David's Windows, KULT V1.12 original `new_lib` / `bld_lib` for the exact `0ec54be7` candidate built `DKTSCoRunCompile.dll` (57,049 bytes; SHA-256 `071b5eaadbde9c980a3748f181b334a346117c4caa9f35004b592a7dfa50856f`). The actual generated `w_PmusmuCorun.c` wrapper compiled with all 18 arguments: four input arrays at indices 0/2/4/6, size fields 1/3/5/7, token 8, four result arrays 9/11/13/15 with size fields 10/12/14/16, and long receipt 17. The original KULT linked the genuine LPT import libraries. The active installed library root was confirmed unchanged. This is real native compilation, not EX/GP invocation, hardware operation, or evidence of electrical overlap.
