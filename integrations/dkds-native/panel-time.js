@@ -71,8 +71,8 @@
   function renderTimeMode(host,settings,label=tr('方式','Mode')){
    if(ws.editorPlan?.draft.listPulse){
     dcSelect(host,label,settings.listEngine,[
-     {value:'native-list',label:tr('原生主从列表','Native master/follower list')},
-     {value:'timed',label:tr('定时时序（顺序更新）','Timed sequence (sequential)')}
+     {value:'native-list',label:tr('原生列表（主从步进）','Native list (master/follower steps)')},
+     {value:'timed',label:tr('定时顺序（非同步）','Timed sequence (not synchronous)')}
     ],value=>{
      if(!['native-list','timed'].includes(value)||value===settings.listEngine)return;
      // Only the engine changes. Preserve levels, timed durations and native
@@ -179,11 +179,13 @@
     row[key]=value;updateEditorPlan(path);changed?.();
    },false,{'data-dkts-parameter-path':path},false,true);
    const warning=tr('仪器主从同一步进；真实边沿偏差未标定。','Master and followers share an instrument list step; physical edge skew is uncalibrated.');
-   const pane=dcPanel(surface,tr('主从列表','Master/follower list'),'dkts-time-panel');
+   const pane=ws.editorSection==='sweep'?dcPanel(surface,tr('主从通道与时序','Master/follower channels and timing'),'dkts-time-panel'):null;
+   if(pane){
    units.note.create(pane,{variant:'meta',text:native?warning:
     tr('定时模式：各端依次更新、依次读出；不是硬件同步。','Timed engine: terminals update and read sequentially; not hardware synchronized.')});
    if(!detected)units.note.create(pane,{variant:'meta',text:tr('当前按工程映射编辑；运行前仍需核验实装 SMU。','Editing uses the project mapping. Installed SMUs must still be verified before running.')});
    if(!mapped)units.note.create(pane,{variant:'warning',text:tr('请在工程端口栏给所选主从端分配互不重复的 SMU。未映射或重复映射的端子不参与。','Map the selected master and followers to distinct SMUs in the project port toolbar. Unmapped or duplicate channels are unavailable.')});
+   }
    const editMembers=(nextMaster,nextFollowers)=>{
     const nextKeys=[nextMaster,...nextFollowers];
     if(nextFollowers.length<1||nextFollowers.length>2||new Set(nextKeys).size!==nextKeys.length||

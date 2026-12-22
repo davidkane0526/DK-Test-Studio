@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.254","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.255","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -29,13 +29,27 @@
   ws.routineSettings=null; let aiWorkflow=null;
   const tr=(zh,en)=>ws.language==='en'?en:zh;
   const t=key=>uiShell.translate(key,ws.language);
+  const compactTests=Object.freeze({
+   'pmu-smu-hybrid':['段后回读','Post-burst read'],
+   'pmu-smu-interleave':['交错扫描','Interleaved scan'],
+   'pmu-smu-corun':['并行采集','Concurrent read'],
+   'smu-list-pulse':['多 SMU 主从','Multi-SMU list']
+  });
+  const compactTestLabel=kind=>compactTests[kind?.id]?tr(...compactTests[kind.id]):t(kind?.label||'');
+  const compactPageLabel=page=>{
+   const kind=model.KINDS.find(row=>row.id===model.templateOf(page));
+   // Never shorten a user-renamed test. Default titles have a compact visual label only.
+   return kind&&compactTests[kind.id]&&(page.name===kind.label||page.name===t(kind.label))?compactTestLabel(kind):page.name;
+  };
   const testIcons=Object.freeze({iv:'↗',dc:'⊖',transfer:'⇥',output:'≋',dualgate:'⇉','dualgate-sync':'⇶',pund:'⊞','pe-loop':'∞','prog-erase':'⇅',
-   endurance:'⟳',retention:'⊣',arb:'⌁',time:'◷',pulse:'⊓',cv:'∥',stress:'⚡',bti:'⚡',hci:'⚡'});
+   endurance:'⟳',retention:'⊣',arb:'⌁','pmu-smu-hybrid':'⌁','pmu-smu-interleave':'⇄','pmu-smu-corun':'⇶',time:'◷','smu-list-pulse':'◷',pulse:'⊓',cv:'∥',stress:'⚡',bti:'⚡',hci:'⚡'});
   // Key into the stroke icon set in ui-shell.css (data-dkts-test-icon / data-dkts-icon).
   const testIconKey=page=>{
    const template=model.templateOf(page);
    // A DC-family test keeps its own icon; a plain DC page shows how it runs.
    if(template==='dc'&&page.dc?.preset==='point-by-point')return 'dc-pbp';
+   if(template==='smu-list-pulse')return 'time';
+   if(compactTests[template])return 'arb';
    return testIcons[template]?template:String(page?.kind||'');
   };
   // R-20261211-010: the PUND charges, shown once a PUND waveform has been saved.
@@ -83,14 +97,13 @@
 
   const store=ctx.state.create(model.initial(),{projectSlice:'settings'});
   // Assigned with the recovery block below; declared early because store patches may run first.
-  let recovery=null,recoveryReady=false,recoveryFailed=false,cancelRecoverySave=null;
+  let recovery=null,recoveryReady=false,cancelRecoverySave=null;
   const targetPlotKeys=[];
   let wb=null,plot=null,plotView=null; ws.plots=[]; let plotViews=[]; ws.frameCards=[]; ws.frameSelections=['','','','']; ws.frameKinds=['iv','transfer','it','raw']; ws.frameGroup=null; ws.frameTableHosts=[]; ws.framePlotHosts=[]; ws.lodSlots=[]; ws.frameTables=[]; ws.frameTableEmpty=[]; ws.frameLayout='4'; ws.nav=null; ws.parameters=null; let dataNote=null; ws.pad=null; ws.portPopover=null; ws.editorTabs=null; ws.terminalRegion=null;
-  ws.editorSection='sweep'; ws.editorStressOpened=''; ws.editorOpen=false; ws.plotScope='project'; ws.foregroundRun=null; ws.workRegion=null; ws.editorRegion=null; ws.plotRegion=null; ws.projectSurface=null;
+  ws.editorSection='sweep'; ws.editorOpen=false; ws.plotScope='project'; ws.foregroundRun=null; ws.workRegion=null; ws.editorRegion=null; ws.plotRegion=null; ws.projectSurface=null;
   ws.instrumentBusy=false; ws.connectionDialogOpen=false;
   ws.smuIntegrationPopover=null; ws.portScanPopover=null; ws.portScanPending=false;
   ws.layoutField=null; ws.historyHost=null; let plotsHeading=null;
-  ws.specNavigation=null;
   const historyChoices=new Map(),historyFilters=new Map();
   const timingDrafts=new Map();
   const dcDrafts=new Map();
@@ -399,7 +412,6 @@
   const offlineRoutine=ctx.modules.require('offlineRoutine');
   aiWorkflow=aiModule.create(ctx,{model,offlineRoutine,runtime:measurementRuntime,state,newTestKinds,planOnlyKinds,
    editRevision:()=>typeof store.subscribe==='function'?editRevision:null,
-   workspaceEditBlocker,
    installPlugin:(args,source)=>installPluginForAutomation(args,source),
    topology:()=>measurementRuntime.topologyReceipt(),
    protection:()=>({smuOv:instrumentProtection.get('smuOv'),shortComp:instrumentProtection.get('shortComp'),offsetComp:instrumentProtection.get('offsetComp')}),
@@ -476,14 +488,8 @@
    patchStore(value);recordEdit(before,store.get(),!!creation);ctx.project.capture?.();
   };
   const persist=value=>{saveProject(model.validate(value));render();};
-  function workspaceEditBlocker(){
-   if(!ctx.ui.edit?.register||!ctx.project.capture||!store.snapshot)return 'HOST_UNAVAILABLE';
-   if(recovery&&!recoveryReady)return recoveryFailed?'RECOVERY_FAILED':'RECOVERY_LOADING';
-   if(creating||ws.portScanPending||ws.routineSettings||ws.routineLoopPrompt)return 'EDITOR_BUSY';
-   return null;
-  }
   function saveOfflineEdit(value,message,{tabId,revision,renamePageId,move,loopEdit,offlineChange}){
-   if(workspaceEditBlocker())
+   if(creating||!ctx.ui.edit?.register||!ctx.project.capture||!store.snapshot||recovery&&!recoveryReady||ws.portScanPending||ws.routineSettings||ws.routineLoopPrompt)
     throw Error('工程尚未就绪，暂不能编辑测试');
    // A field may hold an incomplete literal that never reached the store.
    // Do not replace the focused editor or discard its unsaved draft.
@@ -618,7 +624,7 @@
   };
   app.plotLod=ctx.modules.require('plotLod');
   Object.assign(app,{panelBodyBox,panelHeaderChrome,scopedPanelHeader,fieldColumnLabels,fieldInlineSize,fieldContainerFit,fieldPresentation,popoverWithBody,model,measurementRuntimeModule,units,ACTIVITY,PAGE,wiringPreferences,instrumentProtection,navigationPreferences,
-   templateGroups,userTemplates,tr,t,testIcons,testIconKey,ICON_SPACER,newTestKinds,testCategories,planOnlyKinds,
+   templateGroups,userTemplates,tr,t,testIcons,testIconKey,compactTestLabel,compactPageLabel,ICON_SPACER,newTestKinds,testCategories,planOnlyKinds,
    popoverShouldSkip,popoverOpened,popoverClosed,segmentDrafts,targetPlotKeys,historyChoices,historyFilters,
    timingDrafts,dcDrafts,timeDrafts,stressDrafts,fieldIssues,runButtons,hardware,connectionSettings,shutdownWarning,
    localConsentHost,savedStandingSerial,setLocalStandingMeasurement,endStandingMeasurement,
@@ -990,7 +996,6 @@
     recoveryReady=true;
    }catch(error){
     // Leave recoveryReady false: never overwrite a snapshot we could not read.
-    recoveryFailed=true;
     recoveryLog(error);
     ctx.status.set(tr('工程恢复数据读取失败，本次不会覆盖：','Recovery data unreadable; it will not be overwritten: ')+String(error?.message||error));
    }

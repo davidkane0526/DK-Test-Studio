@@ -8,18 +8,9 @@
    updateTreeSelection,viewGlyph,renameDevice,addTreeMenu,alignTemplateEntry,savedTemplates,useSetupTemplate,
    renderRoutine,renderSharedPorts,renderEditor,syncInstrumentButtons,patchStore}=late;
   const {model,units,navigationPreferences,templateGroups,testIcons,ICON_SPACER,newTestKinds,testCategories,planOnlyKinds,
-   targetPlotKeys,runButtons}=app;
+   targetPlotKeys,runButtons,compactTestLabel}=app;
   const {tree}=app;
   Object.assign(app,{render});
-  function renderSpecNavigation(s,p){
-   ws.specNavigation.replaceChildren();
-   const specs=s.specs.filter(spec=>spec.deviceId===s.activeDeviceId);
-   if(!specs.length)return;
-   units.header.create(ws.specNavigation,{kind:'section',variant:'section',title:t('关联规格'),meta:String(specs.length)});
-   const list=units.list.create(ws.specNavigation,{variant:'compact'});
-   for(const spec of specs)list.item({leading:'◇',title:spec.name,selected:p.kind==='dc'?p.dc.specIds.includes(spec.id):spec.id===p.associateSpecId,
-    onInvoke:()=>{ws.projectSurface?.close();ws.editorOpen=true;ws.plotScope='page';ws.editorSection='sweep';persist(model.associateSpec(state(),spec.id));}});
-  }
   function render(keepNavigation=false){
    if(!ws.nav||!ws.parameters)return;
    updateEditorLayout();
@@ -49,8 +40,7 @@
     }
     for(const page of s.pages)syncRunButton(page);
     for(const item of ws.nav.querySelectorAll?.('[data-dkts-routine-item]')||[])updateTreeSelection(item,false);
-    renderSpecNavigation(s,p);
-    renderEditor(p,s);
+     renderEditor(p,s);
     return;
    }
    ws.treeMenu?.dispose?.();ws.treeMenu=null;
@@ -64,7 +54,7 @@
    ws.treeOrderBinding?.dispose();ws.treeOrderRoot=null;
    ws.navigation.replaceChildren();
    ws.librarySection.replaceChildren();
-   // Real DKDS Core Units own the Device/Routine/Page/Spec project tree.
+   // Real DKDS Core Units own the Device/Routine/Page project tree.
    ws.projectControls.replaceChildren();
    const projectActions=units.layout.create(ws.projectControls,{variant:'identity',className:'dkts-project-actions'});
    const drawer=units.action.create(projectActions,{id:'dkts-project-toggle',
@@ -72,8 +62,7 @@
    drawer?.element?.setAttribute?.('data-dkts-nav-toggle','true');
    for(const [id,label,onInvoke] of [
     ['add-device',t('+ Device'),()=>{ws.projectSurface?.close();ws.editorOpen=false;ws.plotScope='project';persist(model.addDevice(state()));}],
-    ['add-routine',t('+ Routine'),()=>{ws.projectSurface?.close();ws.editorOpen=false;ws.plotScope='routine';persist(model.addRoutine(state()));}],
-    ['add-spec',t('+ Spec'),()=>{ws.projectSurface?.close();ws.editorOpen=true;ws.plotScope='page';ws.editorSection='sweep';persist(model.addSpec(state()));}]
+    ['add-routine',t('+ Routine'),()=>{ws.projectSurface?.close();ws.editorOpen=false;ws.plotScope='routine';persist(model.addRoutine(state()));}]
    ])units.action.create(projectActions,{id,label,variant:'quiet',direct:true,onInvoke});
    // R-20261211-019: + Page lists each base test (DC 测试, Pulse I–V, 时间扫描, C–V) with the tests derived
    // from it indented below; a base folded in the template tree shows here without its derived tests.
@@ -115,8 +104,6 @@
    }
    app.bindTouchTreeMenus(treeHost);
    app.bindTreeOrder(treeHost);
-   ws.specNavigation=units.layout.create(ws.navigation,{variant:'identity'});
-   renderSpecNavigation(s,p);
    const libraryHeader=units.header.create(ws.librarySection,{kind:'panel',variant:'content',
     title:t('TEST LIBRARY'),className:'dkts-library-heading',actionHost:true});
    const collapseTemplates=units.action.create(libraryHeader.actions,{
@@ -175,8 +162,8 @@
      list.setAttribute('data-dkts-template-tree','true');
      const groups=tree.groups(tree.root(list));
      const templateItem=(row,kind)=>{
-      const item=units.list.create(row,{variant:'compact'}).item({leading:ICON_SPACER,title:t(kind.label),
-       attributes:{'data-action-id':'library-'+kind.id,'data-dkts-test-icon':kind.id,
+      const item=units.list.create(row,{variant:'compact'}).item({leading:ICON_SPACER,title:compactTestLabel(kind),
+       attributes:{'data-action-id':'library-'+kind.id,'data-dkts-test-icon':kind.id,title:t(kind.label),'aria-label':t(kind.label),
         ...(planOnlyKinds.has(kind.id)?{title:tr('仅方案编辑','Plan editor only')}:{})},
        onInvoke:()=>openTestType(kind.id)});
       item?.classList?.add('dkts-template-entry');

@@ -218,8 +218,9 @@
      options.map(option=>Array.isArray(option)?{value:option[0],label:option[1]}:option),
      value=>{if(key==='rangeV')setVoltageRange(key,value,key);else{put(key,value);render();}},
      {key:'arb-'+key,path:(byBias?'pmu.':'')+key,disabled});
-    mainSelect('terminal',tr('端子','Terminal'),waveformTerminalChoices(routed,partner)
-     .map(key=>[key,portLabel(key,{channel:values.channel})]));
+    mainSelect('terminal',tr('端子','Terminal'),(values.sequenceDrainBias?
+     [...new Set([values.terminal,'G'])]:waveformTerminalChoices(routed,partner))
+     .map(key=>[key,portLabel(key,{channel:values.channel})+(values.sequenceDrainBias&&key!=='G'?tr('（请改选 G）',' (select G instead)'):'')]));
     const port=pulsePort(p,values);
     const channelField=(row,config,onChange,key,path)=>{
      const {value,disabled}=waveformChannelField(pulsePort(p,{...values,...config}).resource,config.channel);
@@ -386,19 +387,22 @@
     // R-20261211-015/-019: endurance is one cycle (a + and a − pulse) repeated, with reads taken a set number
     // of times. Program/erase is the same waveform with one program and one erase pulse, each read back.
     if(p.template==='pmu-smu-interleave'){
-     const grid=panel('交错扫描：每点 PMU → SMU','Interleaved scan: PMU → SMU at each point');
-     for(const [key,zh,en] of [
+     const axes=panel('交错扫描 · 扫描范围','Interleaved scan · Sweep ranges');
+     const timing=panel('每点时序 · PMU 后读 SMU','Per-point timing · PMU then SMU');
+     for(const [parent,rows] of [[axes,[
       ['steps','扫描点数','Points'],['gateStartV','G 起点 (V)','G start (V)'],['gateStopV','G 终点 (V)','G stop (V)'],
       ['bodyStartV','B 起点 (V)','B start (V)'],['bodyStopV','B 终点 (V)','B stop (V)'],
-      ['drainStartV','D 读偏置起点 (V)','D read bias start (V)'],['drainStopV','D 读偏置终点 (V)','D read bias stop (V)'],
+      ['drainStartV','D 读偏置起点 (V)','D read bias start (V)'],['drainStopV','D 读偏置终点 (V)','D read bias stop (V)']
+     ]],[timing,[
       ['edgeUs','PMU 边沿 (µs)','PMU edge (µs)'],['holdUs','PMU 平台 (µs)','PMU plateau (µs)'],
       ['recoveryUs','PMU 归零 (µs)','PMU zero (µs)'],['settleMs','SMU 稳定 (ms)','SMU settling (ms)']
-     ])field(grid,tr(zh,en),values.interleave[key],v=>put('interleave',{...values.interleave,[key]:v},'interleave.'+key),'interleave.'+key,false,false,false);
-     timeHelp(grid,tr('交错时序','Interleaved timing'),tr('起点等于终点则保持固定设定。每点单独驱动 G/B，双路收尾后才执行 D 的这一步。切换耗时以真实记录为准。',
-      'Equal endpoints keep a fixed setpoint. G/B run once per point, then D is read after the PMU finishes. Switching overhead is recorded, not guaranteed.'));
+     ]]])for(const [key,zh,en] of rows)
+      field(parent,tr(zh,en),values.interleave[key],v=>put('interleave',{...values.interleave,[key]:v},'interleave.'+key),'interleave.'+key,false,false,false);
+     units.note.create(axes,{variant:'meta',text:tr('起点 = 终点即固定偏置。','Equal start and stop keep a fixed bias.')});
+     units.note.create(timing,{variant:'meta',text:tr('每个点先执行 G/B 波形，结束后才读 D；真实切换耗时以仪器记录为准。','At each point G/B run first, then D is read. Actual switching overhead is recorded.')});
     }
     if(values.sequenceDrainBias){
-     const drain=panel('漏极 · SMU 固定偏置','Drain · Fixed SMU bias');
+     const drain=p.template==='pmu-smu-interleave'?panel('漏极 SMU · 量程与限流','Drain SMU · Range and compliance'):panel('漏极 SMU · 读偏置','Drain SMU · Read bias');
      const rangePath='sequenceDrainBias.currentRangeA';
      const valueOf=()=>values.sequenceDrainBias.currentRangeA??'auto';
      const readRanges=()=>measurementRuntime.drainFixedCurrentRanges(p.terminals.find(term=>term.logical==='D')?.resource,
@@ -417,13 +421,11 @@
       {key:'drain-smu-current-range',path:rangePath,help:ranges===null?rangeView.help:
        tr('固定档按 SMU 型号、前放、电压和限流筛选。换档不会修改限流。','Fixed ranges are filtered by SMU model, preamp, voltage and current limit. Selecting a range does not change the current limit.')});
      if(p.template==='pmu-smu-corun'){
-      const c=values.corun||{};
-      for(const [key,zh,en] of [['firstMs','SMU 首次读取 (ms)','SMU first read (ms)'],['intervalMs','SMU 读取间隔 (ms)','SMU interval (ms)'],['pairs','SMU I/V 读取组数','SMU I/V pairs'],['plc','SMU 积分 (PLC)','SMU integration (PLC)'],['graceMs','允许启动迟到 (ms)','Start lateness (ms)']])
-       field(drain,tr(zh,en),c[key]??'',value=>put('corun',{...c,[key]:value},'corun.'+key),'corun.'+key,false,false,false);
-      dcSelect(drain,tr('D 直连与独占控制确认','Confirm D direct wiring and exclusive control'),measurementRuntime.corunTopologyConfirmed(p)?'yes':'no',
-       [{value:'no',label:tr('未确认','Not confirmed')},{value:'yes',label:tr('已确认 D 直连，且仅 DKTS 控制仪器','D directly wired; DKTS alone controls instrument')}],
+      const wiring=panel('并行接线','Concurrent wiring');
+      units.note.create(wiring,{variant:'meta',text:tr('G / B 接同一 PMU 的两路，D 接独立直连 SMU。确认 DKTS 独占该仪器。','G / B use two channels of the same PMU; D uses a direct independent SMU. Confirm exclusive DKTS control.')});
+      dcSelect(wiring,tr('接线确认','Wiring confirmed'),measurementRuntime.corunTopologyConfirmed(p)?'yes':'no',
+       [{value:'no',label:tr('未确认','Not confirmed')},{value:'yes',label:tr('已确认','Confirmed')}],
        value=>{if(value==='yes')measurementRuntime.confirmCorunTopology(p);else measurementRuntime.clearCorunTopology();render();},{key:'corun-wiring'});
-      timeHelp(drain,tr('独立并行采集','Independent concurrent acquisition'),tr('PMU 使用卡上时间，SMU 使用主机调用时间。I/V 各自采集，不合成同一时刻。','PMU card time and SMU host-call time remain separate. I/V reads are not merged into one instant.'));
      }else if(p.template==='pmu-smu-hybrid'){
       field(drain,tr('段后等待 (ms)','Post-burst wait (ms)'),values.sequenceDrainBias.postBurstDelayMs??'0',
        value=>changeBias('postBurstDelayMs',value),'sequenceDrainBias.postBurstDelayMs',false,false,false);
@@ -561,7 +563,9 @@
     const pager=(host,count)=>timingTablePager(host,{count,page:pageFor(count),onPage:value=>{draft.arbPage=value;redrawDc();}});
     const controls=dcLayout(host,'dkts-sequence-and-edges');
     if(!byBias){
-     const sequencePanel=panel('序列组合','Sequence list',controls);
+     const singleCorun=p.template==='pmu-smu-corun';
+     const sequencePanel=singleCorun?panel('双通道序列','Dual-channel sequence',controls):panel('序列组合','Sequence list',controls);
+     if(singleCorun)units.note.create(sequencePanel,{variant:'meta',text:tr('并行模式只允许一组序列，可在序列内添加分段和重复。','Concurrent mode supports one sequence; add segments and repeats within it.')});
      sequencePanel.classList?.add('dkts-arb-sequence-controls');
      const sequenceLabel=cycleSeries?tr('查看单循环','View one cycle'):tr('编辑序列','Edit sequence');
      const sequenceOptions=()=>distinctBlocks.map(({block,index})=>({
@@ -618,7 +622,7 @@
      // + inserts a three-segment sequence holding the current end level after the chosen one.
      app.controls4200.rowActions(sequencePanel,{id:'dkts-arb-block',
       removeTitle:tr('删除当前序列','Remove this sequence'),addTitle:tr('在当前序列后新增序列','Add a sequence after this one'),
-      canRemove:blocks.length>1,canAdd:blocks.length<512&&blocks.reduce((n,b)=>n+b.segments.length,0)<=2045,
+      canRemove:blocks.length>1,canAdd:!singleCorun&&blocks.length<512&&blocks.reduce((n,b)=>n+b.segments.length,0)<=2045,
       onRemove:()=>{
        const withoutSelected=blocks=>blocks.filter((_,i)=>i!==selected);
        const next={blocks:withoutSelected(blockList())};
@@ -626,7 +630,7 @@
        putArb(linkLevels(next),companion?linkLevels(companion):undefined);
        draft.arbBlock=Math.max(0,selected-1);draft.arbPage=0;clearPreview();redrawDc();
       },
-      onAdd:()=>{
+      onAdd:singleCorun?undefined:()=>{
        const currentBlocks=blockList();
        const end=currentBlocks[selected].segments.at(-1).stopV;
        const segment={startV:end,stopV:end,durationUs:'10',measure:false,measureStartUs:'0',measureStopUs:'0'};
@@ -967,7 +971,14 @@
     pager(seq,count);
     }
    }else if(ws.editorSection==='target'){
-    const event=panel('测量事件','Measure event');
+    if(p.template==='pmu-smu-corun'){
+     const cadence=panel('漏极 SMU · 读取节奏','Drain SMU · Read cadence');
+     units.note.create(cadence,{variant:'meta',text:tr('SMU 按自己的节奏分别读取 Id、Vd，PMU 与 SMU 采用独立时间轴。','SMU reads separate Id and Vd at its own cadence; PMU and SMU retain independent time axes.')});
+     const c=values.corun||{};
+     for(const [key,zh,en] of [['firstMs','首次读取延迟 (ms)','First read delay (ms)'],['intervalMs','读取间隔 (ms)','Read interval (ms)'],['pairs','I/V 读取组数','I/V read pairs'],['plc','积分时间 (PLC)','Integration (PLC)']])
+      field(cadence,tr(zh,en),c[key]??'',value=>put('corun',{...c,[key]:value},'corun.'+key),'corun.'+key,false,false,false);
+    }else if(values.sequenceDrainBias)units.note.create(host,{variant:'meta',text:values.interleave?tr('每个扫描点的 PMU 序列结束后独立读取 D 的 Id / Vd。','D Id / Vd are read separately after the PMU sequence at each scan point.'):tr('D 的 Id / Vd 在整个 PMU 序列结束后独立读取。','D Id / Vd are read separately once the entire PMU sequence has finished.')});
+    const event=panel('PMU 测量事件','PMU acquisition');
     for(const [label,config,isPartner] of [[t(logicalNames[values.terminal]),values,false],...(partner?[[t(logicalNames[partner.terminal]),byBias?partnerConfig():partner,true]]:[])]){
      const acquisition=dcSelect(event,label+' · '+tr('采样方式','Acquisition'),config.mode,[
       {value:'spot',label:tr('窗口均值（每窗 1 点）','Spot mean (1 point per window)')},{value:'waveform',label:tr('窗口波形（逐点）','Waveform (every sample)')}
@@ -993,6 +1004,11 @@
     }
    }else{
     const strategy=panel('测量策略','Strategy');
+    if(p.template==='pmu-smu-corun'){
+     const c=values.corun||{};
+     field(strategy,tr('允许启动迟到 (ms)','Allowed start lateness (ms)'),c.graceMs??'',value=>put('corun',{...c,graceMs:value},'corun.graceMs'),'corun.graceMs',false,false,false);
+     units.note.create(strategy,{variant:'meta',text:tr('这是计划启动容差，不代表 PMU 与 SMU 边沿或读数同步。','This is a scheduling tolerance, not synchronized PMU/SMU edges or readings.')});
+    }
     if(byBias)rangeDisplay=dcInput(strategy,tr('电压量程（自动）','Auto voltage range'),'—',null,{key:'pmu-auto-range',readOnly:true}).control;
     if(!byBias){
      dcInput(strategy,tr('定时','Timing'),tr('4225-PMU 硬件定时','4225-PMU hardware timing'),null,{key:'pmu-timing',readOnly:true});

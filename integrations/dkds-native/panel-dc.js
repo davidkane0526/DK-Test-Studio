@@ -121,9 +121,9 @@
    const row=dcLayout(host,'dkts-dc-reference dkts-page-reference');
    row?.setAttribute?.('data-dkts-iv-controls','true');
    const type=dcLayout(row,'dkts-dc-preset');
-   if(['pmu-smu-hybrid','pmu-smu-interleave'].includes(p.template))dcSelect(type,tr('类型','Type'),'fixed',
-    [{value:'fixed',label:p.template==='pmu-smu-interleave'?tr('PMU / SMU 交错扫描','PMU / SMU interleaved scan'):
-     tr('PMU + SMU 混合测试','PMU + SMU hybrid')}],null,{key:'test-type',disabled:true,size:'content'});
+   const combined=['pmu-smu-hybrid','pmu-smu-interleave','pmu-smu-corun'].includes(p.template);
+   if(combined)dcSelect(type,tr('类型','Type'),'fixed',
+    [{value:'fixed',label:({'pmu-smu-hybrid':tr('段后回读','Post-burst read'),'pmu-smu-interleave':tr('交错扫描','Interleaved scan'),'pmu-smu-corun':tr('并行采集（实验）','Concurrent acquisition (experimental)')})[p.template]}],null,{key:'test-type',disabled:true,size:'content'});
    else renderIvType(type,p);
    const refs=dcLayout(row,'dkts-dc-reference-fields'),settings=ws.editorPlan.draft.settings;
    if(p.kind==='pulse'){
@@ -133,7 +133,12 @@
     dcSelect(refs,'Ref Node',ground,[ground],null,{key:'reference',size:'content',help:tr('脉冲参考为仪器地。','Pulse measurements use instrument ground.')});
     dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV',size:'content'});
     const partner=measuredPulsePartner(active,settings=>pulsePort(p,settings).resource);
+    if(p.template==='pmu-smu-corun'){
+    ws.parameterOutputs=dcInput(refs,tr('采集','Acquired'),'Ig, Vg · Ib, Vb · Id, Vd',null,{readOnly:true,key:'corun-outputs',size:'content',help:tr('分别保存两路 PMU 波形和独立 SMU 的 I/V 数据，时间戳不合并。','Two PMU channels and separate SMU I/V are stored with independent clocks.')});
+   }else {
     ws.parameterOutputs=pulseOutputsField(refs,settings,signal,partner);
+    if(combined)units.note.create(refs,{variant:'meta',text:tr('D 自动回读 Id / Vd','D also reads Id / Vd')});
+   }
     return;
    }
    const dc=settings,terminals=model.dcTerminals(p);
@@ -529,7 +534,6 @@
        tr('Compliance：电流源两端电压到这个值就不再增大。','Compliance: the current source stops its voltage from rising past this value.')});
    });
    renderVariablesPanel(bottom,p,'fill',{padding:'8px 10px'});
-   renderDcSpecs(bottom,p,s.specs.filter(spec=>spec.deviceId===s.activeDeviceId));
   }
   function renderDcLimitTable(host,terminals,columns,renderCell,bodyGeometry={}){
    const limits=dcPanel(host,t('Limits'),'dkts-dc-limits',{sizing:'fill',bodyGeometry:{alignContent:'start',padding:'8px 10px',...bodyGeometry}});
@@ -547,24 +551,6 @@
     for(const column of columns)renderCell(line,terminal,column);
    }
    return limits;
-  }
-  function renderDcSpecs(host,p,available){
-   const panel=dcPanel(host,t('Associate Spec'),'dkts-dc-specs',{sizing:'fill',bodyGeometry:{alignContent:'start',padding:'8px 10px'},actions:[{
-    id:'dc-add-spec',label:'＋',title:t('新建并关联规格'),variant:'quiet',
-    onInvoke:()=>commitTransaction(()=>model.addSpec(state()))
-   }]});
-   const associated=p.dc.specIds;
-   const unselected=available.filter(spec=>!associated.includes(spec.id));
-   if(unselected.length)dcSelect(panel,tr('添加已有规格','Add existing spec'),'',[
-    {value:'',label:tr('选择规格','Select spec')},...unselected.map(spec=>({value:spec.id,label:spec.name}))
-   ],value=>{if(value)commitTransaction(()=>model.associateSpec(state(),value));},{key:'associateSpec'});
-   if(!associated.length)units.emptyState.create(panel,{message:tr('尚未关联规格。','No associated specs.')});
-   for(const id of associated){
-    const row=dcLayout(panel,'dkts-dc-spec-row');
-    units.note.create(row,{variant:'meta',text:available.find(spec=>spec.id===id)?.name||id});
-    units.action.create(row,{id:'dc-remove-'+id,label:'−',title:tr('解除关联','Remove association'),
-     variant:'quiet',onInvoke:()=>commitTransaction(()=>model.removeDcSpec(state(),id))});
-   }
   }
   function renderDcTarget(host,p,dc){
    const formula=dcPanel(host,tr('公式','Formula'),'dkts-dc-target',{bodyGeometry:{padding:'8px 10px'}});
@@ -659,8 +645,10 @@
    const dc=ws.editorPlan.draft.settings;
    const surface=dcLayout(host,'dkts-dc-editor');
    surface?.setAttribute?.('data-dkts-dc-editor',ws.editorSection);
-   if(ws.editorSection==='sweep')renderDcSweep(surface,p,s,dc,redrawDc);
-   else if(ws.editorSection==='stress'&&p.stress)renderDcStress(surface,p);
+   if(ws.editorSection==='sweep'){
+    if(p.stress)renderDcStress(surface,p);
+    renderDcSweep(surface,p,s,dc,redrawDc);
+   }
    else if(ws.editorSection==='target')renderDcTarget(surface,p,dc);
    else renderDcStrategy(surface,dc,redrawDc);
   }

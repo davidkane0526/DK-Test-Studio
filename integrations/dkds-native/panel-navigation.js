@@ -7,7 +7,7 @@
    commitTransaction,askRunCount,compactAlert,openExecution,dcLayout,pageParameterIssue,syncRunButton,render,
    patchStore,saveProject,owner,isCurrent}=late;
   const {popoverWithBody,model,units,navigationPreferences,templateGroups,userTemplates,testIcons,ICON_SPACER,newTestKinds,
-   runButtons,measurementRuntime,ACTIVITY}=app;
+   runButtons,measurementRuntime,ACTIVITY,compactPageLabel}=app;
   Object.assign(app,{presenceStep,presenceArrived,applyFrameLayout,updateEditorLayout,openTestType,showEditor,showPageGraphs,
    updateTreeSelection,renameDevice,addTreeMenu,bindTouchTreeMenus,useSetupTemplate,renderRoutine});
   // Phones stack the frames: two 170px columns clipped titles and hid the Data menu.
@@ -36,7 +36,11 @@
   // R-20261208-018: an AI parameter edit shown step by step (DKDS draws the touch point and trail).
   // Display only: the edit is saved once, after the last step, and the editor then shows the saved values.
   const presenceWait=ms=>new Promise(resolve=>{const timeout=ctx.ui?.dom?.timeout;if(typeof timeout==='function')timeout(resolve,ms);else resolve();});
-  const presenceTab=(page,path)=>page?.kind!=='dc'||!path?'sweep':/^dc\.strategy\./.test(path)?'strategy':/^dc\.target\./.test(path)?'target':'sweep';
+  const presenceTab=(page,path)=>{
+   if(/^(?:timing\.)?corun\.graceMs$/.test(path))return 'strategy';
+   if(/^(?:timing\.)?corun\.(?:firstMs|intervalMs|pairs|plc)$/.test(path))return 'target';
+   return page?.kind!=='dc'||!path?'sweep':/^dc\.strategy\./.test(path)?'strategy':/^dc\.target\./.test(path)?'target':'sweep';
+  };
   function presenceKeys(path){
    const parts=String(path).split('.');
    const short=String(path).replace(/^dc\.(terminals|strategy)\./,'').replace(/^(dc|timing)\./,'');
@@ -98,7 +102,7 @@
    await presenceWait(200);
   }
   function showEditor(id,section){
-   ws.projectSurface?.close();ws.editorOpen=true;ws.plotScope='page';ws.editorSection=section;
+   ws.projectSurface?.close();ws.editorOpen=true;ws.plotScope='page';ws.editorSection=section==='info'?'strategy':section==='stress'?'sweep':section;
    persist(model.select(state(),id));
    ws.parameters.scrollTop=0;
   }
@@ -374,7 +378,7 @@
     const pageHost=tree.row(pagesHost,{leaf:true});
     pageHost?.setAttribute?.('data-dkts-page-select',page.id);
     pageHost?.setAttribute?.('data-dkds-ai-target',page.id);
-    const pageItem=units.list.create(pageHost,{variant:'compact'}).item({leading:ICON_SPACER,title:page.name,attributes:{title:page.name,'data-dkts-test-kind':page.kind,'data-dkts-test-icon':testIconKey(page)},
+    const pageItem=units.list.create(pageHost,{variant:'compact'}).item({leading:ICON_SPACER,title:compactPageLabel(page),attributes:{title:page.name,'aria-label':page.name,'data-dkts-test-kind':page.kind,'data-dkts-test-icon':testIconKey(page)},
      selected:ws.plotScope==='page'&&page.id===s.activeId,
      onInvoke:()=>ws.projectSurface?.isCollapsed?.()?openRailMenu(page,pageItem):showPageGraphs(page.id,true)});
     pageItem?.setAttribute?.('data-dkts-page-item','true');
