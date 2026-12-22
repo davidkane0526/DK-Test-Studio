@@ -9,6 +9,7 @@ const known=Object.freeze([
  ['witness','stage','src-tauri/src/official_dkts_hosted_witness.rs'],
  ['activity','stage','src-tauri/src/activity_windows.rs'],
  ['renderer','stage','dist/tauri-web/src/generated/runtime/app.js'],
+ ['kernel','stage','dist/tauri-web/src/generated/runtime/plugin-kernel.js'],
  ['bundleInventory','stage','dist/tauri-builtin-plugin-export.tsv'],
 ]);
 function requiredFile(root,file){

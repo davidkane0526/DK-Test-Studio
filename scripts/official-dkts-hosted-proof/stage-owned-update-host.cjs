@@ -16,6 +16,62 @@ function replaceFactory(runtime,id,start,replace){
  lines.splice(first,end-first,...src.map(line=>'      '+line));
  return lines.join('\n');
 }
+function nativeStartupTrace(source){
+ const within=(start,end,steps)=>{
+  const a=source.indexOf(start),b=source.indexOf(end,a+start.length);
+  if(a<0||b<a||source.indexOf(start,a+1)!==-1)throw Error('Native startup trace seam changed');
+  let body=source.slice(a,b);
+  for(const [before,after] of steps)body=one(body,before,after);
+  source=source.slice(0,a)+body+source.slice(b);
+ };
+ const mark=id=>'crate::startup_trace::mark("fixture-official-'+id+'");';
+ within('    fn verified_session(','    fn route<',[
+  ['        let mut s=state.session.lock()', '        '+mark('list-enter')+'\n        let mut s=state.session.lock()'],
+  ['let record=read(base)?;', 'let record=read(base).inspect_err(|_|{'+mark('list-read-failed')+'})?;'+mark('list-read-ok')],
+  ['if let Some(current)=record.selected {','if let Some(current)=record.selected { '+mark('list-selected')],
+  ['current.verify(key,floor).and_then(|(row,zip)|{check_top(&zip)?;Ok((row,zip))})','current.verify(key,floor).inspect(|_|{'+mark('list-verify-ok')+'}).inspect_err(|_|{'+mark('list-verify-failed')+'}).and_then(|(row,zip)|{check_top(&zip).inspect_err(|_|{'+mark('list-top-failed')+'})?;'+mark('list-top-ok')+'Ok((row,zip))})'],
+  ['Ok((row,zip))=>s.loaded=Some(build_loaded(row,zip,record.trial)?),','Ok((row,zip))=>{s.loaded=Some(build_loaded(row,zip,record.trial).inspect_err(|_|{'+mark('list-build-failed')+'})?);crate::startup_trace::mark(if record.trial{"fixture-official-list-loaded-trial"}else{"fixture-official-list-loaded-kept"});},'],
+  ['s.loaded=Some(build_loaded(row,zip,false)?);','s.loaded=Some(build_loaded(row,zip,false).inspect_err(|_|{'+mark('list-build-failed')+'})?);'+mark('list-fallback-loaded')],
+  ['                }\n                Ok(())','                }else{'+mark('list-none')+'}\n                Ok(())'],
+  ['            s.checked=true;','            if s.fallback.is_some(){'+mark('list-fallback')+'}\n            s.checked=true;']
+ ]);
+ within('    fn settle(','    #[cfg(test)]\n    mod tests',[
+  ['        let folder=initialise_dir(base)?;','        crate::startup_trace::mark(if keep{"fixture-official-settle-keep-enter"}else{"fixture-official-settle-restore-enter"});\n        let folder=initialise_dir(base)?;'],
+  ['else{return Ok(json!({"ok":false}));};','else{'+mark('settle-refused')+'return Ok(json!({"ok":false}));};'],
+  ['if !matches||!selected.trial{return Ok(json!({"ok":false}));}','if !matches||!selected.trial{'+mark('settle-refused')+'return Ok(json!({"ok":false}));}'],
+  ['            selected.trial=false;save_locked(&folder,&selected)?;','            selected.trial=false;save_locked(&folder,&selected)?;'+mark('settle-keep-saved')],
+  ['        live.loaded=loaded;live.checked=true;','        '+mark('settle-restore-saved')+'\n        live.loaded=loaded;live.checked=true;']
+ ]);
+ return source;
+}
+function rendererStartupTrace(runtime){
+ const id='kernel/override-startup';
+ const add=(before,after)=>{runtime=replaceFactory(runtime,id,before,after);};
+ add('function create({loadOverridePackage,loadBundledRow}) {',`function create({loadOverridePackage,loadBundledRow}) {
+  // Disposable fixture only. Keep one bounded ordered set of constant labels.
+  function trace(mark){
+    if(window!==window.top||location.href!=='http://tauri.localhost/src/index.html')return;
+    const d=document.documentElement.dataset,old=(d.dktsHostedStartupTrace||'').split(',').filter(Boolean);
+    if(old.length<24&&!old.includes(mark))d.dktsHostedStartupTrace=old.concat(mark).join(',');
+  }
+  const target=id=>id==='com.dkts.keithley-4200';`);
+ add('  async function scan(){','  async function scan(){\n    trace("scan-enter");');
+ add('    if(!native&&(!host?.pluginOverrideList||host.isWebClient))return;','    if(!native)trace("scan-native-missing");else trace("scan-native-enter");\n    if(!native&&(!host?.pluginOverrideList||host.isWebClient))return;');
+ add('      if(result?.fallback)overrideLoadErrors.push({file:\'<official DKTS update>\',error:result.fallback});','      if(native){trace((result?.packages||[]).some(pkg=>target(pkg?.manifest?.id))?"scan-native-selected":"scan-native-empty");if(result?.fallback)trace("scan-native-fallback");}\n      if(result?.fallback)overrideLoadErrors.push({file:\'<official DKTS update>\',error:result.fallback});');
+ add('    }catch(err){overrideLoadErrors.push({file:\'<override directory>\',error:err.message});}','    }catch(err){if(native)trace("scan-native-error");overrideLoadErrors.push({file:\'<override directory>\',error:err.message});}');
+ add('  async function restore(id,error){','  async function restore(id,error){\n    if(target(id))trace("restore-enter");');
+ add('      return {definition,version,error};','      if(target(id))trace("restore-ok");\n      return {definition,version,error};');
+ add('      const message=`更新 v${version} 启动失败：${error}；自动恢复未完成：${err.message}`;','      if(target(id))trace("restore-failed");\n      const message=`更新 v${version} 启动失败：${error}；自动恢复未完成：${err.message}`;');
+ add('    try{await loadOverridePackage(pkg);}','    if(target(id))trace("load-enter");\n    try{await loadOverridePackage(pkg);if(target(id))trace("load-ok");}');
+ add('      if(!trials.has(id)){','      if(target(id))trace("load-failed");\n      if(!trials.has(id)){');
+ add('    try{result=await activateDefinition(definition,options);}','    if(target(id))trace("activate-enter");\n    try{result=await activateDefinition(definition,options);}');
+ add('    if(active.has(id)){','    if(active.has(id)){\n      if(target(id))trace("activate-active");');
+ add("        if(!((await settleTrial(id,'keep',definition.manifest.version))?.ok))throw Error('安装记录已改变。');","        if(target(id))trace('keep-enter');\n        if(!((await settleTrial(id,'keep',definition.manifest.version))?.ok))throw Error('安装记录已改变。');\n        if(target(id))trace('keep-ok');");
+ add(`      }catch(err){overrideLoadErrors.push({file:id,error:\`无法确认新的本地更新记录：\${err.message}\`});}`,`      }catch(err){if(target(id))trace("keep-failed");overrideLoadErrors.push({file:id,error:\`无法确认新的本地更新记录：\${err.message}\`});}`);
+ add("      recoveries.set(id,await restore(id,error||disabled.get(id)||'插件未能启用。'));","      if(target(id))trace('activate-failed');\n      recoveries.set(id,await restore(id,error||disabled.get(id)||'插件未能启用。'));");
+ return runtime;
+}
+
 function main(){
  if(process.platform!=='win32'||process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||process.argv.length!==3)
   throw Error('Only disposable Windows host may stage this proof');
@@ -64,6 +120,9 @@ function main(){
   'let (index,signature,row)=latest(&http,&key).await.inspect_err(|_|crate::startup_trace::mark("fixture-official-install-catalog-failed"))?;crate::startup_trace::mark("fixture-official-install-catalog-ok");');
  phase('let bytes=fetch(&http,&row.url,row.bytes).await?;','fixture-official-archive-enter');
  phase('let review=format!("已验证 DKTS 官方发布的插件 v{}。重启后生效，当前测量和工程不会改变。",row.version);','fixture-official-consent-enter');
+ updater=nativeStartupTrace(updater);
+ const kernel='dist/tauri-web/src/generated/runtime/plugin-kernel.js';
+ const tracedKernel=rendererStartupTrace(read(kernel));
  const runtime='dist/tauri-web/src/generated/runtime/app.js';
  const appRuntime=replaceFactory(read(runtime),'app/dedicated-plugin-windows','function configure(next){deps=next;return module.exports;}',
  `function configure(next){deps=next;
@@ -99,8 +158,8 @@ function main(){
  const offlineRuntime=replaceFactory(appRuntime,'app/floating-docks',
   'setTimeout(()=>{void checkUpdatesOnStartup();},2000);',
   'setTimeout(()=>{void enableTauriUpdateChannel();},2000); // Hosted proof: disable independent program and CSS feed checks');
- fs.writeFileSync(activities,witnessedTop);fs.writeFileSync(runtime,offlineRuntime);
+ fs.writeFileSync(activities,witnessedTop);fs.writeFileSync(runtime,offlineRuntime);fs.writeFileSync(kernel,tracedKernel);
 }
 if(require.main===module)main();
 
-module.exports={replaceFactory};
+module.exports={replaceFactory,nativeStartupTrace,rendererStartupTrace};

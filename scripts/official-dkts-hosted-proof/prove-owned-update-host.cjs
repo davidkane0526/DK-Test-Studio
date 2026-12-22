@@ -3,6 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {spawn,spawnSync}=require('node:child_process');
 const App='studio.dk.test.tauripreview';
 const {verify:verifyBuild}=require('./seal-hosted-build.cjs');
+const {recordState,rendererState,nativeState}=require('./startup-trace-contract.cjs');
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
 async function wait(step,label,ms=30000){
  const end=Date.now()+ms;
@@ -54,6 +55,7 @@ async function main(){
  const record=path.join(local,App,'official-dkts-plugin-v1','selected.json');
  const script=path.join(root,'official-dkts-proof-native-input.ps1');
  let host,call,failed=false,phase='launch',diagnostics=new Set();
+ const recordStates={};let firstHostMarks=[],firstHostRenderer=null;
  function launch(){
   const slot=path.join(root,'mailbox');fs.mkdirSync(slot);
   host=spawn(exe,['--diagnose-startup'],{stdio:['ignore','pipe','pipe'],windowsHide:false,env:{...process.env,
@@ -66,7 +68,8 @@ async function main(){
   call=client(host,slot);
  }
  const marker=()=>{if(!host?.pid)return '';const o=path.join(trace,'dkds-startup-'+host.pid+'.tsv');try{return fs.readFileSync(o,'utf8')}catch(e){if(e.code==='ENOENT')return '';throw e;}};
- async function startHost(){phase='native-startup';launch();await wait(()=>{if(host.exitCode!==null||host.signalCode!==null||diagnostics.has('spawn-error'))throw Error('Owned host exited before native startup');const t=marker();return t.includes('tauri-builder-returned')&&t.includes('fixture-official-mailbox-ready')},'Owned native startup',75000);phase='manager';await manager();phase='version';}
+ async function startHost(restart=false){const prefix=restart?'restart-':'';phase=prefix+'native-startup';launch();await wait(()=>{if(host.exitCode!==null||host.signalCode!==null||diagnostics.has('spawn-error'))throw Error('Owned host exited before native startup');const t=marker();return t.includes('tauri-builder-returned')&&t.includes('fixture-official-mailbox-ready')},'Owned native startup',75000);phase=prefix+'manager';await manager();phase=prefix+'version';}
+ async function rendered(){try{return rendererState(await call('startup-state'));}catch{return null;}}
  async function click(control){
   let loc;
   if(control==='update'&&await call('prepare-update')!==true)throw Error('Could not prepare fixed update receipt');
@@ -122,22 +125,34 @@ async function main(){
   assert.ok(!fs.existsSync(record),'Cancel unexpectedly wrote verified selection');
   await approval('ConfirmShare');
   await wait(()=>marker().includes('fixture-official-dkts-persisted'),'Native accepted persistence receipt');
+  recordStates.afterPersist=recordState(record);
   await version('0.8.259');
-  phase='restart';
+  phase='restart-stop';
+  firstHostMarks=nativeState(marker());firstHostRenderer=await rendered();
+  recordStates.beforeStop=recordState(record);
   await stop(host);
+  recordStates.afterStop=recordState(record);
   fs.rmSync(path.join(root,'mailbox'),{recursive:true});
-  await startHost();await version('0.8.260');
+  await startHost(true);recordStates.afterRestart=recordState(record);await version('0.8.260');
   await wait(()=>{try{
    const s=fs.lstatSync(record);
    if(!s.isFile()||s.size>30*1024*1024)throw Error('Unexpected native selection file');
    const state=JSON.parse(fs.readFileSync(record,'utf8'));
    return state.trial===false&&!!state.watermark;
   }catch(e){if(e.code==='ENOENT')return false;throw e;}},'Native settlement after Core activation');
+  recordStates.afterSettlement=recordState(record);
+  console.log(JSON.stringify({proofStage:'settled',recordStates,firstHostMarks,firstHostRenderer,marks:nativeState(marker()),renderer:await rendered()}));
   await click('top');
   await wait(()=>marker().includes('fixture-official-dkts-top-verified'),'Actual isolated TOP receives signed .260 worker bytes');
   console.log('PASS isolated TOP requested as trusted input, emitted Ready with exact signed .260 worker source');
   console.log('PASS native Cancel, native Approve, persistence without live replacement, restart .260, real Core settlement');
- }catch(e){failed=true;let t='';try{t=marker()}catch{};const marks=['host-setup','tauri-builder-returned','fixture-official-mailbox-ready','fixture-official-witness-start-failed','fixture-official-dispatch','fixture-official-document-ok','fixture-official-configured','fixture-official-configured-failed','fixture-official-check-enter','fixture-official-check-catalog-failed','fixture-official-check-catalog-ok','fixture-official-check-core-ok','fixture-official-install-enter','fixture-official-install-catalog-failed','fixture-official-install-catalog-ok','fixture-official-archive-enter','fixture-official-consent-enter','fixture-official-dkts-archive-rejected','fixture-official-dkts-hold'].filter(x=>t.includes(x));let actionState=null;try{if(host?.exitCode===null&&['approval','update'].includes(phase)){const value=await call('update-action-state');if(['probe-missing','no-pointer','pointer-target-no-click','pointer-other','trusted-other','native-capability-missing','recovery-capability-missing','check-failed','install-failed','up-to-date','checking','verifying','measurement-active','native-present-other'].includes(value))actionState=value;}}catch{};console.error(JSON.stringify({proofStage:phase,exitCode:host?.exitCode??null,signalled:!!host?.signalCode,diagnostics:[...diagnostics],marks,actionState}));throw e;
+ }catch(e){failed=true;let t='';try{t=marker()}catch{};const marks=nativeState(t);recordStates.atFailure=recordState(record);
+  let actionState=null,renderer=null;
+  if(host?.exitCode===null&&marks.includes('fixture-official-mailbox-ready')){
+   renderer=await rendered();
+   try{if(['approval','update'].includes(phase)){const value=await call('update-action-state');if(['probe-missing','no-pointer','pointer-target-no-click','pointer-other','trusted-other','native-capability-missing','recovery-capability-missing','check-failed','install-failed','up-to-date','checking','verifying','measurement-active','native-present-other'].includes(value))actionState=value;}}catch{}
+  }
+  console.error(JSON.stringify({proofStage:phase,exitCode:host?.exitCode??null,signalled:!!host?.signalCode,diagnostics:[...diagnostics],recordStates,firstHostMarks,firstHostRenderer,marks,renderer,actionState}));throw e;
  }finally{
   try{await stop(host);for(const name of ['local','roam','wv2','trace','mailbox'])fs.rmSync(path.join(root,name),{recursive:true,force:true});}
   catch(cleanup){if(!failed)throw cleanup;console.error('Owned cleanup failed after original proof failure');}
