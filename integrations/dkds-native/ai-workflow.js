@@ -738,10 +738,19 @@
   // they are session-dependent and some programs allocate live sequence tokens.
   const offlineTarget={pageId:str,templateId:str};
   const discoveryKinds=()=>options.newTestKinds||[];
+  // Menus/discovery show one timeline. Saved legacy identifiers and callers
+  // that explicitly use them still resolve to the original native route.
+  const legacyMixedKinds=()=>discoveryKinds().some(k=>k.id===model.MIXED_TIMELINE_KIND?.id)?
+   model.KINDS.filter(k=>model.isMixedTimelineTemplate?.(k.id)&&!discoveryKinds().some(d=>d.id===k.id)):[];
+  const allowedTemplate=id=>discoveryKinds().some(k=>k.id===id)||legacyMixedKinds().some(k=>k.id===id);
+  const templateMatches=(page,id)=>id===model.MIXED_TIMELINE_KIND?.id?
+   model.displayTemplateOf(page)===id:model.templateOf(page)===id;
+
   function noParameters(args){
    if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length)fail('此命令不接受参数');
   }
   function templateHardware(id){
+   if(model.isMixedTimelineTemplate?.(id))return {families:['PMU','SMU'],execution:'timeline-dependent'};
    if(id==='cv')return {families:[],execution:'plan-only',reason:'NO_CVU_EXECUTION_ADAPTER'};
    if(['arb','pund','endurance','pe-loop','prog-erase'].includes(id))return {families:['PMU'],execution:'segment-arb'};
    if(['retention','pulse','time'].includes(id))return {families:['SMU','PMU'],execution:'mode-dependent'};
@@ -749,8 +758,8 @@
   }
   function testTypes(args={}){
    noParameters(args);
-   return {source:'built-in-editor',hardwareVerified:false,...(study?{offlineRoutine:study.describe()}:{}),templates:discoveryKinds().map(({id,label,testType})=>({
-    id,label,testType,groupId:model.TEST_CATEGORIES.find(g=>g.parent===id||g.kinds.includes(id))?.id||'other',
+   return {source:'built-in-editor',hardwareVerified:false,...(study?{offlineRoutine:study.describe()}:{}),...(legacyMixedKinds().length?{compatibilityTemplateIds:legacyMixedKinds().map(k=>k.id)}:{}),templates:discoveryKinds().map(({id,label,testType})=>({
+    id,label,testType,groupId:model.isMixedTimelineTemplate?.(id)?'arb':model.TEST_CATEGORIES.find(g=>g.parent===id||g.kinds.includes(id))?.id||'other',
     planOnly:options.planOnlyKinds?.has(id)??null,hardware:templateHardware(id)
    }))};
   }
@@ -765,11 +774,11 @@
     return {page,source:'saved-page',templateId:model.templateOf(page)};
    }
    const {templateId}=input;
-   if(!discoveryKinds().some(row=>row.id===templateId))fail('未知内置模板');
+   if(!allowedTemplate(templateId))fail('未知内置模板');
    // Use the same defaults and preset transitions as the editor, in a disposable model.
    const sample=model.add(model.initial(),templateId);
    const page=sample.pages.find(p=>p.id===sample.activeId);
-   if(!page||model.templateOf(page)!==templateId)fail('无法识别该模板的默认参数');
+   if(!page||!templateMatches(page,templateId))fail('无法识别该模板的默认参数');
    return {page,source:'template-default',templateId};
   }
   // Only explicitly dimensioned model fields. A mode-dependent "value", "start",
@@ -969,7 +978,7 @@
     routines:p.routines.map(({id,deviceId,name,loops})=>({id,deviceId,name,loops})),
     pages:p.pages.map(page=>({id:page.id,routineId:page.routineId,name:page.name,kind:page.kind,templateId:model.templateOf(page)}))};
   }
-  const fields={tabId:str,revision:{...int,minimum:0},templateId:{...str,enum:discoveryKinds().map(k=>k.id)}};
+  const fields={tabId:str,revision:{...int,minimum:0},templateId:{...str,enum:[...discoveryKinds(),...legacyMixedKinds()].map(k=>k.id)}};
   // A saved page or routine only. No supplied program, transport, hardware, grant or samples.
   const compileSchema=object({tabId:str,revision:fields.revision,pageId:str},['tabId','revision','pageId']);
   const routineCompileSchema=object({tabId:str,revision:fields.revision,routineId:str,diagnoseAll:{type:'boolean'}},['tabId','revision','routineId']);
@@ -1311,7 +1320,7 @@
    const source=savedPage?before.pages.find(p=>p.id===input.pageId):null;
    if(savedPage&&!source)fail('pageId：请选择当前工程已保存的测试');
    const templateId=source?model.templateOf(source):input.templateId;
-   if(!discoveryKinds().some(k=>k.id===templateId))fail('templateId：请选择 dkts_test_types 中的内置模板');
+   if(!allowedTemplate(templateId))fail('templateId：请选择 dkts_test_types 中的内置模板');
    if(Object.hasOwn(input,'name')&&(typeof input.name!=='string'||!input.name.trim()||input.name.length>64||/[\u0000-\u001f\u007f]/.test(input.name)))
     fail('name：请输入 1–64 个字符的单行名称');
    const name=input.name?.trim();
@@ -1354,7 +1363,7 @@
    if(Object.keys(before.portMapping).some(k=>next.portMapping[k]!==before.portMapping[k]))
     fail('portMapping：模板会更改共享端口，请先在工程中明确分配体端 B');
    const rename=kind==='rename',page=next.pages.find(p=>p.id===(rename?source.id:next.activeId));
-   if(!page||model.templateOf(page)!==templateId||next.pages.length!==before.pages.length+(rename?0:1))
+   if(!page||!templateMatches(page,templateId)||next.pages.length!==before.pages.length+(rename?0:1))
     fail('无法按指定模板保存单个测试');
    if(source&&(page.routineId!==source.routineId||page.kind!==source.kind||(rename?page.name!==name:page.id===source.id)))
     fail('编辑结果与原测试不一致');

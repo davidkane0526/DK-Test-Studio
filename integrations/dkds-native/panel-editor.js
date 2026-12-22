@@ -139,6 +139,7 @@
     ['原生列表同一步进；定时顺序模式不代表硬件同步。','Native list shares a step; the timed sequential engine is not hardware-synchronized.']]
   });
   function renderModeGuide(host,p){
+   if(model.isMixedTimelineTemplate?.(model.templateOf(p)))return;
    const guide=modeGuidance[p.template];if(!guide)return;
    const panel=units.panel.create(host,{variant:'headed',title:tr(...guide[0]),sizing:'content',className:'dkts-mode-guide'});
    units.note.create(panel.body,{variant:'meta',text:tr(...guide[1])});

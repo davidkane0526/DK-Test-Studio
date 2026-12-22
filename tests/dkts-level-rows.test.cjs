@@ -116,7 +116,7 @@ test('companion memory voltages reuse the primary timing and sampling windows',(
 
 test('the arbitrary waveform template owns the sequence-derived tests and opens a runnable plan',()=>{
  const category=m.testCategories(m.KINDS).find(row=>row.id==='arb');
- assert.deepEqual(J(category.kinds.map(kind=>kind.id)),['pund','pe-loop','endurance','prog-erase','pmu-smu-hybrid','pmu-smu-interleave','pmu-smu-corun']);
+ assert.deepEqual(J(category.kinds.map(kind=>kind.id)),['pund','pe-loop','endurance','prog-erase','pmu-smu-timeline']);
  const state=m.add(m.initial(),'arb');
  const page=state.pages.find(row=>row.id===state.activeId);
  assert.equal(page.kind,'pulse');

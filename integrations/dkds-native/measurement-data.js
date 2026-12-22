@@ -37,6 +37,13 @@
   ['pPoint','Psweep Point','','index'],
   ['complianceFlag','Compliance','','raw'],['instrumentSample','Instrument Sample','','index'],['eventIndex','Event','','index']
  ];
+ // Positive source-published scientific values only; axis roles may be reassigned.
+ const PUBLIC_SCIENCE=new Map(Object.entries({
+  measured:'drainVoltageV drainCurrentA gateVoltageV gateCurrentA sourceVoltageV sourceCurrentA bodyVoltageV bodyCurrentA pulseVoltageV pulseCurrentA pulseLowVoltageV pulseLowCurrentA xVoltageV pVoltageV xCurrentA pCurrentA',
+  timing:'timeS corunPmuTimeS corunHostBeginS corunHostEndS pulseLowTimeS retentionOffsetS',
+  index:'sequence timeSegment routineSequence routineCycle stageIndex eventIndex cycle xRepeat pRepeat xSegment pSegment point pPoint instrumentSample corunSlot corunRunSequence interleavePoint pulseChannelSequence pulseRunSequence retentionRead',
+  derived:'pundChargeC enduranceCycle peFieldKVcm pePolarizationUCcm2 peWriteV peReadConductanceS retentionMeanA retentionMeanV retentionMeanCount retentionMeanResistanceOhm retentionResistanceOhm'
+ }).flatMap(([kind,keys])=>keys.split(' ').map(key=>[key,kind])));
  const STRINGS=[
   ['pulseResource','Pulse Channel'],['pulseMode','Pulse Mode'],['pulseProgram','Pulse Program'],['pulseStatusRaw','Pulse Status Raw'],['pulseLowStatusRaw','Pulse Low Status Raw'],
   ['corunChannel','Co-run Channel'],['corunQuantity','Read Quantity'],['corunMetadata','KULT Raw Metadata'],['timeOrigin','Time Origin'],['source','Source'],['measurementStatus','Status'],['measurementCompleteness','Completeness'],
@@ -568,6 +575,7 @@
    ...(rows.some(r=>r.pulseRunSequence!=null&&r.pulseRunSequence!==r.sequence)?{pulseRunSequence:rows.map(r=>r.pulseRunSequence??null)}:{}),
    ...(rows.some(r=>r.pulseAutoLoadOhms!=null)?{pulseAutoLoadOhms:rows.map(r=>r.pulseAutoLoadOhms??null)}:{}),
   }:null;
+  for(const c of columns){const kind=PUBLIC_SCIENCE.get(c.key);if(c.dtype==='float64'&&kind)c.metadata={...c.metadata,scientificOutput:{visibility:'public',kind}};}
   const omitted=omittedEvidence(rows,columns,scope,pulseRun);
   const table=ctx.data.model.createTable({
    id:'dkts:kxci:'+id,

@@ -24,7 +24,7 @@
    renderTimeMode,render,mountParameterIssue,timingTableHeader,timingTablePager,formatSampleRate,rangeChoices}=late;
   const {model,units,hardware,logicalNames,measurementRuntime}=app;
   Object.assign(app,{renderArbTiming});
-  function renderArbTiming(host,p,values,put,panel,timeSettings){
+  function renderArbTiming(host,p,values,put,panel,timeSettings,{previewOnly=false}={}){
    const draft=ws.editorPlan.draft,byBias=values.testMode==='bias-steps',path=byBias?'biasSteps':'arb';
    // R-20261210-025: a time bias table has its second PMU channel in biasPartner.
    const partnerKey=byBias?'biasPartner':'arbPartner',partner=values[partnerKey];
@@ -55,7 +55,7 @@
      const row={...s,startV:level};level=s.stopV;return row;
     })}))};
    };
-   if(!byBias&&partner){
+   if(!previewOnly&&!byBias&&partner){
     const aligned=syncPartnerArb(values.arb,partner.arb);
     if(JSON.stringify(aligned)!==JSON.stringify(partner.arb))put('arbPartner',{...partner,arb:aligned});
    }
@@ -169,7 +169,9 @@
     redrawDc();
    }
    let sequenceLayout,rangeDisplay,currentRangeControl,partnerRangeControl,rangeOptions,editEndurance;
-   if(ws.editorSection==='sweep'){
+   if(previewOnly){
+    // The mixed timing table owns its edits; share only the existing planned PMU plot.
+   }else if(ws.editorSection==='sweep'){
     const setup=byBias||values.endurance?dcLayout(host,'dkts-time-setup dkts-pmu-setup'):host;
     // Resolve the actual assigned ports, including confirmed RPM mappings. A standalone
     // SMU or GNDU is never a PMU input, and B is a valid independent terminal.
@@ -1028,7 +1030,7 @@
     const sequence=dcSelect(filters,label,previewBlock,[
      {value:'',label:tr('全部序列','All sequences')},
      ...blocks.map((_,i)=>({value:String(i),label:tr('序列 ','Sequence ')+(i+1)}))
-    ],value=>{draft.arbPreviewBlock=value;draft.arbPreviewSegment='';redrawDc();},{key:'arb-preview-block'});
+    ],value=>{draft.arbPreviewBlock=value;draft.arbPreviewSegment='';if(previewOnly)render();else redrawDc();},{key:'arb-preview-block'});
     timeHelp(sequence.label,label,tr(
      '全部序列按执行顺序各显示一遍。单看一个序列时，预览时间从 0 开始。',
      'All sequences are shown once in execution order. A single sequence starts at zero in the preview.'));

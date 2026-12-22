@@ -12,7 +12,7 @@ const allowed=new Set([
  'panel-fields.js','panel-history.js','panel-ordering.js','panel-navigation.js','panel-numeric-pad.js',
  'plot-live.js','plot-lod.js','plot-lod-task.js','panel-plan-check.js','panel-plots.js','panel-preview.js','panel-pulse.js',
  'panel-render.js','panel-results.js','panel-run.js','panel-settings.js',
- 'panel-time.js','panel-waveform.js','plugin-update.js','plugin.js','ui-shell.js',
+ 'panel-time.js','panel-waveform.js','panel-mixed-timeline.js','plugin-update.js','plugin.js','ui-shell.js',
  'ui-page.css','ui-shell.css','workspace-recovery.js'
 ]);
 const resources=Object.freeze(['resources/kult-v1.json']);

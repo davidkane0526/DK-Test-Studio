@@ -3,6 +3,11 @@
  // R-20261210-020: start+i*step leaves float residue (2.3−23·0.1 = −4.44e-16); toPrecision keeps it.
  // A level within a billionth of a step of zero is zero; others keep 12 significant digits.
  const gridLevel=(value,step)=>Math.abs(value)<=Math.abs(step)*1e-9?0:Number(Number(value).toPrecision(12));
+ const MIXED_TIMELINE='pmu-smu-timeline';
+ const MIXED_TIMELINE_KIND=Object.freeze({id:MIXED_TIMELINE,label:'PMU / SMU 联合时序',testType:'Pulse'});
+ const MIXED_ROUTES=Object.freeze({'after-group':'pmu-smu-hybrid','after-point':'pmu-smu-interleave',during:'pmu-smu-corun'});
+ const MIXED_ANCHORS=Object.freeze(Object.fromEntries(Object.entries(MIXED_ROUTES).map(([anchor,route])=>[route,anchor])));
+ const isMixedTimelineTemplate=id=>id===MIXED_TIMELINE||Object.hasOwn(MIXED_ANCHORS,id);
  const KINDS=Object.freeze([
   {id:'iv',label:'I–V 扫描',testType:'DC'},
   {id:'dc',label:'DC 测试',testType:'DC'},
@@ -33,13 +38,16 @@
  // 时间扫描 and C–V. The base test and each derived one open as a test and join the routine.
  const TEST_CATEGORIES=Object.freeze([
   {id:'dc',parent:'dc',label:'DC 测试',hint:'电阻及晶体管',kinds:['transfer','output','dualgate','dualgate-sync','pulse']},
-  {id:'arb',parent:'arb',label:'任意波形',hint:'分段波形、铁电与存储',kinds:['pund','pe-loop','endurance','prog-erase','pmu-smu-hybrid','pmu-smu-interleave','pmu-smu-corun']},
+  {id:'arb',parent:'arb',label:'任意波形',hint:'分段波形、铁电与存储',kinds:['pund','pe-loop','endurance','prog-erase',MIXED_TIMELINE]},
   {id:'time',parent:'time',label:'时间扫描',hint:'偏置随时间',kinds:['smu-list-pulse','retention']},
   {id:'cv',parent:'cv',label:'C–V 扫描',hint:'电容',kinds:[]},
   {id:'stress',parent:'stress',label:'应力–测量',hint:'应力与测量交替',kinds:['bti','hci']}
  ]);
  // Kinds that are offered as new tests, by group; a kind in no group goes to 其他.
  function testCategories(kinds){
+  const offerMixed=kinds.some(kind=>isMixedTimelineTemplate(kind.id));
+  kinds=kinds.filter(kind=>!isMixedTimelineTemplate(kind.id));
+  if(offerMixed)kinds=[...kinds,MIXED_TIMELINE_KIND];
   const byId=new Map(kinds.map(kind=>[kind.id,kind])),placed=new Set();
   const rows=TEST_CATEGORIES.filter(category=>byId.has(category.parent)).map(category=>{
    placed.add(category.parent);
@@ -625,10 +633,11 @@
   }
   return KINDS.some(kind=>kind.id===page.kind)?page.kind:'';
  }
+ const displayTemplateOf=page=>{const id=templateOf(page);return isMixedTimelineTemplate(id)?MIXED_TIMELINE:id;};
  const templateLabel=page=>KINDS.find(kind=>kind.id===templateOf(page))?.label||'';
  // Derived templates (PUND, P-E, endurance, retention...) display their parent execution family as 类型.
  function parentOf(page){
-  const id=templateOf(page);
+  const id=displayTemplateOf(page);
   return TEST_CATEGORIES.find(category=>category.kinds.includes(id))?.parent||id;
  }
  const parentLabel=page=>KINDS.find(kind=>kind.id===parentOf(page))?.label||'';
@@ -2385,6 +2394,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     p.template='time';
     p.timing={mode:TIME_PMU_MODE,pmu:p.timing};
    }
+   if(p.template===MIXED_TIMELINE||p.kind===MIXED_TIMELINE)invalidField('template','联合时序菜单不是执行类型；缺少已保存的实际时序。');
    if(!p.template||!KINDS.some(kind=>kind.id===p.template))p.template=templateOf(p);
    if(p.template==='smu-list-pulse'){
     if(p.kind!=='time')invalidField('kind','多 SMU 主从列表脉冲必须是时间测试');
@@ -2549,10 +2559,13 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   s=validate(s);const id='page-'+(s.sequence+1);
   const target=routineId||s.activeRoutineId;
   if(!s.routines.some(r=>r.id===target))throw Error('Unknown Routine');
+  const joined=kind===MIXED_TIMELINE;
+  if(joined)kind=MIXED_ROUTES['after-group'];
   const preset=DC_TEMPLATE_PRESETS[kind];
   s.sequence++;s.pages.push(page(preset?'dc':WAVEFORM_PRESETS[kind]||kind==='arb'?'pulse':kind==='smu-list-pulse'?'time':kind,id,target));
   if(preset)s.pages.at(-1).name=KINDS.find(x=>x.id===kind).label;
   if(WAVEFORM_PRESETS[kind])Object.assign(s.pages.at(-1),{name:KINDS.find(x=>x.id===kind).label,timing:WAVEFORM_PRESETS[kind].timing()});
+  if(joined)s.pages.at(-1).name=MIXED_TIMELINE_KIND.label;
   if(kind==='smu-list-pulse'){
    const created=s.pages.at(-1);
    created.name=KINDS.find(x=>x.id===kind).label;
@@ -2640,6 +2653,157 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {...v,mode:'spot',rateHz:'1000',arb:block(),arbPartner:{...v.arbPartner,mode:'spot',arb:block()},
    sequenceDrainBias:{voltageV:'0.1',complianceA:'0.0001',currentRangeA:'0.001'},
    corun:{firstMs:'50',intervalMs:'50',pairs:'3',plc:'0.1',graceMs:'15'}};
+ }
+ // One editor projection for three unchanged instrument execution modes.
+ // Strings are retained for input widgets; view never validates/mutates stored data.
+ const MIXED_CADENCE=Object.freeze({intervalMs:'50',pairs:'1',plc:'0.1',graceMs:'0'});
+ const MIXED_SCAN_KEYS=Object.freeze(Object.keys(INTERLEAVE_DEFAULTS));
+ function mixedTimelineView(page){
+  const route=page?.template,anchor=MIXED_ANCHORS[route],t=page?.timing;
+  if(!Object.hasOwn(MIXED_ANCHORS,route)||!t)return null;
+  const scan=anchor==='after-point'&&t.interleave?Object.fromEntries(MIXED_SCAN_KEYS.map(k=>[k,t.interleave[k]])):null;
+  const during=anchor==='during'?t.corun:null;
+  const offsetMs=during?.firstMs??(anchor==='after-point'?scan?.settleMs:t.sequenceDrainBias?.postBurstDelayMs)??'0';
+  return {route,read:{anchor,offsetMs,...Object.fromEntries(Object.keys(MIXED_CADENCE).map(k=>[k,during?.[k]??null]))},scan};
+ }
+ function mixedObject(input,keys,field){
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!keys.includes(k)))
+   invalidField(field,'联合时序设置无效：'+field);
+  return input;
+ }
+ function mixedScalar(value,field){
+  if(!['string','number'].includes(typeof value)||!String(value).trim())invalidField(field,'请输入有效数值。');
+  return String(value);
+ }
+ const mixedBlocks=arb=>arb?.blocks??(arb?.segments?[arb]:[]);
+ const mixedField='mixedTimeline.read.anchor';
+ function simpleMixedScan(t,settleMs){
+  if(t.arbPartner?.voltageFormula||t.arbEdgeMode==='auto')
+   invalidField(mixedField,'交错扫描不会保留自动边沿或 B 电压公式。请先将当前 G/B 时序改为明确的单点波形。');
+  const channels=[t.arb,t.arbPartner.arb].map(arb=>{
+   const blocks=mixedBlocks(arb),block=blocks[0];
+   if(blocks.length!==1||Number(block?.loops)!==1||block.segments?.length!==4||
+      Object.keys(block).some(k=>!['loops','segments'].includes(k))||
+      (arb.blocks&&Object.keys(arb).some(k=>k!=='blocks')))
+    invalidField(mixedField,'交错扫描需一组、单次重复的 G/B 上升–保持–下降–恢复波形；不会丢弃现有序列。');
+   const [up,hold,down,rest]=block.segments;
+   const set=['startV','stopV','durationUs','measure','measureStartUs','measureStopUs'];
+   const v=Number(up.stopV),edge=Number(up.durationUs),holdUs=Number(hold.durationUs),recovery=Number(rest.durationUs);
+   if(block.segments.some(seg=>Object.keys(seg).some(k=>!set.includes(k)))||
+      up.startV===''||Number(up.startV)!==0||Number(hold.startV)!==v||Number(hold.stopV)!==v||
+      Number(down.startV)!==v||Number(down.stopV)!==0||Number(rest.startV)!==0||Number(rest.stopV)!==0||
+      Number(down.durationUs)!==edge||block.segments.some((seg,i)=>seg.measure!==(i===1)||Number(seg.measureStartUs)!==0||
+       Number(seg.measureStopUs)!==(i===1?holdUs:0)))
+    invalidField(mixedField,'现有波形的分段或采集窗口无法无损转为交错扫描。');
+   return {v,edge,holdUs,recovery};
+  });
+  const [g,b]=channels,d=t.sequenceDrainBias.voltageV;
+  if(g.edge!==b.edge||g.holdUs!==b.holdUs||g.recovery!==b.recovery)
+   invalidField(mixedField,'交错扫描需 G/B 对应边沿、保持和恢复等长。');
+  return {steps:'1',gateStartV:String(g.v),gateStopV:String(g.v),bodyStartV:String(b.v),bodyStopV:String(b.v),
+   drainStartV:d,drainStopV:d,edgeUs:String(g.edge),holdUs:String(g.holdUs),recoveryUs:String(g.recovery),settleMs};
+ }
+ function checkEditedMixedTimeline(page){
+  const t=page.timing,summary=timedSummary('pulse',t);
+  if(t.sequenceDrainBias.preTriggerSnapshot)
+   invalidField('sequenceDrainBias.preTriggerSnapshot','联合时序只能在该时序行指定的位置读取 D；触发前诊断快照属于双栅同步。');
+  if(page.template===MIXED_ROUTES['after-point']){
+   const cap=pulseCapabilities();
+   for(const step of interleavePlan(t))cap.normalizeArbPair({...t,arb:{blocks:[step.gateBlock]},
+    arbPartner:{...t.arbPartner,arb:{blocks:[step.bodyBlock]}}});
+   return;
+  }
+  const a=summary.blocks||[summary],b=summary.partner.blocks||[summary.partner];
+  const ticks=block=>block.segments.reduce((n,z)=>n+BigInt(z.durationTicks),0n)*BigInt(block.loops);
+  if(a.length!==b.length||a.some((block,i)=>ticks(block)!==ticks(b[i])))
+   invalidField('arb','G/B 对应组的时长必须一致。');
+  if(page.template!==MIXED_ROUTES.during)return;
+  const d=t.sequenceDrainBias,range=Number(d.currentRangeA),limit=Number(d.complianceA);
+  if(!(range>=1e-12&&range<=.1&&limit>=range*.1*(1-1e-12)&&limit<=range))
+   invalidField('sequenceDrainBias.currentRangeA','并行读取需要固定 SMU 电流量程；限流须在该量程的 10% 至 100% 内。');
+  if(a.length!==1||a[0].loops!==b[0].loops||a[0].autoLoad||b[0].autoLoad||!a[0].loadOhms||!b[0].loadOhms||
+     a[0].segments[0].startV!==0||b[0].segments[0].startV!==0||
+     a[0].segments.at(-1).stopV!==0||b[0].segments.at(-1).stopV!==0)
+   invalidField('arb','并行读取需要一组已知负载、从 0 V 开始并回到 0 V 的双通道序列。');
+  const resource=role=>page.terminals.find(row=>row.logical===role)?.resource||'';
+  const pmu=role=>/^PMU([1-4])-([12])$/.exec(resource(role));
+  const g=pmu('G'),body=pmu('B');
+  // Unmapped ports can be drafted offline. Once both are PMU, reject known
+  // incompatible hardware; the live compiler verifies the actual inventory.
+  if(t.channel===t.arbPartner.channel||g&&body&&(g[1]!==body[1]||g[2]===body[2]||
+     g[2]!==t.channel||body[2]!==t.arbPartner.channel))
+   invalidField('arbPartner.channel','并行读取需要同一卡的两个独立 PMU 通道；核对 G/B 通道设置。');
+  const durationMs=summary.durationS*1000,c=t.corun,rate=200e6/Math.floor(200e6/summary.rateHz);
+  const first=Number(c.firstMs),interval=Number(c.intervalMs),pairs=Number(c.pairs);
+  // Match compileCorun: each nominal slot begins before the sequence ends.
+  // A short slot may yield a late, partial or missed read; do not guess
+  // conversion time or suppress the instrument's actual outcome.
+  if(durationMs<1||durationMs>604800000||first+(pairs-1)*interval>=durationMs)
+   invalidField('corun.firstMs','SMU 读取时点必须落在 G/B 波形结束之前。');
+  for(const [i,block] of [a[0],b[0]].entries()){
+   const waveform=(i?t.arbPartner.mode:t.mode)==='waveform';
+   const cap=block.segments.reduce((n,z)=>n+(z.measure?(waveform?Math.ceil((z.stopTicks-z.startTicks)*rate/1e8)+2:1):0),0)*block.loops;
+   if(!Number.isSafeInteger(cap)||cap<1||cap>3999)
+    invalidField('rateHz','PMU 采集超出并行返回容量；请缩短采样窗口或降低采样率。');
+  }
+ }
+ function editMixedTimeline(state,changes){
+  const s=validate(state),page=s.pages.find(row=>row.id===s.activeId),previous=mixedTimelineView(page);
+  if(!previous)invalidField('template','当前页面不是联合时序测试。');
+  const patch=mixedObject(changes,['read','scan','timingPatch'],'mixedTimeline'),before=previous.read.anchor;
+  const read=mixedObject(patch.read??{},['anchor','offsetMs',...Object.keys(MIXED_CADENCE)],'mixedTimeline.read');
+  const scan=mixedObject(patch.scan??{},MIXED_SCAN_KEYS,'interleave');
+  const anchor=Object.hasOwn(read,'anchor')?read.anchor:before;
+  if(typeof anchor!=='string'||!Object.hasOwn(MIXED_ROUTES,anchor))invalidField(mixedField,'请选择 D 采集相对于 PMU 的时点。');
+  if(anchor!=='during'&&Object.keys(MIXED_CADENCE).some(k=>Object.hasOwn(read,k)))
+   invalidField(mixedField,'独立采样间隔仅用于波形期间读取。');
+  const supplied=mixedObject(patch.timingPatch??{},Object.keys(TIMED_DEFAULTS.pulse).filter(k=>
+   !['corun','interleave'].includes(k)).concat('windowStopUs'),'timing');
+  if(!Object.keys(read).length&&!Object.keys(scan).length&&!Object.keys(supplied).length)return s;
+  const t={...page.timing,...supplied};
+  for(const [k,keys] of [
+   ['sequenceDrainBias',['voltageV','complianceA','currentRangeA','postBurstDelayMs','preTriggerSnapshot']],
+   ['arbPartner',['terminal','channel','rangeV','loadOhms','currentRangeA','mode','arb','voltageFormula']]
+  ])if(Object.hasOwn(supplied,k))t[k]={...page.timing[k],...mixedObject(supplied[k],keys,k)};
+  if(t.testMode!=='sequence'||!t.sequenceDrainBias||t.terminal!=='G'||t.arbPartner?.terminal!=='B')
+   invalidField('timing','联合时序保留 G/B 双 PMU、D 独立 SMU 的现有测量方案。');
+  const scanKeys=Object.keys(scan),setOffset=Object.hasOwn(read,'offsetMs');
+  if(setOffset&&Object.hasOwn(scan,'settleMs')&&Number(read.offsetMs)!==Number(scan.settleMs))
+   invalidField('interleave.settleMs','D 读取偏移和交错点等待不能同时设置成不同的值。');
+  const values=Object.fromEntries(scanKeys.map(k=>[k,mixedScalar(scan[k],'interleave.'+k)]));
+  if(anchor==='after-point'){
+   if(Object.hasOwn(supplied,'arb')||Object.hasOwn(supplied.arbPartner??{},'arb'))
+    invalidField('arb','交错扫描由扫描表生成，请直接编辑扫描行，不同时替换底层 PMU 波形。');
+   if(t.arbPartner.voltageFormula)invalidField('arbPartner.voltageFormula','交错扫描的 B 电压由扫描行决定。');
+   const active=before==='after-point'?t.interleave:simpleMixedScan(t,t.sequenceDrainBias.postBurstDelayMs??'0');
+   t.interleave={...active,...values,...(setOffset?{settleMs:mixedScalar(read.offsetMs,'interleave.settleMs')}:{})};
+   t.corun=null;
+  }else{
+   if(before==='after-point'){
+    if(Object.hasOwn(supplied,'arb')||Object.hasOwn(supplied.arbPartner??{},'arb'))
+     invalidField('arb','请先把已有交错扫描明确设为单点，再切换或编辑 PMU 波形。');
+    const points=interleavePlan({...t,interleave:{...t.interleave,...values}});
+    if(points.length!==1)invalidField('interleave.steps','切换时不能丢弃多点扫描。请明确设为同起止电压的单点后再切换。');
+    if(points[0].drainV!==Number(t.sequenceDrainBias.voltageV))
+     invalidField('sequenceDrainBias.voltageV','D 的固定偏置与扫描点读数电压不同；请先明确两者需使用的同一电压。');
+    t.arb={blocks:[points[0].gateBlock]};t.arbPartner={...t.arbPartner,arb:{blocks:[points[0].bodyBlock]}};
+    if(anchor==='after-group'&&!setOffset)t.sequenceDrainBias={...t.sequenceDrainBias,postBurstDelayMs:String(points[0].settleMs)};
+   }else if(scanKeys.length)invalidField('interleave','当前的 D 读取位置不使用扫描表。');
+   t.interleave=null;
+   if(anchor==='during'){
+    const c=before==='during'?t.corun:{firstMs:'0',...MIXED_CADENCE};
+    t.corun={...c};
+    if(setOffset)t.corun.firstMs=mixedScalar(read.offsetMs,'corun.firstMs');
+    for(const k of Object.keys(MIXED_CADENCE))if(Object.hasOwn(read,k))t.corun[k]=mixedScalar(read[k],'corun.'+k);
+   }else{
+    t.corun=null;
+    if(setOffset)t.sequenceDrainBias={...t.sequenceDrainBias,postBurstDelayMs:mixedScalar(read.offsetMs,'sequenceDrainBias.postBurstDelayMs')};
+   }
+  }
+  page.template=MIXED_ROUTES[anchor];page.timing=t;
+  const next=validate(s);
+  checkEditedMixedTimeline(next.pages.find(row=>row.id===next.activeId));
+  return next;
  }
  // R-20261211-013: a transfer, output or dual-gate test is set up for every I–V type at creation, so the type
  // menu (DC, DC point by point, Pulse I–V, arbitrary waveform) opens on the same measurement in each.
@@ -2848,7 +3012,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  // only the requested test, never an extra step in a future routine.
  function addRoutine(s,deviceId,firstTemplate){
   s=validate(s);
-  if(firstTemplate!==undefined&&!KINDS.some(k=>k.id===firstTemplate&&k.id!=='iv'))throw Error('Unknown test template');
+  if(firstTemplate!==undefined&&firstTemplate!==MIXED_TIMELINE&&!KINDS.some(k=>k.id===firstTemplate&&k.id!=='iv'))throw Error('Unknown test template');
   const kinds=firstTemplate===undefined?ROUTINE_DEFAULTS:[firstTemplate];
   if(s.routines.length>=100||s.pages.length+kinds.length>128)
    throw Error('Maximum Routines or Pages reached');
@@ -2940,6 +3104,11 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
      Object.keys(changes).some(k=>!['name','note','kind'].includes(k)))
    throw Error('Invalid Page metadata change');
   const page=s.pages.find(p=>p.id===s.activeId),patch={...changes};
+  if(patch.kind===MIXED_TIMELINE&&Object.hasOwn(MIXED_ANCHORS,page.template))delete patch.kind;
+  else if(patch.kind===MIXED_TIMELINE){
+   patch.kind=MIXED_ROUTES['after-group'];
+   patch.name??=MIXED_TIMELINE_KIND.label;
+  }
   if(patch.kind!==undefined){
    const kind=KINDS.find(row=>row.id===patch.kind);if(!kind)throw Error('Unknown test type');
    if(page.kind!==kind.id){
@@ -3403,7 +3572,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({gridLevel,interleavePlan,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuListPulseSelection,smuTimedUsesBody,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
+ const api=Object.freeze({gridLevel,interleavePlan,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,displayTemplateOf,MIXED_TIMELINE_KIND,isMixedTimelineTemplate,mixedTimelineView,editMixedTimeline,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuListPulseSelection,smuTimedUsesBody,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
  if(typeof window==='undefined')globalThis.DKTSPlotWorkerModel=api;
  else window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();
