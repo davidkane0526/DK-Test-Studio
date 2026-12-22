@@ -1,4 +1,13 @@
 {
   "schema": 1,
-  "releases": []
+  "releases": [
+    {
+      "version": "0.8.259",
+      "commit": "bac68790422f3d1da62d75d83bd8e7a04ccdfb28",
+      "descriptorSha256": "9fadc73afa2cba8f237968ff8071bddc55edb89226ea5ec0937d586b7b9720b0",
+      "signatureSha256": "bc6dce982dbab2b345e4f3bf091aa3c7276f4e1605e25ac167d7fcbe569e2cee",
+      "archiveSha256": "46f2cd90db930a256ad081e0df5fa6080040864cff3841592eb49f572e2c64b5",
+      "bytes": 1945114
+    }
+  ]
 }
