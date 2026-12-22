@@ -73,15 +73,13 @@ async function main(){
  async function click(control){
   let loc;
   if(control==='update'&&await call('prepare-update')!==true)throw Error('Could not prepare fixed update receipt');
-  // The manager can still settle layout after opening. Do not click until
-  // two native-attested fresh samples match; no input retry on any failure.
-  try{loc=await wait(async()=>{
-   const first=await call('geometry',control);
-   if(!['update','top'].includes(control)||!first)return first;
-   await sleep(120);const again=await call('geometry',control);
-   return again&&!['X','Y','Width','Height'].some(k=>Math.abs(first[k]-again[k])>1)&&first.Scale===again.Scale?again:null;
-  },'Native control '+control,12000);}
+  try{loc=await wait(()=>call('geometry',control),'Native control '+control,12000);}
   catch(e){if(control==='update'){try{const state=await call('update-state');if(['no-card','generic','missing','ambiguous','disabled','hidden','offscreen','hittable','covered'].includes(state))console.error('Owned update control state: '+state);}catch{}}throw e;}
+  if(control==='update'){
+   await sleep(120);const again=await call('geometry','update');
+   if(!again||['X','Y','Width','Height'].some(k=>Math.abs(loc[k]-again[k])>1)||loc.Scale!==again.Scale)throw Error('Owned update geometry moved before click');
+   loc=again;
+  }
   native(host,script,'Click',loc);
   if(control==='update'){
    await sleep(120);const state=await call('update-action-state');
@@ -144,7 +142,6 @@ async function main(){
   }catch(e){if(e.code==='ENOENT')return false;throw e;}},'Native settlement after Core activation');
   recordStates.afterSettlement=recordState(record);
   console.log(JSON.stringify({proofStage:'settled',recordStates,firstHostMarks,firstHostRenderer,marks:nativeState(marker()),renderer:await rendered()}));
-  phase='top';
   await click('top');
   await wait(()=>marker().includes('fixture-official-dkts-top-verified'),'Actual isolated TOP receives signed .260 worker bytes');
   console.log('PASS isolated TOP requested as trusted input, emitted Ready with exact signed .260 worker source');

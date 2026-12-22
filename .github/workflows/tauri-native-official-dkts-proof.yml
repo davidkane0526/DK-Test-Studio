@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 3782bd5452419d7c057c6e8a271b0c23cd5e2c4c
+          ref: 1baa9321dc6330bd272484da43223051bf759596
           persist-credentials: false
           path: dkds-core
       - uses: actions/setup-node@v4
@@ -58,7 +58,7 @@ jobs:
           $sha = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
           node dkts/tools/dkts-tauri-shadow.cjs dkds-core dkts-shadow
           $shadow = Get-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
-          if ($shadow.pluginVersion -cne '0.8.259' -or $shadow.dkdsCandidate -cne '3782bd5452419d7c057c6e8a271b0c23cd5e2c4c') { throw 'Unexpected exact shadow candidate.' }
+          if ($shadow.pluginVersion -cne '0.8.259' -or $shadow.dkdsCandidate -cne '1baa9321dc6330bd272484da43223051bf759596') { throw 'Unexpected exact shadow candidate.' }
           rustup toolchain install stable --profile minimal
           Push-Location dkts-shadow
           try {
