@@ -18,16 +18,19 @@
   const {model,units,measurementRuntime,timingDrafts,controls4200,hardware}=app;
   const drafts=new Map(),pages=new Map();
   const noEdit=()=>{};
-  const widthPolicy={overflow:'scroll',gap:6,rowGap:4,items:[82,84,100,100,244].map((min,i)=>({min,preferred:min,grow:[1,1,1.5,1.5,2][i]}))};
+  // Fixed shared column policy: rows cannot change their tracks with measurement on/off,
+  // and a wide window gives space to the preview rather than stretching form controls.
+  const tracks=sizes=>({overflow:'scroll',gap:6,rowGap:4,items:sizes.map(min=>({min,preferred:min,max:min,fixed:true}))});
+  const widths=[72,66,118,118,254],tableWidth=widths.reduce((a,b)=>a+b,0)+6*(widths.length-1)+14;
+  const widthPolicy=tracks(widths);
   const notes=(host,text,variant='meta')=>units.note.create(host,{variant,text});
   const layout=(host,geometry={})=>units.layout.create(host,{variant:'identity',geometry});
   const field=(host,label,value,onCommit,disabled=false)=>scalarField(host,label,String(value??''),onCommit||noEdit,disabled,{'aria-label':label},!onCommit,false);
-  const inlineField=(host,label,value,onCommit)=>scalarField(host,false,String(value??''),onCommit||noEdit,false,
-   {'aria-label':label,title:label},!onCommit,false);
+  const inlineField=(host,label,value,onCommit,disabled=false)=>scalarField(host,false,String(value??''),onCommit||noEdit,disabled,
+   {'aria-label':label,title:label,...(disabled?{placeholder:'—'}:{})},!onCommit&&!disabled,false);
   const pair=(host,label,value,nextLabel,next,update,updateNext)=>{
-   const box=units.layout.create(host,{variant:'content-row',widthPolicy:{overflow:'scroll',gap:4,
-    items:[{min:44,grow:1},{min:12,fixed:true},{min:44,grow:1}]}});
-   inlineField(box,label,value,update);notes(box,'→');inlineField(box,nextLabel,next,updateNext);
+   const box=units.layout.create(host,{variant:'content-row',widthPolicy:tracks([47,12,47])});
+   inlineField(box,label,value,update);notes(layout(box,{alignSelf:'center'}),'→');inlineField(box,nextLabel,next,updateNext);
   };
   const textField=(host,label,value,onChange)=>fsproField(host,{kind:'input',label,value:String(value??''),
    onChange:event=>onChange(String(event.target.value).trim())});
@@ -84,31 +87,40 @@
    };
    const footer=target=>{
     if(edit.error)notes(target,edit.error,'warning');
-    const bar=layout(target,{display:'flex',flexWrap:'wrap',gap:'6px',alignItems:'center'});
+    const bar=units.layout.create(target,{variant:'row-wrap'});
     action(bar,'apply',tr('应用时序修改','Apply timing changes'),apply,'primary');
     action(bar,'discard',tr('放弃未应用修改','Discard unapplied changes'),dra,'quiet');
     pendingChip=notes(bar,edit.dirty?tr('修改未应用。','Unapplied changes.'):'');
    };
-   const chooseAnchor=target=>dcSelect(target,false,read.anchor,
+   const chooseAnchor=target=>dcSelect(target,portName('D')+' · '+tr('采集起点','Read start'),read.anchor,
     options(WAVE_ANCHORS.map(item=>[item,anchorLabel(item)])),anchor,{key:'mixed-read-anchor',ariaLabel:tr('D 采集起点','D read starts')});
    const stagedNote=target=>{
     if(read.anchor!==view.read.anchor)notes(target,tr(
      '已选择新的采集起点。应用前仍保留原方案；如果当前时序无法无损转换，会提示调整，不会替换原方案。',
      'The selected read start is not applied yet. An unsupported conversion leaves the saved timing intact.'),'warning');
    };
-   const row=(root)=>{
-    const value=units.layout.create(root,{variant:'content-row',widthPolicy});
+   const row=(root,heading=false)=>{
+    const className='dkts-bias-step-row'+(heading?' dkts-bias-step-header dkts-time-column-head':'');
+    const value=units.layout.create(root,{variant:'content-row',className,widthPolicy});
     value?.setAttribute?.('role','row');
-    return Array.from({length:5},()=>{const cell=layout(value,{minWidth:'0'});cell?.setAttribute?.('role','cell');return cell;});
+    value?.setAttribute?.('data-dkts-timing-row',heading?'header':'data');
+    return ['start','duration','gate','body','acquisition'].map(col=>{
+     const cell=layout(value,{minWidth:'0',...(heading?{width:'100%'}:{}),...(col==='start'?{alignSelf:'center'}:{})});
+     cell?.setAttribute?.('role',heading?'columnheader':'cell');
+     cell?.setAttribute?.('data-dkts-timing-col',col);
+     return cell;
+    });
    };
    const makeTable=(root)=>{
-    const scroll=units.layout.create(root,{variant:'content-row',widthPolicy:{overflow:'scroll',items:[{min:634,grow:1}]}});
-    const clip=layout(scroll);
+    const scroll=units.layout.create(root,{variant:'content-row',widthPolicy:tracks([tableWidth])});
+    scroll?.setAttribute?.('data-dkts-timing-scroll','mixed');
+    const clip=units.layout.create(scroll,{variant:'identity',className:'dkts-bias-step-table'});
+    clip?.setAttribute?.('data-dkts-timing-table','mixed');
     clip?.setAttribute?.('role','table');
     clip?.setAttribute?.('aria-label',tr('PMU / SMU 时序表','PMU / SMU timing table'));
-    const header=row(clip);
+    const header=row(clip,true);
     [tr('起点 / 阶段','Start / phase'),tr('时长 (µs)','Duration (µs)'),portName(main,display)+' (V)',
-     portName(other,display.arbPartner)+' (V)',tr('采集','Acquisition')].forEach((title,j)=>{
+     portName(other,display.arbPartner)+' (V)',tr('采集窗口 (µs)','Acquisition window (µs)')].forEach((title,j)=>{
      header[j]?.setAttribute?.('role','columnheader');notes(header[j],title);
     });
     return clip;
@@ -116,8 +128,12 @@
    const scanField=(cell,key,zh,en)=>field(cell,tr(zh,en),scan?.[key],v=>stage('scan',key,v));
    const readField=(cell,key,zh,en)=>field(cell,tr(zh,en),read[key]??'',v=>stage('read',key,v));
    if(ws.editorSection==='sweep'){
-    const tableBody=dcPanel(host,tr('PMU / SMU 时序表','PMU / SMU timing table'),'dkts-timing-panel');
-    const anchorLine=layout(tableBody,{display:'flex',flexWrap:'wrap',gap:'8px',alignItems:'center'});
+    const hasPreview=!view.scan&&Boolean(saved.arb&&blocks(saved.arb).length);
+    const work=hasPreview?units.layout.create(host,{variant:'identity',geometry:{display:'grid',
+     gridTemplateColumns:'minmax(0,1fr)',minWidth:'0',gap:'8px',alignItems:'start'},
+     responsiveGeometry:[{minWidth:1120,geometry:{gridTemplateColumns:'minmax(0,1.25fr) minmax(320px,.75fr)'}}]}):host;
+    const tableBody=dcPanel(work,tr('PMU / SMU 时序表','PMU / SMU timing table'),'dkts-timing-panel dkts-time-panel');
+    const anchorLine=units.layout.create(tableBody,{variant:'identity',geometry:{display:'flex',flexWrap:'wrap',gap:'8px',alignItems:'end'}});
     const mapping=[route(main,display),route(other,display.arbPartner),route('D')];
     const channels=mapping.slice(0,2).map(value=>/^PMU([1-9])-([12])$/.exec(value));
     if(!channels[0]||!channels[1]||channels[0][1]!==channels[1][1]||channels[0][2]===channels[1][2]||!/^SMU[1-9]$/.test(mapping[2]))
@@ -165,7 +181,7 @@
       a[selected].loops=value;b[selected].loops=value;setBlocks(a,b);
      };
      if(block){
-      const group=layout(anchorLine,{display:'flex',flexWrap:'wrap',gap:'6px'});
+      const group=layout(anchorLine,{display:'flex',flexWrap:'wrap',gap:'6px',alignItems:'end'});
       dcSelect(group,tr('波形组','Waveform group'),String(selected),
        options(mainBlocks.map((row,i)=>[i,tr('第 ','Group ')+(i+1)])),
        v=>{pages.set(page.id,{block:Number(v),page:0});rerender();},{key:'mixed-group'});
@@ -178,7 +194,7 @@
        setBlocks(a,b);pages.set(page.id,{block:add?selected+1:Math.max(0,selected-1),page:0});rerender();
       };
       if(read.anchor!=='during'){
-       action(group,'duplicate-group',tr('复制波形组','Duplicate group'),()=>groupAction(true));
+       action(group,'duplicate-group',tr('复制波形组','Duplicate group'),()=>groupAction(true),'quiet');
        if(mainBlocks.length>1)action(group,'remove-group',tr('移除当前组','Remove selected group'),()=>groupAction(false),'quiet');
       }
      }
@@ -207,8 +223,7 @@
        pair(cell,port+' '+tr('起点 (V)','Start (V)'),part.startV,port+' '+tr('终点 (V)','End (V)'),part.stopV,
         locked?null:v=>editSegment(index,'startV',v,owner),locked?null:v=>editSegment(index,'stopV',v,owner));
       }
-      const acquisition=units.layout.create(lane[4],{variant:'content-row',widthPolicy:{overflow:'scroll',gap:4,
-       items:(segment.measure?[82,102,52]:[82,52]).map(min=>({min,grow:1}))}});
+      const acquisition=units.layout.create(lane[4],{variant:'content-row',widthPolicy:tracks([76,49,49,62])});
       const select=layout(acquisition,{minWidth:'0'});
       dcSelect(select,false,segment.measure?'on':'off',options([['off',tr('不采集','Off')],['on',tr('开窗','Window')]]),v=>{
        if(v==='on'&&!segment.measure&&(!finite(segment.measureStopUs)||Number(segment.measureStopUs)<=Number(segment.measureStartUs))){
@@ -216,18 +231,20 @@
        }
        editSegment(index,'measure',v==='on');rerender();
       },{key:'mixed-acquire-'+index,ariaLabel:prefix+' '+tr('采集窗','Acquisition window'),size:'content',disabled:!companion});
-      if(segment.measure)pair(acquisition,tr('窗起点 (µs)','Window start (µs)'),segment.measureStartUs,
-       tr('窗终点 (µs)','Window end (µs)'),segment.measureStopUs,
-       v=>editSegment(index,'measureStartUs',v),v=>editSegment(index,'measureStopUs',v));
+      inlineField(acquisition,tr('窗起点 (µs)','Window start (µs)'),segment.measure?segment.measureStartUs:'',
+       v=>editSegment(index,'measureStartUs',v),!segment.measure||!companion);
+      inlineField(acquisition,tr('窗终点 (µs)','Window end (µs)'),segment.measure?segment.measureStopUs:'',
+       v=>editSegment(index,'measureStopUs',v),!segment.measure||!companion);
       const buttons=layout(acquisition,{minWidth:'0'});
+      buttons?.setAttribute?.('data-dkts-timing-actions','segment');
       if(companion)controls4200.rowActions(buttons,{id:'dkts-mixed-row-'+index,
        addTitle:tr('在后面加入保持段','Add hold after this segment'),removeTitle:tr('移除此段','Remove segment'),
        canAdd:rows.length<2048,canRemove:rows.length>1,onAdd:()=>changeRow(index,true),onRemove:()=>changeRow(index,false)});
      }
      timingTablePager(tableBody,{count:rows.length,page:pageIndex,onPage:value=>{pages.set(page.id,{block:selected,page:value});rerender();}});
     }
-    const drain=units.layout.create(tableBody,{variant:'row-wrap'});
-    notes(drain,portName('D'));chooseAnchor(drain);
+    const drain=layout(tableBody,{display:'flex',flexWrap:'wrap',gap:'8px',alignItems:'end'});
+    chooseAnchor(drain);
     if(read.anchor==='during'){
      readField(drain,'offsetMs','首次延迟 (ms)','First read delay (ms)');
      readField(drain,'intervalMs','间隔 (ms)','Interval (ms)');
@@ -241,10 +258,11 @@
     if(read.anchor==='during')notes(tableBody,tr('间隔过短时可能漏读或只得到部分数据；以记录的时间戳为准。',
      'Short intervals can miss reads or return partial data; use the recorded timestamps.'));
     footer(tableBody);
-    if(!view.scan&&saved.arb&&blocks(saved.arb).length){
-     const panel=(zh,en,target=host)=>dcPanel(target,tr(zh,en),'dkts-timing-panel');
+    if(hasPreview){
+     const preview=units.layout.create(work,{variant:'stack-compact',geometry:{alignSelf:'start'}});
+     const panel=(zh,en,target=preview)=>dcPanel(target,tr(zh,en),'dkts-timing-panel');
      // Preview only the committed native PMU timing; do not draw fictitious SMU timestamps.
-     renderArbTiming(host,{...page,template:view.route},copy(saved),noEdit,panel,undefined,{previewOnly:true});
+     renderArbTiming(preview,{...page,template:view.route},copy(saved),noEdit,panel,undefined,{previewOnly:true});
     }
    }else if(ws.editorSection==='target'){
     const acquisitions=dcPanel(host,tr('按端口采集','Acquisition by port'),'dkts-timing-panel');

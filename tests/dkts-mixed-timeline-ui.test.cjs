@@ -45,7 +45,7 @@ function unitFixture(template,section='sweep'){
 test('three saved engines render one five-column Unit authoring table and do not persist opening',()=>{
  for(const [kind,anchor] of [['pmu-smu-hybrid','after-group'],['pmu-smu-interleave','after-point'],['pmu-smu-corun','during']]){
   const f=unitFixture(kind),before=f.snapshot();
-  assert.deepEqual(f.headers(),['Start / phase','Duration (µs)','G · PMU1-1 (V)','B · PMU1-2 (V)','Acquisition']);
+  assert.deepEqual(f.headers(),['Start / phase','Duration (µs)','G · PMU1-1 (V)','B · PMU1-2 (V)','Acquisition window (µs)']);
   assert.equal(f.pick('key','mixed-read-anchor').value,anchor);
   f.ws.editorSection='target';f.tree();
   f.ws.editorSection='strategy';f.tree();

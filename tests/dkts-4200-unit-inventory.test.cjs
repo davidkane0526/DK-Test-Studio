@@ -244,3 +244,17 @@ test('ordinary plot/overlay/action chrome is standard; retain the exact 68-row d
  assert.match(plugin(),/units\.panel\.fillColumn\(graphic\.body,true\);/);
  assert.match(plugin(),/units\.plotView\.legendChrome\(view,'fixed-items'\);/);
 });
+
+test('new timing-table layouts require mounted desktop and compact geometry checks before Pages upload',()=>{
+ const {VIEWS,KINDS}=require('../tools/verify-4200-timing-layout.cjs');
+ assert.deepEqual(KINDS,[['pmu-smu-timeline','mixed'],['smu-list-pulse','smu-list']]);
+ assert.ok(VIEWS.some(v=>v[0]===1639&&v[1]===846&&!v[4]));
+ assert.ok(VIEWS.some(v=>v[0]===940&&v[4])&&VIEWS.some(v=>v[0]===390&&v[4]));
+ for(const id of KINDS.map(k=>k[0])){
+  assert.ok(cases.some(c=>c[0]>=1591&&c[5].includes(id)));
+  assert.ok(cases.some(c=>c[0]===390&&c[5].includes(id)));
+ }
+ const pages=fs.readFileSync(path.resolve(__dirname,'../.github/workflows/core-pages.yml'),'utf8');
+ assert.ok(pages.indexOf('node tools/verify-4200-timing-layout.cjs dist/core-preview/host')>pages.indexOf('Build the same-source Core preview'));
+ assert.ok(pages.indexOf('node tools/verify-4200-timing-layout.cjs dist/core-preview/host')<pages.indexOf('Publish one native ZIP plugin'));
+});
