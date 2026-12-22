@@ -1076,6 +1076,55 @@ function kultSignature(reply){
  return String(reply).trim().replace(/;\s*$/,'').split(';')
   .map(item=>item.split(',').slice(0,3).map(part=>part.trim().toLowerCase().replace(/\s+/g,' ')).join(':')).join(';');
 }
+function compileCorun(input,hardware){
+ const h=hardware.capabilities,v=input.settings,c=v.corun,bias=input.smuBias?.[0],topology=input.corunTopology;
+ if(!topology||!c||!bias||input.smuBias.length!==1||v.sequenceDrainBias?.currentRangeA==='auto')
+  throw Error('选择固定 SMU 量程，并确认 D 直连及 DKTS 独占仪器。');
+ const verified=compileArbSequence({...input,executionMode:'pulse'},hardware);
+ if(!verified.canExecute||!verified.physicalVerified||verified.requiresInterlock)throw Error('双 PMU 额定值或时序尚未满足。');
+ const slot=hardware.inventory.slots.find(x=>x.family==='SMU'&&x.channel===bias.channel);
+ const rating=h.getSmuLimits(slot,bias.voltageV,bias.complianceA),ir=Number(v.sequenceDrainBias.currentRangeA);
+ if(!rating.known||rating.requiresInterlock||!h.drainFixedCurrentRanges(rating,bias.complianceA).includes(ir))throw Error('请选择额定值允许的固定 SMU 量程。');
+ const configs=[{settings:v,resource:input.resource},{settings:input.arbPartner.settings,resource:input.arbPartner.resource}].map(x=>{
+  const m=/^PMU([1-4])-([12])$/.exec(x.resource);if(!m)throw Error('请选择 PMU 卡和通道');
+  const card=Number(m[1]),channel=Number(m[2]),slot=hardware.inventory.slots.find(z=>z.family==='PMU'&&z.channel===card),rpm=slot.rpmChannels?.includes(channel)===true;
+  const a=h.normalizeSegmentArb(x.settings,{withRpm:rpm}),blocks=a.blocks||[a];if(blocks.length!==1)throw Error('并行采集当前使用一组双通道序列，可在序列内编辑分段和重复。');
+  if(a.autoLoad||!blocks[0].segments.length)throw Error('并行采集须填写实际负载与波形。');
+  const block=blocks[0],mode=x.settings.mode==='waveform'?2:1,flat=block.segments.flatMap(z=>[z.startV,z.stopV,z.durationTicks/1e8,z.measure?mode:0,z.measure?z.startTicks/1e8:0,z.measure?z.stopTicks/1e8:0]);
+  const limit=h.getPulseOutputLimits('pmu',a.rangeV,a.loadOhms);
+  return {card,channel,rpm,flat,loops:Number(block.loops),ticks:block.segments.reduce((n,z)=>n+z.durationTicks,0),rate:Number(a.rateHz),range:Number(a.rangeV),currentRange:Number(x.settings.currentRangeA),load:a.loadOhms,limit:Math.min(limit.maxCurrentA,a.rangeV===10?.2:.4),role:x.settings.terminal==='G'?'gate':'body'};
+ }).sort((a,b)=>a.channel-b.channel);
+ const [a,b]=configs;
+ if(a.card!==b.card||a.channel!==1||b.channel!==2||a.ticks!==b.ticks||a.loops!==b.loops||a.rate!==b.rate||topology.pmuCard!==a.card||topology.smu!==bias.channel)
+  throw Error('两路 PMU 必须同一块卡、序列等长、重复次数相同。');
+ const required=(key,min,max,int=false)=>{const x=Number(c[key]);if(!String(c[key]??'').trim()||!Number.isFinite(x)||x<min||x>max||(int&&!Number.isInteger(x)))throw Error('并行采集参数无效：'+key);return x;};
+ const first=required('firstMs',0,604800000)/1000,interval=required('intervalMs',1,604800000)/1000,pairs=required('pairs',1,888,true),plc=required('plc',.01,10),grace=required('graceMs',0,interval*1000)/1000;
+ const duration=a.ticks/1e8*a.loops,rate=200e6/Math.floor(200e6/a.rate);
+ if(duration<.001||duration>604800||first+(pairs-1)*interval>=duration||grace>=interval)throw Error('SMU 读取窗口超过波形总时长。');
+ const capacity=x=>{let bound=0;for(let i=0;i<x.flat.length;i+=6){const m=x.flat[i+3];bound+=m===1?1:m===2?Math.ceil((x.flat[i+5]-x.flat[i+4])*rate)+2:0;}const n=bound*x.loops*4;if(!Number.isSafeInteger(n)||n<4||n>15996)throw Error('PMU 采样超出 KULT 单次返回容量；请缩短采集窗口或降低采样率。');return n};
+ const npa=capacity(a),npb=capacity(b),cfg=[a.card,bias.channel,Number(a.rpm),Number(b.rpm),a.range,b.range,a.range,b.range,a.currentRange,b.currentRange,a.limit,b.limit,a.load,b.load,bias.voltageV,rating.voltageRangeNominalV,ir,bias.complianceA,plc,1,0];
+ const wireInput={cfg,wa:a.flat,wb:b.flat,opts:[a.loops,a.rate,first,interval,pairs,grace],token:input.token??1,npa,npb};
+ return {plan:{kind:'pmu-smu-corun'},corun:{wireInput,topology,channels:configs.map(x=>({role:x.role,resource:'PMU'+x.card+'-'+x.channel,channel:x.channel})),duration},
+  physicalVerified:true,capabilityVerified:true,requiresInterlock:false,canExecute:true,channels:{gate:input.resource,body:input.arbPartner.resource,drain:bias.channel},active:['gate','body','drain'],
+  totalPoints:npa/4+npb/4+pairs*2,commandMode:'KXCI-PMU-SMU-CORUN',stopCapability:'completion-only'};
+}
+function corunTaskApi(){return typeof module!=='undefined'&&module.exports?require('./corun-task.js'):window.DKDSPluginModules.require('com.dkts.keithley-4200','dkts-corun-task');}
+function corunRows(result,program){
+ const rows=[];const add=r=>rows.push({...r,sequence:rows.length+1,point:rows.length+1,source:'4200A-KXCI-PMU-SMU-CORUN',measurementStatus:'unknown'});
+ for(const [i,channel] of program.channels.entries())for(const [j,r] of (i?result.pmuB:result.pmuA).entries()){
+  const [v,a,t,status]=r,good=Math.abs(v)<1e22&&Math.abs(a)<1e22;
+  add({timeS:t,corunPmuTimeS:t,timeOrigin:'pmu-card-clock',corunChannel:channel.resource,corunQuantity:'PMU IV',
+   [channel.role+'VoltageV']:Math.abs(v)<1e22?v:null,[channel.role+'CurrentA']:Math.abs(a)<1e22?a:null,
+   corunStatusRaw:status,measurementCompleteness:good?'complete':'partial',rawKxciResponse:result.rawRecords?.[i+1]?.[j]||r.join(';')});
+ }
+ for(const [j,r] of result.smu.entries()){const [slot,q,begin,end,before,after,code,value,kind]=r;const measured=[0,1,5].includes(kind)&&Math.abs(value)<1e22&&code>=0;
+  add({timeS:begin,corunHostBeginS:begin,corunHostEndS:end,timeOrigin:'smu-host-call-clock',corunChannel:'D',corunQuantity:q===0?'I':'V',
+   corunSlot:slot,corunKind:kind,corunStatusBefore:before,corunStatusAfter:after,corunStatusRaw:code,
+   [q===0?'drainCurrentA':'drainVoltageV']:measured?value:null,measurementCompleteness:measured?'complete':'partial',rawKxciResponse:result.rawRecords?.[0]?.[j]||r.join(';')});
+ }
+ if(rows.length)rows[0].corunMetadata=JSON.stringify(result.metadata);
+ return rows;
+}
 function compileSmuPulse(input,hardware){
  const {inventory,capabilities}=hardware,v=input.settings;
  const check=(valid,message)=>{if(!valid)throw Error(message);};
@@ -1414,6 +1463,7 @@ function configurePulse(p,s,over){
 function withInstrumentSettings(compiled,input){
  const s=instrumentSettings(input);
  if(!s||compiled.stages)return compiled;
+ if(compiled.corun){if(s.limits.has(compiled.channels.drain)||s.comp.length)throw Error('当前 KULT 并行模块不能继承外部 OV/PMU 补偿设定；请先核对仪器配置。');return compiled;}
  const over=(ch,v)=>{const limit=s.limits.get(ch);if(limit!==undefined&&Math.abs(v)>limit+1e-9)throw Error('SMU'+ch+' 计划输出 '+Math.abs(v)+' V 超过设定的过压上限 '+limit+' V');};
  const fields={};
  if(compiled.roleMaxV)for(const [role,v] of Object.entries(compiled.roleMaxV))over(compiled.channels[role],v);
@@ -1629,6 +1679,7 @@ async function executeNativeSequence(compiled,io){
   }
   function compileSweepCore(input,hardware={}){
     if(input.executionMode==='routine')return compileNativeSequence(input,hardware);
+    if(input.executionMode==='pmu-smu-corun')return compileCorun(input,hardware);
     if(input.executionMode==='smu-pulse')return compileSmuPulse(input,hardware);
     if(input.executionMode==='smu-timed')return compileSmuTimed(input,hardware);
     if(input.executionMode==='pulse'){
@@ -1782,7 +1833,7 @@ function parseStatusByte(raw){
       throw Error('缺少经过身份验证的 KXCI 会话');
     let job=null,sequence=0;
     const PLOT_PAGE_ROWS=512;
-    const PLOT_NUMBERS=new Set(('timeS drainVoltageV gateVoltageV sourceVoltageV bodyVoltageV drainCurrentA gateCurrentA sourceCurrentA bodyCurrentA '+
+    const PLOT_NUMBERS=new Set(('timeS corunPmuTimeS corunHostBeginS corunHostEndS drainVoltageV gateVoltageV sourceVoltageV bodyVoltageV drainCurrentA gateCurrentA sourceCurrentA bodyCurrentA '+
      'pulseVoltageV pulseCurrentA retentionResistanceOhm retentionMeanA retentionMeanV retentionMeanResistanceOhm plannedXVoltageV plannedXCurrentA '+
      'peFieldKVcm pePolarizationUCcm2 peWriteV peReadConductanceS plannedDrainVoltageV plannedGateVoltageV plannedPVoltageV plannedPCurrentA '+
      'cycle pPoint pRepeat xRepeat xSegment pVoltageV pulseChannelSequence').split(' '));
@@ -1946,6 +1997,15 @@ function parseStatusByte(raw){
      finally{j.plotPreview=null;j.finishedAt=new Date().toISOString();lease.end();}return publicState(0);
     }
     async function execute(j,lease){
+      if(j.compiled.corun){
+        const p=j.compiled.corun;try{
+          const r=await corunTaskApi().executeCorun(p.wireInput,{acquire:()=>controller.acquireCorun(p.topology,j.id+'-'+j.startedAt),
+           wait,now:()=>Date.now(),cancelled:()=>j.cancelled,onPhase:phase=>{j.timedPhase=phase;progress()}});
+          if(r.result)j.rows.push(...corunRows(r.result,p));
+          j.state=r.state;j.error=r.error;j.shutdown=r.shutdown;progress();
+        }catch(e){j.state='failed';j.error=String(e.message||e);j.shutdown='unconfirmed'}
+        finally{j.finishedAt=new Date().toISOString();lease.end()}return publicState(0);
+      }
       if(j.compiled.stages)return executeRoutine(j,lease);
       if(j.compiled.system||j.compiled.pulse||j.compiled.smuPulse)return executeNative(j,lease);
       try{await executeUserMode(j);}
@@ -2214,6 +2274,7 @@ function parseStatusByte(raw){
           throw Error(context+'当前策略未开放 System Mode 实机输出');
       }
       if(compiled.pulse)checkPulsePolicy(compiled.pulse);
+      if(compiled.corun&&!(policy.allowPulseModeOutput&&policy.allowSegmentArbOutput&&policy.smuPulseKultManualVerified&&policy.allowSmuPulseOutput))throw Error('当前策略未开放 PMU/SMU 模块输出');
       if([compiled,...stages.map(stage=>stage.compiled)].some(item=>item.system?.retentionSmu)&&
        !(policy.smuUserModeManualVerified&&policy.allowUserModeOutput))throw Error('当前策略未开放 SMU 用户模式保持读出');
       if(compiled.smuPulse&&!(policy.smuPulseKultManualVerified&&policy.allowSmuPulseOutput))
@@ -2223,7 +2284,7 @@ function parseStatusByte(raw){
       if(compiled.requiresInterlock)
         throw Error('该方案需要硬件高压互锁，尚未实现互锁状态的可靠读取');
       // No implicit partial plan override and no software-derived measurement.
-      const needsWait=Boolean(compiled.stages)||Boolean(compiled.pulse)||Boolean(compiled.smuPulse)||Boolean(compiled.system)||Boolean(compiled.timeProgram)||compiled.plan.xSweep.delayMs>0||
+      const needsWait=Boolean(compiled.corun)||Boolean(compiled.stages)||Boolean(compiled.pulse)||Boolean(compiled.smuPulse)||Boolean(compiled.system)||Boolean(compiled.timeProgram)||compiled.plan.xSweep.delayMs>0||
         compiled.plan.xSweep.segments.some(s=>(s.delayMs||0)>0)||
         Boolean(compiled.plan.pSweep&&(compiled.plan.pSweep.delayMs>0||
           compiled.plan.pSweep.segments.some(s=>(s.delayMs||0)>0)));
@@ -2245,7 +2306,7 @@ function parseStatusByte(raw){
     }
     function acknowledgeShutdown(){
       if(job&&!job.finishedAt)throw Error('测量仍在运行或关断尚未完成');
-      if(job?.shutdown==='unconfirmed')job.shutdown='checked-on-instrument';
+      if(job?.shutdown==='unconfirmed'){job.shutdown='checked-on-instrument';controller.acknowledgeCorunShutdown?.();}
     }
     function waitForCompletion(){
       return job?.task||Promise.resolve(publicState(0));
@@ -2257,7 +2318,7 @@ function parseStatusByte(raw){
     }
     return Object.freeze({start,stop,acknowledgeShutdown,status:publicState,plotReadState,readPlotRows,waitForCompletion,dispose});
   }
-  const api=Object.freeze({kxciLastError,autoLoadFromRows,compileSweep,compileNativeSequence,executeNativeSequence,points,parseTi,parseTv,voltageTrigger,parseStatusByte,createRunner,compileSystemPlan,parseSystemValues,systemRows,executeSystemTask,systemNumber,acquiredColumnPrefix,compilePulse,compilePulsePair,compileSegmentArb,compileSegmentArbPair,parsePulseBlock,executePulseTask});
+  const api=Object.freeze({kxciLastError,autoLoadFromRows,compileSweep,compileNativeSequence,executeNativeSequence,points,parseTi,parseTv,voltageTrigger,parseStatusByte,createRunner,compileSystemPlan,parseSystemValues,systemRows,executeSystemTask,systemNumber,acquiredColumnPrefix,compilePulse,compilePulsePair,compileSegmentArb,compileSegmentArbPair,compileCorun,corunRows,parsePulseBlock,executePulseTask});
   if(typeof window!=='undefined'&&window.DKDSPluginModules)
     window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-kxci-measurement',api,{replace:true});
   if(typeof module!=='undefined'&&module.exports)module.exports=api;

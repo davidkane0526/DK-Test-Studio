@@ -407,16 +407,24 @@
      const changeBias=(key,value)=>{
       const path='sequenceDrainBias.'+key;
       put('sequenceDrainBias',{...values.sequenceDrainBias,[key]:value},path);
-      rangeField?.setOptions?.(rangeChoices(readRanges(),valueOf()).choices,{value:valueOf()});
+      const nextChoices=rangeChoices(readRanges(),valueOf()).choices;rangeField?.setOptions?.(p.template==='pmu-smu-corun'?nextChoices.filter(choice=>choice.value!=='auto'):nextChoices,{value:valueOf()});
      };
      for(const [key,zh,en] of [...(p.template==='pmu-smu-interleave'?[]:[['voltageV','偏置电压 (V)','Bias voltage (V)']]),['complianceA','限流 (A)','Current limit (A)']])
       field(drain,tr(zh,en),values.sequenceDrainBias[key],value=>changeBias(key,value),'sequenceDrainBias.'+key,false,false,false);
      const ranges=readRanges(),rangeView=rangeChoices(ranges,valueOf());
-     rangeField=dcSelect(drain,tr('SMU 电流量程','SMU current range'),valueOf(),rangeView.choices,
+     rangeField=dcSelect(drain,tr('SMU 电流量程','SMU current range'),valueOf(),(p.template==='pmu-smu-corun'?rangeView.choices.filter(choice=>choice.value!=='auto'):rangeView.choices),
       value=>changeBias('currentRangeA',value),
       {key:'drain-smu-current-range',path:rangePath,help:ranges===null?rangeView.help:
        tr('固定档按 SMU 型号、前放、电压和限流筛选。换档不会修改限流。','Fixed ranges are filtered by SMU model, preamp, voltage and current limit. Selecting a range does not change the current limit.')});
-     if(p.template==='pmu-smu-hybrid'){
+     if(p.template==='pmu-smu-corun'){
+      const c=values.corun||{};
+      for(const [key,zh,en] of [['firstMs','SMU 首次读取 (ms)','SMU first read (ms)'],['intervalMs','SMU 读取间隔 (ms)','SMU interval (ms)'],['pairs','SMU I/V 读取组数','SMU I/V pairs'],['plc','SMU 积分 (PLC)','SMU integration (PLC)'],['graceMs','允许启动迟到 (ms)','Start lateness (ms)']])
+       field(drain,tr(zh,en),c[key]??'',value=>put('corun',{...c,[key]:value},'corun.'+key),'corun.'+key,false,false,false);
+      dcSelect(drain,tr('D 直连与独占控制确认','Confirm D direct wiring and exclusive control'),measurementRuntime.corunTopologyConfirmed(p)?'yes':'no',
+       [{value:'no',label:tr('未确认','Not confirmed')},{value:'yes',label:tr('已确认 D 直连，且仅 DKTS 控制仪器','D directly wired; DKTS alone controls instrument')}],
+       value=>{if(value==='yes')measurementRuntime.confirmCorunTopology(p);else measurementRuntime.clearCorunTopology();render();},{key:'corun-wiring'});
+      timeHelp(drain,tr('独立并行采集','Independent concurrent acquisition'),tr('PMU 使用卡上时间，SMU 使用主机调用时间。I/V 各自采集，不合成同一时刻。','PMU card time and SMU host-call time remain separate. I/V reads are not merged into one instant.'));
+     }else if(p.template==='pmu-smu-hybrid'){
       field(drain,tr('段后等待 (ms)','Post-burst wait (ms)'),values.sequenceDrainBias.postBurstDelayMs??'0',
        value=>changeBias('postBurstDelayMs',value),'sequenceDrainBias.postBurstDelayMs',false,false,false);
       timeHelp(drain,tr('SMU 段后读','SMU post-burst read'),

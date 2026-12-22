@@ -10,6 +10,7 @@
  const FIELDS=[
   ['sequence','Index','','index'],['routineSequence','Routine Index','','index'],['routineCycle','Routine Cycle','','index'],['stageIndex','Stage','','index'],['timeSegment','Time Segment','','index'],['timeS','Time','s','x'],
   ['plannedTimeS','Time set','s','raw'],
+  ['corunPmuTimeS','PMU Card Time','s','x'],['corunHostBeginS','SMU Host Call Start','s','x'],['corunHostEndS','SMU Host Call End','s','raw'],['corunStatusRaw','Native Status','','raw'],['corunStatusBefore','PMU Before Read','','raw'],['corunStatusAfter','PMU After Read','','raw'],['corunSlot','SMU Read Slot','','index'],['corunKind','SMU Row Kind','','raw'],['corunRunSequence','Co-run Index','','index'],
   ['interleavePoint','Interleave Point','','index'],['programmedGatePmuV','PMU Vg set','V','raw'],
   ['programmedBodyPmuV','PMU Vb set','V','raw'],['programmedDrainSmuV','SMU Vd set','V','raw'],
   ['segmentStartS','Segment Start','s','raw'],['plannedSegmentStartS','Segment Start set','s','raw'],['segmentWidthS','Segment Width','s','raw'],['readDurationS','Read Duration','s','raw'],
@@ -38,7 +39,7 @@
  ];
  const STRINGS=[
   ['pulseResource','Pulse Channel'],['pulseMode','Pulse Mode'],['pulseProgram','Pulse Program'],['pulseStatusRaw','Pulse Status Raw'],['pulseLowStatusRaw','Pulse Low Status Raw'],
-  ['timeOrigin','Time Origin'],['source','Source'],['measurementStatus','Status'],['measurementCompleteness','Completeness'],
+  ['corunChannel','Co-run Channel'],['corunQuantity','Read Quantity'],['corunMetadata','KULT Raw Metadata'],['timeOrigin','Time Origin'],['source','Source'],['measurementStatus','Status'],['measurementCompleteness','Completeness'],
   ['complianceRole','Compliance Port'],['rawKxciResponse','KXCI Raw'],
   ['rawKxciResponses','KXCI Raw by Port JSON'],
   ['measurementStatusByRole','Status by Port JSON'],
@@ -482,6 +483,7 @@
   for(let i=0;i<rows.length;i++){
    const row=rows[i];
    const pulse=row?.source==='4200A-KXCI-PMU',smuPulse=row?.source==='4200A-KXCI-SMU-PULSE',timed=row?.source==='4200A-KXCI-SMU-TIMED';
+   const corun=row?.source==='4200A-KXCI-PMU-SMU-CORUN';
    const partial=row?.measurementCompleteness==='partial';
    const singleRd=row?.source==='4200A-KXCI-RD'&&Array.isArray(row.measurementOrder)&&row.measurementOrder.length===1;
    if(singleRd){
@@ -495,12 +497,16 @@
    const pointByPoint=row?.source==='4200A-KXCI-TI';
    const hasSmuValues=singleRd||timed||pointByPoint||row?.source==='4200A-KXCI-DO'?(partial||TIMED_SIGNALS.some(key=>Number.isFinite(row?.[key]))||Number.isFinite(row?.bodyCurrentA)):(Number.isFinite(row?.drainCurrentA)||smuPulse&&partial&&row?.drainCurrentA===null)&&
     (Number.isFinite(row?.drainVoltageV)||partial&&['4200A-KXCI-TI','4200A-KXCI-SMU-PULSE'].includes(row?.source));
-   if(row?.synthetic===true||row?.rawInstrumentResponse===false||!['4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD','4200A-KXCI-PMU','4200A-KXCI-SMU-PULSE','4200A-KXCI-SMU-TIMED'].includes(row?.source)||row.sequence!==i+1||
-      !Number.isFinite(row.timeS)||!(pulse?Number.isFinite(row.pulseVoltageV)&&Number.isFinite(row.pulseCurrentA):hasSmuValues)||!row.rawKxciResponse||
+   const validCorun=corun&&(row.timeOrigin==='pmu-card-clock'&&/^PMU[1-4]-[12]$/.test(row.corunChannel)&&Number.isFinite(row.corunPmuTimeS)&&row.corunQuantity==='PMU IV'||
+    row.timeOrigin==='smu-host-call-clock'&&row.corunChannel==='D'&&['I','V'].includes(row.corunQuantity)&&Number.isFinite(row.corunHostBeginS)&&Number.isFinite(row.corunHostEndS)&&row.corunHostEndS>=row.corunHostBeginS);
+   if(row?.synthetic===true||row?.rawInstrumentResponse===false||!['4200A-KXCI-PMU-SMU-CORUN','4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD','4200A-KXCI-PMU','4200A-KXCI-SMU-PULSE','4200A-KXCI-SMU-TIMED'].includes(row?.source)||row.sequence!==i+1||
+      !Number.isFinite(row.timeS)||!(corun?validCorun:pulse?Number.isFinite(row.pulseVoltageV)&&Number.isFinite(row.pulseCurrentA):hasSmuValues)||!row.rawKxciResponse||
       !['complete','partial'].includes(row.measurementCompleteness))
     throw Error('Malformed/mixed/synthetic KXCI original record at '+(i+1));
   }
   const pulseRun=rows[0].source==='4200A-KXCI-PMU';
+  const corunRun=rows[0].source==='4200A-KXCI-PMU-SMU-CORUN';
+  if(corunRun&&rows.some(r=>r.source!==rows[0].source||r.corunChannel!==rows[0].corunChannel||r.timeOrigin!==rows[0].timeOrigin))throw Error('Independent co-run timebases require separate tables');
   if(rows.some(row=>(row.source==='4200A-KXCI-PMU')!==pulseRun||
     (row.source==='4200A-KXCI-SMU-PULSE')!==(rows[0].source==='4200A-KXCI-SMU-PULSE')||
     (row.source==='4200A-KXCI-SMU-TIMED')!==(rows[0].source==='4200A-KXCI-SMU-TIMED')))
@@ -576,7 +582,7 @@
     ...(omitted?{dktsOmittedColumns:omitted}:{}),
     ...(pmuRaw?{dktsPmuRaw:JSON.stringify(pmuRaw)}:{}),
     ...(saved&&rows[0].instrumentSample!=null?{dktsInstrumentSample:rows.map(r=>r.instrumentSample)}:{}),
-    rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),...(pund?{pund:pundMetadata(pund)}:{}),...(endurance?{endurance:enduranceMetadata(endurance)}:{}),...(peLoop?{peLoop:peLoopMetadata(peLoop)}:{}),timeOrigin:retention?(rows[0].timeOrigin||'host-receipt'):rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
+    rawInstrumentResponse:true,...(pulseRun?{}:{pointStatus:statusSummary(rows)}),...(pund?{pund:pundMetadata(pund)}:{}),...(endurance?{endurance:enduranceMetadata(endurance)}:{}),...(peLoop?{peLoop:peLoopMetadata(peLoop)}:{}),timeOrigin:corunRun?rows[0].timeOrigin:retention?(rows[0].timeOrigin||'host-receipt'):rows[0].source==='4200A-KXCI-SMU-PULSE'?'instrument-after-mpulse':
      pulseRun&&rows[0].xSegment!=null?'instrument-per-segment':pulseRun||rows[0].source!=='4200A-KXCI-TI'?'instrument':'host-elapsed',...(pulseRun?{pulseResource:rows[0].pulseResource,pulseMode:rows[0].pulseMode,pulseProgram:rows[0].pulseProgram||'pulse-sweep'}:{}),...(scope?.pageId&&scope?.routineId?{dktsScope:Object.fromEntries(Object.entries(scope).filter(([key])=>key!=='settings'))}:{}),...(scope?.settings?{dktsSettings:scope.settings}:{}),
     acquisition:{runId:id,timestamp:String(startedAt||''),sequenceIndex:0,provenance:'source'},
     dktsRun:{finishedAt:String(finishedAt||''),runState,provenance:'kxci-native-acquisition',...(rdPrefix?{rdPrefix}:{}),...(recovered===true?{recovered:true}:{})},
@@ -614,6 +620,15 @@ function publishTimeEvents(ctx,opts){
 function publishRun(ctx,opts){
  const rows=opts.rows;
  if(Array.isArray(opts.scope?.timeEvents)&&opts.scope.timeEvents.length>1)return publishTimeEvents(ctx,opts);
+ if(rows?.length&&rows[0].source==='4200A-KXCI-PMU-SMU-CORUN'){
+  const groups=new Map(),meta=rows.find(row=>row.corunMetadata)?.corunMetadata;
+  rows.forEach((row,i)=>{if(row.sequence!==i+1||row.source!=='4200A-KXCI-PMU-SMU-CORUN')throw Error('Invalid co-run sequence');const key=row.corunChannel;if(!/^PMU[1-4]-[12]$/.test(key)&&key!=='D')throw Error('Invalid co-run channel');if(!groups.has(key))groups.set(key,[]);const g=groups.get(key);g.push({...row,corunRunSequence:row.sequence,sequence:g.length+1});});
+  const artifacts=[];for(const [key,group] of groups){if(meta)group[0].corunMetadata=meta;
+    const host=key==='D',role=host?'drain':group.some(r=>'gateVoltageV' in r||'gateCurrentA' in r)?'gate':'body';
+    const scope={...opts.scope,pageName:(opts.scope?.pageName||'PMU SMU Co-run')+' · '+key,savedColumns:null,xColumn:host?'corunHostBeginS':'corunPmuTimeS',outputColumns:[role+'CurrentA',role+'VoltageV']};
+    artifacts.push(publishRaw(ctx,{...opts,scope,runId:opts.runId+'-'+key,rows:group}));
+  }return {...artifacts[0],rows:rows.length,artifacts,canonical:true,unprocessed:true};
+ }
  if(!rows?.length||rows[0].source!=='4200A-KXCI-PMU')return publishRaw(ctx,opts);
  const groups=new Map();let sequence=0;for(const row of rows){
   if(row.sequence!==++sequence)throw Error('PMU run sequence is not contiguous');
