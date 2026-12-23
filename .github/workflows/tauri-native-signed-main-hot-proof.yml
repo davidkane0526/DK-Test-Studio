@@ -1,0 +1,102 @@
+name: DKTS actual Tauri signed main hot-update (disposable no-device proof)
+on:
+  push:
+    branches: [feat/tauri-signed-main-hot-proof]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-native-main:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && github.ref == 'refs/heads/feat/tauri-signed-main-hot-proof' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[dkts-native-signed-main-hot-proof]'))
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      DKTS_TAURI_SHADOW: '1'
+      DKTS_TAURI_SIGNED_MAIN_HOT_PROOF: '1'
+      DKDS_TAURI_TOP_PREVIEW: '1'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      DKDS_MAIN_HOT_FIXTURE_MINIMAL: '1'
+      DKDS_MAIN_HOT_CONNECTIVITY_PROOF: '1'
+      DKDS_MAIN_HOT_SIGNED_PROOF: '1'
+      DKDS_SIGNED_MAIN_BASELINE_DIGEST: dffe3990a9385a9570584e9395af3f3ca93d992e503d3f8963b45ec206cd3278
+      DKDS_SIGNED_MAIN_CANDIDATE_DIGEST: 82862981c7ea77d7b17e64ac51c06bc5c5362051962cb408e96780df705b93d6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: dkts
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: be38045f9949a58b0bf1b21b3780fb0f890d65f6
+          persist-credentials: false
+          path: dkds-core
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Derive isolated actual DKTS host and independently verify SDK packages
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (!$IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Hosted native no-device proof only.' }
+          if (Test-Path -LiteralPath 'C:\S4200') { throw 'Unexpected instrument tooling; refusing no-device proof.' }
+          foreach ($known in @([Environment]::GetFolderPath('ApplicationData'),[Environment]::GetFolderPath('LocalApplicationData'))) {
+            if (!$known -or ![IO.Path]::IsPathFullyQualified($known) -or (Test-Path -LiteralPath (Join-Path $known 'studio.dk.test.tauripreview'))) { throw 'Pre-existing DKTS profile.' }
+          }
+          $root = Join-Path $env:RUNNER_TEMP ('dkts-signed-main-'+[Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $env:DKDS_SIGNED_PACKAGE_DIR = Join-Path $root 'packages'
+          New-Item -ItemType Directory -Path $env:DKDS_SIGNED_PACKAGE_DIR | Out-Null
+          @'
+          const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto'),assert=require('node:assert/strict');
+          const dkts=path.resolve('dkts'),core=path.resolve('dkds-core'),out=process.env.DKDS_SIGNED_PACKAGE_DIR;
+          const {readSource}=require(path.join(dkts,'tools/native-plugin-source.cjs'));
+          const {writePackage,readPackage}=require(path.join(core,'tools/sdk/plugin-package-codec.js'));
+          const baseline=readSource(dkts);
+          assert.equal(baseline.manifest.id,'com.dkts.keithley-4200');assert.equal(baseline.manifest.version,'0.8.264');
+          for(const [version,digest] of [['0.8.264',process.env.DKDS_SIGNED_MAIN_BASELINE_DIGEST],['0.8.265',process.env.DKDS_SIGNED_MAIN_CANDIDATE_DIGEST]]){
+            const model=structuredClone(baseline);model.manifest.version=version;
+            const pattern=/^ const manifest=(\{.*\});$/m;
+            assert.ok(pattern.test(model.files['plugin.js']));model.files['plugin.js']=model.files['plugin.js'].replace(pattern,()=> ' const manifest='+JSON.stringify(model.manifest)+';');
+            const bytes=writePackage(model);assert.equal(bytes.length,2036195);assert.equal(createHash('sha256').update(bytes).digest('hex'),digest);
+            const reread=readPackage(bytes);assert.equal(reread.manifest.id,baseline.manifest.id);assert.equal(reread.manifest.version,version);assert.equal(Object.keys(reread.files).length,48);
+            fs.writeFileSync(path.join(out,'dkts-'+version+'.dkplugin'),bytes,{flag:'wx'});
+          }
+          '@ | node -
+          if ($LASTEXITCODE -ne 0) { throw 'Exact corrected DKTS package identity failed.' }
+          node --test dkts/tools/dkts-tauri-shadow-branch.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Strict hosted signed-main branch alias failed.' }
+          node dkts/tools/dkts-tauri-shadow.cjs dkds-core dkts-shadow
+          if ($LASTEXITCODE -ne 0) { throw 'Clean pinned actual DKTS host derivation failed.' }
+          $shadow = Get-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
+          if ($shadow.pluginVersion -cne '0.8.264' -or $shadow.dkdsCandidate -cne 'be38045f9949a58b0bf1b21b3780fb0f890d65f6' -or !$shadow.protectExistingData -or $shadow.hardwareTested) { throw 'Actual no-device fixture identity differs.' }
+          "DKDS_SIGNED_PACKAGE_DIR=$env:DKDS_SIGNED_PACKAGE_DIR" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "DKDS_SIGNED_BUILD_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Scoped disposable signer and actual signed DKTS native build
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          DKDS_TOP_FOCUS_RUNNER: ${{ runner.environment }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install stable --profile minimal
+          Push-Location dkts-shadow
+          try {
+            npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+            node scripts/prepare-tauri-desktop.cjs
+            node ../dkts/tools/check-dkts-tauri-plugin-export.cjs .
+            $proofFile = (node scripts/prove-tauri-main-hot-signed.cjs --prepare $env:DKDS_SIGNED_PACKAGE_DIR | Select-Object -Last 1).Trim()
+            if (!$proofFile -or !(Test-Path -LiteralPath $proofFile -PathType Leaf)) { throw 'Disposable signed main proof descriptor missing.' }
+            $proof = Get-Content -LiteralPath $proofFile -Raw | ConvertFrom-Json
+            if ($proof.oldDigest -cne $env:DKDS_SIGNED_MAIN_BASELINE_DIGEST -or $proof.nextDigest -cne $env:DKDS_SIGNED_MAIN_CANDIDATE_DIGEST) { throw 'Disposable signer package identity differs.' }
+            $env:TAURI_CONFIG = $proof.config | ConvertTo-Json -Depth 10 -Compress
+            cargo +stable build --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol,top-ci,preview-updater --target-dir (Join-Path $env:DKDS_SIGNED_BUILD_ROOT 'target')
+            node scripts/prove-tauri-main-hot-signed.cjs --run $proofFile (Join-Path $env:DKDS_SIGNED_BUILD_ROOT 'target/release/dkds-tauri-desktop.exe')
+          } finally {
+            Pop-Location
+            Remove-Item Env:TAURI_CONFIG -ErrorAction SilentlyContinue
+          }
