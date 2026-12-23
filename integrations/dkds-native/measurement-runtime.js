@@ -487,6 +487,95 @@ function stressStages(page,model,{prepare,scope,token}){
    return row.read===false?stages.slice(0,1):stages;
   });
  }
+ // Admission is synchronous with the first instruction of every hardware operation.
+ // A reservation never stops an already running measurement; the caller retries when idle.
+ function createHotUpdateAdmission(idle,{staged=false,authorityPublished=()=>false}={}){
+  let held=null,inFlight=0,locallyCommitted=false,localPublishReady=false,rolledBack=false;
+  // Local commit only prepares the renderer. Native authority must be
+  // explicitly published before any device or project-mutating entry opens.
+  function candidateBlocked(){
+   if(staged!==true)return false;
+   if(rolledBack||!locallyCommitted||!localPublishReady)return true;
+   try{return authorityPublished()!==true;}catch{return true;}
+  }
+  function assertOpen(){if(held||candidateBlocked())throw Error('DKTS_PLUGIN_UPDATE_PENDING');}
+  function invoke(fn,...args){
+   assertOpen();inFlight++;
+   try{
+    const out=fn(...args);
+    if(out&&typeof out.then==='function')return Promise.resolve(out).finally(()=>{inFlight--;});
+    inFlight--;return out;
+   }catch(error){inFlight--;throw error;}
+  }
+  function prepare(owner){
+   if(held||candidateBlocked()||inFlight||!owner||!idle(owner))return {ready:false};
+   const ticket={};held=ticket;
+   return Object.freeze({ready:true,owner,release(){if(held!==ticket)return false;held=null;return true;}});
+  }
+  return Object.freeze({assertOpen,invoke,prepare,held:()=>Boolean(held)||candidateBlocked(),
+   staged:candidateBlocked,commitStage(){
+    if(staged!==true||rolledBack||held||inFlight)return false;
+    if(locallyCommitted)return true;
+    if(!idle())return false;locallyCommitted=true;return true;
+   },publishStage(){
+    if(staged!==true||rolledBack||!locallyCommitted||held||inFlight)return false;
+    if(localPublishReady)return true;
+    if(!idle())return false;localPublishReady=true;return true;
+   },rollbackStage(){
+    if(staged!==true||!candidateBlocked())return false;
+    rolledBack=true;return true;
+   }});
+ }
+ // Candidate handshake remains private to the plugin instance. The Core
+ // compares strict checkpoints and native ownership; this checks that the
+ // exact candidate receipt and restored state did not change before commit.
+ function createHotUpdateCandidate({read,commit,publishStage,rollbackStage,canBindRollback}){
+  const keys=['pluginId','ownerId','projectId','tabId','activityId','sessionId','documentGeneration','version'];
+  let binding=null,phase='pending';
+  const valid=request=>request&&typeof request.checkpointReceipt==='string'&&request.checkpointReceipt&&
+   keys.every(k=>typeof request.owner?.[k]==='string'&&request.owner[k].length>0);
+  const same=request=>binding&&valid(request)&&binding.receipt===request.checkpointReceipt&&keys.every(k=>binding.owner[k]===request.owner[k]);
+  const bind=(request,fingerprint)=>({owner:Object.freeze(Object.fromEntries(keys.map(k=>[k,request.owner[k]]))),receipt:request.checkpointReceipt,fingerprint});
+  function inspect(request){
+   if(phase!=='pending'||!valid(request))return null;
+   const value=read(request.owner,request.checkpointReceipt);
+   if(!value||typeof value.fingerprint!=='string'||value.ready!==true)return null;
+   return value.fingerprint;
+  }
+  function ready(request){
+   if(phase==='committed'||phase==='published')return same(request);
+   const fingerprint=inspect(request);
+   if(fingerprint===null||binding&&(!same(request)||binding.fingerprint!==fingerprint))return false;
+   if(!binding)binding=bind(request,fingerprint);
+   return true;
+  }
+  function commitReady(request){
+   if(!same(request)||phase==='rolledBack')return false;
+   if(phase==='committed'||phase==='published')return true; // exact lost acknowledgement replay; never repeat local side effects
+   if(inspect(request)!==binding.fingerprint||commit()!==true)return false;
+   phase='committed';return true;
+  }
+  function publish(request){
+   if(!same(request)||phase==='rolledBack'||phase==='pending')return false;
+   if(phase==='published')return true; // exact publish acknowledgement replay
+   if(publishStage?.()!==true)return false;
+   phase='published';return true;
+  }
+  function rollback(request){
+   // Strict restore can fail before ready ever binds a checkpoint. This
+   // private Core callback may bind only the authenticated staged owner;
+   // never call read()/restore() to decide whether an aborted stage may die.
+   if(!binding){
+    if(phase!=='pending'||!valid(request)||canBindRollback?.(request.owner)!==true||rollbackStage?.()!==true)return false;
+    binding=bind(request,null);phase='rolledBack';return true;
+   }
+   if(!same(request))return false;
+   if(phase==='rolledBack')return true;
+   if(rollbackStage?.()!==true)return false;
+   phase='rolledBack';return true; // permanently close admission, never touch hardware
+  }
+  return Object.freeze({ready,commit:commitReady,publish,rollback});
+ }
  function createRuntime(ctx,options={}){
   const protocol=ctx.modules.require('dkts-kxci');
   const identity=ctx.modules.require('dkts-identity-core');
@@ -519,9 +608,10 @@ function stressStages(page,model,{prepare,scope,token}){
   const bench=options.benchEvidence;
   let benchCapture=null;
   const controller=identity.createIdentityController(tcp,protocol,{delay:createHostWait(ctx.ui?.dom),
-   captureRejectedFrame:()=>Boolean(benchCapture),onExchange:row=>benchCapture?.recorder.observe(row)});
+   captureRejectedFrame:()=>Boolean(benchCapture),onExchange:row=>benchCapture?.recorder.observe(row),connectionAdoptionHost:options.connectionAdoptionHost,
+   activeExecution:()=>{try{return runner.status(0).running||monitorActive;}catch{return false;}}});
   const execution=plan.createExecutionCoordinator();
-  let topologyProfile=null,corunReceipt=null;
+  let topologyProfile=null,corunReceipt=null,sourceConnectionLease=null,adoptionReceipt=null,sourceTransportRetired=false;
   function corunTopology(page){
     const c=controller.status(),serial=c.identity?.serial,inventory=c.inventory;
     if(!serial||!inventory||c.phase!=='connected'||c.inventoryPending||c.verificationPending)throw Error('请先连接并识别仪器');
@@ -538,11 +628,12 @@ function stressStages(page,model,{prepare,scope,token}){
     if(!ports.some(p=>p.id===drain&&p.family==='SMU'&&p.verified))throw Error('D SMU 未核验');
     return {serial,signature:verified.signature,sessionId:c.sessionId,verified:true,pmuCard:card,channels,smu,smuDirect:true,rpmMappedSmu:verified.links.filter(l=>l.smu!=='None').map(l=>Number(l.smu.slice(3))),rpmMappingComplete:true};
   }
-  function confirmCorunTopology(page){if(runner.status(0).running)throw Error('测试进行中');corunReceipt=corunTopology(page);return true;}
+  function assertAdoptionTopologyWritable(){if(sourceConnectionLease||sourceTransportRetired||adoptionReceipt&&controller.hotUpdateTransportProtected())throw Error('DKTS_PLUGIN_UPDATE_PENDING');}
+  function confirmCorunTopology(page){assertAdoptionTopologyWritable();if(runner.status(0).running)throw Error('测试进行中');corunReceipt=corunTopology(page);return true;}
   function corunTopologyConfirmed(page){try{return !!corunReceipt&&JSON.stringify(corunReceipt)===JSON.stringify(corunTopology(page))}catch{return false}}
-  function clearCorunTopology(){corunReceipt=null;}
+  function clearCorunTopology(){assertAdoptionTopologyWritable();corunReceipt=null;}
 
-  function setTopologyProfile(profile){if(runner.status(0).running)throw Error('测量期间不能更改接线');topologyProfile=profile||null;corunReceipt=null;}
+  function setTopologyProfile(profile){assertAdoptionTopologyWritable();if(runner.status(0).running)throw Error('测量期间不能更改接线');topologyProfile=profile||null;corunReceipt=null;}
   function resolvePulsePort(resource,legacyChannel){const c=controller.status();return protocol.resolvePulseResource(c.inventory,c.identity?.serial,topologyProfile,resource,legacyChannel);}
   function pulseSweepPlan(page,settings=page.timing){
    if(!['sweep','smu-sweep'].includes(settings.testMode))return {settings,resource:null};
@@ -1018,6 +1109,7 @@ function stressStages(page,model,{prepare,scope,token}){
    if(next.phase==='error')notify('connection-lost');
   }
   function startOwned(input,connection,runId,scope,description){
+   hotAdmission.assertOpen();
    // Do not overwrite the active run's marker, scope or trace on a rejected start.
    const previous=runner.status(0);
    if(previous.running||monitorActive||saving||closing||unknownShutdown(previous)||maintenance)
@@ -1125,6 +1217,7 @@ function stressStages(page,model,{prepare,scope,token}){
    return result;
   }
   async function prepareToClose(){
+   if(hotUpdateTransportProtected()&&!runner.status(0).running&&!monitorTask)return !unknownShutdown(runner.status(0));
    closing=true;
    stop();
    if(monitorTask)await monitorTask;
@@ -1169,6 +1262,9 @@ function stressStages(page,model,{prepare,scope,token}){
   }
   function waitForCompletion(){return monitorTask||Promise.resolve(null);}
   async function dispose(){
+   // Old retained and unopened staged runtime teardown must never stop or
+   // disconnect a native socket reserved for successor/rollback.
+   if(hotUpdateTransportProtected())return prepareToClose();
    if(disposed)return true;
    if(!await prepareToClose())return false;
    await runner.dispose();
@@ -1176,9 +1272,97 @@ function stressStages(page,model,{prepare,scope,token}){
    disposed=true;
    return true;
   }
-  return Object.freeze({smuPreamp:resource=>smuPreamp(controller.status(),resource),flushPendingResults,prepareToClose,acknowledgeShutdown,connect,inspectModules,connectAndInspect,checkConnection,disconnect,
-   currentTcp:()=>hasShared()?shared('current'):null,
-   prepare:page=>page?.stress?prepareStress(page):prepare(page),prepareRoutine,measurePmuCompensation,start,startRoutine,stop,status,livePlotState,readLivePlotRows,telemetry,waitForCompletion,dispose,setTopologyProfile,topologyReceipt,confirmWiring,confirmCorunTopology,corunTopologyConfirmed,clearCorunTopology,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
+  const privateCopy=value=>JSON.parse(JSON.stringify(value));
+  const canonicalPrivate=value=>{
+   if(value===null||typeof value==='string'||typeof value==='boolean'||typeof value==='number'&&Number.isFinite(value))return JSON.stringify(value);
+   if(Array.isArray(value))return '['+value.map(canonicalPrivate).join(',')+']';
+   if(value&&typeof value==='object')return '{'+Object.keys(value).filter(key=>value[key]!==undefined).sort().map(key=>JSON.stringify(key)+':'+canonicalPrivate(value[key])).join(',')+'}';
+   throw Error('Invalid private runtime adoption state');
+  };
+  const samePrivate=(a,b)=>{try{return canonicalPrivate(a)===canonicalPrivate(b);}catch{return false;}};
+  function runtimeWitness(){return privateCopy({sharedSessionIds:[...sharedSessions].sort(),topologyProfile,corunReceipt});}
+  function validRuntimeWitness(row,state){
+   if(!row||!Array.isArray(row.sharedSessionIds)||row.sharedSessionIds.length!==1||row.sharedSessionIds[0]!==state?.connection?.sessionId||
+      state.phase!=='connected'||!state.identity?.serial||!hasShared())return false;
+   try{
+    if(canonicalPrivate(row).length>32768)return false;
+    const serial=state.identity.serial,inventory=state.inventory,profile=row.topologyProfile,receipt=row.corunReceipt;
+    if(profile!==null){
+     if(!inventory||profile.serial!==serial||profile.signature!==protocol.topologySignature(inventory,serial)||
+       !samePrivate(profile.links,protocol.confirmTopology(inventory,serial,profile.links).links))return false;
+    }
+    if(receipt!==null){
+     if(!inventory||receipt.serial!==serial||receipt.sessionId!==state.connection.sessionId||receipt.verified!==true||
+       receipt.signature!==protocol.topologySignature(inventory,serial)||receipt.smuDirect!==true||receipt.rpmMappingComplete!==true||
+       !Array.isArray(receipt.channels)||receipt.channels.length!==2||new Set(receipt.channels.map(c=>c.channel)).size!==2||
+       !receipt.channels.every(c=>[1,2].includes(c.channel)&&c.card===receipt.pmuCard))return false;
+     const ports=protocol.portCatalog(inventory),rpms=ports.filter(p=>p.hasRpm);
+     if(rpms.length&&profile===null)return false;
+     const verified=protocol.confirmTopology(inventory,serial,profile?.links||[]);
+     const smu='SMU'+receipt.smu;
+     if(!ports.some(p=>p.id===smu&&p.family==='SMU'&&p.verified)||verified.links.some(l=>l.smu===smu)||
+       !receipt.channels.every(c=>ports.some(p=>p.id==='PMU'+c.card+'-'+c.channel&&p.verified&&Boolean(p.hasRpm)===c.rpm))||
+       !samePrivate(receipt.rpmMappedSmu,verified.links.filter(l=>l.smu!=='None').map(l=>Number(l.smu.slice(3)))))return false;
+    }
+    return true;
+   }catch{return false;}
+  }
+  // All measured-data publication, execution, teardown and native ownership
+  // gates must be idle before even a local transfer lease is possible.
+  const hotAdmission=createHotUpdateAdmission(owner=>{
+   const s=status({summary:true});
+   const ordinaryIdle=!disposed&&!closing&&!saving&&!maintenance&&!monitorActive&&!activePump&&!flushingPending&&
+    pendingResults.size===0&&!s.connection.inventoryPending&&!s.connection.verificationPending&&s.run.running===false&&!s.shutdownUnknown;
+   if(!ordinaryIdle)return false;
+   if(s.connection.phase==='disconnected')return sharedSessions.size===0&&!s.connection.sessionId&&(!options.hotUpdateStaged||!controller.pendingConnectionAdoption());
+   if(s.connection.phase!=='connected'||sharedSessions.size!==1||!sharedSessions.has(s.connection.sessionId)||!hasShared())return false;
+   if(owner)return controller.canPrepareConnectionAdoption(owner)&&validRuntimeWitness(runtimeWitness(),{phase:'connected',connection:{sessionId:s.connection.sessionId},identity:s.connection.identity,inventory:s.connection.inventory});
+   return Boolean(adoptionReceipt)&&controller.hotUpdateCandidatePrepared()&&samePrivate(runtimeWitness(),adoptionReceipt.runtimeState);
+  },{staged:options.hotUpdateStaged===true,authorityPublished:()=>options.hotUpdateAuthorityPublished?.()===true&&(!adoptionReceipt||!controller.hotUpdateTransportProtected())});
+  function hotUpdateTransportProtected(){return sourceTransportRetired||controller.hotUpdateTransportProtected()||hotAdmission.held();}
+  function prepareHotUpdate(owner){
+   const gate=hotAdmission.prepare(owner);if(!gate.ready)return gate;
+   if(controller.status().phase==='disconnected')return gate; // existing no-socket path
+   const lease=controller.prepareConnectionAdoption(owner);
+   if(!lease.ready){gate.release();return {ready:false};}
+   const witness={...lease.witness,runtimeState:runtimeWitness()};
+   sourceConnectionLease=lease;
+   const release=()=>{
+    if(sourceConnectionLease!==lease)return false;
+    if(!lease.release())return false;
+    if(controller.hotUpdateRetired()){sourceTransportRetired=true;return true;} // permanently hold old admission
+    sourceConnectionLease=null;return gate.release();
+   };
+   if(!validRuntimeWitness(witness.runtimeState,witness.state)){
+    // A native lease must have an explicit abort path. Keep the general
+    // admission held if reconciliation refused, rather than open it early.
+    if(release())return {ready:false};
+    return {ready:false,owner:gate.owner,release,reason:'reconcile-required'};
+   }
+   return Object.freeze({ready:true,owner:gate.owner,connectionAdoption:privateCopy(witness),
+    verify:()=>controller.verifyConnectionAdoption(lease.witness)&&samePrivate(runtimeWitness(),witness.runtimeState),release});
+  }
+  function restoreConnectionAdoption(receipt){
+   if(adoptionReceipt!==null)return samePrivate(adoptionReceipt,receipt)&&controller.hotUpdateCandidatePrepared()&&samePrivate(runtimeWitness(),receipt.runtimeState);
+   if(!options.hotUpdateStaged||sharedSessions.size!==0||!validRuntimeWitness(receipt?.runtimeState,receipt?.state)||!controller.restoreConnectionAdoption(receipt))return false;
+   adoptionReceipt=privateCopy(receipt);sharedSessions.add(receipt.state.connection.sessionId);
+   topologyProfile=privateCopy(receipt.runtimeState.topologyProfile);corunReceipt=privateCopy(receipt.runtimeState.corunReceipt);
+   return true;
+  }
+  function acknowledgeConnectionAdoption(receipt){
+   return adoptionReceipt!==null&&samePrivate(adoptionReceipt,receipt)&&samePrivate(runtimeWitness(),receipt.runtimeState)&&controller.acknowledgeConnectionAdoption(receipt);
+  }
+  function rollbackConnectionAdoption(receipt){
+   if(adoptionReceipt!==null&&!samePrivate(adoptionReceipt,receipt))return false;
+   if(!controller.rollbackConnectionAdoption(receipt))return false;
+   adoptionReceipt=privateCopy(receipt);sharedSessions.clear();topologyProfile=null;corunReceipt=null;return true;
+  }
+  const admitted=fn=>(...args)=>hotAdmission.invoke(fn,...args);
+  return Object.freeze({prepareHotUpdate,hotUpdateHeld:hotUpdateTransportProtected,hotUpdateTransportProtected,hotUpdateRetired:()=>sourceTransportRetired||controller.hotUpdateRetired(),restoreConnectionAdoption,acknowledgeConnectionAdoption,rollbackConnectionAdoption,
+   hotUpdateStaged:hotAdmission.staged,commitHotUpdateStage:hotAdmission.commitStage,publishHotUpdateStage:hotAdmission.publishStage,rollbackHotUpdateStage:hotAdmission.rollbackStage,
+   smuPreamp:resource=>smuPreamp(controller.status(),resource),flushPendingResults:admitted(flushPendingResults),prepareToClose,acknowledgeShutdown:admitted(acknowledgeShutdown),connect:admitted(connect),inspectModules:admitted(inspectModules),connectAndInspect:admitted(connectAndInspect),checkConnection:admitted(checkConnection),disconnect:admitted(disconnect),
+   currentTcp:admitted(()=>hasShared()?shared('current'):null),
+   prepare:page=>page?.stress?prepareStress(page):prepare(page),prepareRoutine,measurePmuCompensation:admitted(measurePmuCompensation),start:admitted(start),startRoutine:admitted(startRoutine),stop,status,livePlotState,readLivePlotRows,telemetry,waitForCompletion,dispose,setTopologyProfile,topologyReceipt,confirmWiring,confirmCorunTopology,corunTopologyConfirmed,clearCorunTopology,resolvePulsePort,pulseRouting,pulseSweepPlan,smuPulseRouting,
    drainFixedCurrentRanges:(resource,voltage,compliance)=>{
     const connection=controller.status(),channel=/^SMU([1-8])$/.exec(resource||'');
     if(connection.phase!=='connected'||connection.verificationPending||connection.inventoryPending||
@@ -1191,6 +1375,6 @@ function stressStages(page,model,{prepare,scope,token}){
    currentRanges:(resource,voltagePeaks)=>hardwareCapabilities.verifiedCurrentRanges(
     controller.status(),resource,voltagePeaks)});
  }
- const api=Object.freeze({stressStages,createRuntime,planHybridStages,pageToSweepProgram,pageToBasicProgram,pulseRouteMessage,smuPulsePorts});
+ const api=Object.freeze({createHotUpdateAdmission,createHotUpdateCandidate,stressStages,createRuntime,planHybridStages,pageToSweepProgram,pageToBasicProgram,pulseRouteMessage,smuPulsePorts});
  window.DKDSPluginModules.define(OWNER,'measurementRuntime',api,{replace:true});
 })();

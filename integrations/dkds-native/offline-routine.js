@@ -785,7 +785,7 @@
   // Keep finished and interrupted prefixes with the originating open project.
   // Editing can interrupt an active simulation, but never changes prior samples.
   const sessions=new WeakMap(),fallback=new Map();
-  let activeJob=null,disposed=false,serial=0;
+  let activeJob=null,disposed=false,serial=0,createdSession=false;
   function session(owner){
    const byOwner=typeof owner==='object'&&owner?sessions:fallback;
    if(!byOwner.has(owner))byOwner.set(owner,new Map());
@@ -898,7 +898,7 @@
    }
    const job={id:'fixture-routine-'+Date.now().toString(36)+'-'+(++serial),origin:execution.source,
     owner,key,requestId,seed,scenario,plan,evidence,state:'running',started:Date.now(),rows:[],counts:quality([])};
-   jobs.set(job.id,job);activeJob=job;schedule(job);
+   jobs.set(job.id,job);createdSession=true;activeJob=job;schedule(job);
    return summary(job);
   }
   function lookup(args,execution,spec=input.status){
@@ -1011,7 +1011,7 @@
    offline_routine_analyze:action(true,'Fit one synthetic stage/loop/P curve (indices from 1). Choose signal from observations, e.g. Id, Ig, Vd or C. For stress, stageKey s1=first hold, m0=initial sweep, m1=first readback. Compare exact setpoints with compareWith. No device inference.',input.analyze,analyze),
    offline_routine_archive:action(false,'Save this terminal synthetic result and derived curves once as an analysis Artifact, never as a measurement. Optional comparison: {stageIndex,compareWith,loop?,pIndex?}.',input.archive,archive)
   };
-  return {actions,editSchemas,describe,editContract,apply,invalidate,dispose(){invalidate();disposed=true;fallback.clear();}};
+  return {actions,editSchemas,describe,editContract,apply,invalidate,hotUpdateIdle:()=>!createdSession&&!activeJob,dispose(){invalidate();disposed=true;fallback.clear();}};
  }
  window.DKDSPluginModules.define(OWNER,'offlineRoutine',Object.freeze({create,change,timingGrid}),{replace:true});
 })();

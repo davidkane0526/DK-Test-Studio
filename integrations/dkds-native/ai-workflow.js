@@ -165,7 +165,7 @@
    return view(job);
   }
   return {reference,begin,status:(a,e)=>control(a,e,false),cancel:(a,e)=>control(a,e,true),
-   invalidate,dispose:()=>{disposed=true;invalidate();}};
+   invalidate,hotUpdateIdle:()=>latest===null,dispose:()=>{disposed=true;invalidate();}};
  }
  function simulateFixture(plan,scenario,cancelAfter){
   const {basis,templateId,x,p,fixed,points:expected}=plan;
@@ -205,7 +205,7 @@
   let grant=null,expiryCancel=null,serial=0,live=null,approvalPending=null;
   const pending=new Map(),pendingTurns=new Map(),projectTokens=new Map();
   const plans=new Map(),requests=new WeakMap(),legacyRequests=new Map(),manual=new Map(),completed=new Set();
-  let grantRevision=0;
+  let grantRevision=0,issuedRequestReceipt=false;
   // Nothing here is an instrument limit. The approved protocol is an
   // independent device-specific envelope: the selected saved routine (or
   // an individual step of it), its exact parameters, wiring and loop count.
@@ -316,6 +316,7 @@
    else if(grant)changed();
   }
   function authorize(runCount,minutes,routineId){
+   if(runtime.hotUpdateHeld?.())fail('DKTS_PLUGIN_UPDATE_PENDING');
    const unlimited=runCount===null&&minutes===null;
    const project=ensureProject(),status=runtime.status(),connection=status.connection;
    if(connection?.phase!=='connected'||!connection.identity?.serial)fail('请先连接 4200A');
@@ -408,7 +409,7 @@
     const receipt={key,source,approvalState:'pending'};
     // Set the single-slot receipt before opening UI. The first RPC returns
     // immediately; only a local affirmative press can launch the same request.
-    receipts.set(requestId,receipt);index.set(project,receipts);approvalPending=receipt;
+    receipts.set(requestId,receipt);index.set(project,receipts);issuedRequestReceipt=true;approvalPending=receipt;
     const onError=error=>{
      if(!receipts.has(requestId))receipts.set(requestId,receipt);
      receipt.approvalState='blocked';
@@ -434,7 +435,7 @@
     deviceId:spec.page?.deviceId??spec.routine?.deviceId??state().routines.find(r=>r.id===spec.page?.routineId)?.deviceId??grant.deviceId,continueOnFinish:plan.continueOnFinish};
    const owner=grant;
    owner.used.add(key);
-   if(requestId){receipts.set(requestId,ticket);index.set(project,receipts);}
+   if(requestId){receipts.set(requestId,ticket);index.set(project,receipts);issuedRequestReceipt=true;}
    let run;
    try{
     run=spec.routine?runtime.startRoutine(spec.sourcePages,spec.routine.loops,true,spec.routine.name):runtime.start(spec.page,true);
@@ -682,6 +683,7 @@
    return snapshot().turns;
   }
   function conversation(){
+   if(runtime.hotUpdateHeld?.())fail('DKTS_PLUGIN_UPDATE_PENDING');
    const key=ensureProject();
    if(!projectTokens.has(key))projectTokens.set(key,unique('context'));
    return {token:projectTokens.get(key),turns:history(),context:journal()};
@@ -690,6 +692,7 @@
    return !!token&&projectTokens.get(projectKey())===token;
   }
   function appendTurn({token,row:raw}={}){
+   if(runtime.hotUpdateHeld?.())return false;
    const project=[...projectTokens].find(([,id])=>id===token)?.[0];
    if(!project||raw?.role!=='user'&&raw?.role!=='assistant')return false;
    const row=summaryTurn(raw);
@@ -1507,7 +1510,10 @@
      ({tabId,revision,routineId,pageId,anchorPageId,position,operation:name,offline:true});
    if(name==='offline_routine_archive')
     domainCommand.outputs=({resultArtifactId})=>[{artifactId:resultArtifactId,role:'derived',label:'Synthetic / 离线合成'}];
-   ctx.commands.register('dkts.'+name,handler,{domainCommand});
+   ctx.commands.register('dkts.'+name,(...args)=>{
+    if(name!=='stop'&&runtime.hotUpdateHeld?.())throw Error('DKTS_PLUGIN_UPDATE_PENDING');
+    return handler(...args);
+   },{domainCommand});
   }
   // --- Grant from the DKDS "AI Agent / MCP" window (R-20261207-004, simplified by R-20261208-012) ---
   const CHOICES=Object.freeze({runs:[1,5,10,20,50,null],minutes:[10,30,60,120,240,null]});
@@ -1590,8 +1596,14 @@
     '\n流程预编译：dkts_offline_routine_compile 收最新 tabId、revision、routineId。可选 diagnoseAll:true 依已保存顺序列出每个异常测试页的一项问题。任一项有问题则整段不报点数；仅覆盖 1–32 项基础直流测试（仅 Id），不执行、不估时、不代表硬件能力。'+
     '\n合成回放：dkts_offline_simulate 用相同游标和 pageId 重编译，最多 33 点。scenario 选 full、short-read 或 cancel；仅 cancel 指定 cancelAfter（0 至计划点数减 1）。数值按序号生成，不代表器件或仪器，不写实测表；模拟取消不能停止真实测试。'+
     '\n异步合成：dkts_offline_simulation_begin 只收 tabId、revision、pageId。用同一通道、tabId、revision、simulationId 调 dkts_offline_simulation_status 查进度或 dkts_offline_simulation_cancel 取消。仅会话内有效，编辑或换工程后失效；不自动续跑，不代表仪器状态或关断。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,
-    authorization,authorize:authorizeSelected,revokeAuthorization:()=>{clearStandingAndRevoke();return true;},presenceTarget,presenceStep,presenceArrived}});
+    authorization,authorize:authorizeSelected,revokeAuthorization:()=>{if(runtime.hotUpdateHeld?.())return false;clearStandingAndRevoke();return true;},presenceTarget,presenceStep,presenceArrived}});
   return Object.freeze({authorize,revoke,grantStatus,invalidateAuthorization,connectionChanged,recordStart,recordFinish,recordRestore,readRunRecord,flush,history,journal,projectKey,exportPatch,
+   // Session-scoped grants, approvals, unarchived results and plan receipts are
+   // not implicitly transferred to another plugin instance.
+   hotUpdateIdle:()=>!grant&&!live&&!approvalPending&&!pending.size&&!pendingTurns.size&&
+    !plans.size&&!projectTokens.size&&!legacyRequests.size&&!issuedRequestReceipt&&!manual.size&&
+    simulation.hotUpdateIdle()&&(!study||study.hotUpdateIdle?.()===true),
+   hotUpdateSnapshot:()=>store.snapshot?.(),
    invalidateSimulation(){simulation.invalidate();study?.invalidate();},
    disposeSimulation(){simulation.dispose();study?.dispose();},
    inherit,lastPatch:()=>snapshot().patches.at(-1),countPatches:()=>snapshot().patches.length});
