@@ -116,7 +116,7 @@ function measurementContext(f){
 test('measurement runtime combines exact identity+general admission, rebinds shared session without claim, and never disposes old-held runner',async t=>{
  const f=await fixture(t),o=owner(),next=owner('b','1.1.0'),sourceNative=sourceHost(o,f),api=measurementApi(),sourceCtx=measurementContext(f);
  const source=api.createRuntime(sourceCtx.ctx,{wait:async()=>{},connectionAdoptionHost:sourceNative.host});
- await source.connect(f.settings);const lease=source.prepareHotUpdate(o);assert.equal(lease.ready,true);assert.equal(lease.verify(),true);
+ await source.connect(f.settings);const preflight=source.prepareMainHotUpdatePreflight(o);assert.equal(preflight.ready,true);assert.equal(preflight.verify(),true);const lease=source.prepareHotUpdate(o,preflight.preflightId);assert.equal(lease.ready,true);assert.equal(lease.preflightId,preflight.preflightId);assert.equal(lease.verify(),true);assert.equal(preflight.release(),false);
  assert.equal(lease.connectionAdoption.state.connection.sessionId,f.id);assert.deepEqual(lease.connectionAdoption.runtimeState.sharedSessionIds,[f.id]);
  assert.equal(source.hotUpdateTransportProtected(),true);assert.equal(await source.prepareToClose(),true);assert.equal(await source.dispose(),true);
  assert.deepEqual(sourceCtx.calls,['open','exchange']);
@@ -149,6 +149,70 @@ test('runtime refuses unvalidated topology state instead of silently manufacturi
  // No scanned/verified inventory means even a saved profile cannot be
  // accepted as an exact current connection topology witness.
  runtime.setTopologyProfile({serial:'S-01',signature:'stale',links:[]});
- assert.equal(runtime.prepareHotUpdate(o).ready,false);assert.equal(runtime.hotUpdateTransportProtected(),false);
+ assert.equal(runtime.prepareMainHotUpdatePreflight(o).ready,false);assert.equal(runtime.hotUpdateTransportProtected(),false);
  assert.equal(f.counts().closed,0);await runtime.dispose();assert.equal(f.counts().closed,1);
+});
+
+test('logical preflight rejects running work between exchanges; accepted lease blocks new starts before native reserve',async t=>{
+ const f=await fixture(t),o=owner(),sourceNative=sourceHost(o,f),ctx=measurementContext(f),api=measurementApi();
+ let nativeReserved=false,grantReads=0;
+ const canLease=sourceNative.host.canLease;
+ sourceNative.host.canLease=(...args)=>{grantReads++;return nativeReserved?canLease(...args):null;};
+ const runtime=api.createRuntime(ctx.ctx,{wait:async()=>{},connectionAdoptionHost:sourceNative.host});
+ await runtime.connect(f.settings);const before=f.counts();
+ ctx.setRunning(); // synthetic run between instrument exchanges (broker idle)
+ assert.equal(runtime.prepareMainHotUpdatePreflight(o).ready,false);
+ assert.equal(runtime.hotUpdateHeld(),false);assert.equal(grantReads,0);
+ assert.deepEqual(f.counts(),before);
+ runtime.stop();assert.ok(ctx.calls.includes('runner-stop')); // active emergency stop remains callable
+ assert.equal(runtime.prepareHotUpdate(o).ready,false); // no unsafe connected pause-first route
+ const first=runtime.prepareMainHotUpdatePreflight(o);assert.equal(first.ready,true);assert.equal(first.verify(),true);
+ assert.equal(grantReads,0);assert.deepEqual(f.counts(),before);
+ assert.throws(()=>runtime.start(null,true),/PLUGIN_UPDATE_PENDING/);
+ assert.throws(()=>runtime.connect(f.settings),/PLUGIN_UPDATE_PENDING/);
+ assert.equal(runtime.prepareHotUpdate(o,'wrong-ticket').ready,false);
+ assert.equal(runtime.prepareHotUpdate({...o,documentGeneration:'wrong'},first.preflightId).ready,false);
+ assert.equal(first.verify(),true);
+ assert.equal(first.release(),true);assert.equal(runtime.hotUpdateHeld(),false);
+ const second=runtime.prepareMainHotUpdatePreflight(o);assert.equal(second.ready,true);assert.notEqual(first.preflightId,second.preflightId);
+ assert.equal(first.release(),false);assert.equal(runtime.hotUpdateHeld(),true);
+ assert.equal(runtime.prepareHotUpdate(o,first.preflightId).ready,false);
+ assert.equal(runtime.prepareHotUpdate(o,second.preflightId).ready,false); // no native reserve yet
+ assert.equal(second.verify(),true);nativeReserved=true;
+ const upgraded=runtime.prepareHotUpdate(o,second.preflightId);assert.equal(upgraded.ready,true);
+ assert.equal(upgraded.preflightId,second.preflightId);assert.equal(second.release(),false);
+ assert.equal(upgraded.release(),false);sourceNative.abort();
+ assert.equal(upgraded.release(),true);assert.equal(runtime.hotUpdateHeld(),false);
+ assert.equal(f.counts().closed,0);await runtime.dispose();assert.equal(f.counts().closed,1);
+});
+test('published successor preflights exact second native transfer; abort restores prior authority and same socket survives .264-.266',async t=>{
+ const f=await fixture(t),old=owner('a','0.8.264'),middle=owner('b','0.8.265'),next=owner('c','0.8.266'),api=measurementApi();
+ const sourceNative=sourceHost(old,f),sourceCtx=measurementContext(f),source=api.createRuntime(sourceCtx.ctx,{wait:async()=>{},connectionAdoptionHost:sourceNative.host});
+ await source.connect(f.settings);const p1=source.prepareMainHotUpdatePreflight(old),l1=source.prepareHotUpdate(old,p1.preflightId);assert.equal(l1.ready,true);
+ const r1=descriptor({owner:l1.owner,leaseId:l1.connectionAdoption.leaseId,witness:l1.connectionAdoption},middle,f,{runtimeState:l1.connectionAdoption.runtimeState});
+ const native1=targetHost(r1),ctx1=measurementContext(f);
+ let secondReserve=false,secondAbort=false,secondRetire=false,grantReads=0;
+ Object.assign(native1.host,{readOldOwner:()=>secondReserve?middle:null,canLease:(o,id)=>{grantReads++;return secondReserve&&canonical(o)===canonical(middle)&&id===f.id?nativeGrant(f,'middle-source'):null;},nonce:()=> 'middle-lease',canRelease:()=>secondAbort,canRetire:()=>secondRetire});
+ const one=api.createRuntime(ctx1.ctx,{wait:async()=>{},hotUpdateStaged:true,hotUpdateAuthorityPublished:()=>true,connectionAdoptionHost:native1.host});
+ assert.equal(one.restoreConnectionAdoption(r1),true);assert.equal(one.commitHotUpdateStage(),true);assert.equal(one.acknowledgeConnectionAdoption(r1),true);assert.equal(one.publishHotUpdateStage(),true);
+ assert.equal(one.prepareMainHotUpdatePreflight(middle).ready,false); // still staged native authority
+ sourceNative.retire();assert.equal(l1.release(),true);native1.publish();
+ assert.equal(one.hotUpdateHeld(),false);const before=f.counts();assert.deepEqual(ctx1.calls,[]);
+ native1.revoke();assert.equal(one.prepareMainHotUpdatePreflight(middle).ready,false);native1.publish();
+ const p2=one.prepareMainHotUpdatePreflight(middle);assert.equal(p2.ready,true);assert.equal(p2.verify(),true);assert.equal(grantReads,0);
+ secondReserve=true;native1.revoke(); // native changes current document to exact fresh source scope after local hold
+ assert.equal(p2.verify(),true);const l2=one.prepareHotUpdate(middle,p2.preflightId);assert.equal(l2.ready,true);
+ assert.equal(l2.connectionAdoption.nativeGrant.token,'opaque-native-middle-source');
+ assert.equal(l2.release(),false);secondAbort=true;assert.equal(l2.release(),true);
+ assert.equal(one.hotUpdateHeld(),true); // prior publication marker has NOT returned yet
+ secondReserve=false;secondAbort=false;native1.publish();assert.equal(one.hotUpdateHeld(),false);
+ const p3=one.prepareMainHotUpdatePreflight(middle);assert.equal(p3.ready,true);
+ secondReserve=true;native1.revoke();const l3=one.prepareHotUpdate(middle,p3.preflightId);assert.equal(l3.ready,true);
+ const r2=descriptor({owner:l3.owner,leaseId:l3.connectionAdoption.leaseId,witness:l3.connectionAdoption},next,f,{runtimeState:l3.connectionAdoption.runtimeState,nativeGrant:nativeGrant(f,'next')});
+ const native2=targetHost(r2),ctx2=measurementContext(f),two=api.createRuntime(ctx2.ctx,{wait:async()=>{},hotUpdateStaged:true,hotUpdateAuthorityPublished:()=>true,connectionAdoptionHost:native2.host});
+ assert.equal(two.restoreConnectionAdoption(r2),true);assert.equal(two.commitHotUpdateStage(),true);assert.equal(two.acknowledgeConnectionAdoption(r2),true);assert.equal(two.publishHotUpdateStage(),true);
+ secondRetire=true;assert.equal(l3.release(),true);assert.equal(one.hotUpdateRetired(),true);native2.publish();
+ assert.equal(two.hotUpdateHeld(),false);assert.equal(two.status().connection.sessionId,f.id);assert.deepEqual(f.counts(),before);
+ assert.deepEqual(ctx1.calls,[]);assert.deepEqual(ctx2.calls,[]);assert.equal(await one.dispose(),true);assert.equal(f.counts().closed,0);
+ await two.dispose();assert.equal(f.counts().closed,1);assert.equal(f.counts().connections,1);
 });

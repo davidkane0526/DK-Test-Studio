@@ -1330,7 +1330,7 @@
     return false;
    }catch{return true;}
   }
-  function prepareHotUpdate(request){
+  function hotUpdateRefusal(request){
    const current=owner(),defer=reason=>({ready:false,reason});
    const field=ws.editorRegion?.ownerDocument?.activeElement;
    if(!request||request.pluginId!==manifest.id||request.version!==manifest.version||
@@ -1350,8 +1350,21 @@
       (field.tagName==='INPUT'||field.tagName==='TEXTAREA'||field.isContentEditable))return defer('FOCUSED_EDIT');
    const project=state();
    if(project.pages.some(page=>app.numericDraftIssue?.(page))||hotUpdateDraftsDirty(project,{dc:dcDrafts,time:timeDrafts,timing:timingDrafts,stress:stressDrafts,field:fieldIssues,segment:segmentDrafts}))return defer('DIRTY_DRAFT');
-   const lease=measurementRuntime.prepareHotUpdate(request);
-   return lease?.ready===true||lease?.release?lease:defer('RUNTIME_BUSY');
+   return null;
+  }
+  function prepareMainHotUpdatePreflight(request){
+   const refusal=hotUpdateRefusal(request);if(refusal)return refusal;
+   const lease=measurementRuntime.prepareMainHotUpdatePreflight(request);
+   if(lease?.ready!==true)return lease?.release?lease:{ready:false,reason:'RUNTIME_BUSY'};
+   // Core authenticates this exact per-plugin local preflight ID. Recheck
+   // the real editor/recovery/AI idle gate at upgrade, without clearing any
+   // state, and preserve the original release callback for native abort.
+   return Object.freeze({...lease,verify:()=>!hotUpdateRefusal(request)&&lease.verify()===true});
+  }
+  function prepareHotUpdate(request,preflightId){
+   const refusal=hotUpdateRefusal(request);if(refusal)return refusal;
+   const lease=measurementRuntime.prepareHotUpdate(request,preflightId);
+   return lease?.ready===true||lease?.release?lease:{ready:false,reason:'RUNTIME_BUSY'};
   }
   // Kept only in this isolated plugin instance. Never add network receipts,
   // instrument identity or native grants to a project slice or recovery save.
@@ -1424,7 +1437,7 @@
     return !boundConnectionAdoption||measurementRuntime.rollbackConnectionAdoption?.(boundConnectionAdoption)===true;
    }
   });
-  return {prepareHotUpdate,hotUpdateReady:candidateAdmission.ready,commitHotUpdate:candidateAdmission.commit,
+  return {prepareMainHotUpdatePreflight,prepareHotUpdate,hotUpdateReady:candidateAdmission.ready,commitHotUpdate:candidateAdmission.commit,
    publishHotUpdate:candidateAdmission.publish,rollbackHotUpdate:candidateAdmission.rollback,async deactivate(){
    recoveryStopped=true;recoveryGeneration++;
    activeRecovery?.controller.abort();

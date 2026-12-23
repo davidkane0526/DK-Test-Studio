@@ -611,7 +611,7 @@ function stressStages(page,model,{prepare,scope,token}){
    captureRejectedFrame:()=>Boolean(benchCapture),onExchange:row=>benchCapture?.recorder.observe(row),connectionAdoptionHost:options.connectionAdoptionHost,
    activeExecution:()=>{try{return runner.status(0).running||monitorActive;}catch{return false;}}});
   const execution=plan.createExecutionCoordinator();
-  let topologyProfile=null,corunReceipt=null,sourceConnectionLease=null,adoptionReceipt=null,sourceTransportRetired=false;
+  let topologyProfile=null,corunReceipt=null,sourceConnectionLease=null,adoptionReceipt=null,sourceTransportRetired=false,sourcePreflight=null,preflightSequence=0;
   function corunTopology(page){
     const c=controller.status(),serial=c.identity?.serial,inventory=c.inventory;
     if(!serial||!inventory||c.phase!=='connected'||c.inventoryPending||c.verificationPending)throw Error('请先连接并识别仪器');
@@ -628,7 +628,7 @@ function stressStages(page,model,{prepare,scope,token}){
     if(!ports.some(p=>p.id===drain&&p.family==='SMU'&&p.verified))throw Error('D SMU 未核验');
     return {serial,signature:verified.signature,sessionId:c.sessionId,verified:true,pmuCard:card,channels,smu,smuDirect:true,rpmMappedSmu:verified.links.filter(l=>l.smu!=='None').map(l=>Number(l.smu.slice(3))),rpmMappingComplete:true};
   }
-  function assertAdoptionTopologyWritable(){if(sourceConnectionLease||sourceTransportRetired||adoptionReceipt&&controller.hotUpdateTransportProtected())throw Error('DKTS_PLUGIN_UPDATE_PENDING');}
+  function assertAdoptionTopologyWritable(){if(sourcePreflight||sourceConnectionLease||sourceTransportRetired||adoptionReceipt&&controller.hotUpdateTransportProtected())throw Error('DKTS_PLUGIN_UPDATE_PENDING');}
   function confirmCorunTopology(page){assertAdoptionTopologyWritable();if(runner.status(0).running)throw Error('测试进行中');corunReceipt=corunTopology(page);return true;}
   function corunTopologyConfirmed(page){try{return !!corunReceipt&&JSON.stringify(corunReceipt)===JSON.stringify(corunTopology(page))}catch{return false}}
   function clearCorunTopology(){assertAdoptionTopologyWritable();corunReceipt=null;}
@@ -1309,38 +1309,77 @@ function stressStages(page,model,{prepare,scope,token}){
   }
   // All measured-data publication, execution, teardown and native ownership
   // gates must be idle before even a local transfer lease is possible.
-  const hotAdmission=createHotUpdateAdmission(owner=>{
+  const preflightOwnerKeys=['pluginId','ownerId','projectId','tabId','activityId','sessionId','documentGeneration','version'];
+  const exactPreflightOwner=(a,b)=>!!a&&!!b&&preflightOwnerKeys.every(k=>typeof a[k]==='string'&&a[k]&&a[k]===b[k]);
+  function logicalHotIdle(owner,held=false){
    const s=status({summary:true});
    const ordinaryIdle=!disposed&&!closing&&!saving&&!maintenance&&!monitorActive&&!activePump&&!flushingPending&&
     pendingResults.size===0&&!s.connection.inventoryPending&&!s.connection.verificationPending&&s.run.running===false&&!s.shutdownUnknown;
    if(!ordinaryIdle)return false;
    if(s.connection.phase==='disconnected')return sharedSessions.size===0&&!s.connection.sessionId&&(!options.hotUpdateStaged||!controller.pendingConnectionAdoption());
    if(s.connection.phase!=='connected'||sharedSessions.size!==1||!sharedSessions.has(s.connection.sessionId)||!hasShared())return false;
-   if(owner)return controller.canPrepareConnectionAdoption(owner)&&validRuntimeWitness(runtimeWitness(),{phase:'connected',connection:{sessionId:s.connection.sessionId},identity:s.connection.identity,inventory:s.connection.inventory});
+   if(owner)return controller.canPreflightConnectionAdoption(owner,{held})&&validRuntimeWitness(runtimeWitness(),{phase:'connected',connection:{sessionId:s.connection.sessionId},identity:s.connection.identity,inventory:s.connection.inventory});
    return Boolean(adoptionReceipt)&&controller.hotUpdateCandidatePrepared()&&samePrivate(runtimeWitness(),adoptionReceipt.runtimeState);
-  },{staged:options.hotUpdateStaged===true,authorityPublished:()=>options.hotUpdateAuthorityPublished?.()===true&&(!adoptionReceipt||!controller.hotUpdateTransportProtected())});
+  }
+  const hotAdmission=createHotUpdateAdmission(owner=>logicalHotIdle(owner),{staged:options.hotUpdateStaged===true,authorityPublished:()=>options.hotUpdateAuthorityPublished?.()===true&&(!adoptionReceipt||!controller.hotUpdateTransportProtected())});
   function hotUpdateTransportProtected(){return sourceTransportRetired||controller.hotUpdateTransportProtected()||hotAdmission.held();}
-  function prepareHotUpdate(owner){
-   const gate=hotAdmission.prepare(owner);if(!gate.ready)return gate;
-   if(controller.status().phase==='disconnected')return gate; // existing no-socket path
-   const lease=controller.prepareConnectionAdoption(owner);
-   if(!lease.ready){gate.release();return {ready:false};}
-   const witness={...lease.witness,runtimeState:runtimeWitness()};
-   sourceConnectionLease=lease;
-   const release=()=>{
-    if(sourceConnectionLease!==lease)return false;
-    if(!lease.release())return false;
-    if(controller.hotUpdateRetired()){sourceTransportRetired=true;return true;} // permanently hold old admission
-    sourceConnectionLease=null;return gate.release();
-   };
-   if(!validRuntimeWitness(witness.runtimeState,witness.state)){
-    // A native lease must have an explicit abort path. Keep the general
-    // admission held if reconciliation refused, rather than open it early.
-    if(release())return {ready:false};
-    return {ready:false,owner:gate.owner,release,reason:'reconcile-required'};
+  const preflightProof=()=>privateCopy({connection:controller.status(),runtime:runtimeWitness()});
+  function verifyPreflight(row){
+   try{return sourcePreflight===row&&row.phase==='held'&&logicalHotIdle(row.owner,true)&&samePrivate(preflightProof(),row.proof);}catch{return false;}
+  }
+  function releasePreflight(row,upgraded){
+   if(sourcePreflight!==row||row.phase!==(upgraded?'upgraded':'held'))return false;
+   // A refused upgrade can still have acquired a private native lease.
+   // After native abort authorizes release, the original preflight closure
+   // must reconcile that lease BEFORE lifting local acquisition inhibition.
+   if(row.nativeLease){
+    if(sourceConnectionLease!==row.nativeLease||!row.nativeLease.release())return false;
+    if(controller.hotUpdateRetired()){sourceTransportRetired=true;row.phase='retired';return true;}
+    sourceConnectionLease=null;row.nativeLease=null;
    }
-   return Object.freeze({ready:true,owner:gate.owner,connectionAdoption:privateCopy(witness),
-    verify:()=>controller.verifyConnectionAdoption(lease.witness)&&samePrivate(runtimeWitness(),witness.runtimeState),release});
+   if(!row.gate.release())return false;
+   sourcePreflight=null;row.phase='released';return true;
+  }
+  function prepareMainHotUpdatePreflight(owner){
+   if(sourcePreflight||!exactPreflightOwner(owner,owner)||!logicalHotIdle(owner))return {ready:false};
+   const gate=hotAdmission.prepare(owner);if(!gate.ready)return gate;
+   // Process/document-local opaque ID, authenticated by Core's exact owner
+   // binding. No native nonce/reserve/connection command is invoked here.
+   let proof;try{proof=preflightProof();}catch{gate.release();return {ready:false};}
+   const row={owner:Object.fromEntries(preflightOwnerKeys.map(k=>[k,owner[k]])),preflightId:'dkts-preflight-'+Date.now()+'-'+(++preflightSequence),gate,phase:'held',nativeLease:null,proof};
+   sourcePreflight=row;
+   return Object.freeze({ready:true,owner:privateCopy(row.owner),preflightId:row.preflightId,
+    verify:()=>verifyPreflight(row),release:()=>releasePreflight(row,false)});
+  }
+  function prepareHotUpdate(owner,preflightId){
+   const row=sourcePreflight;
+   if(!row){
+    // Existing no-socket route is compatible. A connected renderer must
+    // NEVER use the old native-pause-first path (active between exchanges).
+    if(preflightId!==undefined||controller.status().phase!=='disconnected')return {ready:false};
+    return hotAdmission.prepare(owner);
+   }
+   if(preflightId!==row.preflightId||!exactPreflightOwner(owner,row.owner)||!verifyPreflight(row)||row.nativeLease)return {ready:false};
+   if(controller.status().phase==='disconnected'){
+    row.phase='upgraded';
+    return Object.freeze({ready:true,owner:privateCopy(row.owner),preflightId:row.preflightId,
+     verify:()=>sourcePreflight===row&&row.phase==='upgraded'&&logicalHotIdle(row.owner,true)&&samePrivate(preflightProof(),row.proof),
+     release:()=>releasePreflight(row,true)});
+   }
+   // Only now may the authenticated native source grant be consulted.
+   const lease=controller.prepareConnectionAdoption(owner);
+   if(!lease.ready)return {ready:false}; // original preflight remains valid for abort
+   row.nativeLease=lease;sourceConnectionLease=lease;
+   const witness={...lease.witness,runtimeState:runtimeWitness()};
+   if(!validRuntimeWitness(witness.runtimeState,witness.state)||!samePrivate(preflightProof(),row.proof)){
+    // Original preflight release remains responsible for this exact acquired
+    // native lease on abort; do not return a falsely consumed preflight ID.
+    return {ready:false,reason:'reconcile-required'};
+   }
+   row.phase='upgraded';
+   return Object.freeze({ready:true,owner:privateCopy(row.owner),preflightId:row.preflightId,connectionAdoption:privateCopy(witness),
+    verify:()=>sourcePreflight===row&&row.phase==='upgraded'&&controller.verifyConnectionAdoption(lease.witness)&&samePrivate(runtimeWitness(),witness.runtimeState),
+    release:()=>releasePreflight(row,true)});
   }
   function restoreConnectionAdoption(receipt){
    if(adoptionReceipt!==null)return samePrivate(adoptionReceipt,receipt)&&controller.hotUpdateCandidatePrepared()&&samePrivate(runtimeWitness(),receipt.runtimeState);
@@ -1358,7 +1397,7 @@ function stressStages(page,model,{prepare,scope,token}){
    adoptionReceipt=privateCopy(receipt);sharedSessions.clear();topologyProfile=null;corunReceipt=null;return true;
   }
   const admitted=fn=>(...args)=>hotAdmission.invoke(fn,...args);
-  return Object.freeze({prepareHotUpdate,hotUpdateHeld:hotUpdateTransportProtected,hotUpdateTransportProtected,hotUpdateRetired:()=>sourceTransportRetired||controller.hotUpdateRetired(),restoreConnectionAdoption,acknowledgeConnectionAdoption,rollbackConnectionAdoption,
+  return Object.freeze({prepareMainHotUpdatePreflight,prepareHotUpdate,hotUpdateHeld:hotUpdateTransportProtected,hotUpdateTransportProtected,hotUpdateRetired:()=>sourceTransportRetired||controller.hotUpdateRetired(),restoreConnectionAdoption,acknowledgeConnectionAdoption,rollbackConnectionAdoption,
    hotUpdateStaged:hotAdmission.staged,commitHotUpdateStage:hotAdmission.commitStage,publishHotUpdateStage:hotAdmission.publishStage,rollbackHotUpdateStage:hotAdmission.rollbackStage,
    smuPreamp:resource=>smuPreamp(controller.status(),resource),flushPendingResults:admitted(flushPendingResults),prepareToClose,acknowledgeShutdown:admitted(acknowledgeShutdown),connect:admitted(connect),inspectModules:admitted(inspectModules),connectAndInspect:admitted(connectAndInspect),checkConnection:admitted(checkConnection),disconnect:admitted(disconnect),
    currentTcp:admitted(()=>hasShared()?shared('current'):null),
