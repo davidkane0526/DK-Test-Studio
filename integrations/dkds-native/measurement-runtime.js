@@ -73,6 +73,7 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor, 
  const n=(x,label)=>{check(x!==null&&x!==undefined&&String(x).trim()!==''&&Number.isFinite(Number(x)),label+' 数值无效');return Number(x);};
  const roles={D:'drain',G:'gate',S:'source',B:'body'},ports=Object.fromEntries(page.terminals.map(t=>[t.logical,t]));
  if(page.template==='smu-list-pulse')check(page.kind==='time','多 SMU 主从列表脉冲必须是时间测试');
+ if(page.template==='smu-list-pulse'&&page.timing?.listTable===true)page={...page,timing:model.smuListTiming(page)};
  const listPulse=page.template==='smu-list-pulse'?model.smuListPulseSelection(page.timing,page):null;
  check(listPulse||page.timing?.listEngine===undefined,'列表引擎只能用于多 SMU 主从列表脉冲');
  if(listPulse)for(const key of Object.keys(roles))if(!listPulse.terminals.includes(key)&&ports[key]?.resource!=='GNDU')
@@ -214,11 +215,6 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor, 
   const t=model.resolveTimeBias(page.timing,keys);
   check(model.timeGroundNodes(page).includes(model.timeReference(page,t)),'参考节点必须是 GND 或已接到 GNDU 的端子');
   check(t.events.every(e=>keys.includes(e.terminal)),'测量事件必须对应所选实装 SMU');
-  if(listPulse){
-   const bank=t.sourceModes[listPulse.master]==='current'?'currentBias':'bias';
-   check(t.segments.every((row,i)=>i%2!==0||n(row[bank]?.[listPulse.master],listPulse.master+' 脉冲')!==
-    n(t.segments[i+1][bank]?.[listPulse.master],listPulse.master+' 返回')),'每对脉冲的主通道电平必须不同于返回电平');
-  }
   // Plan on the fixed current range of each SMU (R-20261207-009); slower reads on low ranges.
   const nativeList=listPulse?.engine==='native-list';
   const summary=model.timedSummary('time',t,{terminals:keys,...(nativeList?{}:{ranges:model.smuTimedContext(page,preampFor).ranges})});
@@ -450,7 +446,9 @@ function stressStages(page,model,{prepare,scope,token}){
  const isHybridPage=page=>['pmu-smu-hybrid','pmu-smu-interleave'].includes(page?.template);
  function planHybridStages(page,input,scope,interleave=null){
   const v=input.settings,other=v.arbPartner,drain=input.smuBias?.[0],settings=v.sequenceDrainBias;
-  if(v.testMode!=='sequence'||!input.arbPartner||!other||!drain||!settings||input.smuBias.length!==1||
+  // One PMU channel (B unassigned): the same stages without a second waveform.
+  const single=input.singlePmu===true;
+  if(v.testMode!=='sequence'||!single&&!input.arbPartner||!other||!drain||!settings||input.smuBias.length!==1||
      v.terminal!=='G'||other.terminal!=='B'||drain.logical!=='D')
    throw Error('混合测试需要 G/B 双 PMU 以及直连 D SMU。');
   const asBlocks=arb=>arb?.blocks||[arb];
@@ -460,10 +458,13 @@ function stressStages(page,model,{prepare,scope,token}){
    throw Error('混合测试端口、段表或读数等待无效。');
   const header={pageId:page.id,routineId:page.routineId};
   const range=settings.currentRangeA||'auto';
+  // The table says which signals to keep; the instrument still measures I and V of a terminal together.
+  const wanted=page.stepPlan?.signals,drainColumns=[['Id','drainCurrentA'],['Vd','drainVoltageV']].filter(([name])=>!wanted||wanted.includes(name)).map(row=>row[1]);
   const steps=interleave||a.map((gateBlock,i)=>({gateBlock,bodyBlock:b[i],drainV:drain.voltageV,settleMs:delayMs}));
-  const interleaved=Array.isArray(interleave);
+  const interleaved=Array.isArray(interleave)&&interleave.filter(row=>row.read!==false).length>1;
   return steps.flatMap((row,i)=>{
-   const burst=i+1,voltage=row.drainV,delay=row.settleMs,arb={blocks:[row.gateBlock]},bodyArb={blocks:[row.bodyBlock]};
+   // A table may hold D at one level during the pulse and read it at another.
+   const burst=i+1,held=row.drainV,voltage=row.readV??row.drainV,delay=row.settleMs,arb={blocks:[row.gateBlock]},bodyArb={blocks:[row.bodyBlock]};
    // Reapply the D bias in the SMU slot; it is not assumed to survive PMU shutdown.
    const readInput={executionMode:'user',requestedOutputs:['Id','Vd'],stopOnCompliance:true,
     instrumentSettings:input.instrumentSettings,
@@ -472,17 +473,18 @@ function stressStages(page,model,{prepare,scope,token}){
        rangeA:range==='auto'?'1e-6':range,complianceMode:'custom',complianceA:drain.complianceA}},
      loops:1,xSweep:{terminal:'drain',segments:[{startV:voltage,stopV:voltage,stepV:0,rangeA:range,delayMs:delay}],repeats:1,delayMs:0},pSweep:{enabled:false,terminal:'gate'}}};
    const point=interleaved?{interleaved:true,gateV:row.gateV,bodyV:row.bodyV,drainV:voltage}:{};
-   const burstSettings={...v,arb,sequenceDrainBias:{...settings,voltageV:String(voltage)},arbPartner:{...other,arb:bodyArb}};
-   const pulse={...input,settings:burstSettings,smuBias:[{...drain,voltageV:voltage}],arbPartner:{...input.arbPartner,
-    settings:{...input.arbPartner.settings,arb:bodyArb}}};
-   return [
+   const burstSettings={...v,arb,sequenceDrainBias:{...settings,voltageV:String(held)},arbPartner:{...other,arb:bodyArb}};
+   const pulse={...input,settings:burstSettings,smuBias:[{...drain,voltageV:held}],...(single?{}:{arbPartner:{...input.arbPartner,
+    settings:{...input.arbPartner.settings,arb:bodyArb}}})};
+   const stages=[
     {input:pulse,scope:{...scope,...header,stageKey:page.id+'-pmu-'+burst,
-      pageName:page.name+' · PMU '+burst,hybrid:{phase:'burst',burst,...point}}},
+      pageName:page.name+' · PMU '+burst,...(wanted?{readSignals:wanted.slice()}:{}),hybrid:{phase:'burst',burst,...point}}},
     {input:readInput,scope:{...header,stageKey:page.id+'-smu-'+burst,pageKind:'smu-post-burst',
-      pageName:page.name+' · SMU 段后 '+burst,savedColumns:['timeS','drainCurrentA','drainVoltageV'],
-      xColumn:'timeS',outputColumns:['drainCurrentA','drainVoltageV'],
+      pageName:page.name+' · SMU 段后 '+burst,savedColumns:['timeS',...drainColumns],
+      xColumn:'timeS',outputColumns:drainColumns,
       hybrid:{phase:'post-burst',burst,delayMs:delay,voltageV:voltage,...point}}}
    ];
+   return row.read===false?stages.slice(0,1):stages;
   });
  }
  function createRuntime(ctx,options={}){
@@ -568,7 +570,7 @@ function stressStages(page,model,{prepare,scope,token}){
   function pulseRouting(page,settings=page.timing){
    const connection=controller.status(),inventory=connection.inventory;
    const companion=settings.testMode==='sequence'?settings.arbPartner:settings.testMode==='sweep'?settings.secondary:settings.testMode==='bias-steps'?settings.biasPartner:null;
-   const active=companion?[settings,companion]:[settings];
+   const active=companion&&!(settings.testMode==='sequence'&&model.mixedSinglePmu(page))?[settings,companion]:[settings];
    const resources=[],issues=[];
    for(const source of active){
     const logical=source.terminal;
@@ -723,6 +725,8 @@ function stressStages(page,model,{prepare,scope,token}){
       ctx.capabilities.get?.('network.tcp')!==undefined});
   }
   function prepareSingle(page){
+   // One table, one source of truth: compile it now, so stale instrument fields can never run.
+   try{page=model.resolveSteps(page);}catch(error){return {ready:false,canExecute:false,reason:String(error?.message||error)};}
    const legacy=model.legacyPlanIssue?.(page);
    if(legacy)return {ready:false,canExecute:false,reason:legacy.message};
    const connection=controller.status(),lastRun=runner.status(0);
@@ -784,7 +788,8 @@ function stressStages(page,model,{prepare,scope,token}){
      }
      // R-20261210-025: the second PMU channel of a time bias table.
      if(v.testMode==='bias-steps'&&v.biasPartner)input.arbPartner={settings:hardwareCapabilities.biasStepChannel(v,1),resource:companion,wiringConfirmed:true};
-     if(v.testMode==='sequence'&&v.arbPartner){const settings={...v,...v.arbPartner,rateHz:v.rateHz,arbPartner:null,secondary:null};input.arbPartner={settings,resource:companion,wiringConfirmed:true};}
+     if(v.testMode==='sequence'&&v.arbPartner&&model.mixedSinglePmu(page))input.singlePmu=true;
+     else if(v.testMode==='sequence'&&v.arbPartner){const settings={...v,...v.arbPartner,rateHz:v.rateHz,arbPartner:null,secondary:null};input.arbPartner={settings,resource:companion,wiringConfirmed:true};}
      if(v.secondary&&v.testMode==='sweep'){
       const settings=model.pulseSecondarySettings({...v,xSegments:[]});
       input.secondary={settings,summary:model.timedSummary('pulse',settings),resource:companion,wiringConfirmed:true};
@@ -830,12 +835,13 @@ function stressStages(page,model,{prepare,scope,token}){
     reason:String(error?.message||error)});}
   }
   function prepare(page){
+   try{page=model.resolveSteps(page);}catch(error){return {ready:false,canExecute:false,reason:String(error?.message||error)};}
    const base=prepareSingle(page);
    if(!isHybridPage(page)||!base.canExecute)return base;
    try{
     const policy=hardwareCapabilities.DATABASE?.safetyPolicies?.kxci||{};
     if(policy.smuUserModeManualVerified!==true||policy.allowUserModeOutput!==true)throw Error('当前 KXCI 策略不允许 SMU 段后读数');
-    const scan=page.template==='pmu-smu-interleave'?model.interleavePlan(page.timing):null;
+    const scan=page.template==='pmu-smu-interleave'?model.interleavePlan(page.timing):page.stepPlan?.bursts||null;
     const input={executionMode:'routine',repeat:1,stages:planHybridStages(page,base.input,measurementScope(page,base),scan)};
     const compiled=measurement.compileSweep(input,{inventory:base.inventory,capabilities:hardwareCapabilities});
     return {...base,input,compiled,pointCount:compiled.totalPoints,canExecute:compiled.canExecute,reason:compiled.blockedReason||''};

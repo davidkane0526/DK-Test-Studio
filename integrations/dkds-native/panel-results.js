@@ -35,7 +35,7 @@
     const y=smu?'drainVoltageV':'pulseVoltageV',measI=smu?'drainCurrentA':'pulseCurrentA';
     const cols=new Set([...(I?[measI]:[]),...(V?[y]:[]),smu?'plannedDrainVoltageV':'plannedXVoltageV',
      ...(wave||pulse.spotWindows==='both'?['timeS']:[]),...(pe?[model.parseXyKind(pe).x,...model.parseXyKind(pe).y]:[]),
-     ...(pulse.sequenceDrainBias?[...(V?['gateVoltageV','bodyVoltageV']:[]),...(I?['gateCurrentA','bodyCurrentA']:[])]:[])]);
+     ...(pulse.sequenceDrainBias?['gate',...(model.mixedSinglePmu?.(page)?[]:['body'])].flatMap(role=>[...(V?[role+'VoltageV']:[]),...(I?[role+'CurrentA']:[])]):[])]);
     const first=pe||(timeFirst?(I&&(!V||page.kind==='time'||pulse.pund||pulse.endurance)?'it':'vt'):I?'iv':smu?'xy|plannedDrainVoltageV|drainVoltageV':'xy|plannedXVoltageV|pulseVoltageV');
     return {first,cols,kinds:new Set([first,...(I?['iv']:[]),...(wave||pulse.spotWindows==='both'?[...(I?['it']:[]),...(V?['vt']:[])]:[])])};
    }

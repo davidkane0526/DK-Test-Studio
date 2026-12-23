@@ -36,8 +36,7 @@ test('one new entry and unchanged legacy saved snapshots/actual compiler route',
  for(const route of old){
   const s=wired(route),p=page(s),before=JSON.stringify(s),legacyPlan=compile(s);
   assert.equal(m.displayTemplateOf(p),alias);
-  const ui=m.mixedTimelineView(p);
-  assert.equal(ui.route,route);assert.equal(JSON.stringify(s),before);
+  m.stepsOf(p);m.stepIssue(p);assert.equal(JSON.stringify(s),before);
   assert.equal(signatures(compile(m.validate(s))),signatures(legacyPlan));
   const id=p.id,name=p.name,fromSettings=m.editPage(s,{kind:alias,name});
   assert.equal(page(fromSettings).id,id);assert.equal(page(fromSettings).template,route);
@@ -45,24 +44,73 @@ test('one new entry and unchanged legacy saved snapshots/actual compiler route',
  }
  const created=wired(alias);
  assert.equal(m.displayTemplateOf(page(created)),alias);assert.equal(page(created).template,'pmu-smu-hybrid');
- assert.equal(signatures(compile(created)),signatures(compile(wired('pmu-smu-hybrid'))));
+ assert.deepEqual(Array.from(compile(created).stages,x=>x.scope.hybrid.phase),['burst','post-burst']);
 });
-test('D read inside the waveform uses the same verified CoRun wire, not an idle-read fallback',()=>{
- const s=wired(alias),oldPage=page(wired('pmu-smu-corun')),v=oldPage.timing;
- const view=m.mixedTimelineView(oldPage);
- // All changes are supplied together to keep boundary/limit validation atomic.
- const converted=m.editMixedTimeline(s,{read:{anchor:'during',offsetMs:view.read.offsetMs,intervalMs:view.read.intervalMs,pairs:view.read.pairs,plc:view.read.plc,graceMs:view.read.graceMs},
-  timingPatch:{mode:v.mode,rateHz:v.rateHz,arb:v.arb,arbPartner:v.arbPartner,sequenceDrainBias:v.sequenceDrainBias}});
- assert.equal(page(converted).id,page(s).id);
- assert.equal(page(converted).template,'pmu-smu-corun');
- assert.equal(signatures(compile(converted)),signatures(compile(wired('pmu-smu-corun'))));
- const co=compile(converted);assert(co.corun);assert.equal(co.pulse,undefined);
+const row=(us,G,B,D,read='')=>({durationUs:String(us),G:String(G),B:String(B),D:String(D),read:[...read].flatMap(k=>['I'+k.toLowerCase(),'V'+k.toLowerCase()]).join(', ')});
+const table=(rows,extra={})=>{const s=m.editSteps(wired(alias),{rows,...extra});assert.equal(m.stepIssue(page(s)),null);return s;};
+test('D ticked on a pulse step runs the verified CoRun wire with both channels continuous, never an after-pulse read',()=>{
+ const s=table([row(200000,.5,.4,.1,'GD'),row(1000,0,0,.1)]);
+ assert.equal(page(s).template,'pmu-smu-corun');
+ const co=compile(s);assert(co.corun);assert.equal(co.stages,undefined);
+ // One read that ends inside the 200 ms step; 20 ms tolerance.
+ const [first,,pairs,grace]=co.corun.wireInput.opts.slice(2);
+ assert.ok(first>0&&first+.0134+grace<=.2,first);assert.equal(pairs,1);assert.equal(grace,.02);
+ const v=page(s).timing;
+ for(const [arb,level] of [[v.arb,.5],[v.arbPartner.arb,.4]]){
+  const seg=arb.blocks[0].segments;assert.equal(Number(seg[0].startV),0);assert.equal(Number(seg.at(-1).stopV),0);
+  seg.forEach((item,i)=>{if(i)assert.equal(item.startV,seg[i-1].stopV);});assert.equal(Math.max(...seg.map(item=>Number(item.stopV))),level);
+ }
 });
-test('D after-point reads retain the ordered physical burst/idle plan and scan through zero',()=>{
- const s=wired('pmu-smu-interleave');
- const changed=m.editMixedTimeline(s,{read:{anchor:'after-point',offsetMs:'20'},scan:{steps:'3',gateStartV:'-0.2',gateStopV:'0.2',bodyStartV:'0.3',bodyStopV:'-0.3',drainStartV:'-0.1',drainStopV:'-0.1'}});
- const p=page(changed),c=compile(changed);
- assert.equal(p.template,'pmu-smu-interleave');
- assert.deepEqual(Array.from(c.stages,x=>x.scope.hybrid.phase),['burst','post-burst','burst','post-burst','burst','post-burst']);
- assert.deepEqual(Array.from(m.interleavePlan(p.timing),x=>[x.gateV,x.bodyV,x.drainV]),[[-0.2,0.3,-0.1],[0,0,-0.1],[0.2,-0.3,-0.1]]);
+test('D ticked on rest steps cuts the table into ordered bursts and reads, each with its own D',()=>{
+ const s=table([row(1000,-.2,.3,.1,'G'),row(20000,0,0,.1,'D'),row(1000,.4,-.3,.1,'G'),row(20000,0,0,.2,'D')]);
+ assert.equal(page(s).template,'pmu-smu-hybrid');
+ const p=m.resolveSteps(page(s)),input={executionMode:'pulse',settings:p.timing,resource:'PMU1-1',wiringConfirmed:true,
+  smuBias:[{channel:3,voltageV:.1,complianceA:Number(p.timing.sequenceDrainBias.complianceA),logical:'D'}],arbPartner:{settings:{...p.timing,...p.timing.arbPartner},resource:'PMU1-2',wiringConfirmed:true}};
+ const c=k.compileSweep({executionMode:'routine',repeat:1,stages:r.planHybridStages(p,input,{pageName:'same fixture'},p.stepPlan.bursts)},hw);
+ assert.equal(c.canExecute,true);
+ assert.deepEqual(Array.from(c.stages,x=>x.scope.hybrid.phase),['burst','post-burst','burst','post-burst']);
+ assert.deepEqual(Array.from(p.stepPlan.bursts,x=>[x.gateV,x.bodyV,x.drainV,x.readV,x.settleMs]),[[-.2,.3,.1,.1,20],[.4,-.3,.1,.2,20]]);
+});
+test('without a B port the same stages run on the G channel alone; no second-channel command is sent',()=>{
+ for(const template of ['pmu-smu-hybrid','pmu-smu-interleave']){
+  const both=wired(template),alone=m.edit(both,'B',{resource:'None'}),p=page(alone),v=p.timing;
+  assert.equal(m.mixedSinglePmu(page(both)),false);assert.equal(m.mixedSinglePmu(p),true);
+  const scan=template==='pmu-smu-interleave'?m.interleavePlan(v):null;
+  const input={executionMode:'pulse',settings:v,resource:'PMU1-1',wiringConfirmed:true,singlePmu:true,
+   smuBias:[{channel:3,voltageV:Number(v.sequenceDrainBias.voltageV),complianceA:Number(v.sequenceDrainBias.complianceA),logical:'D'}]};
+  const c=k.compileSweep({executionMode:'routine',repeat:1,stages:r.planHybridStages(p,input,{pageName:'same fixture'},scan)},hw),pair=compile(both);
+  assert.equal(c.canExecute,true);assert.equal(c.stages.length,pair.stages.length);
+  c.stages.forEach((stage,i)=>{
+   const pulse=stage.compiled.pulse;if(!pulse)return assert.deepEqual(stage.compiled.channels,pair.stages[i].compiled.channels);
+   const other=pair.stages[i].compiled.pulse,commands=[...pulse.setup,...pulse.reads,...pulse.cleanup];
+   // Channel 2 appears in no command, and every channel-1 command is the one of the two-channel plan.
+   assert.ok(!commands.some(x=>/^:PMU:[A-Z:?]+ 2(,|$)/.test(x)),commands.find(x=>/^:PMU:[A-Z:?]+ 2(,|$)/.test(x)));
+   for(const command of pulse.setup)assert.ok(other.setup.includes(command),command);
+   assert.equal(pulse.drainRangeCommand,other.drainRangeCommand);assert.deepEqual(pulse.smuBias,other.smuBias);
+   assert.equal(pulse.channels,undefined);assert.equal(pulse.role,'gate');
+  });
+ }
+ // The co-run instrument module always drives two channels, so B stays required there.
+ assert.equal(m.mixedSinglePmu(page(m.edit(wired('pmu-smu-corun'),'B',{resource:'None'}))),false);
+ // A missing B still blocks the plan when the flag is absent: a two-channel plan is never thinned silently.
+ const p=page(wired('pmu-smu-hybrid'));
+ assert.throws(()=>r.planHybridStages(p,{settings:p.timing,smuBias:[{channel:3,voltageV:.1,complianceA:.001,logical:'D'}]},{}),/双 PMU/);
+});
+test('each saved record holds only the signals its terminal was asked for',()=>{
+ const own=(us,G,B,D,read)=>({...row(us,G,B,D),read}),s=table([own(1000,.5,.5,.1,'Ig, Ib, Vb'),own(20000,0,0,.1,'Id')]);
+ const p=m.resolveSteps(page(s)),input={executionMode:'pulse',settings:p.timing,resource:'PMU1-1',wiringConfirmed:true,
+  smuBias:[{channel:3,voltageV:.1,complianceA:.001,logical:'D'}],arbPartner:{settings:{...p.timing,...p.timing.arbPartner},resource:'PMU1-2',wiringConfirmed:true}};
+ const [burst,read]=r.planHybridStages(p,input,{savedColumns:['pulseVoltageV','pulseCurrentA','gateVoltageV','gateCurrentA','bodyVoltageV','bodyCurrentA','timeS']},p.stepPlan.bursts);
+ assert.deepEqual(Array.from(read.scope.savedColumns),['timeS','drainCurrentA']);
+ // Both are still measured, so nothing about the instrument commands changes.
+ assert.deepEqual(Array.from(read.input.requestedOutputs),['Id','Vd']);
+ const data=modules.get('measurementData'),saved=[];
+ const ctx={data:{model:{createTable:spec=>({kind:'data.table',rowCount:spec.columns[0].values.length,...spec})},artifacts:{publish:x=>{saved.push(x);return {id:String(saved.length),...x};}}}};
+ const sample=(n,resource,role)=>({sequence:n,rawKxciResponse:'0.5,1e-6',source:'4200A-KXCI-PMU',pulseResource:resource,timeS:n*1e-6,pulseVoltageV:.5,pulseCurrentA:1e-6,[role+'VoltageV']:.5,[role+'CurrentA']:1e-6,plannedXVoltageV:.5,cycle:1,point:n,measurementStatus:'N',measurementCompleteness:'complete'});
+ const scope={...burst.scope,pulseTerminals:{'PMU1-1':'G','PMU1-2':'B'}};
+ data.publishRun(ctx,{rows:[sample(1,'PMU1-1','gate'),sample(2,'PMU1-1','gate'),sample(3,'PMU1-2','body'),sample(4,'PMU1-2','body')],scope,runId:'t',serial:'test',startedAt:'2026-12-23T00:00:00Z',finishedAt:'2026-12-23T00:00:01Z',runState:'completed'});
+ assert.equal(saved.length,2);
+ const has=(i,key)=>saved[i].columns.some(column=>column.key===key);
+ assert.deepEqual([has(0,'gateCurrentA')||has(0,'pulseCurrentA'),has(0,'gateVoltageV')||has(0,'pulseVoltageV')],[true,false],'G keeps Ig only');
+ assert.deepEqual([has(1,'bodyCurrentA')||has(1,'pulseCurrentA'),has(1,'bodyVoltageV')||has(1,'pulseVoltageV')],[true,true],'B keeps Ib and Vb');
 });

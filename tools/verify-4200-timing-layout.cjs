@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {isolate,openTest}=require('./verify-4200-layout.cjs');
 const ROOT='#dktsKeithley4200Page';
 const VIEWS=[[1920,1080,'zh-CN','light',false],[1639,846,'zh-CN','light',false],[940,627,'en','dark',true],[390,844,'zh-CN','light',true]];
-const KINDS=[['pmu-smu-timeline','mixed'],['smu-list-pulse','smu-list']];
+const KINDS=[['pmu-smu-timeline','steps'],['smu-list-pulse','smu-list']];
 function measure({rootSelector,kind,desktop}){
  const fail=message=>{throw Error(kind+': '+message);};
  const root=document.querySelector(rootSelector), editor=root?.querySelector('[data-dkts-editor]');
@@ -23,14 +23,15 @@ function measure({rootSelector,kind,desktop}){
  const columns=row=>[...row.querySelectorAll('[data-dkts-timing-col]')].filter(cell=>cell.closest('[data-dkts-timing-row]')===row);
  const header=columns(rows[0]), keys=header.map(cell=>cell.dataset.dktsTimingCol);
  if(keys.length<3||new Set(keys).size!==keys.length)fail('missing or duplicate header tracks');
- const expected=kind==='mixed'?['start','duration','gate','body','acquisition']:null;
- if(expected&&JSON.stringify(keys)!==JSON.stringify(expected))fail('wrong mixed timing columns '+keys);
- if(kind==='smu-list'&&(keys[0]!=='phase'||keys.at(-1)!=='actions'))fail('phase and action tracks are missing');
+ // One table for both tests: step, start, duration, one column per terminal, what is read, row actions.
+ const terminals=keys.filter(key=>/^[GBDS]$/.test(key));
+ if(JSON.stringify(keys)!==JSON.stringify(['step','start','duration',...terminals,'acquisition','actions'])||terminals.length<2)fail('wrong timing columns '+keys);
+ if(kind==='steps'&&(!terminals.includes('G')||!terminals.includes('D')))fail('G and D columns are always present');
  const rect=el=>el.getBoundingClientRect(), close=(a,b)=>Math.abs(a-b)<=2;
  const track=el=>{const r=rect(el);return [r.x,r.width];};
  const baseline=header.map(track);
  if(baseline.some(([,w])=>w<12))fail('collapsed table column');
- const actionGeometry=[],selectGeometry=[];
+ const actionGeometry=[],readGeometry=[];
  let controls=0;
  for(let i=1;i<rows.length;i++){
   const row=rows[i],cells=columns(row),rowKeys=cells.map(cell=>cell.dataset.dktsTimingCol);
@@ -39,9 +40,12 @@ function measure({rootSelector,kind,desktop}){
    const [x,w]=track(cells[j]),[hx,hw]=baseline[j];
    if(!close(x,hx)||!close(w,hw))fail('row '+i+' column '+keys[j]+' drifts: '+[x,w,hx,hw].map(Math.round).join(','));
   }
-  const action=kind==='mixed'?exact(row,'[data-dkts-timing-actions="segment"]'):cells.at(-1);
-  actionGeometry.push(track(action));
-  if(kind==='mixed')selectGeometry.push(track(exact(cells.at(-1),'select')));
+  actionGeometry.push(track(cells.at(-1)));
+  // What a step reads is one field with the signal picker of Outputs; its text fits or can be opened in full.
+  const cell=cells[keys.indexOf('acquisition')],read=exact(cell,'input[data-dkts-step-read]'),q=rect(read),c=rect(cell);
+  if(read.getAttribute('aria-haspopup')!=='dialog')fail('the read field opens no signal list');
+  if(q.width<80||q.left<c.left-2||q.right>c.right+2)fail('the read field is clipped: '+[q.width,q.right,c.right].map(Math.round));
+  readGeometry.push(track(read));
   for(const control of row.querySelectorAll('input:not([type=hidden]),select,textarea')){
    if(!visible(control))continue;
    controls++;
@@ -62,14 +66,33 @@ function measure({rootSelector,kind,desktop}){
   }
  }
  if(!controls)fail('missing actual editable controls');
- for(const [name,tracks] of [['actions',actionGeometry],['acquisition',selectGeometry]]){
+ for(const [name,tracks] of [['actions',actionGeometry],['acquisition',readGeometry]]){
   if(tracks.length&&tracks.some(([x,w])=>!close(x,tracks[0][0])||!close(w,tracks[0][1])))fail(name+' control track shifts between rows');
  }
+ // The table card holds the table only, and the page asks for no measurement mode: the time unit is its one list.
+ const outside=[...body.querySelectorAll('input:not([type=hidden]),select')].filter(el=>visible(el)&&!table.contains(el)&&!el.closest('.dkts-segment-footer'));
+ if(outside.length)fail('settings inside the table card: '+outside.length);
+ const selects=[...editor.querySelectorAll('select')].filter(el=>visible(el)&&!el.closest('[data-dkts-parameter-controls],[data-dkts-iv-controls]')).length;
+ if(selects!==1)fail('expected only the time unit list; got '+selects);
  const sb=rect(scroll),bb=rect(body),computed=getComputedStyle(scroll);
  if(sb.left<bb.left-2||sb.right>bb.right+2)fail('scroll owner extends beyond panel');
  if(scroll.scrollWidth>scroll.clientWidth+2&&!['auto','scroll'].includes(computed.overflowX))fail('horizontal overflow is not confined to a table scroller');
  if(desktop&&sb.width>=rect(table).width-2&&scroll.scrollWidth>scroll.clientWidth+3)fail('unnecessary desktop overflow');
  return {rows:rows.length,columns:keys,controls,inset,scroll:[scroll.clientWidth,scroll.scrollWidth]};
+}
+// The opened list of one step: inside the window, clear of its field, every signal readable, chosen ones marked.
+function measurePicker(){
+ const fail=message=>{throw Error('signal list: '+message);};
+ const list=[...document.querySelectorAll('.dkts-outputs-picker')].filter(el=>el.getClientRects().length);
+ if(list.length!==1)fail('expected one open list, got '+list.length);
+ const box=list[0].getBoundingClientRect();
+ if(box.left<0||box.top<0||box.right>innerWidth+1||box.bottom>innerHeight+1)fail('outside the window: '+[box.left,box.top,box.right,box.bottom].map(Math.round));
+ const choices=[...list[0].querySelectorAll('[aria-pressed]')];
+ if(choices.length<4||choices.length%2)fail('choices: '+choices.length);
+ for(const el of choices)if(el.scrollWidth>el.clientWidth+1||el.getBoundingClientRect().height<24)fail('unreadable choice '+el.textContent);
+ const look=state=>choices.filter(el=>el.getAttribute('aria-pressed')===state).slice(0,1).map(el=>{const s=getComputedStyle(el);return s.backgroundColor+s.color+s.borderColor;})[0];
+ if(look('true')===undefined||look('true')===look('false'))fail('a chosen signal is not marked');
+ return choices.map(el=>el.textContent.trim());
 }
 async function main(){
  const {chromium}=require('playwright');
@@ -89,11 +112,15 @@ async function main(){
     await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
     const report=await page.evaluate(measure,{rootSelector:ROOT,kind:table,desktop:!touch});
     assert.deepEqual(errors,[],'Page errors');assert.deepEqual(blocked,[],'Blocked outbound/missing asset requests');
+    await page.locator(ROOT+' [data-dkts-step-read]:visible').first().click();
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    report.signals=await page.evaluate(measurePicker);
+    assert.deepEqual(errors,[],'Page errors after opening the signal list');
     if(dir)await page.screenshot({path:path.join(dir,kind+'-'+width+'.png'),animations:'disabled',caret:'hide'});
     console.log(kind,width,JSON.stringify(report));
    }finally{await context.close();}
   }
  }finally{await browser.close();}
 }
-module.exports={VIEWS,KINDS,measure};
+module.exports={VIEWS,KINDS,measure,measurePicker};
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});

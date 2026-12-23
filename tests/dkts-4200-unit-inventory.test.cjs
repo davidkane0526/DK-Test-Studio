@@ -46,7 +46,7 @@ test('the complete 4200 inventory has no parallel Core UI writer',()=>{
  // Four old handle-only selectors (including two rail cases) are gone; the
  // existing list/button geometry is now the only row layout owner.
  assert.ok(!css.some(row=>row.selector.includes('dkts-tree-sort-grip')));
- assert.deepEqual(counts.css,{A:179,D:1228});assert.deepEqual(lint,[]);
+ assert.deepEqual(counts.css,{A:183,D:1228});assert.deepEqual(lint,[]);
  // Scientific tick formatting is active and may be local. It is not a fallback writer for retired Core.
  assert.ok(calls.some(c=>c.name==='panel-preview.js'&&c.candidate==='E'));
  for(const file of [...JSON.parse(read('plugin.json')).scripts,'ui-page.css','ui-shell.css'])
@@ -247,7 +247,7 @@ test('ordinary plot/overlay/action chrome is standard; retain the exact 68-row d
 
 test('new timing-table layouts require mounted desktop and compact geometry checks before Pages upload',()=>{
  const {VIEWS,KINDS}=require('../tools/verify-4200-timing-layout.cjs');
- assert.deepEqual(KINDS,[['pmu-smu-timeline','mixed'],['smu-list-pulse','smu-list']]);
+ assert.deepEqual(KINDS,[['pmu-smu-timeline','steps'],['smu-list-pulse','smu-list']]);
  assert.ok(VIEWS.some(v=>v[0]===1639&&v[1]===846&&!v[4]));
  assert.ok(VIEWS.some(v=>v[0]===940&&v[4])&&VIEWS.some(v=>v[0]===390&&v[4]));
  for(const id of KINDS.map(k=>k[0])){

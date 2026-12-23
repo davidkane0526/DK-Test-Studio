@@ -3,11 +3,11 @@
  // Timing previews, help marks and number formats.
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
-  const {tr,t,scalarField,dcLayout,dcSelect,showPageGraphs,render}=late;
+  const {tr,t,scalarField,fsproField,outputsPicker,dcLayout,dcSelect,showPageGraphs,render}=late;
   const {popoverWithBody,units,ICON_SPACER}=app;
   const PLOT_MARGIN_BOTTOM=50,TICK_GAP=8; // R-20261213-003, see spacedXTicks
   Object.assign(app,{createPlanPlot,spacedXTicks,PLOT_MARGIN_BOTTOM,arbSegmentColor,closeTimeTimingTip,timeHelp,formatSi,pmuLoadChooser,
-   timeWaitHelp,reciprocal,renderSamplingField,timingTableHeader,timingTablePager,formatSampleRate});
+   timeWaitHelp,reciprocal,renderSamplingField,timingTableHeader,timingTablePager,formatSampleRate,stepTable,timeUnits,keepTablePlace});
   // R-20261212-008 item 7: a two-way text switch in the table header (no icon, no hover tip); the active view is
   // the pressed one, and pressing the other view toggles.
   function timingTableHeader(host,{showDetails,onToggle,labels}){
@@ -23,6 +23,83 @@
      className:'dkts-view-switch-option',direct:true,onInvoke:active?()=>{}:onToggle}).element;
     button?.setAttribute('aria-pressed',String(active));
    });
+  }
+  // R-20261222-003: the one timing table. A row is a step: how long, which level on each terminal, what is read.
+  // It only draws and reports edits; how the instrument runs the steps is decided by the model.
+  const STEP_TRACKS=Object.freeze({step:40,start:66,duration:84,level:76,acquisition:104,actions:64});
+  function stepTable(host,{id,label,unit,columns,signals,rows,page=0,field,onDuration,onLevel,onRead,onAdd,onRemove,maxRows=256}){
+   const keys=['step','start','duration',...columns.map(column=>column.key),'acquisition','actions'];
+   const min=key=>STEP_TRACKS[key]||STEP_TRACKS.level;
+   const items=keys.map(key=>['step','start','actions'].includes(key)?{min:min(key),preferred:min(key),max:min(key),fixed:true}:
+    {min:min(key),preferred:min(key)+20,max:200,grow:1});
+   const total=keys.reduce((sum,key)=>sum+min(key),0)+6*(keys.length-1);
+   const cellBox=parent=>units.layout.create(parent,{variant:'identity',geometry:{minWidth:'0',alignSelf:'center'}});
+   const scroll=units.layout.create(host,{variant:'content-row',widthPolicy:{items:[{min:total,grow:1}],overflow:'scroll',gap:6,rowGap:4}});
+   scroll?.setAttribute?.('data-dkts-timing-scroll',id);
+   const table=units.layout.create(scroll,{variant:'identity',geometry:{display:'grid',rowGap:'4px',minWidth:'0'}});
+   table?.setAttribute?.('data-dkts-timing-table',id);
+   table?.setAttribute?.('role','table');table?.setAttribute?.('aria-label',label);
+   const line=header=>{
+    const row=units.layout.create(table,{variant:'content-row',widthPolicy:{items,overflow:'scroll',gap:6,rowGap:4},
+     ...(header?{className:'dkts-time-column-head'}:{})});
+    row?.setAttribute?.('role','row');row?.setAttribute?.('data-dkts-timing-row',header?'header':'data');
+    return Object.fromEntries(keys.map(key=>{
+     const cell=cellBox(row);
+     cell?.setAttribute?.('role',header?'columnheader':'cell');cell?.setAttribute?.('data-dkts-timing-col',key);
+     return [key,cell];
+    }));
+   };
+   const text=(parent,value)=>units.note.create(parent,{variant:'meta',text:value});
+   const head=line(true);
+   for(const [key,name] of [['step',tr('步','Step')],['start',tr('起始 (','Start (')+unit.name+')'],['duration',tr('时长 (','Duration (')+unit.name+')'],
+    ...columns.map(column=>[column.key,column.label]),['acquisition',tr('采集','Read')]])text(head[key],name);
+   const shown=rows.slice(page*32,(page+1)*32),starts=[],reads={};
+   shown.forEach((row,offset)=>{
+    const index=page*32+offset,cells=line(false),name=tr('第 ','Step ')+(index+1)+tr(' 步','');
+    text(cells.step,String(index+1));
+    const start=text(cells.start,row.start);starts.push({index,element:start?.element||start});
+    if(row.durationFixed)text(cells.duration,row.duration);
+    else field(cells.duration,name+' · '+tr('时长 (','Duration (')+unit.name+')',row.duration,value=>onDuration(index,value),row.durationPath);
+    for(const column of columns)field(cells[column.key],name+' · '+column.label,row.levels[column.key],value=>onLevel(index,column.key,value),row.levelPaths?.[column.key]);
+    reads[index]=readPicker(cells.acquisition,{name:name+' · '+tr('采集','Read'),value:row.read,path:row.readPath,signals:signals||[],onRead:text=>onRead(index,text)});
+    app.controls4200.rowActions(cells.actions,{id:id+'-row-'+index,addTitle:tr('在后面加一步','Add a step after this one'),
+     removeTitle:tr('删除这一步','Remove this step'),canAdd:rows.length<maxRows,canRemove:rows.length>1,
+     onAdd:()=>onAdd(index),onRemove:rows.length>1?()=>onRemove(index):undefined});
+   });
+   // A value edit keeps the cursor: only the derived start times are rewritten.
+   return {starts,refresh:next=>{for(const {index,element} of starts)if(element)element.textContent=next[index];},
+    setReads:next=>{for(const [index,field] of Object.entries(reads))if(field?.control)field.control.value=next[index];}};
+  }
+  // R-20261223-001: the same signal picker as Outputs. A click adds or removes a signal; typing "Ig, Id" works too.
+  function readPicker(host,{name,value,path,signals,onRead}){
+   const parse=text=>{const picked=String(text||'').toLowerCase().split(/[\s,，;；]+/);return signals.filter(signal=>picked.includes(signal.toLowerCase()));};
+   const format=list=>signals.filter(signal=>list.includes(signal)).join(', ');
+   const field=fsproField(host,{kind:'input',label:false,value:format(parse(value)),
+    attributes:{'aria-label':name,title:name,placeholder:tr('不采','None'),'data-dkts-parameter-path':path,'data-dkts-step-read':'true'},
+    onInput:event=>{
+     const typed=String(event.target.value).split(/[\s,，;；]+/).filter(Boolean);
+     // Half a name is not a choice yet; it is dropped when the field loses focus.
+     if(typed.length===parse(event.target.value).length)onRead(format(parse(event.target.value)));
+    }});
+   app.fieldInlineSize?.(field,'fill');
+   outputsPicker(field,signals,onRead,()=>true,{parse,format,labels:{}});
+   return field;
+  }
+  // Adding or removing a step redraws the page; the table stays scrolled where the user was working.
+  function keepTablePlace(redraw){
+   const find=()=>ws.editorRegion?.querySelector?.('[data-dkts-timing-scroll]'),left=find()?.scrollLeft||0,top=ws.parameters?.scrollTop||0;
+   redraw();
+   const next=find();
+   if(next&&left)next.scrollLeft=left;
+   if(ws.parameters&&top)ws.parameters.scrollTop=top;
+  }
+  // A timing table shows one time unit. Stored values keep their own unit (µs or s); only text is converted.
+  function timeUnits(storedPerSecond,selected){
+   const units={'µs':1e-6,ms:1e-3,s:1},factor=(units[selected]||1)*storedPerSecond;
+   const clean=value=>String(Number(Number(value).toPrecision(12)));
+   return {name:selected,options:Object.keys(units).map(value=>({value,label:value})),
+    show:value=>String(value??'').trim()===''||!Number.isFinite(Number(value))?String(value??''):clean(Number(value)/factor),
+    store:value=>String(value??'').trim()===''||!Number.isFinite(Number(value))?String(value??''):clean(Number(value)*factor)};
   }
   function timingTablePager(host,{count,page,onPage}){
    if(count<=32)return;

@@ -29,7 +29,7 @@
    terminalInputRow,dualSweepBox,timeHelp,sweepSegmentActions,segmentStepFor,nextSweepSegment,insertSweepSegment,focusParameter,dcLayout,dcPanel,updateEditorPlan,timePageOutputs,renderVariablesPanel,
    render}=late;
   const {popoverWithBody,model,units,timingDrafts,dcDrafts,stressDrafts,hardware,measurementRuntime,touchNumeric}=app;
-  Object.assign(app,{dcInput,dcSelect,dcDraft,redrawDc,renderParameterControls,renderDcLimitTable,renderDc});
+  Object.assign(app,{outputsPicker,dcInput,dcSelect,dcDraft,redrawDc,renderParameterControls,renderDcLimitTable,renderDc});
   function dcInput(host,label,value,change,{key,terminal,path,disabled=false,kind='input',readOnly=false,help,placeholder,size}={}){
    // R-20261213-003: a stored 1e-6 reads 1E-6, as everywhere else.
    if(kind==='input'&&/^\s*[-+]?(?:\d+\.?\d*|\.\d+)e[-+]?\d+\s*$/.test(String(value??'')))value=String(value).replace('e','E');
@@ -123,7 +123,7 @@
    const type=dcLayout(row,'dkts-dc-preset');
    const combined=['pmu-smu-hybrid','pmu-smu-interleave','pmu-smu-corun'].includes(p.template);
    if(combined)dcSelect(type,tr('类型','Type'),'fixed',
-    [{value:'fixed',label:tr('PMU / SMU 时序','PMU / SMU timing')}],null,{key:'test-type',disabled:true,size:'content'});
+    [{value:'fixed',label:tr('PMU 脉冲 + SMU 读出','PMU pulse + SMU read')}],null,{key:'test-type',disabled:true,size:'content'});
    else renderIvType(type,p);
    const refs=dcLayout(row,'dkts-dc-reference-fields'),settings=ws.editorPlan.draft.settings;
    if(p.kind==='pulse'){
@@ -133,6 +133,7 @@
     dcSelect(refs,'Ref Node',ground,[ground],null,{key:'reference',size:'content',help:tr('脉冲参考为仪器地。','Pulse measurements use instrument ground.')});
     dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV',size:'content'});
     const partner=measuredPulsePartner(active,settings=>pulsePort(p,settings).resource);
+    if(settings.steps||p.timing?.steps){tableOutputs(refs,p,model.stepSignals(p));return;}
     if(p.template==='pmu-smu-corun'){
     ws.parameterOutputs=dcInput(refs,tr('采集','Acquired'),'Ig, Vg · Ib, Vb · Id, Vd',null,{readOnly:true,key:'corun-outputs',size:'content',help:tr('分别保存两路 PMU 波形和独立 SMU 的 I/V 数据，时间戳不合并。','Two PMU channels and separate SMU I/V are stored with independent clocks.')});
    }else {
@@ -188,6 +189,12 @@
     help:tr('仪器每个脉冲同时测 V 和 I；这里决定保存哪些，Index 为脉冲序号','The instrument measures V and I in each pulse; choose what is saved. Index is the pulse number')});
    outputsPicker(field,allowed,value=>{apply(value);updateEditorPlan('outputs');},measured);
    return field;
+  }
+  // R-20261223-001: in a timing-table test every step picks its own signals; the page only sums them up.
+  function tableOutputs(refs,p,signals){
+   const text=Array.isArray(signals)?signals.join(', '):signals;
+   ws.parameterOutputs=dcInput(refs,'Outputs',text,null,{readOnly:true,key:'outputs',size:'content',
+    help:tr('在时序表的「采集」一栏为每一步选择。这里是全部步合起来的结果。','Choose signals for each step in the Read column of the timing table. This is the total of all steps.')});
   }
   // R-20261209-012: Outputs lists the allowed signals; a click adds or removes one and the field
   // is rewritten as "Id, Vg" (canonical case, no duplicates). Typing stays possible.
@@ -284,6 +291,7 @@
     p.kind==='retention'?'Vd, Id, R':p.kind==='cv'?'C (F)':p.targets.map(target=>target.name).join(', ');
    if(p.kind==='time'&&timing.mode!==model.TIME_PMU_MODE){
     // R-20261209-012: Outputs and the Target tab edit the same measured signals.
+    if(p.template==='smu-list-pulse'){tableOutputs(refs,p,timePageOutputs(timing));return;}
     const allowed=model.visible(p).filter(term=>/^SMU/i.test(term.resource)).flatMap(term=>['I','V'].map(q=>q+term.logical.toLowerCase()));
     const apply=value=>{
      const sig=event=>(event.quantity==='Voltage'?'V':'I')+event.terminal.toLowerCase();

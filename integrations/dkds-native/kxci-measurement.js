@@ -1575,7 +1575,7 @@ async function executeNativeSequence(compiled,io){
   function compileArbSequence(input,hardware){
    const settings=input.settings,drain=settings.sequenceDrainBias;
    if(!drain)return settings.arbPartner?compileSegmentArbPair(input,hardware):compileSegmentArb(input,hardware);
-   const bias=input.smuBias?.[0];
+   const bias=input.smuBias?.[0],single=input.singlePmu===true;
    if(settings.terminal!=='G'||settings.arbPartner?.terminal!=='B'||input.smuBias?.length!==1||
     bias.logical!=='D'||Number(bias.voltageV)!==Number(drain.voltageV)||Number(bias.complianceA)!==Number(drain.complianceA))
     throw Error('双栅同步需要 G、B 两路 PMU 及已经规划的 D 固定偏置。');
@@ -1596,7 +1596,8 @@ async function executeNativeSequence(compiled,io){
    if(snapshot&&(input.drainSnapshotRouteConfirmed!==true||Math.abs(Number(bias.voltageV))>1||
      !(Number(bias.complianceA)>0&&Number(bias.complianceA)<=0.01)))
     throw Error('漏极触发前快照仅支持双栅同步、D 直连 SMU、S 接 GNDU、|D| ≤ 1 V 且限流 ≤ 10 mA。');
-   const compiled=withSmuBias(compileSegmentArbPair(input,hardware),input);
+   const compiled=withSmuBias(single?compileSegmentArb({...input,settings:{...settings,arbPartner:null}},hardware):
+    compileSegmentArbPair(input,hardware),input);
    compiled.pulse=Object.freeze({...compiled.pulse,drainRangeCommand});
    if(!snapshot)return compiled;
    const query='TI'+bias.channel;

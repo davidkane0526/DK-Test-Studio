@@ -7,7 +7,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {resolveStaticFile}=require('./preview-server.cjs');
 const PLUGIN='com.dkts.keithley-4200',ROOT='#dktsKeithley4200Page',EDITOR=ROOT+' [data-dkts-editor]';
 const ORIGIN='http://127.0.0.1:4200';
-const KINDS='dc transfer output dualgate dualgate-sync pulse arb pund pe-loop endurance prog-erase pmu-smu-timeline time smu-list-pulse retention cv stress bti hci'.split(' ');
+const KINDS='dc transfer output dualgate dualgate-sync pulse arb pund pe-loop endurance prog-erase time smu-list-pulse pmu-smu-timeline retention cv stress bti hci'.split(' ');
 const cases=[
  [940,627,true,'zh-CN','light',KINDS],
  [1920,1080,false,'zh-CN','light',['time','pe-loop','arb','pmu-smu-timeline','smu-list-pulse']],
