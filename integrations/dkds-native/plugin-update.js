@@ -7,6 +7,7 @@
   const {measurementRuntime,manifest}=app;
   Object.assign(app,{checkPluginUpdate,installPluginForAutomation});
   const {newerVersion,sha256Hex}=ctx.packages;
+  const semver=value=>typeof value==='string'&&/^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(value);
   const PLUGIN_CHANNEL='https://davidkane0526.github.io/DK-Test-Studio/plugin-2/';
   const pluginUpdatePrefs=ctx.ui.settings.define('plugin-update',{defaults:{dismissed:'',pending:''}});
   // Retire the restart marker only after Core activated this exact override.
@@ -18,14 +19,73 @@
   const pluginInstaller=()=>ctx.packages.install;
   // Host support is a real capability, not the branded app version number.
   // A host with a signed recovery lane never retries an unsigned lane.
-  const officialHost=()=>ctx.packages.officialDktsUpdate;
+  let signedOfficialSeen=false;
+  const officialHost=()=>{
+   const native=ctx.packages.officialDktsUpdate;
+   if(native)signedOfficialSeen=true;
+   return native;
+  };
   const official=()=>{
    const native=officialHost();
+   if(!native&&signedOfficialSeen)throw Error(tr('已签名的官方更新暂不可用。','The signed official update route is temporarily unavailable.'));
+   if(native&&(typeof native.check!=='function'||typeof native.install!=='function'))throw Error(tr('官方更新能力不完整。','The official update capability is incomplete.'));
    if(native&&(typeof ctx.project?.withRestoredIdentity!=='function'||app.recoveryCapabilities?.deferred!==true))
     throw Error(tr('当前主程序缺少安全恢复能力，请先更新 DKTS。','Update DKTS before using the signed recovery channel.'));
    return native;
   };
   let pluginUpdateBusy=false;
+  // Only the signed native facade may advertise cooperative hot updates.
+  // Staging is not activation; candidate registration is not native ACK.
+  const hotStates=new Set(['staged','applying','deferred-active','reconcile-required','applied','rollback']);
+  function presentHot(version,state){
+   if(!semver(version)||!hotStates.has(state))return false;
+   if(state==='applied'&&version!==manifest.version)return false; // never claim a staged/old renderer is active
+   ws.pluginHotUpdate=Object.freeze({version,state});
+   const label={
+    staged:tr(' 已验证并暂存，等待热更新',' verified and staged for hot update'),
+    applying:tr(' 正在热更新…',' applying hot update…'),
+    'deferred-active':tr(' 已暂存，当前操作结束后可重新检查',' staged; check again after the current operation finishes'),
+    'reconcile-required':tr(' 热更新尚未确认，请保留当前工作',' hot update is not confirmed; keep the current workspace'),
+    applied:tr(' 已热更新，无需重启',' applied without restart'),
+    rollback:tr(' 热更新未生效，已恢复原版本',' not applied; previous version restored')
+   }[state];
+   ctx.status.set(tr('DKTS 插件 v','DKTS plugin v')+version+label);
+   return true;
+  }
+  const hotAuthority=info=>info?.hotUpdate===true&&semver(info.installedVersion)&&info.installedVersion===manifest.version;
+  function nativeHotState(info){
+   if(!hotAuthority(info)||info.hotState!=null&&!hotStates.has(info.hotState))return null;
+   const pending=semver(info.pendingVersion)&&newerVersion(info.pendingVersion,manifest.version)?info.pendingVersion:'';
+   const state=hotStates.has(info.hotState)?info.hotState:pending?'staged':null;
+   if(!state||state==='applied'&&pending||['staged','applying','deferred-active'].includes(state)&&!pending)return null;
+   const version=state==='applied'?info.installedVersion:pending||info.version;
+   return semver(version)?{version,state,pending}:null;
+  }
+  // This event is emitted by the native/Core signed transaction after its
+  // actual state transition. Never infer success from plugin:activated.
+  ctx.events?.on?.('plugin:official-hot-status',event=>{
+   if(!officialHost()||!event||!semver(event.version)||!hotStates.has(event.state))return;
+   // The event is a wake-up hint. Confirm the exact state against the
+   // signed native facade before presenting a terminal claim, so a lost or
+   // stale renderer event cannot manufacture an applied/rollback result.
+   void Promise.resolve().then(async()=>{
+    const native=official();if(!native)return;
+    const hot=nativeHotState(await native.check());
+    if(hot&&hot.version===event.version&&hot.state===event.state&&presentHot(hot.version,hot.state))ws.pluginUpdate=null;
+   }).catch(()=>{});
+  });
+  function nativeInstallOutcome(info,result){
+   if(result?.cancelled)return {cancelled:true};
+   if(result?.pendingVersion!==info.version)throw Error(tr('官方插件尚未安装。','The official plugin was not staged.'));
+   if(result.requiresRestart===true)return {legacy:true};
+   if(hotAuthority(info)&&result.ok===true&&result.version===info.version&&result.requiresRestart===false&&
+      result.hotPending===true&&result.installationKind==='official-signed'){
+    // Do not set the legacy restart marker or display a completion modal;
+    // the native host applies only after this renderer callback has settled.
+    ws.pluginUpdate=null;presentHot(info.version,'staged');return {hot:true};
+   }
+   throw Error(tr('官方插件更新状态尚未确认。','The official plugin update state is unconfirmed.'));
+  }
   // R-20261208-021: DKDS compares an update with the version already installed and waiting for a
   // restart, not with the running one. Remember that version so the same package is not offered again.
   const pendingVersion=()=>{const value=String(pluginUpdatePrefs.get('pending')||'');return value&&newerVersion(value,manifest.version)?value:'';};
@@ -38,11 +98,30 @@
     if(manual)ctx.status.set(tr('正在检查 DKTS 插件更新…','Checking for DKTS plugin updates…'));
     const native=official();
     const info=native?await native.check():await readChannelInfo();
+    if(native&&info.hotUpdate===true&&(!hotAuthority(info)||info.hotState!=null&&!hotStates.has(info.hotState))){
+     ws.pluginUpdate=null;ctx.status.set(tr('官方热更新状态尚未确认。','The official hot update status is unconfirmed.'));return;
+    }
     const staged=native?String(info.pendingVersion||''):pendingVersion();
     const pending=staged&&newerVersion(staged,manifest.version)?staged:'',baseline=pending||manifest.version;
     const available=newerVersion(info.version,baseline)?info:null;
     ws.pluginUpdate=available;
+    const hot=native?nativeHotState(info):null;
+    if(native&&info.hotUpdate===true&&info.hotState!=null&&!hot){
+     ws.pluginUpdate=null;ctx.status.set(tr('官方热更新状态尚未确认。','The official hot update status is unconfirmed.'));return;
+    }
+    if(hot&&(hot.pending||hot.state==='reconcile-required'||hot.state==='applying')){
+     // Never supersede a still-pending native transaction or re-label it as
+     // a restart install. Explicit manual check may nudge only the same
+     // signed pending version once the instrument is actually idle.
+     ws.pluginUpdate=null;presentHot(hot.version,hot.state);
+     if(manual&&hot.state==='deferred-active'&&hot.pending===info.version&&instrumentIdle()&&!measurementRuntime.status().shutdownUnknown)
+      await promptPluginUpdate(info);
+     return;
+    }
+    if(hot&&hot.state==='rollback'&&!manual){ws.pluginUpdate=null;presentHot(hot.version,hot.state);return;}
     if(!available){
+     if(hot&&presentHot(hot.version,hot.state))return;
+     if(pending&&hotAuthority(info)){presentHot(pending,'staged');return;}
      if(pending)ctx.status.set(tr('DKTS 插件 v','DKTS plugin v')+pending+tr(' 已安装，重启 DKTS 后生效',' is installed; restart DKTS to use it'));
      else if(manual)ctx.status.set(tr('DKTS 插件已是最新版本 v','DKTS plugin is up to date: v')+manifest.version);
      return;
@@ -55,7 +134,7 @@
    finally{pluginUpdateBusy=false;}
   }
   async function promptPluginUpdate(info){
-   if(!officialHost()){
+   if(!official()){
     const result=await ctx.ui.dialogs.show({title:tr('发现 DKTS 插件更新','DKTS plugin update'),tone:'info',
     message:'v'+manifest.version+' → v'+info.version,
     detail:tr('安装后重启 DKTS 生效，可在插件管理中恢复内置版本。测量进行中不会安装。',
@@ -67,7 +146,16 @@
    }
    try{await installPluginUpdate(info);}
    catch(error){
-    // A newer or the same version is already installed and only waits for a restart.
+    // A signed hot transaction may be pending or reconciling. Never turn
+    // an install race into a restart alert or a fake completion.
+    if(info.hotUpdate===true&&signedOfficialSeen){
+     if(notNewerThanInstalled(error)){
+      try{const hot=nativeHotState(await official().check());if(hot&&presentHot(hot.version,hot.state))return;}catch{}
+     }
+     ctx.status.set(tr('插件更新状态尚未确认：','Plugin update is unconfirmed: ')+String(error.message||error));
+     return;
+    }
+    // Legacy host: a newer or same version may wait for restart.
     if(notNewerThanInstalled(error)){
      ws.pluginUpdate=null;
      const waiting=(String(error?.message||'').match(/≤\s*([\w.-]+)/)||[])[1]||info.version;
@@ -127,7 +215,6 @@
    if(bytes.length!==info.bytes)throw Error(tr('插件包大小与更新通道不一致','Package size does not match the channel'));
    return verifiedPluginPackage(bytes,info);
   }
-  const semver=value=>typeof value==='string'&&/^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(value);
   const canReadRecoveryChannel=()=>semver(manifest.version)&&(manifest.version==='0.8.259'||newerVersion(manifest.version,'0.8.259'))&&typeof ctx.project?.withRestoredIdentity==='function'&&app.recoveryCapabilities?.deferred===true;
   async function readChannelInfo(){
    const recoveryLane=canReadRecoveryChannel();
@@ -150,10 +237,18 @@
    if(native){
     if(channel!==true)throw Error(tr('Tauri 只允许安装已签名的官方插件。','Tauri accepts only signed official plugin updates.'));
     const info=await native.check();
+    if(info.hotUpdate===true&&(!hotAuthority(info)||info.hotState!=null&&!nativeHotState(info)))throw Error(tr('官方热更新状态尚未确认。','The official hot update status is unconfirmed.'));
+    const hot=nativeHotState(info);
+    if(hot&&(hot.state==='reconcile-required'||hot.pending&&(hot.state!=='deferred-active'||hot.pending!==info.version))){
+     presentHot(hot.version,hot.state);
+     return {ok:hot.state!=='reconcile-required',id:manifest.id,previousVersion:manifest.version,
+      pendingVersion:hot.pending||null,requiresRestart:false,hotPending:!!hot.pending,applied:false,hotState:hot.state,installationKind:'official-signed'};
+    }
     assertInstrumentIdle();
     const result=await native.install({version:info.version,sha256:info.sha256});
-    if(result?.cancelled)return {ok:false,cancelled:true};
-    if(result?.pendingVersion!==info.version||result.requiresRestart!==true)throw Error(tr('官方插件尚未安装。','The official plugin was not staged.'));
+    const outcome=nativeInstallOutcome(info,result);
+    if(outcome.cancelled)return {ok:false,cancelled:true};
+    if(outcome.hot)return {ok:true,id:manifest.id,previousVersion:manifest.version,pendingVersion:info.version,requiresRestart:false,hotPending:true,applied:false,installationKind:'official-signed'};
     ws.pluginUpdate=null;rememberInstalled(info.version);
     return {ok:true,id:manifest.id,previousVersion:manifest.version,installedVersion:info.version,requiresRestart:true,installationKind:'override'};
    }
@@ -179,8 +274,8 @@
    if(native){
     ctx.status.set(tr('正在验证官方 DKTS 插件 v','Verifying the official DKTS plugin v')+info.version);
     const result=await native.install({version:info.version,sha256:info.sha256});
-    if(result?.cancelled)return;
-    if(result?.pendingVersion!==info.version||result.requiresRestart!==true)throw Error(tr('官方插件尚未安装。','The official plugin was not staged.'));
+    const outcome=nativeInstallOutcome(info,result);
+    if(outcome.cancelled||outcome.hot)return;
    }else{
     assertPluginInstallAllowed();
     const pkg=await fetchChannelPackage(info);

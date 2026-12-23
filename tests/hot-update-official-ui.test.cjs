@@ -1,0 +1,94 @@
+'use strict';
+const assert=require('node:assert/strict'),test=require('node:test'),fs=require('node:fs'),path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../integrations/dkds-native/plugin-update.js'),'utf8');
+let updatePanel;
+new Function('window',source)({DKDSPluginModules:{define(_id,name,module){if(name==='updatePanel')updatePanel=module;}}});
+const sha='a'.repeat(64);
+const oldVersion='0.8.264',next='0.8.265';
+function setup({version=oldVersion,hot=true,idle=true,info,result}={}){
+ const statuses=[],alerts=[],dialogs=[],calls=[],handlers=new Map(),prefs={dismissed:'',pending:''};
+ let nativeInfo=info||{version:next,sha256:sha,pendingVersion:'',installedVersion:version,...(hot?{hotUpdate:true}:{})};
+ let nativeResult=result||{...(hot?{ok:true,version:next,requiresRestart:false,hotPending:true,installationKind:'official-signed'}:{requiresRestart:true}),pendingVersion:next};
+ let idleNow=idle;
+ const official={async check(){calls.push(['check']);return nativeInfo;},async install(request){calls.push(['install',request]);return nativeResult;}};
+ const ctx={project:{withRestoredIdentity(){}},packages:{newerVersion:(a,b)=>a.localeCompare(b,undefined,{numeric:true})>0,sha256Hex:async()=>sha,officialDktsUpdate:official,install:async()=>{throw Error('must never fall back to unsigned route');}},
+  ui:{settings:{define:()=>({get:key=>prefs[key],set:patch=>Object.assign(prefs,patch)})},dialogs:{show:async spec=>{dialogs.push(spec);return 'install';},alert:async spec=>{alerts.push(spec);}}},
+  events:{on:(name,fn)=>handlers.set(name,fn)},status:{set:text=>statuses.push(text)}};
+ const app={measurementRuntime:{status:()=>({shutdownUnknown:false})},manifest:{id:'com.dkts.keithley-4200',version,apiVersion:'1.19.0'},recoveryCapabilities:{deferred:true}};
+ const ws={};
+ updatePanel.attach({ctx,app,late:{tr:(zh,en)=>en,instrumentIdle:()=>idleNow},ws});
+ return {ctx,app,ws,statuses,alerts,dialogs,calls,prefs,emit:(name,event)=>handlers.get(name)?.(event),setInfo:value=>nativeInfo=value,setResult:value=>nativeResult=value,idle:value=>idleNow=value};
+}
+const tick=async()=>{await Promise.resolve();await Promise.resolve();await Promise.resolve();await Promise.resolve();};
+test('native signed hot install stages exact target and opens no restart/completion modal',async()=>{
+ const f=setup();
+ await f.app.checkPluginUpdate({manual:true});
+ assert.deepEqual(f.calls,[['check'],['install',{version:next,sha256:sha}]]);
+ assert.equal(f.ws.pluginHotUpdate.state,'staged');assert.equal(f.ws.pluginHotUpdate.version,next);
+ assert.equal(f.alerts.length,0);assert.equal(f.dialogs.length,0);assert.equal(f.prefs.pending,'');
+ assert.match(f.statuses.at(-1),/verified and staged/);assert.doesNotMatch(f.statuses.at(-1),/applied|restart/i);
+});
+test('automation hotPending is accepted staging, not installed/applied; legacy still restart-required',async()=>{
+ const f=setup(),hot=await f.app.installPluginForAutomation({channel:true},'fixture');
+ assert.equal(hot.pendingVersion,next);assert.equal(hot.hotPending,true);assert.equal(hot.applied,false);
+ assert.equal(hot.requiresRestart,false);assert.equal(hot.installedVersion,undefined);assert.equal(f.alerts.length,0);
+ const legacy=setup({hot:false});const result=await legacy.app.installPluginForAutomation({channel:true},'fixture');
+ assert.equal(result.installedVersion,next);assert.equal(result.requiresRestart,true);assert.equal(legacy.prefs.pending,next);
+ const manual=setup({hot:false});await manual.app.checkPluginUpdate({manual:true});assert.equal(manual.alerts.length,1);assert.match(manual.alerts[0].message,/restart/i);
+});
+test('deferred/reconcile stays nonmodal; only explicit idle manual retry nudges exact pending version',async()=>{
+ const pending={version:next,sha256:sha,hotUpdate:true,pendingVersion:next,installedVersion:oldVersion,hotState:'deferred-active'};
+ const f=setup({info:pending,idle:false});
+ await f.app.checkPluginUpdate({manual:true});assert.deepEqual(f.calls,[['check']]);assert.equal(f.ws.pluginHotUpdate.state,'deferred-active');
+ f.idle(true);await f.app.checkPluginUpdate();assert.equal(f.calls.filter(c=>c[0]==='install').length,0);
+ await f.app.checkPluginUpdate({manual:true});assert.equal(f.calls.filter(c=>c[0]==='install').length,1);
+ f.setInfo({...pending,hotState:'reconcile-required'});await f.app.checkPluginUpdate({manual:true});
+ assert.equal(f.calls.filter(c=>c[0]==='install').length,1);assert.equal(f.ws.pluginHotUpdate.state,'reconcile-required');assert.equal(f.alerts.length,0);
+});
+test('applied/rollback event must match fresh signed native state and actual active version',async()=>{
+ const f=setup();f.emit('plugin:official-hot-status',{version:next,state:'applied'});await tick();
+ assert.notEqual(f.ws.pluginHotUpdate?.state,'applied');
+ f.setInfo({version:next,sha256:sha,hotUpdate:true,installedVersion:next,pendingVersion:'',hotState:'applied'});
+ f.emit('plugin:official-hot-status',{version:next,state:'applied'});await tick();
+ assert.notEqual(f.ws.pluginHotUpdate?.state,'applied'); // old renderer cannot claim candidate active
+ const current=setup({version:next,info:{version:next,sha256:sha,hotUpdate:true,installedVersion:next,pendingVersion:'',hotState:'applied'}});
+ current.emit('plugin:official-hot-status',{version:next,state:'applied'});await tick();
+ assert.equal(current.ws.pluginHotUpdate.state,'applied');assert.match(current.statuses.at(-1),/applied without restart/);
+ const old=setup({info:{version:next,sha256:sha,hotUpdate:true,installedVersion:oldVersion,pendingVersion:'',hotState:'rollback'}});
+ old.emit('plugin:official-hot-status',{version:next,state:'rollback'});await tick();
+ assert.equal(old.ws.pluginHotUpdate.state,'rollback');assert.equal(old.alerts.length,0);
+});
+test('nonadvertised/malformed hot result is rejected, never falls back to unsigned or fake applied',async()=>{
+ const result={ok:true,version:next,pendingVersion:next,requiresRestart:false,hotPending:true,installationKind:'official-signed'};
+ const noCapability=setup({hot:false,result});
+ await assert.rejects(noCapability.app.installPluginForAutomation({channel:true},'fixture'),/unconfirmed/);
+ const malformed=setup({result:{...result,pendingVersion:'0.8.266'}});
+ await malformed.app.checkPluginUpdate({manual:true});assert.equal(malformed.ws.pluginHotUpdate,undefined);
+ assert.equal(malformed.alerts.length,0);assert.match(malformed.statuses.at(-1),/unconfirmed/);
+});
+
+test('unbound native current version or unknown state cannot advertise hot staging',async()=>{
+ const wrong=setup({info:{version:next,sha256:sha,hotUpdate:true,pendingVersion:next,installedVersion:'0.8.263',hotState:'staged'}});
+ await wrong.app.checkPluginUpdate({manual:true});assert.deepEqual(wrong.calls,[['check']]);assert.equal(wrong.ws.pluginHotUpdate,undefined);assert.match(wrong.statuses.at(-1),/unconfirmed/);
+ const unknown=setup({info:{version:next,sha256:sha,hotUpdate:true,pendingVersion:next,installedVersion:oldVersion,hotState:'unknown-state'}});
+ await unknown.app.checkPluginUpdate({manual:true});assert.deepEqual(unknown.calls,[['check']]);assert.equal(unknown.ws.pluginHotUpdate,undefined);
+});
+
+test('automation observes an existing native staged/applying or reconcile transaction without duplicate install',async()=>{
+ const pending={version:next,sha256:sha,hotUpdate:true,pendingVersion:next,installedVersion:oldVersion,hotState:'applying'};
+ const f=setup({info:pending});const waiting=await f.app.installPluginForAutomation({channel:true},'fixture');
+ assert.deepEqual(f.calls,[['check']]);assert.equal(waiting.hotState,'applying');assert.equal(waiting.applied,false);
+ f.setInfo({...pending,hotState:'reconcile-required'});
+ const reconcile=await f.app.installPluginForAutomation({channel:true},'fixture');
+ assert.equal(reconcile.ok,false);assert.equal(reconcile.hotState,'reconcile-required');assert.deepEqual(f.calls,[['check'],['check']]);assert.equal(f.alerts.length,0);
+});
+
+test('once signed native route is observed, a lost owner facet cannot fall back to unsigned',async()=>{
+ const f=setup();
+ await f.app.checkPluginUpdate({manual:true});
+ f.ctx.packages.officialDktsUpdate=null;
+ await assert.rejects(f.app.installPluginForAutomation({channel:true},'fixture'),/signed official update route/);
+ await f.app.checkPluginUpdate({manual:true});
+ assert.match(f.statuses.at(-1),/signed official update route/);assert.equal(f.alerts.length,0);
+ assert.equal(f.calls.filter(c=>c[0]==='install').length,1);
+});

@@ -1249,13 +1249,19 @@
   // installed without confirmation, and never during a measurement.
   // Browser previews have the public packages facade but no installer.
   // Do not schedule an external lookup while using the offline workbench.
-  const pluginUpdatesEnabled=!ctx.runtime?.isWebClient&&typeof fetch==='function'&&typeof pluginInstaller()==='function';
-  const cancelFirstPluginCheck=pluginUpdatesEnabled?ctx.ui.dom?.timeout?.(()=>{if(!measurementRuntime.hotUpdateHeld())void checkPluginUpdate();},8000):null;
-  const stopPluginUpdateCheck=pluginUpdatesEnabled?ctx.ui.dom?.interval?.(()=>{if(!measurementRuntime.hotUpdateHeld()&&instrumentIdle())void checkPluginUpdate();},30*60*1000):null;
+  const canCheckPluginUpdate=()=>{
+   const native=ctx.packages.officialDktsUpdate;
+   return typeof native?.check==='function'&&typeof native?.install==='function'||typeof fetch==='function'&&typeof pluginInstaller()==='function';
+  };
+  const pluginUpdatesEnabled=!ctx.runtime?.isWebClient;
+  // Native signed facade is owner-scoped and may only appear after Core
+  // registers the active instance. Resolve it at callback time, not boot.
+  const cancelFirstPluginCheck=pluginUpdatesEnabled?ctx.ui.dom?.timeout?.(()=>{if(!measurementRuntime.hotUpdateHeld()&&canCheckPluginUpdate())void checkPluginUpdate();},8000):null;
+  const stopPluginUpdateCheck=pluginUpdatesEnabled?ctx.ui.dom?.interval?.(()=>{if(!measurementRuntime.hotUpdateHeld()&&instrumentIdle()&&canCheckPluginUpdate())void checkPluginUpdate();},30*60*1000):null;
   // R-20261209-023: 「检查更新」 on this plugin's card in DKDS Plugin Manager (hosts that show card actions).
   if(pluginUpdatesEnabled)ctx.registry?.add?.('ui.pluginManagerActions','check-update',{
    label:tr('检查更新','Check for updates'),title:tr('立即检查 DKTS 插件更新','Check for a DKTS plugin update now'),
-   onInvoke:()=>measurementRuntime.hotUpdateHeld()?false:checkPluginUpdate({manual:true})});
+   onInvoke:()=>{if(measurementRuntime.hotUpdateHeld())return false;if(canCheckPluginUpdate())return checkPluginUpdate({manual:true});ctx.status.set(tr('当前宿主不支持插件更新','This host does not support plugin updates'));}});
   async function restoreInstrument(){
    try{
     const session=await measurementRuntime.currentTcp(),saved=connectionSettings.get();
