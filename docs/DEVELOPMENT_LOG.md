@@ -3779,3 +3779,4 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - DKTS 自动跟进第一次失败：0.3.130 发布时 `README.md` 和 `BUILD-INFO.md` 仍写 0.3.129，`follow-dkds.cjs` 找不到当前版本号。已改正，并在 `tests/app-update-channel.test.cjs` 加了一条检查，防止再漏。
 - 在临时工作区完整演练了跟进到 DKDS 3.72.95（DKTS 0.3.131）：全量测试除一条本机换行符旧问题外通过。
 - 未验证：真实安装软件里「切换失败 → 自动重启到新版」，以及 4200A 实机。
+- 修正后自动跟进成功：DKTS 正式版 `dkts-v0.3.131-a580` 已发布（Core 3.72.95，内置插件 0.8.269；Windows 安装版、便携版、安卓 APK）。
