@@ -3,6 +3,7 @@
 // No Electron release paths, generic tags, force pushes, or private key reads.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const channel=require('./dkts-tauri-update-channel.cjs');
+const {resolveMetadataHead}=require('./dkts-tauri-release-head.cjs');
 const repo='davidkane0526/DK-Test-Studio',branch='feat/tauri-windows-shadow',root=path.resolve(__dirname,'..');
 const folder='updates/tauri-preview/',pubPath=path.join(root,folder,'signing-public-key.pub');
 const requestPath=path.join(root,folder,'release-request.json');
@@ -53,6 +54,13 @@ async function branchHead(){
  const data=await github('/repos/'+repo+'/git/ref/heads/'+branch);
  return data.object?.sha;
 }
+async function reviewedPublishHead(expected){
+ const base='/repos/'+repo+'/git/';
+ return resolveMetadataHead({expected,observed:await branchHead(),
+   readCommit:sha=>github(base+'commits/'+sha),
+   readTree:sha=>github(base+'trees/'+sha+'?recursive=1'),
+   readBlob:sha=>github(base+'blobs/'+sha)});
+}
 async function existingRelease(tag){
   const published=await github('/repos/'+repo+'/releases/tags/'+tag,{},true);
   if(published)return published;
@@ -96,14 +104,18 @@ async function verifyPublicDownload(url,file){
  const local=fs.readFileSync(file),downloaded=await fetchPublic(url,local.length);
  if(downloaded.length!==local.length||sha256(downloaded)!==sha256(local))throw Error('Published asset bytes differ from verified package');
 }
-async function commitIndex(expected,latest){
- if(await branchHead()!==expected)throw Error('Preview branch advanced; prior index left intact.');
+async function commitIndex(expected,latest,{allowRecoveryRequestAdvance=false}={}){
+ // Existing explicit index recovery still requires its original strict head.
+ // For a newly signed release, the exact artifact and tag remain expected;
+ // only separately audited request metadata can advance the target CAS head.
+ const indexHead=allowRecoveryRequestAdvance?await reviewedPublishHead(expected):expected;
+ if(await branchHead()!==indexHead)throw Error('Preview branch advanced; prior index left intact.');
  const descriptor={...channel.channel,state:'active'};
  const query='mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}';
  const additions=[{path:manifestPath,contents:Buffer.from(JSON.stringify(latest,null,2)+'\n').toString('base64')},
    {path:folder+'channel.json',contents:Buffer.from(JSON.stringify(descriptor,null,2)+'\n').toString('base64')}];
  const result=await github('/graphql',{method:'POST',body:JSON.stringify({query,variables:{input:{branch:{repositoryNameWithOwner:repo,branchName:branch},
-    expectedHeadOid:expected,message:{headline:'Publish DKTS Tauri preview index '+latest.version},fileChanges:{additions}}}})});
+    expectedHeadOid:indexHead,message:{headline:'Publish DKTS Tauri preview index '+latest.version},fileChanges:{additions}}}})});
  if(result.errors||!result.data?.createCommitOnBranch?.commit?.oid)throw Error('Index commit failed; prior channel remains unchanged.');
 }
 async function verifyTag(tag,expected){
@@ -145,7 +157,7 @@ async function verifyBaseline(directory,expected,latest,publicKeyFile,artifact,s
 }
 async function publish(directory){
  const expected=exactRuntime(),{releaseVersion:version,publicKeyFile}=request();
- if(await branchHead()!==expected)throw Error('Preview branch advanced; revalidate release before publishing.');
+ await reviewedPublishHead(expected);
  const prior=await github('/repos/'+repo+'/contents/'+manifestPath+'?ref='+expected,{},true);
  validatePrior(prior?JSON.parse(Buffer.from(prior.content,'base64').toString('utf8')):null,version);
  const name=channel.installerName(version),artifact=path.join(directory,name),signatureFile=artifact+'.sig';
@@ -153,6 +165,7 @@ async function publish(directory){
  await verifyBaseline(directory,expected,latest,publicKeyFile,artifact,signatureFile,corePin());
  const baseline=path.join(directory,baseName),files=[artifact,signatureFile,baseline,baseline+'.sig'];
  const tag=channel.channel.releaseTagPrefix+version;
+ await reviewedPublishHead(expected);
  // Immutable names; never overwrite or delete a previous release or tag.
  let release=await existingRelease(tag);
  if(release){
@@ -172,6 +185,7 @@ async function publish(directory){
      const existing=assets.find(a=>a.name===path.basename(file));
      if(existing)await matchingDraftAsset(existing,file);else await upload(release.id,file);
    }
+   await reviewedPublishHead(expected);
    const published=await github('/repos/'+repo+'/releases/'+release.id,{method:'PATCH',body:JSON.stringify({draft:false,prerelease:true,make_latest:'false'})});
    if(published.draft||!published.prerelease||published.tag_name!==tag)throw Error('Unexpected published release state');
  }
@@ -181,7 +195,7 @@ async function publish(directory){
  const releaseBase=url.slice(0,url.lastIndexOf('/')+1);
  await verifyPublicDownload(releaseBase+baseName,baseline);await verifyPublicDownload(releaseBase+baseName+'.sig',baseline+'.sig');
  // Publish the index LAST via an expected-head atomic commit. No main writes.
- await commitIndex(expected,latest);
+ await commitIndex(expected,latest,{allowRecoveryRequestAdvance:true});
  console.log('Published independent Tauri preview '+version+'; versioned installer, signature and index verified.');
 }
 async function recoverPublishedIndex(directory){
