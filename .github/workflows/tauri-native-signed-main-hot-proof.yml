@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: a513e40e3b95b4f3f93f37ffb77bcf35700199a5
+          ref: 3efb514bf1bcd2a9a422524f112d817e30a909b4
           persist-credentials: false
           path: dkds-core
       - uses: actions/setup-node@v4
@@ -111,7 +111,7 @@ jobs:
           node dkts/tools/dkts-tauri-shadow.cjs dkds-core dkts-shadow
           if ($LASTEXITCODE -ne 0) { throw 'Clean pinned actual DKTS host derivation failed.' }
           $shadow = Get-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
-          if ($shadow.pluginVersion -cne '0.8.264' -or $shadow.dkdsCandidate -cne 'a513e40e3b95b4f3f93f37ffb77bcf35700199a5' -or !$shadow.protectExistingData -or $shadow.hardwareTested) { throw 'Actual no-device fixture identity differs.' }
+          if ($shadow.pluginVersion -cne '0.8.264' -or $shadow.dkdsCandidate -cne '3efb514bf1bcd2a9a422524f112d817e30a909b4' -or !$shadow.protectExistingData -or $shadow.hardwareTested) { throw 'Actual no-device fixture identity differs.' }
           "DKDS_SIGNED_PACKAGE_DIR=$env:DKDS_SIGNED_PACKAGE_DIR" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "DKDS_SIGNED_BUILD_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Scoped disposable signer and actual signed DKTS native build
