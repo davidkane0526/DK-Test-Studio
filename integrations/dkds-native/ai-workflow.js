@@ -204,6 +204,9 @@
   const append=(field,row,limit)=>update({[field]:[...snapshot()[field],stamped(row)].slice(-limit)});
   let grant=null,expiryCancel=null,serial=0,live=null,approvalPending=null;
   const pending=new Map(),pendingTurns=new Map(),projectTokens=new Map();
+  // A passive history view issues a project token even on hidden chat
+  // restore. Only a genuinely posted, unsettled turn owns active AI work.
+  const activeJournalTurns=new Map(),settledJournalTurns=new Set();
   const plans=new Map(),requests=new WeakMap(),legacyRequests=new Map(),manual=new Map(),completed=new Set();
   let grantRevision=0,issuedRequestReceipt=false;
   // Nothing here is an instrument limit. The approved protocol is an
@@ -686,21 +689,63 @@
    if(runtime.hotUpdateHeld?.())fail('DKTS_PLUGIN_UPDATE_PENDING');
    const key=ensureProject();
    if(!projectTokens.has(key))projectTokens.set(key,unique('context'));
-   return {token:projectTokens.get(key),turns:history(),context:journal()};
+   return {token:projectTokens.get(key),journalTurnLifecycle:1,turns:history(),context:journal()};
   }
   function scopeMatches(token){
    return !!token&&projectTokens.get(projectKey())===token;
   }
-  function appendTurn({token,row:raw}={}){
+  const validTurnId=id=>typeof id==='string'&&id.length>0&&id.length<=128&&!/[\x00-\x1f]/.test(id);
+  const journalTurnKey=(token,turnId)=>JSON.stringify([token,turnId]);
+  function journalTurnState(token){
+   let row=activeJournalTurns.get(token);
+   if(!row){row={legacy:0,exact:new Set()};activeJournalTurns.set(token,row);}
+   return row;
+  }
+  function rememberSettled(token,turnId){
+   settledJournalTurns.add(journalTurnKey(token,turnId));
+   // Bounded acknowledgement cache, not conversation history.
+   if(settledJournalTurns.size>512)settledJournalTurns.delete(settledJournalTurns.values().next().value);
+  }
+  function closeJournalTurn(token,turnId){
+   const row=activeJournalTurns.get(token);
+   if(turnId!==undefined){
+    if(settledJournalTurns.has(journalTurnKey(token,turnId)))return true;
+    if(!row?.exact.delete(turnId))return false;
+    rememberSettled(token,turnId);
+   }else{
+    if(!row?.legacy)return false;
+    row.legacy--;
+   }
+   if(!row.legacy&&!row.exact.size)activeJournalTurns.delete(token);
+   return true;
+  }
+  function settleTurn({token,turnId}={}){
+   // Called only by the provider's actual completed/cancelled request
+   // lifecycle. It settles an exact in-memory execution marker, never
+   // removes history, revokes consent or invents an assistant reply.
+   if(runtime.hotUpdateHeld?.()||!validTurnId(turnId)||
+      ![...projectTokens.values()].includes(token))return false;
+   return closeJournalTurn(token,turnId);
+  }
+  function appendTurn({token,turnId,row:raw}={}){
    if(runtime.hotUpdateHeld?.())return false;
    const project=[...projectTokens].find(([,id])=>id===token)?.[0];
-   if(!project||raw?.role!=='user'&&raw?.role!=='assistant')return false;
+   if(!project||raw?.role!=='user'&&raw?.role!=='assistant'||turnId!==undefined&&!validTurnId(turnId))return false;
    const row=summaryTurn(raw);
    if(!row.content)return false;
+   const active=activeJournalTurns.get(token);
+   if(turnId!==undefined){
+    if(row.role==='user'&&(active?.exact.has(turnId)||settledJournalTurns.has(journalTurnKey(token,turnId))))return false;
+    if(row.role==='assistant'&&!active?.exact.has(turnId))return false;
+   }
    if(project!==projectKey()){
     if(row.role==='user')return false;
     pendingTurns.set(project,[...(pendingTurns.get(project)||[]),stamped(row)]);
    }else append('turns',row,240);
+   if(row.role==='user'){
+    const state=journalTurnState(token);
+    if(turnId===undefined)state.legacy++;else state.exact.add(turnId);
+   }else closeJournalTurn(token,turnId);
    return true;
   }
   function continueConversation(row){
@@ -1595,13 +1640,13 @@
     '\n离线预编译：dkts_offline_compile 仅收最新 tabId、revision、pageId，用未核验的合成双 SMU 拓扑计算已保存的单页计划点数。不是实测、模拟运行、硬件校验或运行票据；失败时不要改为上机尝试。'+
     '\n流程预编译：dkts_offline_routine_compile 收最新 tabId、revision、routineId。可选 diagnoseAll:true 依已保存顺序列出每个异常测试页的一项问题。任一项有问题则整段不报点数；仅覆盖 1–32 项基础直流测试（仅 Id），不执行、不估时、不代表硬件能力。'+
     '\n合成回放：dkts_offline_simulate 用相同游标和 pageId 重编译，最多 33 点。scenario 选 full、short-read 或 cancel；仅 cancel 指定 cancelAfter（0 至计划点数减 1）。数值按序号生成，不代表器件或仪器，不写实测表；模拟取消不能停止真实测试。'+
-    '\n异步合成：dkts_offline_simulation_begin 只收 tabId、revision、pageId。用同一通道、tabId、revision、simulationId 调 dkts_offline_simulation_status 查进度或 dkts_offline_simulation_cancel 取消。仅会话内有效，编辑或换工程后失效；不自动续跑，不代表仪器状态或关断。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,
+    '\n异步合成：dkts_offline_simulation_begin 只收 tabId、revision、pageId。用同一通道、tabId、revision、simulationId 调 dkts_offline_simulation_status 查进度或 dkts_offline_simulation_cancel 取消。仅会话内有效，编辑或换工程后失效；不自动续跑，不代表仪器状态或关断。',history,context:()=>journal(),conversation,appendTurn,settleTurn,scopeMatches,
     authorization,authorize:authorizeSelected,revokeAuthorization:()=>{if(runtime.hotUpdateHeld?.())return false;clearStandingAndRevoke();return true;},presenceTarget,presenceStep,presenceArrived}});
   return Object.freeze({authorize,revoke,grantStatus,invalidateAuthorization,connectionChanged,recordStart,recordFinish,recordRestore,readRunRecord,flush,history,journal,projectKey,exportPatch,
    // Session-scoped grants, approvals, unarchived results and plan receipts are
    // not implicitly transferred to another plugin instance.
    hotUpdateIdle:()=>!grant&&!live&&!approvalPending&&!pending.size&&!pendingTurns.size&&
-    !plans.size&&!projectTokens.size&&!legacyRequests.size&&!issuedRequestReceipt&&!manual.size&&
+    !plans.size&&!activeJournalTurns.size&&!legacyRequests.size&&!issuedRequestReceipt&&!manual.size&&
     simulation.hotUpdateIdle()&&(!study||study.hotUpdateIdle?.()===true),
    hotUpdateSnapshot:()=>store.snapshot?.(),
    invalidateSimulation(){simulation.invalidate();study?.invalidate();},
