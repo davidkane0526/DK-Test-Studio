@@ -26,6 +26,26 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
    const state=await win.webContents.executeJavaScript(`(()=>{
     const ids=(window.DKDS_BUILTIN_PLUGINS||[]).map(p=>p.id);
     const superState=window.DKDSPlugins?.workspace?.super?.()||null;
+    // The native window now honors the actual monitor work area. Verify the
+    // existing DKTS responsive geometry rather than assuming a wide monitor.
+    const probeScopedGeometry=()=>{
+     const root=document.querySelector('#dktsKeithley4200Page .dkts-main-grid');
+     const nav=document.querySelector('#dktsKeithley4200Page [data-dkts-nav]');
+     const narrow=matchMedia('(max-width:1120px), (max-width:1366px) and (pointer:coarse)').matches;
+     if(!root||!nav)return {ready:false,narrow};
+     const style=getComputedStyle(root);
+     const token=style.getPropertyValue('--dkds-unit-project-width').trim();
+     const configured=token===''?(narrow?200:270):token.endsWith('px')?Number.parseFloat(token):NaN;
+     const expected=narrow?Math.max(180,Math.min(configured,220)):Math.max(240,configured);
+     const columns=style.gridTemplateColumns.trim().split(' ').filter(Boolean);
+     const tracks=columns.map(value=>value.endsWith('px')?Number.parseFloat(value):NaN);
+     const sidebar=nav.getBoundingClientRect().width;
+     const ready=style.display==='grid'&&Number.isFinite(expected)&&tracks.length===3&&
+      tracks.every(Number.isFinite)&&Math.abs(tracks[0]-expected)<=1&&
+      Math.abs(tracks[1]-5)<=1&&tracks[2]>0&&Math.abs(sidebar-expected)<=1;
+     return {ready,narrow,token,expected,tracks,sidebar,viewport:window.innerWidth};
+    };
+    const geometry=probeScopedGeometry();
     return {
      readyState:document.readyState,title:document.title,
      selectedSuper:superState?.pluginId||'',
@@ -44,12 +64,7 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
       .some(node=>node.textContent.trim()==='4200A'&&
        node.getBoundingClientRect().height>0),
      hasDeviceNavigation:!!document.querySelector('#dktsKeithley4200Page [data-dkts-nav] [data-dkts-device]'),
-      scopedGeometryLoaded:(()=>{
-       const root=document.querySelector('#dktsKeithley4200Page .dkts-main-grid');
-       const columns=root?getComputedStyle(root).gridTemplateColumns:'';
-       const first=Number.parseFloat(columns.split(' ')[0]);
-       return !!root&&Number.isFinite(first)&&first>=265&&first<=275;
-      })(),
+     scopedGeometryLoaded:geometry.ready,scopedGeometry:geometry,
       projectSidebarWidth:(()=>{
        const node=document.querySelector('#dktsKeithley4200Page [data-dkts-nav]');
        return node?Math.round(node.getBoundingClientRect().width):0;
@@ -102,7 +117,7 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
        !state.hasDeviceNavigation||state.hasRedundant4200Header||
        state.nativePlotGroupCount!==1||state.nativePlotViewCount!==4||
        state.nativePlotHeaderCount!==4||!state.scopedGeometryLoaded||
-       state.projectSidebarWidth<265||state.projectSidebarWidth>275||
+       Math.abs(state.projectSidebarWidth-state.scopedGeometry.expected)>1||
        state.terminalGrid.rows!==1||state.terminalGrid.columns!==4||
        !['S','D','G','B'].every(key=>state.terminalGrid.labels.some(label=>label.includes('('+key+')'))))return;
    const img=await win.webContents.capturePage();

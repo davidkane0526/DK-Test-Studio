@@ -32,3 +32,30 @@ test('Core smoke retains real collapse and reopen geometry assertions',()=>{
  assert.match(source,/button\.click\(\);return true/);
  assert.match(source,/if\(!clicked\)throw Error/);
 });
+
+const geometryProbe=source.match(/const probeScopedGeometry=(\(\)=>\{[\s\S]*?\n    \});/)?.[1];
+assert.ok(geometryProbe,'Electron smoke must measure the actual responsive grid');
+function geometry({viewport=1200,coarse=false,token='',columns='270px 5px 925px',sidebar=270,display='grid',present=true}={}){
+ const root={style:{display,gridTemplateColumns:columns,getPropertyValue:key=>{assert.equal(key,'--dkds-unit-project-width');return token;}}};
+ const nav={getBoundingClientRect:()=>({width:sidebar})};
+ return vm.runInNewContext('('+geometryProbe+')()',{
+  document:{querySelector:selector=>present?(selector.endsWith('.dkts-main-grid')?root:nav):null},
+  matchMedia:query=>{assert.equal(query,'(max-width:1120px), (max-width:1366px) and (pointer:coarse)');return {matches:viewport<=1120||(viewport<=1366&&coarse)};},
+  getComputedStyle:node=>node.style,window:{innerWidth:viewport}
+ });
+}
+test('Core smoke requires the wide layout and accepts the exact responsive desktop geometry',()=>{
+ assert.equal(geometry().ready,true);
+ const ci=geometry({viewport:1000,token:'270px',columns:'220px 5px 775px',sidebar:220});
+ assert.equal(ci.ready,true);assert.equal(ci.narrow,true);assert.equal(ci.expected,220);
+ assert.equal(geometry({viewport:1200,columns:'220px 5px 975px',sidebar:220}).ready,false);
+ assert.equal(geometry({viewport:1000,columns:'200px 5px 795px',sidebar:200}).ready,true);
+ assert.equal(geometry({viewport:1300,coarse:true,token:'270px',columns:'220px 5px 1075px',sidebar:220}).ready,true);
+});
+test('Core smoke fails closed for missing style, invalid tracks, token or mismatched sidebar',()=>{
+ for(const params of [{present:false},{display:'flex'},{columns:'270px 930px'},{columns:'270px 0px 930px'},
+  {columns:'270px 5px 0px'},{sidebar:220},{token:'unknown'},{viewport:1000,columns:'270px 5px 725px'}])assert.equal(geometry(params).ready,false);
+ assert.match(source,/state\.nativePlotHeaderCount!==4\|\|!state\.scopedGeometryLoaded/);
+ assert.match(source,/Math\.abs\(state\.projectSidebarWidth-state\.scopedGeometry\.expected\)>1/);
+ assert.match(source,/unique\.size<8\)throw Error\('Electron app screenshot is blank\/flat'\)/);
+});
