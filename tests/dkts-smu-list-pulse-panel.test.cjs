@@ -80,11 +80,10 @@ test('an older page keeps its terminals and engine until the user lets the other
  assert.deepEqual(f.headers().map(([key])=>key).slice(3,6),['G','B','D']);
  assert.equal(run(f).sweepProgram.terminals.body,'SMU2');assert.equal(timing(f).listEngine,'native-list');
 });
-test('G on a PMU (ports are shared by the project) leaves a runnable test of D, and the page says so',()=>{
- // R-20261223-003: seen on the deployed page after the PMU + SMU test had taken G: the page was blocked by an unread signal.
- const f=mount('smu-list-pulse',{ports:{S:'GNDU',G:'PMU1-1',D:'SMU1'}});
+test('a terminal without a port takes no part, and the page says so when a step asks for it',()=>{
+ const f=mount('smu-list-pulse',{ports:{S:'GNDU',G:'None',D:'SMU1'},change:state=>{state.pages.at(-1).timing.segments[0].read='Ig, Id';}});
  assert.deepEqual(f.headers().map(([key])=>key).slice(3,5),['D','acquisition']);
- assert.ok(f.texts().some(text=>/^G 没有分配 SMU，本测试不给它加偏置，也不采集它/.test(text)));assert.deepEqual(f.warnings(),[]);
+ assert.ok(f.texts().some(text=>/^G 没有分配端口，本测试不给它加偏置，也不采集它/.test(text)));assert.deepEqual(f.warnings(),[]);
  assert.equal(f.controls().value,'Id','the header lists only what will be read');
  assert.deepEqual(plain(run(f).requestedOutputs),['Id']);assert.equal(run(f).sweepProgram.terminals.gate,'None');
  assert.ok(!open().texts().some(text=>/本测试不给它加偏置/.test(text)));

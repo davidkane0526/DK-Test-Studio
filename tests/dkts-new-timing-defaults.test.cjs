@@ -7,14 +7,14 @@ for(const file of ['hardware-capabilities.js','measurement-plan.js','model.js','
  vm.runInNewContext(fs.readFileSync(dir+file,'utf8'),{window,console,globalThis:{}});
 const m=modules.get('model'),r=modules.get('measurementRuntime');
 const json=x=>JSON.parse(JSON.stringify(x)),page=s=>s.pages.find(p=>p.id===s.activeId);
-test('both timing tests sit in the time group, in reading order',()=>{
+test('the one pulse timing test sits in the time group',()=>{
  const groups=m.testCategories([...m.KINDS.filter(k=>k.id!=='iv'&&!m.isMixedTimelineTemplate(k.id)),m.MIXED_TIMELINE_KIND]);
- assert.deepEqual(json(groups.find(g=>g.id==='time').kinds.map(k=>k.id)),['smu-list-pulse','pmu-smu-timeline','retention']);
+ assert.deepEqual(json(groups.find(g=>g.id==='time').kinds.map(k=>k.id)),['pmu-smu-timeline','retention']);
  assert.ok(!groups.find(g=>g.id==='arb').kinds.some(k=>k.id==='pmu-smu-timeline'));
 });
-test('each timing test has a stroke icon of its own',()=>{
+test('the timing test has a stroke icon of its own',()=>{
  const css=fs.readFileSync(dir+'ui-shell.css','utf8');
- for(const id of ['smu-list-pulse','pmu-smu-timeline'])for(const attr of ['data-dkts-test-icon','data-dkts-icon'])
+ for(const id of ['pmu-smu-timeline'])for(const attr of ['data-dkts-test-icon','data-dkts-icon'])
   assert.ok(css.includes(attr+'="'+id+'"'),attr+' '+id);
 });
 test('a new SMU test is a table of the terminals that have an SMU and compiles as created',()=>{

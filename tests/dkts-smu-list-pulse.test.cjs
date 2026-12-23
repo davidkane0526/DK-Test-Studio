@@ -33,7 +33,7 @@ test('separate time template defaults to a safe editable two-step table',()=>{
  assert.equal(m.parentOf(own),'time');
  assert.deepEqual(data(m.smuListPulseSelection(own.timing)),{master:'G',followers:['D'],terminals:['G','D'],engine:'timed',delayMs:null});
  assert.notStrictEqual(own.timing.segments[0],own.timing.segments[1]);
- assert.equal(Array.from(m.testCategories(m.KINDS).find(c=>c.id==='time').kinds).some(t=>t.id===own.template),true);
+ assert.equal(Array.from(m.testCategories(m.KINDS).find(c=>c.id==='time').kinds).some(t=>t.id===m.displayTemplateOf(own)),true);
  assert.equal(m.templateSnapshot(state,'test',page.id).pages[0].timing.listEngine,'native-list');
  const changed=m.editTiming(state,{listDelayMs:'321'});
  assert.equal(changed.pages.at(-1).timing.listDelayMs,'321');

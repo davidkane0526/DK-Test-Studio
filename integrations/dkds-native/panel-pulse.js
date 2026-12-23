@@ -49,7 +49,8 @@
    return '';
   }
   function plannedTimingDraft(p){
-   if(!timingDrafts.has(p.id))timingDrafts.set(p.id,{settings:JSON.parse(JSON.stringify(p.timing))});
+   // The timing table is saved with every edit, and a port change may rewrite what follows from it.
+   if(!timingDrafts.has(p.id)||p.timing.steps)timingDrafts.set(p.id,{settings:JSON.parse(JSON.stringify(p.timing))});
    return timingDrafts.get(p.id);
   }
   function terminalInputRow(host,logical,resource){

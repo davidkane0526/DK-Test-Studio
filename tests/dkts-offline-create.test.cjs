@@ -661,11 +661,11 @@ test('unified timeline discovery and AI create preserve legacy executable templa
  const id=m.MIXED_TIMELINE_KIND.id,old=['pmu-smu-hybrid','pmu-smu-interleave','pmu-smu-corun'];
  const types=call('test_types'),visible=types.templates.map(t=>t.id);
  assert.equal(visible.filter(x=>x===id).length,1);
- assert(!visible.some(x=>old.includes(x)));assert.deepEqual(types.compatibilityTemplateIds.slice().sort(),old.slice().sort());
+ assert(!visible.some(x=>old.includes(x)));assert.deepEqual(types.compatibilityTemplateIds.slice().sort(),[...old.slice().sort(),'smu-list-pulse']);
  assert.deepEqual(types.templates.find(t=>t.id===id).hardware.families,['PMU','SMU']);
  const shape=call('page_schema',{templateId:id});assert.equal(shape.templateId,id);
  const created=call('page_create',{...basis(),routineId:memory.state.routines[0].id,templateId:id,name:'Unified timing fixture'});
- assert.equal(memory.state.pages.find(p=>p.id===created.pageId).template,'pmu-smu-hybrid');
+ assert.equal(memory.state.pages.find(p=>p.id===created.pageId).template,'smu-list-pulse','the ports of the project decide the form');
  const legacy=call('page_create',{...basis(),routineId:memory.state.routines[0].id,templateId:'pmu-smu-corun',name:'Legacy timing fixture'});
  assert.equal(memory.state.pages.find(p=>p.id===legacy.pageId).template,'pmu-smu-corun');
  assert.deepEqual(memory.state.portMapping,m.validate(m.initial()).portMapping);

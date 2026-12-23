@@ -303,6 +303,8 @@
    }
    return result;
   }
+  // A port change can move the pulse timing test to another form; a draft of the former one no longer counts.
+  const openTimeDraft=page=>{const draft=timeDrafts.get(page.id);return draft&&(draft.turn||0)===(page.timeline?.turn||0)?draft:undefined;};
   function pageParameterIssue(page){
    const numeric=app.numericDraftIssue?.(page);
    if(numeric)return numeric;
@@ -323,7 +325,7 @@
    if(page.kind==='dc'||page.timing){
     const steps=model.stepIssue?.(page);
     if(steps)return {path:steps.field,message:planMessage(steps)};
-    const draft=page.kind==='dc'?dcDrafts.get(page.id):page.kind==='time'?timeDrafts.get(page.id):timingDrafts.get(page.id);
+    const draft=page.kind==='dc'?dcDrafts.get(page.id):page.kind==='time'?openTimeDraft(page):page.timing?.steps?null:timingDrafts.get(page.id);
     if(draft?.pmuTimingIssue&&(page.kind==='pulse'||draft.settings.mode===model.TIME_PMU_MODE))return draft.pmuTimingIssue;
     const stored=draft?.settings||page.dc||page.timing;
     const pulse=page.kind==='pulse'?measurementRuntime.pulseSweepPlan(page,stored):null;
@@ -611,7 +613,7 @@
    // R-20261209-012: never overwrite what the user is typing into Outputs.
    if(ws.parameterOutputs?.control&&ws.parameterOutputs.control.ownerDocument?.activeElement!==ws.parameterOutputs.control){
     if(page.kind==='time'){
-     const timing=timeDrafts.get(page.id)?.settings||page.timing;
+     const timing=openTimeDraft(page)?.settings||page.timing;
      ws.parameterOutputs.control.value=timePageOutputs(timing,page);
     }else if(page.timing?.steps)ws.parameterOutputs.control.value=model.stepSignals(page).join(', ');
     else if(!page.timing&&page.kind!=='cv')ws.parameterOutputs.control.value=page.targets.map(target=>target.name).join(', ');

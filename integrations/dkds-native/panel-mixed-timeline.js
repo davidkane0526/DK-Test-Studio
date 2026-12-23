@@ -1,7 +1,8 @@
 (()=>{
  'use strict';
- // The PMU pulse + SMU read test: one ordinary timing table. The user fills in steps; model.compileSteps decides
- // whether D is read during the pulse or after it and how many parts the instrument gets.
+ // The pulse timing test while a PMU is in use: one ordinary timing table. The user fills in steps; the ports and
+ // model.compileSteps decide which channels run, whether D is read during the pulse and how many parts there are.
+ // With SMUs only, the same test is drawn by renderListPulse in panel-time.js.
  const ID='com.dkts.keithley-4200';
  const copy=value=>JSON.parse(JSON.stringify(value));
  function attach({ctx,app,late,ws}){
@@ -30,6 +31,8 @@
     catch(error){ctx.status.set(tr('参数无效：','Invalid value: ')+String(error?.message||error));}
     const saved=active();
     if(saved?.id!==page.id)return;
+    // The step that kept the table from running on SMUs only is fixed: the test now is in its SMU form.
+    if(saved.kind!==page.kind){keepTablePlace(render);return;}
     page=saved;steps=model.stepsOf(page);solve();refreshParameterIssue?.(page);refresh?.();
    };
    if(!steps){
@@ -40,7 +43,9 @@
      onInvoke:()=>edit({convert:true})});
     return true;
    }
-   const single=model.mixedSinglePmu(page);
+   const wiring=page.timeline?model.timelineRoute(page):null,route=wiring?wiring.route:'pmu-smu',terminals=model.stepColumns(page);
+   const single=!terminals.includes('B'),withSmu=route==='pmu-smu';
+   const portOf=key=>page.terminals.find(row=>row.logical===key)?.resource||'—',onPmu=key=>/^PMU/.test(portOf(key));
    let resolved=null,issue=null,refresh=null;
    function solve(){
     const own={...page,timing:{...page.timing,steps}};
@@ -71,10 +76,9 @@
     const work=timingWorkspace(host);
     const pane=dcPanel(work,tr('时序表','Timing table'),'dkts-timing-panel dkts-time-panel');
     field(setup,controls4200.label('cycles'),steps.loops,value=>type({loops:value}),'steps.loops');
-    field(setup,tr('D 采样间隔 (ms)','D sample interval (ms)'),steps.sampleMs,value=>type({sampleMs:value}),'steps.sampleMs').control?.setAttribute?.('placeholder',tr('每步一次','Once a step'));
+    if(route!=='pmu')field(setup,withSmu?tr('D 采样间隔 (ms)','D sample interval (ms)'):tr('采样间隔 (ms)','Sample interval (ms)'),steps.sampleMs,value=>type({sampleMs:value}),'steps.sampleMs').control?.setAttribute?.('placeholder',tr('每步一次','Once a step'));
     dcSelect(setup,tr('时间单位','Time unit'),unit.name,unit.options,value=>remember({unit:value}),{key:'steps-unit',size:'content'});
-    const columns=[['G','G'],...(single?[]:[['B','B']]),['D','D']].map(([key])=>({key,
-     label:key+' · '+(key==='D'?page.terminals.find(row=>row.logical==='D')?.resource||'—':pulsePort(page,key==='G'?t:{...t,...t.arbPartner}).resource||'—')+' (V)'}));
+    const columns=terminals.map(key=>({key,label:key+' · '+(page.timeline||key==='D'?portOf(key):pulsePort(page,key==='G'?t:{...t,...t.arbPartner}).resource||'—')+' (V)'}));
     const replaced=(index,patch)=>({rows:steps.rows.map((row,i)=>i===index?{...copy(row),...patch}:row)});
     const pageIndex=Math.max(0,Math.min(Math.ceil(steps.rows.length/32)-1,view.page||0)),startText=()=>time.starts.map(us=>unit.show(Number(us.toFixed(4))));
     const table=stepTable(pane,{id:'steps',label:tr('时序表','Timing table'),unit,columns,signals:model.readChoices(columns.map(({key})=>key)),page:pageIndex,field:cell,
@@ -103,12 +107,14 @@
        renderPlan(follows);if(wiring)notes(follows,wiring,'warning');
       },{key:'steps-wiring',size:'content'});
     }
-    if(single)notes(follows,tr('B 没有分配 PMU，本测试只用 G 一路。要让 B 也加脉冲，请在上方给它分配同卡的另一路。','B has no PMU channel, so only G is pulsed. Map B above to the other channel of the same card to pulse it too.'));
+    if(withSmu&&single)notes(follows,tr('B 没有分配 PMU，本测试只用 G 一路。要让 B 也加脉冲，请在上方给它分配同卡的另一路。','B has no PMU channel, so only G is pulsed. Map B above to the other channel of the same card to pulse it too.'));
    }
 
    // What the software will do, in one or two plain sentences. Read-only: it follows from the signals chosen.
    function planLines(next){
-    const plan=next.stepPlan,list=reads=>[...new Set(reads.map(read=>read.index+1))].join('、');
+    const plan=next.stepPlan;
+    if(plan.route==='pmu')return pairLines(plan);
+    const list=reads=>[...new Set(reads.map(read=>read.index+1))].join('、');
     const on=plan.reads.filter(read=>read.wanted&&read.gateOn),off=plan.reads.filter(read=>read.wanted&&!read.gateOn),lines=[];
     if(on.length)lines.push(tr('第 '+list(on)+' 步：脉冲加着时读 D，读到的是这时的电流。','Step '+list(on)+': D is read while the pulse is on, so it is the current at that moment.'));
     if(off.length)lines.push(plan.during?tr('第 '+list(off)+' 步：G、B 为 0 V 时读 D。','Step '+list(off)+': D is read with G and B at 0 V.'):
@@ -125,16 +131,24 @@
     return lines;
    }
 
+   function pairLines(plan){
+    const lines=[tr(terminals.join('、')+' 都由 PMU 输出和采集，整张表是一条波形，每一步都能读。',
+     terminals.join(' and ')+(terminals.length>1?' are':' is')+' driven and read by the PMU. The whole table is one waveform, and any step can be read.')];
+    if(plan.averaged)lines.push(tr('步与步的长短差太多，每步只存一个平均值。','The steps differ too much in length, so one mean value a step is kept.'));
+    return lines;
+   }
+
    function renderPreview(work,time){
     const data=()=>{
      const made=emptyPlanPlot(),edge=resolved?.stepPlan.edgeUs||0,{starts,total}=time(),rows=steps.rows;
-     for(const key of ['G',...(single?[]:['B']),'D']){
+     for(const key of terminals){
+      const sharp=!onPmu(key);
       const points=[];let previous=0;
       rows.forEach((row,i)=>{
        const level=Number(row[key]),end=starts[i]+(Number(row.durationUs)||0);
        if(!Number.isFinite(level))return;
-       points.push({x:starts[i],y:key==='D'?level:previous},{x:Math.min(end,starts[i]+(key==='D'||level===previous?0:edge)),y:level},{x:end,y:level});
-       if(key!=='D'&&model.readsTerminal(row.read,key))made.curves.push({id:'read-'+key+'-'+i,label:tr('采集','Read'),color:terminalColor(key),opacity:.3,strokeWidth:7,legend:false,points:[{x:starts[i],y:level},{x:end,y:level}]});
+       points.push({x:starts[i],y:sharp?level:previous},{x:Math.min(end,starts[i]+(sharp||level===previous?0:edge)),y:level},{x:end,y:level});
+       if(!sharp&&model.readsTerminal(row.read,key))made.curves.push({id:'read-'+key+'-'+i,label:tr('采集','Read'),color:terminalColor(key),opacity:.3,strokeWidth:7,legend:false,points:[{x:starts[i],y:level},{x:end,y:level}]});
        made.rows.push({source:'planned',terminal:key,step:i+1,start_us:starts[i],end_us:end,level_V:level,read:model.readSignals(row.read,[key]).join(' ')});
        previous=level;
       });
@@ -146,19 +160,21 @@
     };
     const side=units.layout.create(work,{variant:'stack-compact',geometry:{alignSelf:'start'}});
     const plot=createPlanPlot(side,page,tr('时序预览','Timing preview'),tr('时间 (µs)','Time (µs)'),tr('计划偏置 (V)','Planned bias (V)'),data,()=>[]);
-    notes(side,tr('圆点是 D 的读数，粗线是 G、B 的采集。画的是一轮。','Dots are D reads and thick lines are G and B reads. One cycle is drawn.'));
+    notes(side,withSmu?tr('圆点是 D 的读数，粗线是 G、B 的采集。画的是一轮。','Dots are D reads and thick lines are G and B reads. One cycle is drawn.'):
+     tr('粗线是采集的部分。画的是一轮。','Thick lines are the parts that are read. One cycle is drawn.'));
     return plot;
    }
 
    function renderReads(){
     const pane=dcPanel(host,tr('采集方式','How to read'),'dkts-timing-panel dkts-time-panel'),fields=bar(pane);
-    dcSelect(fields,tr('G、B 保存','Keep for G and B'),steps.acquire,options([['auto',tr('自动','Automatic')],['waveform',tr('整段波形','Whole waveform')],['spot',tr('每步一个平均值','One mean value a step')]]),
+    dcSelect(fields,withSmu?tr('G、B 保存','Keep for G and B'):tr('保存','Keep'),steps.acquire,options([['auto',tr('自动','Automatic')],['waveform',tr('整段波形','Whole waveform')],['spot',tr('每步一个平均值','One mean value a step')]]),
      value=>edit({acquire:value}),{key:'steps-acquire',path:'steps.acquire'});
-    dcSelect(fields,tr('D 采集','Read D'),steps.readLoops,options([['all',tr('每一轮','Every cycle')],['last',tr('只在最后一轮','Last cycle only')]]),
+    if(withSmu)dcSelect(fields,tr('D 采集','Read D'),steps.readLoops,options([['all',tr('每一轮','Every cycle')],['last',tr('只在最后一轮','Last cycle only')]]),
      value=>edit({readLoops:value}),{key:'steps-read-loops',path:'steps.readLoops'});
     field(fields,tr('PMU 采样率 (点/秒)','PMU sample rate (samples/s)'),steps.rateHz,value=>type({rateHz:value}),'steps.rateHz').control?.setAttribute?.('placeholder',resolved?tr('自动 ','Auto ')+resolved.timing.rateHz:tr('自动','Automatic'));
-    field(fields,tr('脉冲中读 D 的积分时间 (PLC)','D integration during a pulse (PLC)'),steps.plc,value=>type({plc:value}),'steps.plc');
-    notes(pane,tr('在时序表的「采集」里选每一步要采的信号。D 的读数时间和 PMU 分开记录。','Choose the signals of each step in the Read column. D readings keep their own time, separate from the PMU.'));
+    if(withSmu)field(fields,tr('脉冲中读 D 的积分时间 (PLC)','D integration during a pulse (PLC)'),steps.plc,value=>type({plc:value}),'steps.plc');
+    notes(pane,withSmu?tr('在时序表的「采集」里选每一步要采的信号。D 的读数时间和 PMU 分开记录。','Choose the signals of each step in the Read column. D readings keep their own time, separate from the PMU.'):
+     tr('在时序表的「采集」里选每一步要采的信号。','Choose the signals of each step in the Read column of the timing table.'));
     warn(pane);
    }
 
@@ -170,19 +186,23 @@
    function renderPorts(){
     const t=page.timing,rows=steps.rows;
     const ports=dcPanel(host,tr('端口与量程','Ports and ranges'),'dkts-timing-panel dkts-time-panel');
-    for(const [key,config,rangeKey] of [['G',t,'rangeV'],['B',t.arbPartner,'bodyRangeV']]){
-     if(key==='B'&&single)continue;
-     const lane=layout(ports,{display:'flex',alignItems:'start',flexWrap:'wrap',gap:'8px'}),port=pulsePort(page,{...t,...config});
-     const set=(name,value)=>edit({timing:key==='G'?{[name]:value}:{arbPartner:{[name]:value}}});
+    const lanes=terminals.filter(key=>page.timeline?onPmu(key):key!=='D');
+    // The first PMU terminal of the table has the main channel settings, the second one the partner settings.
+    for(const [index,key] of lanes.entries()){
+     const config=index?t.arbPartner:t,rangeKey=index?'bodyRangeV':'rangeV';
+     if(!config)continue;
+     const lane=layout(ports,{display:'flex',alignItems:'start',flexWrap:'wrap',gap:'8px'}),port=pulsePort(page,{...t,...config,terminal:key});
+     const set=(name,value)=>edit({timing:!index?{[name]:value}:{arbPartner:{[name]:value}}});
      notes(lane,key+' · '+(port.resource||'—'));
      dcSelect(lane,controls4200.label('voltageRange'),String(steps[rangeKey]),[{value:'auto',label:tr('自动','Automatic')},...controls4200.pmuVoltageRangeOptions()],
       value=>edit({[rangeKey]:value}),{key:'steps-v-range-'+key,path:'steps.'+rangeKey});
      dcSelect(lane,controls4200.label('currentRange'),String(config.currentRangeA),controls4200.pmuCurrentRangeOptions({...t,...config},port),
       value=>set('currentRangeA',value),{key:'steps-i-range-'+key});
-     controls4200.pmuLoad(lane,config.loadOhms,value=>set('loadOhms',value),render,(target,label)=>field(target,label,config.loadOhms,value=>type({timing:key==='G'?{loadOhms:value}:{arbPartner:{loadOhms:value}}})),'steps-load-'+key);
+     controls4200.pmuLoad(lane,config.loadOhms,value=>set('loadOhms',value),render,(target,label)=>field(target,label,config.loadOhms,value=>type({timing:!index?{loadOhms:value}:{arbPartner:{loadOhms:value}}})),'steps-load-'+key);
     }
     const auto=resolved?.stepPlan.edgeUs;
-    field(bar(ports),tr('边沿 (µs)','Edge (µs)'),steps.edgeUs,value=>type({edgeUs:value}),'steps.edgeUs').control?.setAttribute?.('placeholder',tr('自动','Auto')+(auto?' '+auto:''));
+    if(lanes.length)field(bar(ports),tr('边沿 (µs)','Edge (µs)'),steps.edgeUs,value=>type({edgeUs:value}),'steps.edgeUs').control?.setAttribute?.('placeholder',tr('自动','Auto')+(auto?' '+auto:''));
+    if(!withSmu){warn(ports);return;}
     const drain=dcPanel(host,tr('D · SMU 读数与保护','D · SMU readout and protection'),'dkts-timing-panel dkts-time-panel'),limits=bar(drain);
     field(limits,tr('限流 (A)','Current limit (A)'),t.sequenceDrainBias.complianceA,value=>type({timing:{sequenceDrainBias:{complianceA:value}}}),'sequenceDrainBias.complianceA');
     const resource=page.terminals.find(row=>row.logical==='D')?.resource,peak=Math.max(0,...rows.map(row=>Math.abs(Number(row.D)||0)));

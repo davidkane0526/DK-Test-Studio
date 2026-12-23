@@ -5,7 +5,17 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {isolate,openTest}=require('./verify-4200-layout.cjs');
 const ROOT='#dktsKeithley4200Page';
 const VIEWS=[[1920,1080,'zh-CN','light',false],[1639,846,'zh-CN','light',false],[940,627,'en','dark',true],[390,844,'zh-CN','light',true]];
-const KINDS=[['pmu-smu-timeline','steps'],['smu-list-pulse','smu-list']];
+// R-20261223-004: one test; the ports chosen in the toolbar turn it into each of its three forms.
+const KINDS=[['pmu-smu-timeline','smu-list',{}],['pmu-smu-timeline','steps',{G:'PMU1-1'}],['pmu-smu-timeline','steps',{G:'PMU1-1',D:'PMU1-2'}]];
+const settle=page=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+async function mapPorts(page,ports){
+ const entries=Object.entries(ports);if(!entries.length)return;
+ const field=role=>page.locator('select[aria-label*="('+role+')"]:visible').first();
+ const folded=!await field('G').isVisible();
+ if(folded){await page.locator(ROOT+' [data-dkts-port-mobile="true"]:visible').first().evaluate(el=>el.click());await settle(page);}
+ for(const [role,resource] of entries){await field(role).selectOption(resource);await settle(page);}
+ if(folded){await page.locator('[data-action-id="apply-port-map"]:visible').first().evaluate(el=>el.click());await settle(page);}
+}
 function measure({rootSelector,kind,desktop}){
  const fail=message=>{throw Error(kind+': '+message);};
  const root=document.querySelector(rootSelector), editor=root?.querySelector('[data-dkts-editor]');
@@ -118,7 +128,8 @@ async function main(){
  const problems=[];
  try{
   // Every size and test is measured, so one run lists everything that is wrong.
-  for(const [width,height,language,theme,touch] of VIEWS)for(const [kind,table] of KINDS){
+  for(const [width,height,language,theme,touch] of VIEWS)for(const [kind,table,ports] of KINDS){
+   const label=[kind,...Object.entries(ports).map(row=>row.join('='))].join(' ');
    const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,hasTouch:touch,isMobile:touch,locale:language,colorScheme:theme,serviceWorkers:'block',acceptDownloads:false});
    try{
     const blocked=[],errors=[];await isolate(context,host,blocked);
@@ -126,7 +137,7 @@ async function main(){
     const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
     await page.goto('http://127.0.0.1:4200/src/index.html'+(touch?'?reactNative=1':''),{waitUntil:'load',timeout:20000});
     await page.locator(ROOT+' [data-dkts-template-tree]').first().waitFor({state:'attached',timeout:10000});
-    await openTest(page,kind);
+    await openTest(page,kind);await mapPorts(page,ports);
     await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
     const report=await page.evaluate(measure,{rootSelector:ROOT,kind:table,desktop:!touch});
     assert.deepEqual(errors,[],'Page errors');assert.deepEqual(blocked,[],'Blocked outbound/missing asset requests');
@@ -142,13 +153,13 @@ async function main(){
      report.tabs.push(await page.evaluate(measureTab,{rootSelector:ROOT}));
     }
     assert.deepEqual(errors,[],'Page errors on the other tabs');
-    if(dir)await page.screenshot({path:path.join(dir,kind+'-'+width+'.png'),animations:'disabled',caret:'hide'});
-    console.log(kind,width,JSON.stringify(report));
-   }catch(error){problems.push(kind+' '+width+'×'+height+': '+error.message.split('\n')[0]);}
+    if(dir)await page.screenshot({path:path.join(dir,label.replace(/[^\w=-]+/g,'_')+'-'+width+'.png'),animations:'disabled',caret:'hide'});
+    console.log(label,width,JSON.stringify(report));
+   }catch(error){problems.push(label+' '+width+'×'+height+': '+error.message.split('\n')[0]);}
    finally{await context.close();}
   }
  }finally{await browser.close();}
  if(problems.length)throw Error('Timing table layout:\n'+problems.join('\n'));
 }
-module.exports={VIEWS,KINDS,measure,measurePicker,measureTab};
+module.exports={VIEWS,KINDS,mapPorts,measure,measurePicker,measureTab};
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});

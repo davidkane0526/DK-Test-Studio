@@ -4,10 +4,12 @@
  // A level within a billionth of a step of zero is zero; others keep 12 significant digits.
  const gridLevel=(value,step)=>Math.abs(value)<=Math.abs(step)*1e-9?0:Number(Number(value).toPrecision(12));
  const MIXED_TIMELINE='pmu-smu-timeline';
- const MIXED_TIMELINE_KIND=Object.freeze({id:MIXED_TIMELINE,label:'PMU 脉冲 + SMU 读出',testType:'Pulse'});
+ // R-20261223-004: one timing test. The port mapping decides which of the stored forms below it runs as.
+ const MIXED_TIMELINE_KIND=Object.freeze({id:MIXED_TIMELINE,label:'脉冲时序',testType:'IVT'});
+ const TIMELINE_SMU='smu-list-pulse',TIMELINE_PAIR='pmu-steps';
  const MIXED_ROUTES=Object.freeze({'after-group':'pmu-smu-hybrid','after-point':'pmu-smu-interleave',during:'pmu-smu-corun'});
  const MIXED_ANCHORS=Object.freeze(Object.fromEntries(Object.entries(MIXED_ROUTES).map(([anchor,route])=>[route,anchor])));
- const isMixedTimelineTemplate=id=>id===MIXED_TIMELINE||Object.hasOwn(MIXED_ANCHORS,id);
+ const isMixedTimelineTemplate=id=>[MIXED_TIMELINE,TIMELINE_SMU,TIMELINE_PAIR].includes(id)||Object.hasOwn(MIXED_ANCHORS,id);
  const KINDS=Object.freeze([
   {id:'iv',label:'I–V 扫描',testType:'DC'},
   {id:'dc',label:'DC 测试',testType:'DC'},
@@ -39,7 +41,7 @@
  const TEST_CATEGORIES=Object.freeze([
   {id:'dc',parent:'dc',label:'DC 测试',hint:'电阻及晶体管',kinds:['transfer','output','dualgate','dualgate-sync','pulse']},
   {id:'arb',parent:'arb',label:'任意波形',hint:'分段波形、铁电与存储',kinds:['pund','pe-loop','endurance','prog-erase']},
-  {id:'time',parent:'time',label:'时间扫描',hint:'偏置随时间',kinds:['smu-list-pulse',MIXED_TIMELINE,'retention']},
+  {id:'time',parent:'time',label:'时间扫描',hint:'偏置随时间',kinds:[MIXED_TIMELINE,'retention']},
   {id:'cv',parent:'cv',label:'C–V 扫描',hint:'电容',kinds:[]},
   {id:'stress',parent:'stress',label:'应力–测量',hint:'应力与测量交替',kinds:['bti','hci']}
  ]);
@@ -619,9 +621,10 @@
   'prog-erase':{timing:()=>newPulsedPreset('endurance',{purpose:'prog-erase',readType:'resistance',cycles:'1',readSpacing:'linear',readCount:'1',vPlus:'2',vMinus:'-2',widthUs:'1000'})}});
  // R-20261212-006: every page names the test it was made as (its template). The execution base stays in
  // page.kind (dc, pulse, time, retention, cv); the template is what the user calls the test.
- const WAVEFORM_TEMPLATES=Object.freeze(['pund','pe-loop','endurance','prog-erase','arb','pmu-smu-hybrid','pmu-smu-interleave','pmu-smu-corun']);
+ const WAVEFORM_TEMPLATES=Object.freeze(['pund','pe-loop','endurance','prog-erase','arb','pmu-smu-hybrid','pmu-smu-interleave','pmu-smu-corun',TIMELINE_PAIR]);
  function templateOf(page){
   if(!page)return '';
+  if(page.template===TIMELINE_PAIR)return TIMELINE_PAIR;
   if(page.template&&KINDS.some(kind=>kind.id===page.template))return page.template;
   if(page.kind==='pulse'){
    const timing=page.timing;
@@ -633,8 +636,10 @@
   }
   return KINDS.some(kind=>kind.id===page.kind)?page.kind:'';
  }
+ // The id a caller can use: the PMU-only form has none of its own.
+ const catalogTemplateOf=page=>{const id=templateOf(page);return id===TIMELINE_PAIR?MIXED_TIMELINE:id;};
  const displayTemplateOf=page=>{const id=templateOf(page);return isMixedTimelineTemplate(id)?MIXED_TIMELINE:id;};
- const templateLabel=page=>KINDS.find(kind=>kind.id===templateOf(page))?.label||'';
+ const templateLabel=page=>page?.timeline?MIXED_TIMELINE_KIND.label:KINDS.find(kind=>kind.id===templateOf(page))?.label||'';
  // Derived templates (PUND, P-E, endurance, retention...) display their parent execution family as 类型.
  function parentOf(page){
   const id=displayTemplateOf(page);
@@ -2439,7 +2444,10 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     p.timing={mode:TIME_PMU_MODE,pmu:p.timing};
    }
    if(p.template===MIXED_TIMELINE||p.kind===MIXED_TIMELINE)invalidField('template','联合时序菜单不是执行类型；缺少已保存的实际时序。');
-   if(!p.template||!KINDS.some(kind=>kind.id===p.template))p.template=templateOf(p);
+   // TIMELINE_PAIR is a stored form of the pulse timing test, never offered as a test of its own.
+   if(p.template===TIMELINE_PAIR&&!(p.timeline&&p.timing?.steps))delete p.template;
+   if(!p.template||p.template!==TIMELINE_PAIR&&!KINDS.some(kind=>kind.id===p.template))p.template=templateOf(p);
+   routeTimeline(p);
    if(p.template==='smu-list-pulse'){
     if(p.kind!=='time')invalidField('kind','多 SMU 主从列表脉冲必须是时间测试');
     if(p.timing?.listTable===true&&smuListMembers(p).length)smuListPulseSelection(p.timing,p);else smuListPulseSelection({...p.timing,listTable:undefined});
@@ -2605,27 +2613,14 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const target=routineId||s.activeRoutineId;
   if(!s.routines.some(r=>r.id===target))throw Error('Unknown Routine');
   const joined=kind===MIXED_TIMELINE;
-  if(joined)kind=MIXED_ROUTES['after-group'];
+  // Ports are shared by the project, so the new test starts in the form they allow.
+  const ports=s.pages[0]?.terminals;
+  if(joined)kind=timelineRoute({terminals:ports}).route==='smu'?TIMELINE_SMU:MIXED_ROUTES['after-group'];
   const preset=DC_TEMPLATE_PRESETS[kind];
   s.sequence++;s.pages.push(page(preset?'dc':WAVEFORM_PRESETS[kind]||kind==='arb'?'pulse':kind==='smu-list-pulse'?'time':kind,id,target));
   if(preset)s.pages.at(-1).name=KINDS.find(x=>x.id===kind).label;
   if(WAVEFORM_PRESETS[kind])Object.assign(s.pages.at(-1),{name:KINDS.find(x=>x.id===kind).label,timing:WAVEFORM_PRESETS[kind].timing()});
-  if(joined){
-   const created=s.pages.at(-1);created.name=MIXED_TIMELINE_KIND.label;
-   created.timing.steps={...STEP_DEFAULTS,rows:[
-    {durationUs:'1000',G:'0.5',B:'0',D:'0.1',read:'Ig, Ib'},
-    {durationUs:'20000',G:'0',B:'0',D:'0.1',read:'Id'}]};
-  }
-  if(kind==='smu-list-pulse'){
-   const created=s.pages.at(-1);
-   created.name=KINDS.find(x=>x.id===kind).label;
-   const pulse=clone(created.timing.segments[0]),back=clone(created.timing.segments[0]);
-   for(const row of [pulse,back])Object.assign(row,{durationS:'0.2',read:'Ig, Id'});
-   pulse.bias.G='0.5';pulse.bias.D=back.bias.D='0.1';
-   created.timing={...created.timing,listMaster:'G',listFollowers:['D'],listEngine:'timed',listDelayMs:'100',listTable:true,sampleStepS:'3600',
-    segments:[pulse,back],
-    events:['G','D'].map(terminal=>({...created.timing.events[0],terminal}))};
-  }
+  if(joined||kind===TIMELINE_SMU){delete s.pages.at(-1).name;seedTimeline(s.pages.at(-1),ports);}
   if(kind==='retention')s.pages.at(-1).timing={...clone(TIMED_DEFAULTS.retention),readType:'scheduled',windowS:'0.2'};
   if(kind==='arb')Object.assign(s.pages.at(-1),{name:'任意波形',timing:arbParentTiming()});
   // R-20261212-006: a new PMU test opens on a 10 mA current range that every 4225-PMU voltage range offers.
@@ -2726,6 +2721,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  const mixedBlocks=arb=>arb?.blocks??(arb?.segments?[arb]:[]);
  function checkEditedMixedTimeline(page){
   const t=page.timing,summary=timedSummary('pulse',t);
+  if(page.template===TIMELINE_PAIR)return;
   if(t.sequenceDrainBias.preTriggerSnapshot)
    invalidField('sequenceDrainBias.preTriggerSnapshot','联合时序只能在该时序行指定的位置读取 D；触发前诊断快照属于双栅同步。');
   if(page.template===MIXED_ROUTES['after-point']){
@@ -2774,6 +2770,154 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  //  1. D read on a step where G or B is not 0 V is read during that step (co-run module, one waveform).
  //  2. D read only where G and B are 0 V splits the table there: PMU burst, outputs off, SMU read.
  //  3. A read is never moved to another step. If the instrument cannot do it, the step is named.
+ // R-20261223-004. One table, one test. Which ports are assigned decides how it runs:
+ //  smu      every used terminal has an SMU: the instrument timer steps the SMUs (kind time, TIMELINE_SMU).
+ //  pmu-smu  G, or G and B, on one PMU card and D on an SMU: bursts or co-run (kind pulse, compileSteps).
+ //  pmu      every pulsed terminal on one PMU card, at most two: one waveform (kind pulse, TIMELINE_PAIR).
+ // The page is stored in the form it runs as; page.timeline marks the joined test and keeps the settings of the
+ // forms not in use, so changing a port and back loses nothing.
+ const timelinePort=(page,key)=>page?.terminals?.find(row=>row.logical===key)?.resource||'None';
+ function timelineRoute(page){
+  const on=(key,family)=>new RegExp('^'+family+'[1-9]').test(timelinePort(page,key));
+  const pmu=['G','B','D'].filter(key=>on(key,'PMU')),smu=LIST_ORDER.filter(key=>on(key,'SMU'));
+  const used=['G','B','D'].filter(key=>pmu.includes(key)||smu.includes(key));
+  const bad=(key,message)=>({route:null,columns:used,field:'port.'+key,message});
+  if(on('S','PMU'))return bad('S','S 不能接 PMU，请在上方接到 GNDU。');
+  if(!pmu.length)return smu.length?{route:'smu',columns:smu}:bad('D','请在上方给要用的端分配端口。');
+  if(timelinePort(page,'S')!=='GNDU')return bad('S','用 PMU 加脉冲时，S 要接 GNDU，请在上方修改。');
+  if(pmu.length===3)return bad('D','一张 PMU 卡只有两路，G、B、D 不能同时接 PMU。请在上方把 D 接到 SMU。');
+  const card=key=>/^PMU([1-9])/.exec(timelinePort(page,key))?.[1];
+  if(pmu.length===2&&card(pmu[0])!==card(pmu[1]))return bad(pmu[1],pmu.join('、')+' 要接在同一张 PMU 卡的两路上，请在上方修改。');
+  if(on('D','SMU')){
+   if(on('B','SMU'))return bad('B','G 接 PMU、D 接 SMU 时，B 不能接 SMU。请在上方把 B 接到同一张 PMU 卡的另一路，或不分配。');
+   if(!pmu.includes('G'))return bad('G','D 接 SMU 时，要加脉冲的端请接成 G。请在上方给 G 分配 PMU。');
+   return {route:'pmu-smu',columns:[...pmu,'D']};
+  }
+  if(smu.length)return bad(smu[0],pmu.join('、')+' 接 PMU 时，'+smu.join('、')+' 不能接 SMU。请在上方把它接到同一张 PMU 卡，或不分配。');
+  return {route:'pmu',columns:pmu};
+ }
+ const timelineBase=()=>{const t=hybridTiming();return {...t,currentRangeA:t.currentRangeA||'0.01'};};
+ // The pulse settings with the parts the present wiring does not use.
+ function timelineTiming(page){
+  const t=page.timing;
+  if(!page.timeline||t.arbPartner&&t.sequenceDrainBias)return t;
+  const base=timelineBase();
+  return {...t,arbPartner:t.arbPartner||clone(page.timeline.partner||base.arbPartner),sequenceDrainBias:t.sequenceDrainBias||clone(page.timeline.drain||base.sequenceDrainBias)};
+ }
+ function keepTimeline(page){
+  if(!page.timeline)return;
+  if(page.timing.sequenceDrainBias)page.timeline.drain=clone(page.timing.sequenceDrainBias);
+  if(page.timing.arbPartner)page.timeline.partner=clone(page.timing.arbPartner);
+ }
+ const drainTerminal=page=>page.terminals.find(row=>row.logical==='D');
+ // D has one current limit in every form of the test.
+ function setDrainLimit(page,limit){const drain=drainTerminal(page);if(drain&&Number(limit)>0)Object.assign(drain,{compliance:String(limit),complianceMode:'custom'});}
+ const timelineForm=page=>{const {route,columns}=timelineRoute(page);return route&&route+':'+columns.join('');};
+ const tableText=page=>JSON.stringify(page.kind==='time'?[page.timing.cycles,page.timing.sampleStepS,page.timing.segments.map(row=>[row.durationS,row.bias,row.read])]:
+  [page.timing.steps.loops,page.timing.steps.sampleMs,page.timing.steps.rows]);
+ function seedTimeline(page,terminals){
+  const {route,columns}=timelineRoute({terminals});
+  page.timeline={form:timelineForm({terminals})};page.name??=MIXED_TIMELINE_KIND.label;setDrainLimit(page,'0.001');
+  if(route==='smu'){
+   const timing=clone(TIMED_DEFAULTS.time),pulse=clone(timing.segments[0]),back=clone(timing.segments[0]);
+   const read=readText(columns.filter(key=>'GD'.includes(key)).map(key=>'I'+key.toLowerCase()))||'I'+columns[0].toLowerCase();
+   for(const row of [pulse,back])Object.assign(row,{durationS:'0.2',read});
+   pulse.bias.G='0.5';pulse.bias.D=back.bias.D='0.1';
+   Object.assign(page,{kind:'time',testType:'IVT',template:TIMELINE_SMU,timing:{...timing,mode:SMU_TIMED_MODE,listMaster:'G',listFollowers:['D'],listEngine:'timed',listDelayMs:'100',
+    listTable:true,sampleStepS:'3600',segments:[pulse,back],events:readSignals(read).map(name=>({...timing.events[0],terminal:name[1].toUpperCase()}))}});
+   page.timeline.seed=tableText(page);return;
+  }
+  const fast=route==='pmu',held=readText(columns.filter(key=>key!=='D').map(key=>'I'+key.toLowerCase()))||'Ig',all=readText(columns.map(key=>'I'+key.toLowerCase()));
+  Object.assign(page,{kind:'pulse',testType:'Pulse',template:MIXED_ROUTES['after-group'],timing:{...timelineBase(),steps:{...STEP_DEFAULTS,rows:[
+   {durationUs:'1000',G:'0.5',B:'0',D:'0.1',read:fast?all:held},
+   {durationUs:fast?'1000':'20000',G:'0',B:'0',D:'0.1',read:fast?all:'Id'}]}}});
+  page.timeline.seed=tableText(page);
+ }
+ const smuOnceS='3600';
+ // SMU form -> pulse form. Every SMU table can be written in µs, so this always succeeds.
+ function pulseFromSmu(page){
+  const saved=page.timing;let t=saved;
+  try{t=resolveTimeBias(saved);}catch{}
+  const base=page.timeline.pulse||timelineBase(),number=value=>Number.isFinite(Number(value))&&String(value).trim()!=='';
+  const rows=t.segments.map(row=>({durationUs:number(row.durationS)?stepText(Number(row.durationS)*1e6):'',G:String(row.bias.G),B:String(row.bias.B),D:String(row.bias.D),
+   read:readText(readSignals(smuListRead(t,row),STEP_TERMINALS))}));
+  const every=Number(t.sampleStepS),limit=Math.min(0.1,Number(drainTerminal(page)?.compliance)||0.001);
+  const drain={...(page.timeline.drain||base.sequenceDrainBias||timelineBase().sequenceDrainBias)};
+  // A fixed range set for another limit may not hold the new one.
+  if(Number(drain.complianceA)!==limit)Object.assign(drain,{complianceA:String(limit),currentRangeA:'auto'});
+  const steps={...STEP_DEFAULTS,...base.steps,loops:String(t.cycles),sampleMs:every>0&&every<Number(smuOnceS)?stepText(every*1000):'',rows};
+  if(page.timeline.drain&&drain.currentRangeA==='auto'&&page.timeline.drain.complianceA!==drain.complianceA)steps.drainRangeA='auto';
+  page.timeline={...page.timeline,smu:saved,drain,turn:(page.timeline.turn||0)+1};delete page.timeline.pulse;
+  Object.assign(page,{kind:'pulse',testType:'Pulse',template:MIXED_ROUTES['after-group'],timing:{...clone(base),sequenceDrainBias:clone(drain),steps}});
+ }
+ // Pulse form -> SMU form. Throws, naming the step, when the SMUs cannot follow the table.
+ function smuFromPulse(page){
+  const t=page.timing,steps={...STEP_DEFAULTS,...t.steps},source=stepRows(steps),old=page.timeline.smu;
+  const base=old||(()=>{const seed={terminals:clone(page.terminals)};seedTimeline(seed,[{logical:'D',resource:'SMU1'}]);return seed.timing;})();
+  const tail='要更短的脉冲，请在上方把 G 接到 PMU。';
+  if(source.length>64)stepError(null,'rows','只用 SMU 时，时序表最多 64 步。');
+  source.forEach(row=>{if(Math.abs(row.us/1000-Math.round(row.us/1000))>1e-9||row.us<1000)stepError(row.index,'durationUs','只用 SMU 时，每步要是整毫秒。'+tail);});
+  const loops=Number(steps.loops);
+  if(!Number.isInteger(loops)||loops<1||loops>10000)stepError(null,'loops','只用 SMU 时，循环须为 1–10000 的整数。');
+  const other=readChoices(['S']);
+  const segments=steps.rows.map((row,i)=>{
+   const like=base.segments[i]||base.segments.at(-1),kept=old?.segments[i]?readSignals(smuListRead(old,old.segments[i])).filter(name=>other.includes(name)):[];
+   return {...clone(like),durationS:String(Number((Number(row.durationUs)/1e6).toPrecision(12))),bias:{...like.bias,G:String(row.G),B:String(row.B),D:String(row.D)},
+    read:readText([...readSignals(row.read,STEP_TERMINALS),...kept])};
+  });
+  const sample=String(steps.sampleMs??'').trim(),timing={...clone(base),segments,cycles:String(steps.loops),sampleStepS:sample?String(Number((Number(sample)/1000).toPrecision(12))):smuOnceS,
+   listTable:true,biasRelations:{}};
+  const next={...page,kind:'time',testType:'IVT',template:TIMELINE_SMU,terminals:clone(page.terminals)};
+  setDrainLimit(next,timelineTiming(page).sequenceDrainBias.complianceA);
+  try{
+   const signals=smuListSignals(timing,smuListMembers(next));
+   if(signals.length)timing.events=signals.map(name=>smuListEvent(timing,name));
+   next.timing=timingSettings('time',timing);
+   smuListPulseSelection(next.timing,next);
+   timedSummary('time',next.timing,{allowLegacySampleGrid:true,...smuTimedContext(next)});
+  }catch(error){
+   const at=/^segments\.(\d+)\./.exec(error.field||'');
+   if(at)stepError(Number(at[1]),'durationUs',String(error.message));
+   stepError(null,error.field==='cycles'?'loops':error.field==='sampleStepS'?'sampleMs':'rows',String(error.message||error));
+  }
+  const {steps:_table,...rest}=t;
+  next.timeline={...page.timeline,pulse:{...rest,arb:timelineBase().arb,steps:{...steps,rows:[]}}};
+  if(rest.sequenceDrainBias)next.timeline.drain=clone(rest.sequenceDrainBias);
+  // An editor draft of the other form is out of date from here on.
+  next.timeline.turn=(page.timeline.turn||0)+1;delete next.timeline.smu;
+  return next;
+ }
+ const usesTable=page=>page.kind==='pulse'&&Boolean(page.timing?.steps)&&(Object.hasOwn(MIXED_ANCHORS,page.template)||page.template===TIMELINE_PAIR)||
+  page.kind==='time'&&page.template===TIMELINE_SMU&&page.timing?.listTable===true;
+ // Called for every page whenever the project changes, so a port chosen above moves the test to the form it needs.
+ function routeTimeline(page){
+  if(!usesTable(page)){delete page.timeline;return;}
+  if(!page.timeline||typeof page.timeline!=='object'||Array.isArray(page.timeline)){
+   page.timeline={};
+   // 0.8.261 left a terminal on a PMU out of the SMU test and hid its levels. They must not start to act unseen.
+   if(page.kind==='time')for(const key of ['G','B','D'])if(/^PMU/.test(timelinePort(page,key)))for(const row of page.timing.segments)row.bias[key]='0';
+  }
+  const {route}=timelineRoute(page);
+  if(!route)return;
+  // A table nobody has touched yet gets the example that suits the ports.
+  if(page.timeline.seed&&page.timeline.seed===tableText(page)){
+   if(page.timeline.form!==timelineForm(page)){const turn=(page.timeline.turn||0)+1;seedTimeline(page,page.terminals);page.timeline.turn=turn;}
+   return;
+  }
+  delete page.timeline.seed;delete page.timeline.form;
+  if((route==='smu')===(page.kind==='time'))return;
+  if(page.kind==='time')pulseFromSmu(page);
+  else try{Object.assign(page,smuFromPulse(page));}catch(error){void error;}
+ }
+ // Why the test cannot run with the present ports, or null.
+ function timelineIssue(page){
+  if(!page?.timeline)return null;
+  const wiring=timelineRoute(page);
+  if(!wiring.route)return {field:wiring.field,message:wiring.message};
+  if((wiring.route==='smu')===(page.kind==='time'))return null;
+  try{smuFromPulse(page);}catch(error){return {field:error.field||'steps.rows',message:String(error.message||error)};}
+  return {field:'port.G',message:'端口已改，请重新打开这个测试。'};
+ }
  const STEP_DEFAULTS=Object.freeze({loops:'1',readLoops:'all',edgeUs:'',sampleMs:'',acquire:'auto',rateHz:'',rangeV:'auto',bodyRangeV:'auto',drainRangeA:'auto',plc:'0.1'});
  // One SMU read stage waits at most 6.553 s; the rest of a longer step runs as 0 V on the PMU.
  const STEP_MAX_ROWS=256,STEP_MAX_BURSTS=128,STEP_MAX_WAIT_US=6.5e6;
@@ -2781,7 +2925,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  const stepError=(index,key,message)=>invalidField(index===null?'steps.'+key:'steps.rows.'+index+'.'+key,index===null?message:'第 '+(index+1)+' 步：'+message);
  const STEP_TERMINALS=Object.freeze(['G','B','D']);
  // Everything the table asks for, over all steps. A terminal keeps one set of signals in a run.
- const stepSignals=(page,rows=stepsOf(page)?.rows||[])=>readChoices(mixedSinglePmu({...page,template:'pmu-smu-hybrid'})?['G','D']:STEP_TERMINALS)
+ const stepColumns=page=>page?.timeline?timelineRoute(page).columns.filter(key=>STEP_TERMINALS.includes(key)):
+  mixedSinglePmu({...page,template:'pmu-smu-hybrid'})?['G','D']:STEP_TERMINALS;
+ const stepSignals=(page,rows=stepsOf(page)?.rows||[])=>readChoices(stepColumns(page))
   .filter(name=>rows.some(row=>readSignals(row.read,STEP_TERMINALS).includes(name)));
  function stepRows(steps){
   const rows=steps?.rows;
@@ -2865,10 +3011,37 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    return {mode:'spot',rateHz:'1000',arb:short(next.arb),arbPartner:{...next.arbPartner,mode:'spot',arb:short(next.arbPartner.arb)}};
   }
  }
+ // The card channel is the one the port toolbar names.
+ const stepChannel=(page,role,stored)=>/^PMU[1-9]-([12])$/.exec(timelinePort(page,role))?.[1]||stored;
+ // Every pulsed terminal sits on the PMU (one card, one or two channels): one waveform, read by the card itself.
+ // The table is planned on the same two lanes (G, B) as above; `pair` names the terminals they stand for.
+ function compilePair(page,timing,steps,source,loops,[a,b]){
+  const rows=source.map(row=>({...row,G:row[a],B:b?row[b]:0,read:{G:row.read[a],B:Boolean(b&&row.read[b]),D:false}}));
+  if(!rows.some(row=>row.read.G||row.read.B))stepError(null,'rows','请至少在一步里选择要采集的信号。');
+  const single=!b,partner={...timing.arbPartner,...(b?{terminal:b,channel:stepChannel(page,b,timing.arbPartner.channel)}:{})};
+  const edge=stepEdgeUs(steps,rows,{...timing,arbPartner:partner}),signals=stepSignals(page,steps.rows);
+  const span=key=>Math.max(...rows.map(row=>Math.abs(row[key])))>10?'40':'10';
+  const block=stepBlock(rows,edge,loops),mode=steps.acquire==='spot'?'spot':'waveform',starts=[];
+  rows.reduce((sum,row,i)=>{starts[i]=sum;return sum+row.us;},0);
+  const next={...timing,terminal:a,channel:stepChannel(page,a,timing.channel),arbEdgeMode:'manual',interleave:null,corun:null,sequenceDrainBias:null,
+   outputs:readText(signals),mode,rateHz:steps.rateHz||timing.rateHz,rangeV:steps.rangeV==='auto'?span('G'):String(steps.rangeV),arb:{blocks:[block.gate]},
+   arbPartner:{...partner,mode,voltageFormula:undefined,rangeV:steps.bodyRangeV==='auto'?span('B'):String(steps.bodyRangeV),arb:{blocks:[block.body]}}};
+  // The instrument needs one read window on every channel it runs.
+  if(b)for(const channel of [block.gate,block.body])if(!channel.segments.some(segment=>segment.measure)){
+   const longest=channel.segments.reduce((x,y)=>Number(y.durationUs)>Number(x.durationUs)?y:x);
+   Object.assign(longest,{measure:true,measureStartUs:'0',measureStopUs:longest.durationUs});
+  }
+  if(!steps.rateHz)Object.assign(next,stepRate(next,single,steps.acquire==='auto'));
+  if(single)next.arbPartner=null;
+  return {template:TIMELINE_PAIR,timing:next,plan:{route:'pmu',during:false,single,edgeUs:edge,totalUs:rows.reduce((sum,row)=>sum+row.us,0),loops,starts,signals,
+   reads:[],extraReads:0,ticked:[],bursts:[],averaged:next.mode==='spot'&&steps.acquire==='auto'}};
+ }
  function compileSteps(page){
-  const timing=page.timing,steps={...STEP_DEFAULTS,...timing.steps},single=mixedSinglePmu({...page,template:'pmu-smu-hybrid'});
+  const route=page.timeline?timelineRoute(page):null;
+  const timing=timelineTiming(page),steps={...STEP_DEFAULTS,...timing.steps},single=mixedSinglePmu({...page,template:'pmu-smu-hybrid'});
   const source=stepRows(steps),loops=Number(steps.loops);
   if(!Number.isInteger(loops)||loops<1||loops>1e6)stepError(null,'loops','循环须为 1–1000000 的整数。');
+  if(route?.route==='pmu')return compilePair(page,timing,steps,source,loops,route.columns);
   const rows=single?source.map(row=>({...row,B:0,read:{...row.read,B:false}})):source;
   const at=[];rows.reduce((sum,row,i)=>{at[i]=sum;return sum+row.us;},0);
   const totalUs=rows.reduce((sum,row)=>sum+row.us,0);
@@ -2878,16 +3051,15 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   if(sample!==''&&!(Number(sample)>0))stepError(null,'sampleMs','采样间隔须大于 0，留空表示每步读一次。');
   const during=ticked.some(hot),lastOnly=loops>1&&steps.readLoops==='last';
   const bias=timing.sequenceDrainBias,limit=Number(bias.complianceA);
-  const signals=stepSignals(page,steps.rows),common={arbEdgeMode:'manual',interleave:null,corun:null,outputs:readText(signals.filter(name=>!/d$/.test(name)))};
+  const signals=stepSignals(page,steps.rows),common={terminal:'G',arbEdgeMode:'manual',interleave:null,corun:null,outputs:readText(signals.filter(name=>!/d$/.test(name)))};
   const span=key=>Math.max(...rows.map(row=>Math.abs(row[key])))>10?'40':'10';
   Object.assign(common,{rangeV:steps.rangeV==='auto'?span('G'):String(steps.rangeV)});
-  // The card channel is the one the port toolbar names.
-  const channel=(role,stored)=>/^PMU[1-9]-([12])$/.exec(page.terminals?.find(row=>row.logical===role)?.resource||'')?.[1]||stored;
+  const channel=(role,stored)=>stepChannel(page,role,stored);
   common.channel=channel('G',timing.channel);
-  const partner={...timing.arbPartner,channel:channel('B',timing.arbPartner.channel),rangeV:steps.bodyRangeV==='auto'?span('B'):String(steps.bodyRangeV)};
+  const partner={...timing.arbPartner,terminal:'B',channel:channel('B',timing.arbPartner.channel),rangeV:steps.bodyRangeV==='auto'?span('B'):String(steps.bodyRangeV)};
   const plan={during,single,edgeUs:edge,totalUs,loops,starts:at,signals,reads:[],extraReads:0,ticked:ticked.map(row=>row.index)};
   if(during){
-   if(single)stepError(ticked.find(hot).index,'read','G 还在加电压时读 D，需要把 B 也接到同一张 PMU 卡的另一路。不接 B 时，请在 G 为 0 V 的步读 D。');
+   if(single)stepError(ticked.find(hot).index,'read','G 还在加电压时读 D，请把 D 接到同一张 PMU 卡的另一路，或把 B 接上去。都不接时，请在 G 为 0 V 的步读 D。');
    const other=rows.find(row=>row.D!==rows[0].D);
    if(other)stepError(other.index,'D','脉冲加着时读 D，D 的电压整张表要相同（第 1 步是 '+rows[0].D+' V）。');
    const readMs=corunReadMs(steps.plc),need=readMs+CORUN_MIN_GRACE_MS;
@@ -3000,15 +3172,29 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  // it can never run the fields of an earlier table, because a run compiles the table again.
  function syncSteps(page){
   if(!page?.timing?.steps)return page;
-  try{const next=compileSteps(page);page.timing={...next.timing,steps:page.timing.steps};page.template=next.template;}catch(error){void error;}
+  keepTimeline(page);
+  try{const next=compileSteps(page);page.timing={...next.timing,steps:page.timing.steps};page.template=next.template;}
+  catch{
+   // The commands of an earlier wiring or table do not fit an unfinished one, and must not stop the edit.
+   // The page waits on a plain pair; the table names what is missing, and nothing runs before it compiles.
+   if(page.timeline){
+    const t=timelineTiming(page),base=timelineBase();
+    Object.assign(page,{template:MIXED_ROUTES['after-group'],timing:{...t,testMode:'sequence',terminal:'G',channel:base.channel,interleave:null,corun:null,arb:base.arb,
+     arbPartner:{...base.arbPartner,...t.arbPartner,terminal:'B',channel:base.arbPartner.channel,arb:base.arbPartner.arb}}});
+   }
+  }
   return page;
  }
  function resolveSteps(page){
+  const wiring=timelineIssue(page);
+  if(wiring)invalidField(wiring.field,wiring.message);
   if(!page?.timing?.steps)return page;
   const next=compileSteps(page);
   return {...page,template:next.template,timing:{...next.timing,steps:page.timing.steps},stepPlan:next.plan};
  }
  function stepIssue(page){
+  const wiring=timelineIssue(page);
+  if(wiring)return wiring;
   try{if(page?.timing?.steps){const next=resolveSteps(page);checkEditedMixedTimeline(next);}return null;}
   catch(error){return {field:error.field||'steps.rows',message:String(error.message||error)};}
  }
@@ -3069,8 +3255,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   if(!before)invalidField('template','当前页面不是这张时序表的测试。');
   const {timing={},...patch}=mixedObject(changes,['timing','rows','convert',...Object.keys(STEP_DEFAULTS)],'steps');
   const supplied=mixedObject(timing,['rangeV','currentRangeA','loadOhms','channel','arbPartner','sequenceDrainBias'],'timing');
-  const t={...page.timing,...supplied};
-  for(const key of ['arbPartner','sequenceDrainBias'])if(supplied[key])t[key]={...page.timing[key],...supplied[key]};
+  const own=timelineTiming(page),t={...page.timing,...supplied};
+  for(const key of ['arbPartner','sequenceDrainBias'])if(supplied[key])t[key]={...own[key],...supplied[key]};
   delete patch.convert;t.steps=clone({...before,...patch});
   for(const row of t.steps.rows||[])for(const key of ['durationUs','G','B','D','read'])row[key]=String(row[key]??'').trim();
   page.timing=t;syncSteps(page);
@@ -3163,11 +3349,11 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {kind,name:routine.name,loops:routine.loops,pages:pages.map(templatePage)};
  }
  function templatePage(page){
-  const {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,dcAlternate,pulseAlternate,target,targets,variables,template}=clone(page);
+  const {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,dcAlternate,pulseAlternate,target,targets,variables,template,timeline}=clone(page);
   const dcConfig=dc||(kind==='pulse'?ivAlternate:null);
   for(const config of [dcConfig,dcAlternate])if(config){config.specIds=[];config.bodyResource='None';}
   return {kind,name,testType,note,terminals,sweep,dc,timing,ivAlternate,...(dcAlternate?{dcAlternate}:{}),...(pulseAlternate?{pulseAlternate}:{}),
-   ...(template?{template}:{}),target,targets,variables};
+   ...(template?{template}:{}),...(timeline?{timeline}:{}),target,targets,variables};
  }
  function numberedCopy(name,n){
   const suffix=' ('+n+')';
@@ -3215,6 +3401,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     // A copied test keeps its saved preset; kind alone collapses transfer, dual-gate
     // and stress tests to plain DC. Keep the setup allowlist, not run/history fields.
     const preset=copy?{template:page.template,...(STRESS_TEMPLATES.includes(page.template)?{stress:page.stress}:{})}:{};
+    if(page.timeline)Object.assign(preset,{template:page.template,timeline:page.timeline});
     newPages.push({id:pageId,routineId:target,name:routineMode?page.name:name,kind,testType,...preset,note,terminals,sweep,dc,timing,ivAlternate,...(dcAlternate?{dcAlternate}:{}),...(pulseAlternate?{pulseAlternate}:{}),
      target:measurementTarget,targets,variables,associateSpecId:copy?associateSpecId:null});
    }
@@ -3375,10 +3562,14 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
      Object.keys(changes).some(k=>!['name','note','kind'].includes(k)))
    throw Error('Invalid Page metadata change');
   const page=s.pages.find(p=>p.id===s.activeId),patch={...changes};
-  if(patch.kind===MIXED_TIMELINE&&Object.hasOwn(MIXED_ANCHORS,page.template))delete patch.kind;
-  else if(patch.kind===MIXED_TIMELINE){
-   patch.kind=MIXED_ROUTES['after-group'];
-   patch.name??=MIXED_TIMELINE_KIND.label;
+  if([MIXED_TIMELINE,TIMELINE_SMU].includes(patch.kind)){
+   if(!isMixedTimelineTemplate(page.template)){
+    if(page.kind==='time'&&isLegacyNativeTime(page.timing))throw Error(legacyTimeEditMessage);
+    for(const key of ['timing','dc','ivAlternate','dcAlternate','pulseAlternate','stress'])delete page[key];
+    seedTimeline(page,page.terminals);
+    page.name=patch.name??=MIXED_TIMELINE_KIND.label;
+   }
+   delete patch.kind;
   }
   if(patch.kind!==undefined){
    const kind=KINDS.find(row=>row.id===patch.kind);if(!kind)throw Error('Unknown test type');
@@ -3843,7 +4034,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({gridLevel,interleavePlan,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,displayTemplateOf,MIXED_TIMELINE_KIND,isMixedTimelineTemplate,mixedSinglePmu,STEP_DEFAULTS,compileSteps,resolveSteps,stepIssue,stepsOf,stepsLike,editSteps,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuListPulseSelection,smuListMembers,readChoices,readSignals,readUnknown,readsTerminal,stepSignals,smuListRead,smuListSignals,smuListEvent,smuListTiming,smuTimedUsesBody,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
+ const api=Object.freeze({gridLevel,interleavePlan,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,catalogTemplateOf,displayTemplateOf,MIXED_TIMELINE_KIND,isMixedTimelineTemplate,mixedSinglePmu,timelineRoute,timelineIssue,stepColumns,STEP_DEFAULTS,compileSteps,resolveSteps,stepIssue,stepsOf,stepsLike,editSteps,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuListPulseSelection,smuListMembers,readChoices,readSignals,readUnknown,readsTerminal,stepSignals,smuListRead,smuListSignals,smuListEvent,smuListTiming,smuTimedUsesBody,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
  if(typeof window==='undefined')globalThis.DKTSPlotWorkerModel=api;
  else window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

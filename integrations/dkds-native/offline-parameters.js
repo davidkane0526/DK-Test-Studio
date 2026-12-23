@@ -36,8 +36,10 @@
  // path. Structural controls have no corresponding writable array/object.
  function fieldsFor(model,page){
   const template=model.templateOf(page);
-  if(!model.KINDS.some(k=>k.id===template&&k.id!=='iv'))return null;
-  const defaults=model.add(model.initial(),template).pages.at(-1),fields=new Map();
+  const timeline=model.isMixedTimelineTemplate(template);
+  if(!timeline&&!model.KINDS.some(k=>k.id===template&&k.id!=='iv'))return null;
+  // Every form of the pulse timing test starts from the same pulse settings.
+  const defaults=model.add(model.initial(),timeline&&page.kind==='pulse'?'pmu-smu-hybrid':template).pages.at(-1),fields=new Map();
   const emit=(path,type,unit,options={})=>{
    const {fallback='',initial=read(defaults,path)??fallback,value=read(page,path)??fallback,...properties}=options;
    const f={path,type,unit,min:null,max:null,enum:null,dependency:null,default:initial,value,
@@ -413,23 +415,26 @@
  // R-20261222-003: the PMU + SMU test is one ordinary table. Its waveforms, windows and read route follow from the
  // rows, so only the table is offered.
  function stepFields({model,page,num,select,count,length,range,text}){
-  const t=page.timing,p='timing.steps.',keys=['G',...(model.mixedSinglePmu(page)?[]:['B']),'D'];
+  const t=page.timing,p='timing.steps.',keys=model.stepColumns(page),drain=Boolean(t.sequenceDrainBias)&&(!page.timeline||model.timelineRoute(page).route==='pmu-smu');
   length(p+'rows',1,256,{rule:'One row per step. New rows repeat the last one.'});
   for(const [i] of t.steps.rows.entries()){
    const row=p+'rows.'+i+'.';
    num(row+'durationUs','µs',0,null,{...positive,rule:'Step duration, edge included.'});
-   for(const k of keys)num(row+k,'V',k==='D'?-21:-40,k==='D'?21:40);
-   text(row+'read',64,{rule:'Signals to read in this step, comma-separated: '+model.readChoices(keys).join(', ')+'. Empty reads nothing. Id or Vd on a step with G or B not at 0 V is read during the pulse, otherwise after it.'});
+   for(const k of keys)num(row+k,'V',k==='D'&&drain?-21:-40,k==='D'&&drain?21:40);
+   text(row+'read',64,{rule:'Signals to read in this step, comma-separated: '+model.readChoices(keys).join(', ')+'. Empty reads nothing.'+(drain?' Id or Vd on a step with G or B not at 0 V is read during the pulse, otherwise after it.':'')});
   }
   count(p+'loops',1,1e6);
-  select(p+'readLoops',['all','last'],{rule:'Read D in every cycle or in the last one only.'});
-  num(p+'sampleMs','ms',0,null,{...optional,rule:'D sample interval inside a step. Empty reads once a step.'});
+  if(drain){
+   select(p+'readLoops',['all','last'],{rule:'Read D in every cycle or in the last one only.'});
+   num(p+'sampleMs','ms',0,null,{...optional,rule:'D sample interval inside a step. Empty reads once a step.'});
+  }
   num(p+'edgeUs','µs',0,null,{...optional,rule:'Empty selects the edge automatically.'});
   num(p+'rateHz','Hz',1000,2e8,{...optional,rule:'PMU sample rate. Empty selects it automatically.'});
   select(p+'acquire',['auto','waveform','spot']);
-  num(p+'plc',null,0.01,10,{rule:'D integration during a pulse, in power line cycles.'});
+  if(drain)num(p+'plc',null,0.01,10,{rule:'D integration during a pulse, in power line cycles.'});
   select(p+'rangeV',['auto','10','40']);
-  if(keys.includes('B'))select(p+'bodyRangeV',['auto','10','40']);
+  if(t.arbPartner&&keys.length-(drain?1:0)>1)select(p+'bodyRangeV',['auto','10','40']);
+  if(!drain)return;
   range(p+'drainRangeA','A',0.1);
   num('timing.sequenceDrainBias.complianceA','A',0,0.1,positive);
  }

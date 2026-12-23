@@ -759,7 +759,7 @@
   function testTypes(args={}){
    noParameters(args);
    return {source:'built-in-editor',hardwareVerified:false,...(study?{offlineRoutine:study.describe()}:{}),...(legacyMixedKinds().length?{compatibilityTemplateIds:legacyMixedKinds().map(k=>k.id)}:{}),templates:discoveryKinds().map(({id,label,testType})=>({
-    id,label,testType,groupId:model.isMixedTimelineTemplate?.(id)?'arb':model.TEST_CATEGORIES.find(g=>g.parent===id||g.kinds.includes(id))?.id||'other',
+    id,label,testType,groupId:model.TEST_CATEGORIES.find(g=>g.parent===id||g.kinds.includes(model.displayTemplateOf({template:id})))?.id||'other',
     planOnly:options.planOnlyKinds?.has(id)??null,hardware:templateHardware(id)
    }))};
   }
@@ -771,7 +771,7 @@
    if(selected[0]==='pageId'){
     ensureProject();
     const page=clone(pageRow(input.pageId));
-    return {page,source:'saved-page',templateId:model.templateOf(page)};
+    return {page,source:'saved-page',templateId:model.catalogTemplateOf(page)};
    }
    const {templateId}=input;
    if(!allowedTemplate(templateId))fail('未知内置模板');
@@ -816,7 +816,7 @@
     hardware:templateHardware(templateId),...(study&&offset===0?{offlineEditor:contract}:{}),
     fields,total,offset,nextOffset:offset+fields.length<total?offset+fields.length:null};
   }
-  const virtualBackGate=page=>page.kind==='dc'&&['dualgate','dualgate-sync'].includes(model.templateOf(page))&&
+  const virtualBackGate=page=>page.kind==='dc'&&['dualgate','dualgate-sync'].includes(model.catalogTemplateOf(page))&&
    !/^SMU[1-9]$/.test(page.dc?.bodyResource);
   function offlinePreview(input){
    return summarizeOffline(offlinePage(input,['pageId','templateId']));
@@ -976,7 +976,7 @@
    return {...basis,source:'project-layout',hardwareVerified:false,canExecute:false,ports:{...p.portMapping},
     devices:p.devices.map(({id,name})=>({id,name})),
     routines:p.routines.map(({id,deviceId,name,loops})=>({id,deviceId,name,loops})),
-    pages:p.pages.map(page=>({id:page.id,routineId:page.routineId,name:page.name,kind:page.kind,templateId:model.templateOf(page)}))};
+    pages:p.pages.map(page=>({id:page.id,routineId:page.routineId,name:page.name,kind:page.kind,templateId:model.catalogTemplateOf(page)}))};
   }
   const fields={tabId:str,revision:{...int,minimum:0},templateId:{...str,enum:[...discoveryKinds(),...legacyMixedKinds()].map(k=>k.id)}};
   // A saved page or routine only. No supplied program, transport, hardware, grant or samples.
@@ -1022,7 +1022,7 @@
     const page=project.pages.find(p=>p.id===pageId);
     if(!page)fail('pageId：当前工程中找不到测试');
     const base={...offlineScope,schema:'dkts.offline-compile.v1',mode:'offline-compile',source:'saved-page',
-     basis:{...cursor,savedPageId:pageId},templateId:model.templateOf(page),scope:'single-page-single-cycle'};
+     basis:{...cursor,savedPageId:pageId},templateId:model.catalogTemplateOf(page),scope:'single-page-single-cycle'};
     const prepared=prepareSavedDc(project,page,false);
     if(prepared.issue)return {...base,...prepared};
     let compiled;
@@ -1038,7 +1038,7 @@
     ()=>ctx.modules.require('measurementRuntime').pageToSweepProgram(page,model,project.smuIntegration),remaining);
   }
   function fixtureOnly(project,page){
-   if(page.kind!=='dc'||page.stress||!['dc','transfer','output'].includes(model.templateOf(page)))return true;
+   if(page.kind!=='dc'||page.stress||!['dc','transfer','output'].includes(model.catalogTemplateOf(page)))return true;
    return prepareSavedDc(project,page,true).issue?.code==='UNSUPPORTED';
   }
   function dcStage(project,routine,page,row,result,system,program){
@@ -1057,7 +1057,7 @@
      basis:{...cursor,savedRoutineId:routineId}};
     const pages=project.pages.filter(p=>p.routineId===routineId),loops=Number(routine.loops);
     const locate=({issue},i)=>i===undefined?issue:{...issue,
-     stageIndex:i+1,savedPageId:pages[i].id,templateId:model.templateOf(pages[i])};
+     stageIndex:i+1,savedPageId:pages[i].id,templateId:model.catalogTemplateOf(pages[i])};
     const rejectIssues=issues=>({...base,compiled:false,issue:issues[0],...(diagnoseAll?{issues}:{})});
     const reject=(result,i)=>rejectIssues([locate(result,i)]);
     const contract=()=>reject(compileProblem('COMPILER_CONTRACT','routine','无法确认流程顺序或计划点数','检查插件版本和编译器兼容性'));
@@ -1071,7 +1071,7 @@
      const grids=[],problems=[];let pointsPerLoop=0;
      for(const [i,page] of pages.entries()){
       check();
-      const row={index:i+1,savedPageId:page.id,templateId:model.templateOf(page)};
+      const row={index:i+1,savedPageId:page.id,templateId:model.catalogTemplateOf(page)};
       if(fixtureOnly(project,page)){
        const stage=fixtureStage(project,page,65536-pointsPerLoop);
        if(stage.issue){problems.push(locate(stage,i));continue;}
@@ -1122,7 +1122,7 @@
       issues.push(locate(result,i));continue;
      }
      pointsPerLoop+=result.points;
-     const row={index:i+1,savedPageId:page.id,templateId:model.templateOf(page),points:result.points};
+     const row={index:i+1,savedPageId:page.id,templateId:model.catalogTemplateOf(page),points:result.points};
      summary.push(row);
      if(projectGrids){
       // Pass only the validated vectors and effective timing. Compiler
@@ -1159,7 +1159,7 @@
   // Shared single-cycle DC checks. A repeated routine can only be projected
   // by the full sequence path, never by single-page compilation or simulation.
   function prepareSavedDc(project,page,inRoutine){
-   const templateId=model.templateOf(page),dc=page.dc;
+   const templateId=model.catalogTemplateOf(page),dc=page.dc;
    const unsupported=(path,reason)=>compileProblem('UNSUPPORTED',path,reason,'保留原设置；可用 dkts_preview 查看模型摘要');
    if(page.kind!=='dc'||page.stress||!['dc','transfer','output'].includes(templateId))
     return unsupported('templateId','当前离线编译仅覆盖 DC、转移特性、输出特性的基础直流测试');
@@ -1319,7 +1319,7 @@
    const before=state(),savedPage=kind==='clone'||kind==='rename';
    const source=savedPage?before.pages.find(p=>p.id===input.pageId):null;
    if(savedPage&&!source)fail('pageId：请选择当前工程已保存的测试');
-   const templateId=source?model.templateOf(source):input.templateId;
+   const templateId=source?model.catalogTemplateOf(source):input.templateId;
    if(!allowedTemplate(templateId))fail('templateId：请选择 dkts_test_types 中的内置模板');
    if(Object.hasOwn(input,'name')&&(typeof input.name!=='string'||!input.name.trim()||input.name.length>64||/[\u0000-\u001f\u007f]/.test(input.name)))
     fail('name：请输入 1–64 个字符的单行名称');

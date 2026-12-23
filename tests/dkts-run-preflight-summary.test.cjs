@@ -173,10 +173,11 @@ test('the timed KULT plan reports Current as I and Voltage as V, not C and V',()
  assert.match(view.text(),/Planned reads: D\/SMU1 I, G\/SMU2 V/);
  assert.doesNotMatch(view.text(),/SMU1 C/);
 });
-test('the SMU timing test is checked on the terminals it runs, not on a signal of a terminal that sits on a PMU',()=>{
- let state=m.add(m.initial(),'smu-list-pulse');
- for(const [role,resource] of Object.entries({S:'GNDU',G:'PMU1-1',D:'SMU1'}))state=m.edit(state,role,{resource});
- const page=state.pages.find(row=>row.id===state.activeId),view=panel(page);
- assert.ok(page.timing.events.some(event=>event.terminal==='G'),'the saved plan still names G');
- assert.equal(view.app.pageParameterIssue(page),null);
+test('the timing test is checked on the terminals it runs; a wiring it cannot use points at the port to change',()=>{
+ const wired=ports=>{let state=m.add(m.initial(),'pmu-smu-timeline');for(const [role,resource] of Object.entries({S:'GNDU',...ports}))state=m.edit(state,role,{resource});return state.pages.find(row=>row.id===state.activeId);};
+ for(const ports of [{G:'SMU2',D:'SMU1'},{G:'None',D:'SMU1'},{G:'PMU1-1',D:'SMU1'},{G:'PMU1-1',D:'PMU1-2'}]){
+  const page=wired(ports),view=panel(page);assert.equal(view.app.pageParameterIssue(page),null,JSON.stringify(ports));
+ }
+ const page=wired({G:'PMU1-1',B:'SMU2',D:'SMU1'}),found=panel(page).app.pageParameterIssue(page);
+ assert.equal(found.path,'port.B');assert.match(found.message,/B 不能接 SMU/);
 });

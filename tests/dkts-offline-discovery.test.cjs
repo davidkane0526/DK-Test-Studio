@@ -40,7 +40,7 @@ test('discovery follows all built-in editor presets, not the legacy iv model or 
  }
  const {templates}=call('test_types');
  assert.deepEqual(Array.from(templates,x=>x.id).sort(),Array.from(newTestKinds,x=>x.id).sort());
- for(const id of ['pmu-smu-hybrid','pmu-smu-interleave'])assert.equal(templates.find(t=>t.id===id)?.groupId,'arb');
+ for(const id of ['pmu-smu-hybrid','pmu-smu-interleave'])assert.equal(templates.find(t=>t.id===id)?.groupId,'time');
  assert.equal(templates.find(t=>t.id==='pund').groupId,'arb');
  assert.equal(templates.find(t=>t.id==='cv').planOnly,true);
  assert.ok(!templates.some(t=>t.id==='iv'));

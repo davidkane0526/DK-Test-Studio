@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.261","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.263","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -30,20 +30,18 @@
   const tr=(zh,en)=>ws.language==='en'?en:zh;
   const t=key=>uiShell.translate(key,ws.language);
   const compactTests=Object.freeze({
-   'pmu-smu-timeline':['PMU + SMU 读出','PMU + SMU read'],
-   'smu-list-pulse':['SMU 脉冲时序','SMU pulse sequence']
+   'pmu-smu-timeline':['脉冲时序','Pulse sequence']
   });
-  // Pages saved before R-20261222-002 still carry the former default names.
-  const formerNames=Object.freeze({'pmu-smu-timeline':['PMU / SMU 联合时序'],'smu-list-pulse':['多 SMU 主从列表脉冲']});
+  // Tests of the two former kinds keep the names they were saved with, so that two of them stay apart in the list.
   const compactTestLabel=kind=>compactTests[kind?.id]?tr(...compactTests[kind.id]):t(kind?.label||'');
   const compactPageLabel=page=>{
    const kind=model.KINDS.find(row=>row.id===model.templateOf(page));
    // Never shorten a user-renamed test. Default titles have a compact visual label only.
    const display=model.isMixedTimelineTemplate(model.templateOf(page))?model.MIXED_TIMELINE_KIND:kind;
-   return kind&&display&&compactTests[display.id]&&([kind.label,t(kind.label),display.label,t(display.label),...(formerNames[display.id]||[])].includes(page.name))?compactTestLabel(display):page.name;
+   return display&&compactTests[display.id]&&([display.label,t(display.label)].includes(page.name))?compactTestLabel(display):page.name;
   };
   const testIcons=Object.freeze({iv:'↗',dc:'⊖',transfer:'⇥',output:'≋',dualgate:'⇉','dualgate-sync':'⇶',pund:'⊞','pe-loop':'∞','prog-erase':'⇅',
-   endurance:'⟳',retention:'⊣',arb:'⌁','pmu-smu-hybrid':'⌁','pmu-smu-interleave':'⇄','pmu-smu-corun':'⇶',time:'◷','smu-list-pulse':'◷',pulse:'⊓',cv:'∥',stress:'⚡',bti:'⚡',hci:'⚡'});
+   endurance:'⟳',retention:'⊣',arb:'⌁','pmu-smu-hybrid':'⌁','pmu-smu-interleave':'⇄','pmu-smu-corun':'⇶',time:'◷','pmu-smu-timeline':'◷',pulse:'⊓',cv:'∥',stress:'⚡',bti:'⚡',hci:'⚡'});
   // Key into the stroke icon set in ui-shell.css (data-dkts-test-icon / data-dkts-icon).
   const testIconKey=page=>{
    const template=model.templateOf(page);
@@ -84,7 +82,7 @@
    return tr('；耐久：','; Endurance: ')+parts.join(tr('，',', '))+(e.complete?'':tr('（数据不完整或按点数分段）',' (incomplete or split by sample count)'));
   };
   const ICON_SPACER='⁠';
-  const newTestKinds=model.KINDS.filter(kind=>kind.id!=='iv'&&!model.isMixedTimelineTemplate(kind.id)).flatMap(kind=>kind.id==='smu-list-pulse'?[kind,model.MIXED_TIMELINE_KIND]:[kind]);
+  const newTestKinds=model.KINDS.filter(kind=>kind.id!=='iv'&&!model.isMixedTimelineTemplate(kind.id)).flatMap(kind=>kind.id==='time'?[kind,model.MIXED_TIMELINE_KIND]:[kind]);
   const planOnlyKinds=new Set(['cv']);
   const testCategories=model.testCategories(newTestKinds);
   const uiParts=ctx.ui.parts,popoverToggle=uiParts.createPopoverToggle();

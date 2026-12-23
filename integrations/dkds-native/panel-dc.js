@@ -121,9 +121,9 @@
    const row=dcLayout(host,'dkts-dc-reference dkts-page-reference');
    row?.setAttribute?.('data-dkts-iv-controls','true');
    const type=dcLayout(row,'dkts-dc-preset');
-   const combined=['pmu-smu-hybrid','pmu-smu-interleave','pmu-smu-corun'].includes(p.template);
+   const combined=model.isMixedTimelineTemplate(p.template);
    if(combined)dcSelect(type,tr('类型','Type'),'fixed',
-    [{value:'fixed',label:tr('PMU + SMU 读出','PMU + SMU read')}],null,{key:'test-type',disabled:true,size:'content'});
+    [{value:'fixed',label:tr('脉冲时序','Pulse sequence')}],null,{key:'test-type',disabled:true,size:'content'});
    else renderIvType(type,p);
    const refs=dcLayout(row,'dkts-dc-reference-fields'),settings=ws.editorPlan.draft.settings;
    if(p.kind==='pulse'){

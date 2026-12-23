@@ -7,19 +7,19 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {resolveStaticFile}=require('./preview-server.cjs');
 const PLUGIN='com.dkts.keithley-4200',ROOT='#dktsKeithley4200Page',EDITOR=ROOT+' [data-dkts-editor]';
 const ORIGIN='http://127.0.0.1:4200';
-const KINDS='dc transfer output dualgate dualgate-sync pulse arb pund pe-loop endurance prog-erase time smu-list-pulse pmu-smu-timeline retention cv stress bti hci'.split(' ');
+const KINDS='dc transfer output dualgate dualgate-sync pulse arb pund pe-loop endurance prog-erase time pmu-smu-timeline retention cv stress bti hci'.split(' ');
 const cases=[
  [940,627,true,'zh-CN','light',KINDS],
- [1920,1080,false,'zh-CN','light',['time','pe-loop','arb','pmu-smu-timeline','smu-list-pulse']],
- [1591,900,false,'en','dark',['dc','time','pe-loop','pmu-smu-timeline','smu-list-pulse']],
+ [1920,1080,false,'zh-CN','light',['time','pe-loop','arb','pmu-smu-timeline']],
+ [1591,900,false,'en','dark',['dc','time','pe-loop','pmu-smu-timeline']],
  [1440,900,false,'zh-CN','dark',['pulse','retention']],
- [1280,800,false,'en','light',['dc','time','arb','pmu-smu-timeline','smu-list-pulse']],
+ [1280,800,false,'en','light',['dc','time','arb','pmu-smu-timeline']],
  [896,600,true,'en','light',['time','pe-loop']],
  [960,640,true,'zh-CN','dark',['time','pund','pe-loop']],
  [1000,650,true,'en','dark',['retention','arb']],
  [1100,700,true,'zh-CN','light',['time','prog-erase']],
  [744,600,true,'zh-CN','light',['time','arb']],
- [390,844,true,'zh-CN','dark',['time','dc','pmu-smu-timeline','smu-list-pulse']]
+ [390,844,true,'zh-CN','dark',['time','dc','pmu-smu-timeline']]
 ];
 const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 const write=(file,value)=>fs.writeFileSync(file,JSON.stringify(value,null,2)+'\n',{flag:'wx'});

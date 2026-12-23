@@ -5,16 +5,16 @@
  function attach({ctx,app,late,ws}){
   const {tr,t,scalarField,fsproField,isSmu,createPlanPlot,emptyPlanPlot,
    timeHelp,reciprocal,renderSamplingField,renderArbTiming,dcLayout,dcPanel,updateEditorPlan,
-   dcInput,dcSelect,redrawDc,mountParameterIssue,timingTableHeader,timingTablePager,stepTable,timingWorkspace,timeUnits,keepTablePlace}=late;
+   dcInput,dcSelect,redrawDc,mountParameterIssue,timingTableHeader,timingTablePager,stepTable,timingWorkspace,timeUnits,keepTablePlace,saveProject,state}=late;
   const {model,units,timeDrafts,logicalNames}=app;
   Object.assign(app,{timeDraft,smuIntegrationPresets,terminalColor,renderTimeMode,renderTime});
   function timeDraft(p){
    const prior=timeDrafts.get(p.id),legacy=model.isLegacyNativeTime(p.timing);
-   const listPulse=p.template==='smu-list-pulse';
-   if(prior&&!legacy&&!model.isLegacyNativeTime(prior.settings)&&Boolean(prior.listPulse)===listPulse)return prior;
+   const listPulse=p.template==='smu-list-pulse',turn=p.timeline?.turn||0;
+   if(prior&&!legacy&&!model.isLegacyNativeTime(prior.settings)&&Boolean(prior.listPulse)===listPulse&&(prior.turn||0)===turn)return prior;
    const snapshot=JSON.stringify(p.timing);
    if(!prior||!legacy||prior.legacyBase!==snapshot)
-    timeDrafts.set(p.id,{settings:JSON.parse(snapshot),listPulse,...(legacy?{legacyBase:snapshot,legacyRanges:{}}:{})});
+    timeDrafts.set(p.id,{settings:JSON.parse(snapshot),listPulse,turn,...(legacy?{legacyBase:snapshot,legacyRanges:{}}:{})});
    return timeDrafts.get(p.id);
   }
   function smuIntegrationPresets(){
@@ -72,7 +72,7 @@
   function renderTimeMode(host,settings,label=tr('方式','Mode')){
    if(ws.editorPlan?.draft.listPulse){
     // R-20261222-002: how the outputs change is chosen on the page itself; here the type is only named.
-    dcSelect(host,label,'smu-list-pulse',[{value:'smu-list-pulse',label:tr('SMU 脉冲时序','SMU pulse sequence')}],null,
+    dcSelect(host,label,'smu-list-pulse',[{value:'smu-list-pulse',label:tr('脉冲时序','Pulse sequence')}],null,
      {key:'smu-list-pulse-type',disabled:true,size:'content'});
     return;
    }
@@ -207,11 +207,12 @@
       label:tr('使用已分配的端：','Use the mapped terminals: ')+mapped.join('、'),onInvoke:()=>update({listTable:true},'listTable')});
     }
     else{
-     // Ports are shared by the whole project, so G often sits on a PMU here: say that it takes no part.
+     const wiring=model.timelineIssue(page);
+     if(wiring)note(pane,wiring.message,'warning');
      const idle=page.terminals.filter(term=>!mapped.includes(term.logical)&&term.resource!=='GNDU'&&
-      (/^PMU/.test(term.resource||'')||settings.segments.some(row=>model.readsTerminal(model.smuListRead(settings,row),term.logical)))).map(term=>term.logical).join('、');
-     if(idle)note(pane,tr(idle+' 没有分配 SMU，本测试不给它加偏置，也不采集它。要用它，请在上方给它分配一个 SMU。',
-      idle+' has no SMU, so this test neither biases nor reads it. To use it, map an SMU to it above.'));
+      settings.segments.some(row=>model.readsTerminal(model.smuListRead(settings,row),term.logical))).map(term=>term.logical).join('、');
+     if(idle&&!wiring)note(pane,tr(idle+' 没有分配端口，本测试不给它加偏置，也不采集它。要用它，请在上方分配。',
+      idle+' has no port, so this test neither biases nor reads it. To use it, map a port to it above.'));
     }
     const connection=app.measurementRuntime?.status?.({summary:true})?.connection;
     const slots=connection?.phase==='connected'&&!connection.inventoryError&&connection.inventory?.slots;
@@ -270,7 +271,8 @@
    }
    function stepMessage(error){
     const at=/^segments\.(\d+)\./.exec(error?.field||''),text=app.planMessage?.(error)||String(error?.message||error);
-    return (at?tr('第 '+(Number(at[1])+1)+' 步：','Step '+(Number(at[1])+1)+': '):'')+text;
+    const short=page.timeline&&/must be at least/.test(String(error?.message))?tr('要更短的脉冲，请在上方把 G 接到 PMU。',' For a shorter pulse, map G to a PMU above.'):'';
+    return (at?tr('第 '+(Number(at[1])+1)+' 步：','Step '+(Number(at[1])+1)+': '):'')+text+short;
    }
    // Read-only: what the instrument will do with this table.
    function planLines({timed}){
@@ -307,6 +309,12 @@
     const explain=explainer(pane,planLines);
     refresh=()=>explain(plan());refresh();
    }
+   // The limit belongs to the terminal of this test, so it is the same whichever port D gets.
+   function limitCurrent(key,value){
+    try{saveProject(model.edit(state(),key,{compliance:String(value).trim(),complianceMode:'custom'}));}
+    catch(error){ctx.status.set(app.planMessage?.(error)||String(error?.message||error));return;}
+    page=state().pages.find(row=>row.id===page.id)||page;refresh?.();
+   }
    function renderStrategy(){
     const sources=dcPanel(surface,tr('各端输出','Outputs'),'dkts-time-panel');
     mappingNotes(sources);
@@ -317,6 +325,8 @@
       value=>update({sourceModes:{...settings.sourceModes,[key]:value}},'sourceModes.'+key),{key:'smu-list-source-'+key,path:'sourceModes.'+key,ariaLabel:key+' · '+tr('输出模式','Source mode'),size:'content'});
      if(current(key))field(lane,key+' · '+tr('电压保护 (V)','Voltage limit (V)'),settings.voltageLimitsV[key],
       value=>type({voltageLimitsV:{...settings.voltageLimitsV,[key]:value}},'voltageLimitsV.'+key),'voltageLimitsV.'+key);
+     else if(page.timeline)field(lane,key+' · '+tr('限流 (A)','Current limit (A)'),page.terminals.find(term=>term.logical===key)?.compliance,
+      value=>limitCurrent(key,value),key+'.compliance');
     }
     const strategy=dcPanel(surface,tr('执行','Execution'),'dkts-time-panel');
     dcSelect(strategy,tr('执行方式','Execution'),settings.listEngine,[

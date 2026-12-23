@@ -18,7 +18,7 @@ test('one menu item, old templates and wave values are not rewritten merely by v
  assert.equal(ids.filter(x=>x===A).length,1);
  assert.equal(m.MIXED_TIMELINE_KIND.id,A);
  assert.ok(!m.KINDS.some(x=>x.id===A),'menu alias is not an offline persisted kind');
- assert.equal(page(m.addRoutine(m.initial(),undefined,A)).template,H);
+ assert.equal(page(m.addRoutine(m.initial(),undefined,A)).template,'smu-list-pulse','a new project has SMUs only');
  for(const kind of [H,I,C]){
   const s=fresh(kind),before=JSON.stringify(s);
   assert.equal(m.templateOf(page(s)),kind);assert.equal(m.displayTemplateOf(page(s)),A);
@@ -28,9 +28,9 @@ test('one menu item, old templates and wave values are not rewritten merely by v
   assert.equal(JSON.stringify(m.editPage(s,{kind:A})),before);
   assert.ok(!ids.includes(kind));
  }
- const s=fresh(A);
- assert.equal(page(s).template,H);assert.equal(page(s).name,'PMU 脉冲 + SMU 读出');
- assert.equal(page(m.add(s,A)).name,'PMU 脉冲 + SMU 读出 2');
+ const s=wired();
+ assert.equal(page(s).template,H);assert.equal(page(s).name,'脉冲时序');
+ assert.equal(page(m.add(s,A)).name,'脉冲时序 2');assert.equal(page(m.add(s,A)).template,H);
  assert.equal(m.stepsOf(page(fresh('pund'))),null);
  assert.throws(()=>m.validate({...s,pages:s.pages.map(p=>p.id===s.activeId?{...p,template:A}:p)}),errorField('template'));
 });
@@ -86,7 +86,7 @@ test('what the instrument cannot do names the step and the way out; the read is 
  [field,text]=issue([row(1000,.5,0,.1,'G'),row(1000,.5,0,.2,'G')]);
  assert.equal(field,'steps.rows.1.D');assert.match(text,/先让 G\/B 回到 0 V/);
  [field,text]=issue([row(200000,.5,0,.1,'D')],{},{B:'None'});
- assert.equal(field,'steps.rows.0.read');assert.match(text,/把 B 也接到同一张 PMU 卡/);
+ assert.equal(field,'steps.rows.0.read');assert.match(text,/把 D 接到同一张 PMU 卡的另一路，或把 B 接上去/);
  [field]=issue([row('',1,0,.1,'G')]);assert.equal(field,'steps.rows.0.durationUs');
  [field]=issue([row(5,1,0,.1),row(1000,0,0,.1)]);assert.equal(field,'steps.rows');
 });

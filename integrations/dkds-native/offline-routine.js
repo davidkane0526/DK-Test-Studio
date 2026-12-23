@@ -504,6 +504,9 @@
   try{
    let grid;
    if(remaining<1)fixtureLimit();
+   // Ports or a table that cannot run have no waveform to preview.
+   const blocked=t?.steps||page.timeline?model.stepIssue(page):null;
+   if(blocked)throw Object.assign(Error(blocked.message),{field:blocked.field});
    if(page.stress)grid=stressGrid(model,page,remaining);
    else if(page.kind==='dc')grid=dcFixtureGrid(model,page,remaining);
    else if(kind==='cv')grid=cvGrid(model,page,remaining);
@@ -750,7 +753,7 @@
     const fields=schema(model,page),check=validatePage(state,page);
     const {offset=0,limit=128}=args,total=fields?.length||0;
     if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>128)stop('offset 应为非负整数；limit 范围 1–128');
-    return {...descriptor(),basis:{tabId:args.tabId,revision:args.revision,pageId:args.pageId},templateId:model.templateOf(page),ports:state.portMapping,
+    return {...descriptor(),basis:{tabId:args.tabId,revision:args.revision,pageId:args.pageId},templateId:model.catalogTemplateOf(page),ports:state.portMapping,
      fields:fields?.slice(offset,offset+limit)||[],total,offset,nextOffset:offset+limit<total?offset+limit:null,supported:!!fields,validation:check};
    });
   }
