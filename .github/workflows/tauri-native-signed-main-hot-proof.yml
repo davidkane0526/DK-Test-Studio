@@ -46,6 +46,16 @@ jobs:
           foreach ($known in @([Environment]::GetFolderPath('ApplicationData'),[Environment]::GetFolderPath('LocalApplicationData'))) {
             if (!$known -or ![IO.Path]::IsPathFullyQualified($known) -or (Test-Path -LiteralPath (Join-Path $known 'studio.dk.test.tauripreview'))) { throw 'Pre-existing DKTS profile.' }
           }
+          # Windows checkout defaults can introduce CRLF into DKTS source
+          # files without changing Git's normalized status. This proof signs
+          # the exact immutable SDK bytes. Re-materialize each disposable
+          # checkout with repository-local no-CRLF settings before staging.
+          foreach ($checkout in @('dkts','dkds-core')) {
+            git -C $checkout config --local core.autocrlf false
+            git -C $checkout config --local core.eol lf
+            git -C $checkout checkout-index --force --all
+            if ((git -C $checkout status --porcelain) -ne $null) { throw "Disposable checkout changed: $checkout" }
+          }
           $root = Join-Path $env:RUNNER_TEMP ('dkts-signed-main-'+[Guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $root | Out-Null
           $env:DKDS_SIGNED_PACKAGE_DIR = Join-Path $root 'packages'
@@ -53,6 +63,14 @@ jobs:
           @'
           const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto'),assert=require('node:assert/strict');
           const dkts=path.resolve('dkts'),core=path.resolve('dkds-core'),out=process.env.DKDS_SIGNED_PACKAGE_DIR;
+          const {execFileSync}=require('node:child_process');
+          const tracked=execFileSync('git',['ls-tree','-rz','--full-tree','HEAD','--','integrations/dkds-native'],{cwd:dkts,encoding:'utf8'}).split('\0').filter(Boolean);
+          assert.ok(tracked.length>0,'Exact DKTS source tree absent');
+          for(const row of tracked){
+            const m=/^100(?:644|755) blob ([a-f0-9]{40})\t(.+)$/.exec(row);assert.ok(m,'Unexpected DKTS source tree entry');
+            const bytes=fs.readFileSync(path.join(dkts,m[2]));
+            assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),m[1],'Actual checkout bytes differ from Git blob: '+m[2]);
+          }
           const {readSource}=require(path.join(dkts,'tools/native-plugin-source.cjs'));
           const {writePackage,readPackage}=require(path.join(core,'tools/sdk/plugin-package-codec.js'));
           const baseline=readSource(dkts);
