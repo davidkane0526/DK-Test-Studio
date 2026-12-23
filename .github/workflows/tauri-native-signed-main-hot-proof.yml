@@ -92,6 +92,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Exact corrected DKTS package identity failed.' }
           node --test dkts/tools/dkts-tauri-shadow-branch.test.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Strict hosted signed-main branch alias failed.' }
+          @'
+          const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{execFileSync}=require('node:child_process');
+          const dkts=path.resolve('dkts'),core=path.resolve('dkds-core'),pin=JSON.parse(fs.readFileSync(path.join(dkts,'tools/dkds-tauri-candidate.json'),'utf8'));
+          const git=(root,...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
+          const head=git(core,'rev-parse','HEAD'),down=git(dkts,'rev-parse','HEAD'),actual=require(path.join(dkts,'tools/core-source-integrity.cjs')).committedDigest(core,head);
+          const statusCore=git(core,'status','--porcelain'),statusDkts=git(dkts,'status','--porcelain');
+          console.log('Exact Core tree:',head,actual,'Expected:',pin.commit,pin.sourceTreeSha256);
+          console.log('Exact DKTS proof commit:',down,'Expected:',process.env.GITHUB_SHA);
+          if(statusCore||statusDkts)console.error({statusCore,statusDkts});
+          assert.equal(head,pin.commit);assert.equal(actual,pin.sourceTreeSha256);assert.equal(down,process.env.GITHUB_SHA);
+          assert.equal(statusCore,'');assert.equal(statusDkts,'');
+          '@ | node -
+          if ($LASTEXITCODE -ne 0) { throw 'Clean pinned source identity failed.' }
           node dkts/tools/dkts-tauri-shadow.cjs dkds-core dkts-shadow
           if ($LASTEXITCODE -ne 0) { throw 'Clean pinned actual DKTS host derivation failed.' }
           $shadow = Get-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
