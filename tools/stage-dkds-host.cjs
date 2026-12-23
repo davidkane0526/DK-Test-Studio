@@ -17,7 +17,7 @@ const {hookUpdates}=require('./dkts-update.cjs');
 const product=require('./dkts-product.cjs');
 // A single-quoted JavaScript string, as DKDS writes its own source.
 const quote=value=>"'"+String(value).replace(/[\\']/g,'\\$&')+"'";
-function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpdater=verifyUpdaterParity,patchUpdaters=true,localPreview=false}={}){
+function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpdater=verifyUpdaterParity,patchUpdaters=true,localPreview=false,tauriCandidate=false}={}){
  const upstream=path.resolve(source),output=path.resolve(target);
  if(output===upstream||output.startsWith(upstream+path.sep)||
      upstream.startsWith(output+path.sep))throw Error('Unsafe overlapping staging directories');
@@ -25,11 +25,14 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  fs.mkdirSync(path.dirname(output),{recursive:true});
  const tmp=fs.mkdtempSync(output+'.staging-');
  try{
- const provenance=stageSnapshot(upstream,tmp,pin,{localPreview,
-  testFixture:!patchUpdaters&&validateUpdater!==verifyUpdaterParity&&updaterSafety?.testOnly===true});
+ if(tauriCandidate&&localPreview)throw Error('Tauri CI candidate cannot use the local-preview bypass.');
+ const activePin=tauriCandidate?require('./dkts-tauri-shadow.cjs').readCandidate():pin;
+ const proof=stageSnapshot(upstream,tmp,activePin,{localPreview,
+  testFixture:!tauriCandidate&&!patchUpdaters&&validateUpdater!==verifyUpdaterParity&&updaterSafety?.testOnly===true});
+ const provenance=tauriCandidate?{...proof,sourceMode:'tauri-shadow-candidate',verified:false,integrityVerified:true}:proof;
  const profile=verify(tmp);
  profile.upstream.path=upstream;
- if(provenance.verified&&profile.upstream.version!==pin.version)throw Error('DKDS pin version mismatch');
+ if((proof.verified||tauriCandidate)&&profile.upstream.version!==activePin.version)throw Error('DKDS pin version mismatch');
  // Analysis is excluded in DKTS' copy only. The upstream filesystem is
  // never written to. Retain scientific Core and Data Center infrastructure.
  for(const p of profile.excluded){
