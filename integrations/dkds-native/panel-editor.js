@@ -20,12 +20,38 @@
    return panel.element||null;
   }
   function renderSharedPorts(project){
-   const inventory=measurementRuntime.status().connection.inventory;
    const logicals=['S','D','G','B'];
-   const hardware=inventory?(inventory.ports||ctx.modules.require('dkts-kxci').portCatalog(inventory))
-    .filter(port=>['SMU','PMU'].includes(port.family)).map(port=>port.id):['SMU1','SMU2','SMU3','SMU4'];
-   const offlinePmu=inventory?[]:[1,2,3,4].flatMap(card=>[1,2].map(channel=>'PMU'+card+'-'+channel));
-   const resources=[...new Set(['None','GNDU',...hardware,...offlinePmu])];
+   const availablePorts=()=>{
+    const inventory=measurementRuntime.status().connection.inventory;
+    const hardware=inventory?(inventory.ports||ctx.modules.require('dkts-kxci').portCatalog(inventory))
+     .filter(port=>['SMU','PMU'].includes(port.family)).map(port=>port.id):['SMU1','SMU2','SMU3','SMU4'];
+    const offlinePmu=inventory?[]:[1,2,3,4].flatMap(card=>[1,2].map(channel=>'PMU'+card+'-'+channel));
+    return {inventory,offlinePmu,resources:[...new Set(['None','GNDU',...hardware,...offlinePmu])]};
+   };
+   const {inventory,offlinePmu,resources}=availablePorts();
+   const portOwner=()=>{
+    const current=ctx.project?.current?.();
+    return current?JSON.stringify([current.id,current.projectId??null]):null;
+   };
+   const renderedOwner=portOwner();
+   function assertPortEditable(){
+    const status=measurementRuntime.status();
+    if(measurementRuntime.hotUpdateHeld()||status.run.running||status.closing||status.saving||status.shutdownUnknown||
+       ws.instrumentBusy||ws.runConfirmationPending||ws.executionDialogOpen||ws.connectionDialogOpen)
+     throw Error(tr('测试或仪器操作进行中，结束后再修改端口。','Finish the current test or instrument operation before editing ports.'));
+   }
+   const currentIssues=()=>ws.portRemapIssues?.owner===portOwner()?new Set(ws.portRemapIssues.roles):new Set();
+   const updatedIssues=(issues,before,next,logical)=>{
+    const rows=new Set([...issues].filter(key=>next.portMapping[key]==='None'));
+    for(const key of logicals)if(key!==logical&&before.portMapping[key]!=='None'&&next.portMapping[key]==='None')rows.add(key);
+    return rows;
+   };
+   const issueText=logical=>tr('原端口不适用，'+t(logicalNames[logical])+'已取消分配，请重新选择。',
+    'The previous port is not eligible. '+t(logicalNames[logical])+' is unassigned; select another port.');
+   const savePortIssues=issues=>{ws.portRemapIssues={owner:portOwner(),roles:[...issues]};};
+   const reportPortIssues=issues=>{
+    if(issues.size)ctx.status.set([...issues].map(issueText).join(' '));
+   };
    const active=project.pages.find(page=>page.id===project.activeId);
    const bodyPmu=(active?.kind==='pulse'&&active.timing?.testMode==='sequence')||
     (active?.kind==='time'&&active.timing?.mode===model.TIME_PMU_MODE);
@@ -35,7 +61,19 @@
     ...(resources.includes(value)?[]:[{value,label:value+' · '+(inventory?
      tr('未检测到','Not detected'):tr('未核验','Unverified'))}])
    ];
-   const changePort=(draft,logical,value)=>logical==='B'&&!value.startsWith('PMU')?model.editDcBody(draft,value):model.edit(draft,logical,{resource:value});
+   const changePort=(draft,logical,value)=>model.remapProjectPort(draft,logical,value,availablePorts().resources);
+   const changeDesktopPort=(logical,value)=>{
+    try{
+     assertPortEditable();
+     const before=state();
+     if(portOwner()!==renderedOwner||JSON.stringify(before.portMapping)!==JSON.stringify(project.portMapping))
+      throw Error(tr('工程配置已变化，请重新选择端口。','The project configuration changed. Select the port again.'));
+     const next=changePort(before,logical,value);
+     const issues=updatedIssues(currentIssues(),before,next,logical);
+     savePortIssues(issues);
+     persist(next);reportPortIssues(issues);
+    }catch(error){ctx.status.set(tr('端口映射无效：','Invalid port mapping: ')+String(error.message||error));render();}
+   };
    // Android WebView ignores field-sizing: reserve the selected text itself.
    const fitText=text=>'calc('+[...String(text||'')].reduce((sum,char)=>sum+(char.charCodeAt(0)>255?1.08:.68),0).toFixed(2)+'em + 36px)';
    const portLabel=logical=>t(logicalNames[logical])+' ('+logical+') '+t('端口');
@@ -51,12 +89,13 @@
    terminalToolbar?.setAttribute?.('data-dkts-port-desktop','true');
    for(const logical of logicals){
     const resource=project.portMapping[logical],terminal=units.layout.create(terminalToolbar,{variant:'identity',className:'dkts-terminal-item'});
-    const tooltip=portLabel(logical)+(offlinePmu.includes(resource)?' · '+resource+' · '+tr('待核验','Unverified'):'');
+    const issue=resource==='None'&&currentIssues().has(logical);
+    const tooltip=portLabel(logical)+(offlinePmu.includes(resource)?' · '+resource+' · '+tr('待核验','Unverified'):'')+(issue?' · '+issueText(logical):'');
     renderTerminalBadge(terminal,logical);
     const portField=fsproField(terminal,{kind:'select',label:t(logicalNames[logical])+' · '+logical,
      controlOnly:true,controlClassName:'dkts-terminal-field',value:resource,
-     attributes:{'aria-label':portLabel(logical),title:tooltip,style:'min-width:'+fitText(portOptions(resource,logical).find(option=>option.value===resource)?.label)},
-     options:portOptions(resource,logical),onChange:event=>commitTransaction(()=>changePort(state(),logical,event.target.value))});
+     attributes:{'aria-label':portLabel(logical),title:tooltip,...(issue?{'aria-invalid':'true'}:{}),style:'min-width:'+fitText(portOptions(resource,logical).find(option=>option.value===resource)?.label)},
+     options:portOptions(resource,logical),onChange:event=>changeDesktopPort(logical,event.target.value)});
     if(portField?.control){
      app.selectionFit(portField,'unbounded');
      units.layout.apply(portField.control,{variant:'identity',geometry:{flex:'none'}});
@@ -65,7 +104,22 @@
    let mobilePortAction=null;
    function openPortPopover(anchor){
     if(popoverShouldSkip('port',anchor,ws.portPopover))return;
-    ws.portPopover?.close?.();let draft=state();
+    try{assertPortEditable();}catch(error){ctx.status.set(String(error.message||error));return;}
+    ws.portPopover?.close?.();let draft=state(),draftIssues=currentIssues();
+    const base=JSON.stringify(draft),owner=portOwner(),controls=new Map();
+    const syncControls=()=>{
+     for(const [key,control] of controls){
+      control.value=draft.portMapping[key];
+      if(draft.portMapping[key]==='None'&&draftIssues.has(key)){
+       control.setAttribute('aria-invalid','true');control.setAttribute('title',issueText(key));
+      }else{control.removeAttribute('aria-invalid');control.removeAttribute('title');}
+     }
+    };
+    const assertCurrent=()=>{
+     assertPortEditable();
+     if(portOwner()!==owner||JSON.stringify(state())!==base)
+      throw Error(tr('工程配置已变化，请重新打开端口映射。','The project configuration changed. Reopen the port map.'));
+    };
     let stopLeave=null;
     const leave=()=>{if(!pop.element?.contains?.(document.activeElement))pop.close();};
     const pop=popoverWithBody(ws.workspace,{variant:'picker',title:t('Terminal 端口映射'),
@@ -85,18 +139,29 @@
      const pair=units.layout.create(form,{variant:'identity',className:'dkts-port-map-row'});
      renderTerminalBadge(pair,logical);
      // Fill the grid track but preserve the select theme's existing maximum.
-     app.fieldInlineSize(fsproField(pair,{kind:'select',label:false,value:resource,options:portOptions(resource,logical),
+     const field=fsproField(pair,{kind:'select',label:false,value:resource,options:portOptions(resource,logical),
       attributes:{'aria-label':portLabel(logical)},onChange:event=>{try{
-       draft=changePort(draft,logical,event.target.value);
+       assertCurrent();
+       const next=changePort(draft,logical,event.target.value);
+       draftIssues=updatedIssues(draftIssues,draft,next,logical);draft=next;
+       syncControls();reportPortIssues(draftIssues);
       }catch(error){
-       event.target.value=draft.portMapping[logical];
-       ctx.status.set('端口映射无效：'+String(error.message||error));
-      }}}),'boundedFill');
+       syncControls();ctx.status.set(tr('端口映射无效：','Invalid port mapping: ')+String(error.message||error));
+      }}});
+     if(field?.control)controls.set(logical,field.control);
+     app.fieldInlineSize(field,'boundedFill');
     }
+    syncControls();
     const actions=units.layout.create(form,{variant:'identity',className:'dkts-port-map-actions'});
     app.actionPresentation(units.action.create(actions,{id:'apply-port-map',label:t('应用'),variant:'primary',onInvoke:()=>{
-     try{const next=model.validate(draft),opened=ws.portPopover;ws.portPopover=null;opened?.close?.();persist(next);}
-     catch(error){ctx.status.set('端口映射无效：'+String(error.message||error));}
+     try{
+      assertCurrent();const before=state(),available=availablePorts().resources;
+      if(logicals.some(key=>before.portMapping[key]!==draft.portMapping[key]&&!available.includes(draft.portMapping[key])))
+       throw Error(tr('可用端口已变化，请重新选择。','Available ports changed. Select again.'));
+      const next=model.validate(draft),opened=ws.portPopover;
+      savePortIssues(draftIssues);ws.portPopover=null;opened?.close?.();
+      persist(next);reportPortIssues(draftIssues);
+     }catch(error){ctx.status.set(tr('端口映射无效：','Invalid port mapping: ')+String(error.message||error));}
     }}),'stretch');
     app.actionPresentation(units.action.create(actions,{id:'cancel-port-map',label:t('取消'),variant:'quiet',
      onInvoke:()=>{pop.close();if(ws.portPopover===pop)ws.portPopover=null;}}),'stretch');
