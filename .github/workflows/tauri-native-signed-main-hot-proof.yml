@@ -20,6 +20,12 @@ jobs:
       DKDS_MAIN_HOT_SIGNED_PROOF: '1'
       DKDS_SIGNED_MAIN_BASELINE_DIGEST: dffe3990a9385a9570584e9395af3f3ca93d992e503d3f8963b45ec206cd3278
       DKDS_SIGNED_MAIN_CANDIDATE_DIGEST: 82862981c7ea77d7b17e64ac51c06bc5c5362051962cb408e96780df705b93d6
+      # Configure Git BEFORE the hosted checkout, not after materialization.
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,15 +52,12 @@ jobs:
           foreach ($known in @([Environment]::GetFolderPath('ApplicationData'),[Environment]::GetFolderPath('LocalApplicationData'))) {
             if (!$known -or ![IO.Path]::IsPathFullyQualified($known) -or (Test-Path -LiteralPath (Join-Path $known 'studio.dk.test.tauripreview'))) { throw 'Pre-existing DKTS profile.' }
           }
-          # Windows checkout defaults can introduce CRLF into DKTS source
-          # files without changing Git's normalized status. This proof signs
-          # the exact immutable SDK bytes. Re-materialize each disposable
-          # checkout with repository-local no-CRLF settings before staging.
+          # Verify the initial hosted checkout was consistently materialized.
+          # Do not rewrite tracked files or dirty the exact candidate tree.
           foreach ($checkout in @('dkts','dkds-core')) {
-            git -C $checkout config --local core.autocrlf false
-            git -C $checkout config --local core.eol lf
-            git -C $checkout checkout-index --force --all
-            if ((git -C $checkout status --porcelain) -ne $null) { throw "Disposable checkout changed: $checkout" }
+            if ((git -C $checkout config --get core.autocrlf) -cne 'false' -or (git -C $checkout config --get core.eol) -cne 'lf') { throw "Git byte policy changed: $checkout" }
+            $dirty = @(git -C $checkout status --porcelain)
+            if ($dirty.Count -ne 0) { $dirty | Write-Output; throw "Disposable checkout changed: $checkout" }
           }
           $root = Join-Path $env:RUNNER_TEMP ('dkts-signed-main-'+[Guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $root | Out-Null
