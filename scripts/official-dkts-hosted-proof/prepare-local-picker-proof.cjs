@@ -11,6 +11,83 @@ function derive(read){
  adapt=one(adapt,'enum Control { Manage, Manager, Update, Top }','enum Control { Manage, Manager, Update, Local, Top }');
  adapt=one(adapt,'            Self::Top => "#dktsHostedTopProof",','            Self::Top => "#dktsHostedTopProof",\n            Self::Local => "#pluginManagerInstallBtn",');
  adapt=one(adapt,'matches!(control,Control::Update),matches!(control,Control::Update))','matches!(control,Control::Update),matches!(control,Control::Update|Control::Local))');
+ // Some common item dialogs put a real Win32 editable control in the
+ // ComboBox ID 1148 rather than exposing its full label through UIA.
+ const nativeNameEdit=String.raw`  public static IntPtr OwnedFileNameEdit(IntPtr root,IntPtr dialog,uint pid){
+    if(!Owned(root,pid)||!Owned(dialog,pid)||!IsWindowVisible(dialog)||
+       GetWindow(dialog,4)!=root||Caption(dialog,true)!="#32770")return IntPtr.Zero;
+    var answers=new List<IntPtr>();int total=0;bool limited=false;
+    EnumChildWindows(dialog,(h,_)=>{
+      if(++total>512){limited=true;return false;}
+      if(!IsLive(h,pid)||Caption(h,true)!="Edit")return true;
+      var id=GetDlgCtrlID(h);bool matched=id==1148;var ancestor=GetAncestor(h,1);
+      for(int i=0;i<6&&!matched&&ancestor!=IntPtr.Zero&&ancestor!=dialog&&Owned(ancestor,pid);i++){
+        var cls=Caption(ancestor,true);
+        if(GetDlgCtrlID(ancestor)==1148&&(cls=="ComboBox"||cls=="ComboBoxEx32"))matched=true;
+        ancestor=GetAncestor(ancestor,1);
+      }
+      if(matched)answers.Add(h);
+      return true;
+    },IntPtr.Zero);
+    return !limited&&answers.Count==1?answers[0]:IntPtr.Zero;
+  }
+  [StructLayout(LayoutKind.Sequential)] private struct LOCAL_GUI_THREAD {
+    public uint Size,Flags;public IntPtr Active,Focus,Capture,MenuOwner,MoveSize,Caret;public RECT CaretRect;
+  }
+  [StructLayout(LayoutKind.Sequential)] private struct LOCAL_KEY_DATA {
+    public ushort Virtual,Scan;public uint Flags,Time;public UIntPtr Extra;
+  }
+  // Only x64 hosted Windows runs this witness; native INPUT union size is 40.
+  [StructLayout(LayoutKind.Explicit,Size=40)] private struct LOCAL_KEY_INPUT {
+    [FieldOffset(0)] public uint Type;
+    [FieldOffset(8)] public LOCAL_KEY_DATA Key;
+  }
+  [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread,ref LOCAL_GUI_THREAD info);
+  [DllImport("user32.dll",EntryPoint="SendInput",SetLastError=true)] private static extern uint SendLocalKeys(uint n,LOCAL_KEY_INPUT[] input,int size);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)] private static extern IntPtr SendMessageTimeout(IntPtr handle,uint message,UIntPtr wParam,StringBuilder buffer,uint flags,uint timeout,out UIntPtr result);
+  private static LOCAL_KEY_INPUT LocalKey(ushort v,ushort scan,uint flags){
+    return new LOCAL_KEY_INPUT{Type=1,Key=new LOCAL_KEY_DATA{Virtual=v,Scan=scan,Flags=flags}};
+  }
+  private static bool LocalFocus(IntPtr root,IntPtr dialog,IntPtr edit,uint pid){
+    uint actual;var thread=GetWindowThreadProcessId(edit,out actual);
+    var info=new LOCAL_GUI_THREAD{Size=(uint)Marshal.SizeOf<LOCAL_GUI_THREAD>()};
+    return actual==pid&&thread!=0&&GetForegroundWindow()==dialog&&OwnedFileNameEdit(root,dialog,pid)==edit&&
+      GetGUIThreadInfo(thread,ref info)&&info.Focus==edit;
+  }
+  private static void LocalKeys(IntPtr root,IntPtr dialog,IntPtr edit,uint pid,LOCAL_KEY_INPUT[] keys){
+    Require(LocalFocus(root,dialog,edit,pid),"Native filename focus changed.");
+    Require(SendLocalKeys((uint)keys.Length,keys,Marshal.SizeOf<LOCAL_KEY_INPUT>())==(uint)keys.Length,"Native key input incomplete.");
+  }
+  public static void TypeOwnedFileAndOpen(IntPtr root,IntPtr dialog,IntPtr edit,uint pid,string fixture){
+    Require(IntPtr.Size==8&&fixture.Length>=1&&fixture.Length<=1024&&fixture.EndsWith(".dkplugin",StringComparison.OrdinalIgnoreCase)&&
+      !fixture.Contains("\r")&&!fixture.Contains("\n")&&OwnedFileNameEdit(root,dialog,pid)==edit,
+      "Unexpected native local filename scope.");
+    var old=SetThreadDpiAwarenessContext(new IntPtr(-4));
+    Require(old!=IntPtr.Zero,"Native filename DPI unavailable.");
+    try{
+      FocusOwned(dialog,pid);
+      RECT area;Require(GetWindowRect(edit,out area)&&area.R-area.L>=4&&area.B-area.T>=4,"Native filename edit unavailable.");
+      var point=new POINT{X=area.L+(area.R-area.L)/2,Y=area.T+(area.B-area.T)/2};
+      Require(WindowFromPoint(point)==edit&&OwnedFileNameEdit(root,dialog,pid)==edit,"Native filename edit not at input point.");
+      ClickPoint(dialog,pid,point,stillMapped:()=>WindowFromPoint(point)==edit&&OwnedFileNameEdit(root,dialog,pid)==edit);
+      for(int i=0;i<8&&!LocalFocus(root,dialog,edit,pid);i++)Thread.Sleep(35);
+      LocalKeys(root,dialog,edit,pid,new[]{LocalKey(0x11,0,0),LocalKey(0x41,0,0),LocalKey(0x41,0,2),LocalKey(0x11,0,2)});
+      var keys=new List<LOCAL_KEY_INPUT>();
+      foreach(char c in fixture){keys.Add(LocalKey(0,c,4));keys.Add(LocalKey(0,c,6));}
+      LocalKeys(root,dialog,edit,pid,keys.ToArray());
+      bool exact=false;
+      for(int attempt=0;attempt<20;attempt++){
+        Require(LocalFocus(root,dialog,edit,pid),"Native filename focus changed during text verification.");
+        var observed=new StringBuilder(1025);UIntPtr result;
+        if(SendMessageTimeout(edit,0x000D,(UIntPtr)1025,observed,2,250,out result)!=IntPtr.Zero&&observed.ToString()==fixture){exact=true;break;}
+        Thread.Sleep(50);
+      }
+      Require(exact,"Native filename does not match selected fixture.");
+      // Standard common-dialog Enter submits exactly the confirmed filename.
+      LocalKeys(root,dialog,edit,pid,new[]{LocalKey(0x0D,0,0),LocalKey(0x0D,0,2)});
+    }finally{SetThreadDpiAwarenessContext(old);}
+  }
+`;
  // Only a specific owned, visible native file chooser, with a single bounded
  // known synthetic filename, is operated by the hosted test.
  adapt=one(adapt,"'VerifyDebugListener','AssertNoShare')][string]$Action","'VerifyDebugListener','AssertNoShare','PickLocalZip','AssertNoop')][string]$Action");
@@ -50,20 +127,65 @@ if($Action -in @('PickLocalZip','AssertNoop')){
     !(Test-Path -LiteralPath $fixture -PathType Leaf)){throw 'Invalid fixed disposable ZIP path.'}
   $phase='filename-edit'
   $query=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)
-  $nodes=@($ae.FindAll([Windows.Automation.TreeScope]::Descendants,$query))
-  if($nodes.Count -gt 160){throw 'Unexpected native edit count.'}
-  # Reuse the proven common-item-dialog shape: a nested Edit may have ID
-  # 1001 and the visible File name label belongs to its ComboBox ID 1148.
+  # IFileOpenDialog can appear before accessibility controls initialize.
+  # Poll bounded live snapshots; only the File name control in the exact
+  # owned dialog is eligible. A native HWND identity is a second narrow
+  # verifier when UIA reports an unlabelled nested edit.
   $label=@('File name:','File name','文件名:','文件名：','文件名')
-  $edit=@($nodes | Where-Object {
-    if($_.Current.ProcessId -ne $OwnerPid -or !$_.Current.IsEnabled -or $_.Current.IsOffscreen -or
-       $_.Current.AutomationId -cnotin @('1001','1148')) {return $false}
-    if($_.Current.Name -cin $label){return $true}
-    $parent=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($_)
-    return $null -ne $parent -and $parent.Current.ProcessId -eq $OwnerPid -and
-       $parent.Current.AutomationId -ceq '1148' -and
-       $parent.Current.ControlType -eq [Windows.Automation.ControlType]::ComboBox -and $parent.Current.Name -cin $label
-  })
+  $until=[DateTime]::UtcNow.AddSeconds(8)
+  $edit=@()
+  $total=0;$visible=0;$knownId=0;$labelled=0;$combo=0;$nativeFound=0;$snapError=0
+  do {
+    try {
+      $verifyRoot=@([FollowerNativeInput]::Roots([uint32]$OwnerPid,$title,$root))
+      if($verifyRoot.Count -ne 1 -or $verifyRoot[0] -ne $dialog){throw 'Owned file chooser changed.'}
+      $hwnd=[FollowerNativeInput]::OwnedFileNameEdit($root,$dialog,[uint32]$OwnerPid)
+      if($hwnd -ne [IntPtr]::Zero){
+        $phase='native-keyboard'
+        Write-Output 'DKTS_LOCAL_PICKER_EVENT=native-filename'
+        [FollowerNativeInput]::TypeOwnedFileAndOpen($root,$dialog,$hwnd,[uint32]$OwnerPid,$fixture)
+        Write-Output 'DKTS_LOCAL_PICKER_EVENT=native-keyboard'
+        exit 0
+      }
+      $nodes=@($ae.FindAll([Windows.Automation.TreeScope]::Descendants,$query))
+      if($nodes.Count -gt 160){throw 'Unexpected native edit count.'}
+      $total=$nodes.Count;$visible=0;$knownId=0;$labelled=0;$combo=0;$nativeFound=0
+      $candidates=@()
+      foreach($el in $nodes){
+        if($el.Current.ProcessId -ne $OwnerPid -or !$el.Current.IsEnabled -or $el.Current.IsOffscreen){continue}
+        $visible++
+        $id=[string]$el.Current.AutomationId
+        $isKnown=$id -cin @('1001','1148','1000')
+        if($isKnown){$knownId++}
+        $hasLabel=$el.Current.Name -cin $label
+        if($hasLabel){$labelled++}
+        $nested=$false
+        $parent=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($el)
+        for($i=0;$null -ne $parent -and $i -lt 5;$i++){
+          if($parent.Current.ProcessId -ne $OwnerPid -or $parent.Current.NativeWindowHandle -eq $dialog.ToInt64()){break}
+          if($parent.Current.AutomationId -ceq '1148' -and
+             $parent.Current.ControlType -eq [Windows.Automation.ControlType]::ComboBox){$nested=$true;break}
+          $parent=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($parent)
+        }
+        if($nested){$combo++}
+        if($hasLabel -or ($isKnown -and ($nested -or $id -ceq '1148'))){$candidates+=,$el}
+      }
+      $hwnd=[FollowerNativeInput]::OwnedFileNameEdit($root,$dialog,[uint32]$OwnerPid)
+      if($hwnd -ne [IntPtr]::Zero){
+        $nativeFound=1
+        $nativeEdit=[Windows.Automation.AutomationElement]::FromHandle($hwnd)
+        if($nativeEdit.Current.ProcessId -eq $OwnerPid -and $nativeEdit.Current.IsEnabled -and
+           !$nativeEdit.Current.IsOffscreen -and $nativeEdit.Current.ControlType -eq [Windows.Automation.ControlType]::Edit){
+          if($candidates.Count -eq 0){$candidates=@($nativeEdit)}
+          elseif($candidates.Count -eq 1 -and $candidates[0].Current.NativeWindowHandle -ne 0 -and
+            $candidates[0].Current.NativeWindowHandle -ne $hwnd.ToInt64()){throw 'Native and accessibility filename identities differ.'}
+        }
+      }
+      if($candidates.Count -eq 1){$edit=$candidates;break}
+    }catch{if($phase -eq 'native-keyboard'){throw};$snapError=1}
+    Start-Sleep -Milliseconds 180
+  } while([DateTime]::UtcNow -lt $until)
+  Write-Output ('DKTS_LOCAL_EDIT_SHAPE='+$total+','+$visible+','+$knownId+','+$labelled+','+$combo+','+$nativeFound+','+$snapError)
   if($edit.Count -ne 1){throw 'Expected unique native file name edit.'}
   Write-Output 'DKTS_LOCAL_PICKER_EVENT=filename-edit'
   $phase='filename-value'
@@ -97,7 +219,7 @@ if($Action -in @('PickLocalZip','AssertNoop')){
   }
 }
 `;
- adapt=one(adapt," s=one(s,'$deadline=[DateTime]::UtcNow.AddSeconds(10)',"," s=one(s,'$root=$roots[0]','$root=$roots[0]'+ "+JSON.stringify(localAction)+");\n s=one(s,'$deadline=[DateTime]::UtcNow.AddSeconds(10)',");
+ adapt=one(adapt," s=one(s,'$deadline=[DateTime]::UtcNow.AddSeconds(10)',"," s=one(s,'  public static void ClickShareButton(', "+JSON.stringify(nativeNameEdit)+"+'  public static void ClickShareButton(');\n s=one(s,'$root=$roots[0]','$root=$roots[0]'+ "+JSON.stringify(localAction)+");\n s=one(s,'$deadline=[DateTime]::UtcNow.AddSeconds(10)',");
  out['local-adapt-native-witness.cjs']=adapt;
 
  let signer=read('stage-tauri-official-dkts-proof.cjs');
@@ -157,8 +279,8 @@ if($Action -in @('PickLocalZip','AssertNoop')){
  runner=one(runner,'function native(host,script,action,rect){','function native(host,script,action,rect,file){');
  runner=one(runner," const p=spawnSync('pwsh',args,"," if(file)args.push('-Profile',file);\n const p=spawnSync('pwsh',args,");
  runner=one(runner," if(p.status!==0)throw Error('Owned native input '+action+' failed');",String.raw` if(action==='PickLocalZip'||action==='AssertNoop'){
-  const allowed=/^DKTS_LOCAL_PICKER_(?:EVENT=(?:start|owned-dialog|filename-edit|filename-value|open-button|open-invoke|verified-noop)|FAILURE=(?:start|dialog|uia-root|noop-message|fixture-path|filename-edit|filename-value|open-button|open-invoke))$/;
-  for(const line of String(p.stdout||'').split(/\r?\n/))if(allowed.test(line))console.log(line);
+  const allowed=/^DKTS_LOCAL_PICKER_(?:EVENT=(?:start|owned-dialog|filename-edit|filename-value|open-button|open-invoke|verified-noop|native-filename|native-keyboard)|FAILURE=(?:start|dialog|uia-root|noop-message|fixture-path|filename-edit|filename-value|open-button|open-invoke|native-keyboard))$/;
+  for(const line of String(p.stdout||'').split(/\r?\n/))if(allowed.test(line)||/^DKTS_LOCAL_EDIT_SHAPE=(?:[0-9]{1,3},){5}[01],[01]$/.test(line))console.log(line);
  }
  if(p.status!==0)throw Error('Owned native input '+action+' failed');`);
 
