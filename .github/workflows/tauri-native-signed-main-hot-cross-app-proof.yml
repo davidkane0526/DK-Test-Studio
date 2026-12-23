@@ -1,0 +1,159 @@
+name: DKTS actual higher full Tauri app signed hot recovery (disposable no-device matrix)
+on:
+  push:
+    branches: [feat/tauri-full-product-hot-proof]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-native-main:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && github.ref == 'refs/heads/feat/tauri-full-product-hot-proof' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[dkts-full-product-cross-app-proof]'))
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [before-native, after-native]
+    env:
+      DKTS_TAURI_SHADOW: '1'
+      DKTS_TAURI_SIGNED_MAIN_HOT_PROOF: '1'
+      DKDS_TAURI_TOP_PREVIEW: '1'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      DKDS_TAURI_OFFICIAL_HOT_MAIN: '1'
+      DKDS_PRODUCT_FULL_PROOF: '1'
+      DKDS_PRODUCT_CRASH_PHASE: ${{ matrix.phase }}
+      DKDS_SIGNED_MAIN_BASELINE_DIGEST: a14a6c642f1f383c56238f0594f81198ca567ad27abf3b096cf45ef762adfa1c
+      DKDS_SIGNED_MAIN_CANDIDATE_DIGEST: 4dd782a8975724bd7d70477658f236bdfa94a18eff87424c0c62b15f1e2d3870
+      DKDS_SIGNED_MAIN_REPEAT_DIGEST: 4f4dc942a780a284fd659204cb0deacb20d6dbf5660c60a692dee6f35354b015
+      # Configure Git BEFORE the hosted checkout, not after materialization.
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: dkts
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: 37a2d5c11720bb6678c18e185da4548b8f826f0a
+          persist-credentials: false
+          path: dkds-core
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Derive isolated actual DKTS host and independently verify SDK packages
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (!$IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Hosted native no-device proof only.' }
+          if (Test-Path -LiteralPath 'C:\S4200') { throw 'Unexpected instrument tooling; refusing no-device proof.' }
+          foreach ($known in @([Environment]::GetFolderPath('ApplicationData'),[Environment]::GetFolderPath('LocalApplicationData'))) {
+            if (!$known -or ![IO.Path]::IsPathFullyQualified($known) -or (Test-Path -LiteralPath (Join-Path $known 'studio.dk.test.tauripreview'))) { throw 'Pre-existing DKTS profile.' }
+          }
+          # Verify the initial hosted checkout was consistently materialized.
+          # Do not rewrite tracked files or dirty the exact candidate tree.
+          foreach ($checkout in @('dkts','dkds-core')) {
+            if ((git -C $checkout config --get core.autocrlf) -cne 'false' -or (git -C $checkout config --get core.eol) -cne 'lf') { throw "Git byte policy changed: $checkout" }
+            $dirty = @(git -C $checkout status --porcelain)
+            if ($dirty.Count -ne 0) { $dirty | Write-Output; throw "Disposable checkout changed: $checkout" }
+          }
+          $root = Join-Path $env:RUNNER_TEMP ('dkts-signed-main-'+[Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $env:DKDS_SIGNED_PACKAGE_DIR = Join-Path $root 'packages'
+          New-Item -ItemType Directory -Path $env:DKDS_SIGNED_PACKAGE_DIR | Out-Null
+          @'
+          const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto'),assert=require('node:assert/strict');
+          const dkts=path.resolve('dkts'),core=path.resolve('dkds-core'),out=process.env.DKDS_SIGNED_PACKAGE_DIR;
+          const {execFileSync}=require('node:child_process');
+          const tracked=execFileSync('git',['ls-tree','-rz','--full-tree','HEAD','--','integrations/dkds-native'],{cwd:dkts,encoding:'utf8'}).split('\0').filter(Boolean);
+          assert.ok(tracked.length>0,'Exact DKTS source tree absent');
+          for(const row of tracked){
+            const m=/^100(?:644|755) blob ([a-f0-9]{40})\t(.+)$/.exec(row);assert.ok(m,'Unexpected DKTS source tree entry');
+            const bytes=fs.readFileSync(path.join(dkts,m[2]));
+            assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),m[1],'Actual checkout bytes differ from Git blob: '+m[2]);
+          }
+          const {readSource}=require(path.join(dkts,'tools/native-plugin-source.cjs'));
+          const {writePackage,readPackage}=require(path.join(core,'tools/sdk/plugin-package-codec.js'));
+          const baseline=readSource(dkts);
+          assert.equal(baseline.manifest.id,'com.dkts.keithley-4200');assert.equal(baseline.manifest.version,'0.8.264');
+          for(const [version,digest] of [['0.8.264',process.env.DKDS_SIGNED_MAIN_BASELINE_DIGEST],['0.8.265',process.env.DKDS_SIGNED_MAIN_CANDIDATE_DIGEST],['0.8.266',process.env.DKDS_SIGNED_MAIN_REPEAT_DIGEST]]){
+            const model=structuredClone(baseline);model.manifest.version=version;
+            const pattern=/^ const manifest=(\{.*\});$/m;
+            assert.ok(pattern.test(model.files['plugin.js']));model.files['plugin.js']=model.files['plugin.js'].replace(pattern,()=> ' const manifest='+JSON.stringify(model.manifest)+';');
+            const bytes=writePackage(model);assert.equal(bytes.length,2048697);assert.equal(createHash('sha256').update(bytes).digest('hex'),digest);
+            const reread=readPackage(bytes,{bytes:bytes.length,sha256:digest,packageFormat:2,id:baseline.manifest.id,version,apiVersion:baseline.manifest.apiVersion});
+            assert.equal(reread.manifest.id,baseline.manifest.id);assert.equal(reread.manifest.version,version);assert.equal(reread.files.length,48);
+            assert.deepEqual(writePackage(JSON.parse(reread.schema1Bytes().toString('utf8'))),bytes);
+            fs.writeFileSync(path.join(out,'dkts-'+version+'.dkplugin'),bytes,{flag:'wx'});
+          }
+          '@ | node -
+          if ($LASTEXITCODE -ne 0) { throw 'Exact corrected DKTS package identity failed.' }
+          node --test dkts/tools/dkts-tauri-shadow-branch.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Strict hosted signed-main branch alias failed.' }
+          @'
+          const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{execFileSync}=require('node:child_process');
+          const dkts=path.resolve('dkts'),core=path.resolve('dkds-core'),pin=JSON.parse(fs.readFileSync(path.join(dkts,'tools/dkds-tauri-candidate.json'),'utf8'));
+          const git=(root,...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
+          const head=git(core,'rev-parse','HEAD'),down=git(dkts,'rev-parse','HEAD'),actual=require(path.join(dkts,'tools/core-source-integrity.cjs')).committedDigest(core,head);
+          const statusCore=git(core,'status','--porcelain'),statusDkts=git(dkts,'status','--porcelain');
+          console.log('Exact Core tree:',head,actual,'Expected:',pin.commit,pin.sourceTreeSha256);
+          console.log('Exact DKTS proof commit:',down,'Expected:',process.env.GITHUB_SHA);
+          if(statusCore||statusDkts)console.error({statusCore,statusDkts});
+          assert.equal(head,pin.commit);assert.equal(actual,pin.sourceTreeSha256);assert.equal(down,process.env.GITHUB_SHA);
+          assert.equal(statusCore,'');assert.equal(statusDkts,'');
+          '@ | node -
+          if ($LASTEXITCODE -ne 0) { throw 'Clean pinned source identity failed.' }
+          node dkts/tools/dkts-tauri-shadow.cjs dkds-core dkts-shadow
+          if ($LASTEXITCODE -ne 0) { throw 'Clean pinned actual DKTS host derivation failed.' }
+          $shadow = Get-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
+          if ($shadow.pluginVersion -cne '0.8.264' -or $shadow.dkdsCandidate -cne '37a2d5c11720bb6678c18e185da4548b8f826f0a' -or !$shadow.protectExistingData -or $shadow.hardwareTested) { throw 'Actual no-device fixture identity differs.' }
+          "DKDS_SIGNED_PACKAGE_DIR=$env:DKDS_SIGNED_PACKAGE_DIR" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "DKDS_SIGNED_BUILD_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Scoped disposable signer and actual signed DKTS native build
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          DKDS_TOP_FOCUS_RUNNER: ${{ runner.environment }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install stable --profile minimal
+          Push-Location dkts-shadow
+          try {
+            npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+            node scripts/prepare-tauri-desktop.cjs
+            node ../dkts/tools/check-dkts-tauri-plugin-export.cjs .
+            $proofFile = (node scripts/prove-tauri-main-hot-product-e2e.cjs --prepare $env:DKDS_SIGNED_PACKAGE_DIR | Select-Object -Last 1).Trim()
+            if (!$proofFile -or !(Test-Path -LiteralPath $proofFile -PathType Leaf)) { throw 'Disposable signed main proof descriptor missing.' }
+            $proof = Get-Content -LiteralPath $proofFile -Raw | ConvertFrom-Json
+            # Use the immutable release-tracked baseline history, independently
+            # verified against the actual SDK bytes and staged product record.
+            $trackedHistory = Get-Content -LiteralPath ../dkts/updates/plugin-recovery/baseline-history.json -Raw | ConvertFrom-Json
+            $fixtureHistory = Get-Content -LiteralPath src-tauri/dkts-official-baseline-history.json -Raw | ConvertFrom-Json
+            if (@($trackedHistory).Count -ne 1 -or @($fixtureHistory).Count -ne 1 -or $trackedHistory.version -cne '0.8.264' -or $trackedHistory.sha256 -cne $env:DKDS_SIGNED_MAIN_BASELINE_DIGEST -or $fixtureHistory.version -cne $trackedHistory.version -or $fixtureHistory.sha256 -cne $trackedHistory.sha256) { throw 'Tracked candidate canonical baseline history differs.' }
+            Copy-Item -LiteralPath ../dkts/updates/plugin-recovery/baseline-history.json -Destination src-tauri/dkts-official-baseline-history.json -Force
+            if ($proof.oldDigest -cne $env:DKDS_SIGNED_MAIN_BASELINE_DIGEST -or $proof.nextDigest -cne $env:DKDS_SIGNED_MAIN_CANDIDATE_DIGEST -or $proof.pins.'0.8.266' -cne $env:DKDS_SIGNED_MAIN_REPEAT_DIGEST) { throw 'Disposable signer package identity differs.' }
+            $env:TAURI_CONFIG = $proof.config | ConvertTo-Json -Depth 10 -Compress
+            cargo +stable build --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol,official-hot-main-proof --target-dir (Join-Path $env:DKDS_SIGNED_BUILD_ROOT 'target')
+            $oldHost = Join-Path $env:DKDS_SIGNED_BUILD_ROOT 'old-host'
+            $higherHost = Join-Path $env:DKDS_SIGNED_BUILD_ROOT 'higher-host'
+            New-Item -ItemType Directory -Path $oldHost,$higherHost | Out-Null
+            Copy-Item -LiteralPath (Join-Path $env:DKDS_SIGNED_BUILD_ROOT 'target/release/dkds-tauri-desktop.exe') -Destination $oldHost
+            node scripts/stage-tauri-product-higher-baseline.cjs $env:DKDS_SIGNED_PACKAGE_DIR
+            if ($LASTEXITCODE -ne 0) { throw 'Higher actual canonical baseline history stage failed.' }
+            node scripts/prepare-tauri-desktop.cjs
+            node ../dkts/tools/check-dkts-tauri-plugin-export.cjs .
+            cargo +stable build --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol,official-hot-main-proof --target-dir (Join-Path $env:DKDS_SIGNED_BUILD_ROOT 'target')
+            Copy-Item -LiteralPath (Join-Path $env:DKDS_SIGNED_BUILD_ROOT 'target/release/dkds-tauri-desktop.exe') -Destination $higherHost
+            node scripts/prove-tauri-main-hot-product-cross-app.cjs $proofFile (Join-Path $oldHost 'dkds-tauri-desktop.exe') (Join-Path $higherHost 'dkds-tauri-desktop.exe')
+          } finally {
+            Pop-Location
+            Remove-Item Env:TAURI_CONFIG -ErrorAction SilentlyContinue
+          }
