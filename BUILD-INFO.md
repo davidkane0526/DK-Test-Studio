@@ -1,10 +1,17 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a550` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.128`.
-- **Pinned read-only DKDS source:** 3.72.90, see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.259` (same source and exact KULT resource bytes as the independent update).
-- **Previous verified full release:** `V0.3.127 a550`.
+- **Development identity:** `a551` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.129`.
+- **Pinned read-only DKDS source:** 3.72.94, see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.264` (same source and exact KULT resource bytes as the independent update).
+- **Previous published full release:** `V0.3.128 a551`.
+
+## 2026-12-23 · Core 3.72.94 / cooperative signed plugin updates
+
+- Source release candidate: DKTS V0.3.129, embedded native plugin 0.8.264. Actual packaged Windows Electron proof with disposable signatures passed signed offline replacement, rollback, and sequential 0.8.264 → 0.8.265 → 0.8.266 transfer across one simulated loopback socket without reconnect or instrument output. See immutable DKTS source candidate `f1aa6c58c59db76e6b3cae2cfda08cec7602e7ab` and DKDS proof `6c1c1be98feb008c910dab3e97dfc57a7d1c9604`.
+- The local idle lease precedes native broker pause; active measurements/cleanup are never interrupted by updates. Exact signed package, project checkpoint, provider scope and native publication must agree. Existing raw measurement data is not rewritten.
+- The official recovery plugin lane retains API 1.19.0 and minimum Core 3.72.87. Actual 3.72.87 desktop ZIP parser/normalizer and dedicated TOP activity accepted the exact 0.8.264 package. Older hosts use their existing explicit restart path; cooperative hot update is only advertised by the new verified native host.
+- This prepares an app-first signed release. The existing 0.8.263 official index/immutable recovery history remain unchanged until the new full application and exact dedicated plugin-recovery release are signed and verified. Physical 4200A acceptance is not part of this software release proof; no real instrument was connected.
 
 ## 2026-12-23 · Core 3.72.90
 

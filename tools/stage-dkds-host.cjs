@@ -81,6 +81,12 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  if(fs.existsSync(hostPlugin))throw Error('Upstream unexpectedly contains DKTS plugin');
  const manifest=stagePlugin(dktsRoot,hostPlugin);
  if(manifest.id!==product.plugin.id)throw Error('Unexpected DKTS workspace plugin identity');
+ // The new pinned Core can trust an immutable dedicated-key seal. Developer
+ // previews and old fixture/production pins keep their existing startup.
+ if(provenance.verified===true&&!localPreview&&fs.existsSync(path.join(tmp,'desktop/main-modules/official-dkts-product-seal.js'))){
+  require('./dkts-official-electron-seal.cjs').write({dktsRoot,coreRoot:tmp,coreVersion:profile.upstream.version,manifest,pkg});
+  fs.writeFileSync(pkgFile,JSON.stringify(pkg,null,2)+'\n');
+ }
  // Keep manifest byte-compatible with its runtime-embedded declaration.
  // The upstream validator requires exact matching name/order/description.
  // Never reuse a generated catalog with removed analysis plugins.
