@@ -47,3 +47,8 @@ test('Pages keeps installers on every deploy and redeploys after a final build',
  // R-20261211-009: a dispatched (follow-dkds) build gets no workflow_run event, so it refreshes the channel itself.
  assert.match(read('dkts-framework-contract.yml'),/Refresh the update channel after a dispatched release[\s\S]*?gh workflow run core-pages\.yml/);
 });
+
+test('README and BUILD-INFO name the current DKTS version, so follow-dkds can raise it',()=>{
+ const text=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8'),{version}=JSON.parse(text('package.json'));
+ for(const file of ['README.md','BUILD-INFO.md'])assert.ok(text(file).includes('V'+version),file+' must mention V'+version);
+});
