@@ -29,7 +29,7 @@ function overlay(config, preview, evidence) {
 // tested and a dedicated environment supplies the trusted public fingerprint.
 function signedOverlay(config, preview, evidence, spec, fingerprint) {
   const base = overlay(config, preview, evidence);
-  const reviewedCore = '9925cb7e71f2dcf06ae2dd6738dc6cd9b98f9235';
+  const reviewedCore = 'ab3e9f259c9fc82e39045bc0a9be7cfabe82d365';
   const key = typeof spec?.publicKey === 'string' ? spec.publicKey.trim() : '';
   const hash = createHash('sha256').update(key).digest('hex');
   const number = s => s.split('.').map(Number);
