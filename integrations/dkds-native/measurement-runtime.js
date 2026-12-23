@@ -833,6 +833,8 @@ function stressStages(page,model,{prepare,scope,token}){
     let input;
     if(page.kind==='dc'&&page.dc.bodyResource!=='None'&&page.dc.bodyResource!==page.terminals.find(row=>row.logical==='B')?.resource)
      throw Error('工程体端映射与旧 DC 方案不同，请在工程端口栏确认体端');
+    const body=model.dcBodyIssue(page);
+    if(body)throw Error('体端接在 '+body.port+'，直流扫描不能使用 PMU。请在上方把体端改接 SMU 或 GNDU，或设为未分配。');
     const pmuTime=page.kind==='time'&&page.timing.mode===model.TIME_PMU_MODE;
     const pulse=page.kind==='pulse'?pulseSweepPlan(page):null;
     if(pulse?.needsPort)throw Error('请为漏极分配可执行脉冲的 SMU 或 PMU 端口。');

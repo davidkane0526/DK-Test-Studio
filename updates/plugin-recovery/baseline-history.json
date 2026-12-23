@@ -2,5 +2,17 @@
   {
     "version": "0.8.264",
     "sha256": "a14a6c642f1f383c56238f0594f81198ca567ad27abf3b096cf45ef762adfa1c"
+  },
+  {
+    "version": "0.8.265",
+    "sha256": "927ac350328724197dc75f94dd43e0505288e0112c7c71d772783ccc82b2ff9a"
+  },
+  {
+    "version": "0.8.266",
+    "sha256": "c30db40c2604a69c1ea8f87fada5990ac2bdf47926e532eadf62987b181a40e2"
+  },
+  {
+    "version": "0.8.267",
+    "sha256": "1831744cbc12df66e33be9b4350473df210545e62cb9bca855b23d39dedb7c9e"
   }
 ]

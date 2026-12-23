@@ -1524,6 +1524,8 @@
   "演示":"Demo",
   "直流扫描":"DC sweep",
   "处理数据无需授权":"No grant needed for data work",
-  "测量授权：先选测试":"Measurement grant: select a test first"
+  "测量授权：先选测试":"Measurement grant: select a test first",
+  "体端接在 ":"Body is on ",
+  "，直流扫描不能使用 PMU。请在上方把体端改接 SMU 或 GNDU，或设为未分配。":". A DC sweep cannot use a PMU. Above, map the body to an SMU or GNDU, or leave it unassigned."
  }),{replace:true});
 })();

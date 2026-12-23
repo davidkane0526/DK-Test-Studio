@@ -1,0 +1,1 @@
+C:\Users\dk\AppData\Local\Temp\claude\s\278680856530\scratchpad\dkts-tauri\tools\fixtures\tauri-preview-update-verifier\target\debug\dkds-tauri-preview-update-verifier.exe: C:\Users\dk\AppData\Local\Temp\claude\s\278680856530\scratchpad\dkts-tauri\tools\fixtures\tauri-preview-update-verifier\src\main.rs
