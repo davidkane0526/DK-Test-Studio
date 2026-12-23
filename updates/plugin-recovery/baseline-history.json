@@ -6,5 +6,9 @@
   {
     "version": "0.8.265",
     "sha256": "927ac350328724197dc75f94dd43e0505288e0112c7c71d772783ccc82b2ff9a"
+  },
+  {
+    "version": "0.8.266",
+    "sha256": "c30db40c2604a69c1ea8f87fada5990ac2bdf47926e532eadf62987b181a40e2"
   }
 ]

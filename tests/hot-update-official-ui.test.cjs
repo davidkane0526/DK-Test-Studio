@@ -92,3 +92,50 @@ test('once signed native route is observed, a lost owner facet cannot fall back 
  assert.match(f.statuses.at(-1),/signed official update route/);assert.equal(f.alerts.length,0);
  assert.equal(f.calls.filter(c=>c[0]==='install').length,1);
 });
+
+test('versioned native deferred-unsupported stays signed staged, nonmodal, no retry or restart required',async()=>{
+ const info={version:next,sha256:sha,hotUpdate:true,installedVersion:oldVersion,pendingVersion:next,hotState:'deferred-unsupported',hotStateVersion:next,hotRetryAvailable:false};
+ const f=setup({info});
+ await f.app.checkPluginUpdate();await f.app.checkPluginUpdate({manual:true});
+ assert.deepEqual(f.calls,[['check'],['check']]);assert.equal(f.ws.pluginHotUpdate.state,'deferred-unsupported');assert.equal(f.ws.pluginHotUpdate.version,next);
+ assert.match(f.statuses.at(-1),/staged.*not currently supported.*current version remains active.*no forced restart/);
+ const pending=await f.app.installPluginForAutomation({channel:true},'fixture');
+ assert.equal(pending.hotState,'deferred-unsupported');assert.equal(pending.hotPending,true);assert.equal(pending.applied,false);assert.equal(pending.requiresRestart,false);
+ f.emit('plugin:official-hot-status',{version:next,state:'deferred-unsupported'});await tick();
+ assert.equal(f.alerts.length,0);assert.equal(f.dialogs.length,0);assert.equal(f.prefs.pending,'');assert.equal(f.calls.filter(c=>c[0]==='install').length,0);
+});
+test('native transition version is exact, not relabeled to a newer current catalog',async()=>{
+ const later='0.8.266';
+ const f=setup({info:{version:later,sha256:sha,hotUpdate:true,installedVersion:oldVersion,pendingVersion:next,hotState:'deferred-active',hotStateVersion:later}});
+ await f.app.checkPluginUpdate({manual:true});assert.equal(f.ws.pluginHotUpdate,undefined);assert.match(f.statuses.at(-1),/unconfirmed/);
+ f.setInfo({version:later,sha256:sha,hotUpdate:true,installedVersion:oldVersion,pendingVersion:next,hotState:'deferred-unsupported',hotStateVersion:next});
+ await f.app.checkPluginUpdate({manual:true});assert.equal(f.ws.pluginHotUpdate.version,next);assert.equal(f.ws.pluginHotUpdate.state,'deferred-unsupported');
+ f.setInfo({version:later,sha256:sha,hotUpdate:true,installedVersion:oldVersion,pendingVersion:'',hotState:'rollback',hotStateVersion:next});
+ f.emit('plugin:official-hot-status',{version:later,state:'rollback'});await tick();assert.equal(f.ws.pluginHotUpdate.state,'deferred-unsupported');
+ f.emit('plugin:official-hot-status',{version:next,state:'rollback'});await tick();assert.equal(f.ws.pluginHotUpdate.version,next);assert.equal(f.ws.pluginHotUpdate.state,'rollback');
+ assert.equal(f.calls.filter(c=>c[0]==='install').length,0);
+ const g=setup({version:next,info:{version:later,sha256:sha,hotUpdate:true,installedVersion:next,pendingVersion:'',hotState:'applied',hotStateVersion:oldVersion}});
+ await g.app.checkPluginUpdate({manual:true});assert.equal(g.ws.pluginHotUpdate,undefined);assert.equal(g.calls.filter(c=>c[0]==='install').length,0);
+});
+test('manual retry respects explicit native refusal and exact pending/catalog identity; optional old host field remains compatible',async()=>{
+ const info={version:next,sha256:sha,hotUpdate:true,installedVersion:oldVersion,pendingVersion:next,hotState:'deferred-active',hotStateVersion:next};
+ const f=setup({info:{...info,hotRetryAvailable:false}});
+ await f.app.checkPluginUpdate({manual:true});assert.match(f.statuses.at(-1),/not confirmed retry availability/);
+ const pending=await f.app.installPluginForAutomation({channel:true},'fixture');assert.equal(pending.hotPending,true);assert.equal(pending.applied,false);assert.equal(f.calls.filter(c=>c[0]==='install').length,0);
+ f.setInfo({...info,version:'0.8.266',hotRetryAvailable:true});await f.app.checkPluginUpdate({manual:true});assert.match(f.statuses.at(-1),/identity differs/);
+ f.setInfo({...info,sha256:'bad',hotRetryAvailable:true});await f.app.checkPluginUpdate({manual:true});assert.equal(f.calls.filter(c=>c[0]==='install').length,0);
+ // Shipped Tauri versions provide hotStateVersion but predate the optional live retry flag.
+ f.setInfo(info);await f.app.checkPluginUpdate();assert.equal(f.calls.filter(c=>c[0]==='install').length,0);
+ await f.app.checkPluginUpdate({manual:true});assert.deepEqual(f.calls.filter(c=>c[0]==='install'),[['install',{version:next,sha256:sha}]]);
+ await f.app.checkPluginUpdate();assert.equal(f.calls.filter(c=>c[0]==='install').length,1);
+ assert.equal(f.alerts.length,0);assert.equal(f.dialogs.length,0);assert.equal(f.prefs.pending,'');
+});
+test('a retry whose host reports legacy restart is unconfirmed, not converted into a restart dialog or marker',async()=>{
+ const info={version:next,sha256:sha,hotUpdate:true,installedVersion:oldVersion,pendingVersion:next,hotState:'deferred-active',hotStateVersion:next,hotRetryAvailable:true};
+ const f=setup({info,result:{requiresRestart:true,pendingVersion:next}});
+ await f.app.checkPluginUpdate({manual:true});
+ assert.equal(f.calls.filter(c=>c[0]==='install').length,1);assert.match(f.statuses.at(-1),/unconfirmed/);
+ assert.equal(f.alerts.length,0);assert.equal(f.dialogs.length,0);assert.equal(f.prefs.pending,'');assert.notEqual(f.ws.pluginHotUpdate.state,'applied');
+ const g=setup({info,result:{cancelled:true}});await g.app.checkPluginUpdate({manual:true});
+ assert.equal(g.ws.pluginHotUpdate.state,'deferred-active');assert.equal(g.alerts.length,0);assert.equal(g.prefs.pending,'');
+});

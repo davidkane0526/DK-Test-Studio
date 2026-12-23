@@ -36,7 +36,8 @@
   let pluginUpdateBusy=false;
   // Only the signed native facade may advertise cooperative hot updates.
   // Staging is not activation; candidate registration is not native ACK.
-  const hotStates=new Set(['staged','applying','deferred-active','reconcile-required','applied','rollback']);
+  const hotStates=new Set(['staged','applying','deferred-active','deferred-unsupported','reconcile-required','applied','rollback']);
+  const stagedStates=new Set(['staged','applying','deferred-active','deferred-unsupported']);
   function presentHot(version,state){
    if(!semver(version)||!hotStates.has(state))return false;
    if(state==='applied'&&version!==manifest.version)return false; // never claim a staged/old renderer is active
@@ -44,7 +45,8 @@
    const label={
     staged:tr(' 已验证并暂存，等待热更新',' verified and staged for hot update'),
     applying:tr(' 正在热更新…',' applying hot update…'),
-    'deferred-active':tr(' 已暂存，当前操作结束后可重新检查',' staged; check again after the current operation finishes'),
+    'deferred-active':tr(' 已暂存，当前操作结束后点击「检查更新」重试',' staged; select Check Updates to retry after the current operation finishes'),
+    'deferred-unsupported':tr(' 已暂存，当前工作区或宿主暂不支持热切换；保持当前版本，不会强制重启',' staged; hot switching is not currently supported. The current version remains active; no forced restart'),
     'reconcile-required':tr(' 热更新尚未确认，请保留当前工作',' hot update is not confirmed; keep the current workspace'),
     applied:tr(' 已热更新，无需重启',' applied without restart'),
     rollback:tr(' 热更新未生效，已恢复原版本',' not applied; previous version restored')
@@ -55,11 +57,33 @@
   const hotAuthority=info=>info?.hotUpdate===true&&semver(info.installedVersion)&&info.installedVersion===manifest.version;
   function nativeHotState(info){
    if(!hotAuthority(info)||info.hotState!=null&&!hotStates.has(info.hotState))return null;
-   const pending=semver(info.pendingVersion)&&newerVersion(info.pendingVersion,manifest.version)?info.pendingVersion:'';
+   if(info.pendingVersion!=null&&info.pendingVersion!==''&&(!semver(info.pendingVersion)||!newerVersion(info.pendingVersion,manifest.version)))return null;
+   const pending=info.pendingVersion||'';
    const state=hotStates.has(info.hotState)?info.hotState:pending?'staged':null;
-   if(!state||state==='applied'&&pending||['staged','applying','deferred-active'].includes(state)&&!pending)return null;
-   const version=state==='applied'?info.installedVersion:pending||info.version;
-   return semver(version)?{version,state,pending}:null;
+   const stateVersion=info.hotStateVersion;
+   if(stateVersion!=null&&!semver(stateVersion))return null;
+   // Tauri reports the exact native transition version independently from
+   // the latest catalog. A staged/terminal state must not be relabeled
+   // because the channel advanced while the old update was pending.
+   if(!state||stagedStates.has(state)&&!pending||
+      (state==='applied'||state==='rollback')&&pending||
+      pending&&stateVersion!=null&&stateVersion!==pending||
+      state==='applied'&&stateVersion!=null&&stateVersion!==info.installedVersion)return null;
+   const version=state==='applied'?info.installedVersion:pending||stateVersion||info.version;
+   if(!semver(version)||state==='rollback'&&!newerVersion(version,manifest.version))return null;
+   return {version,state,pending};
+  }
+  const hasNativeHotState=info=>info.hotState!=null||info.hotStateVersion!=null||!!info.pendingVersion;
+  const exactPendingRetry=(info,hot)=>hot?.state==='deferred-active'&&hot.pending===info.version&&
+   hot.version===info.version&&/^[0-9a-f]{64}$/.test(info.sha256||'')&&
+   (info.hotRetryAvailable==null||info.hotRetryAvailable===true)&&!info.deferredReason;
+  function pendingRetryBlocked(info,hot){
+   if(hot?.state!=='deferred-active'||hot.pending!==info.version||hot.version!==info.version||
+      !/^[0-9a-f]{64}$/.test(info.sha256||'')){
+    ctx.status.set(tr('已暂存的更新身份与当前通道不同，请保持现有工作区。','The staged update identity differs from the current channel. Keep the current workspace.'));
+   }else if(info.hotRetryAvailable===false||info.hotRetryAvailable!=null&&info.hotRetryAvailable!==true||info.deferredReason){
+    ctx.status.set(tr('插件已暂存；宿主尚未确认可继续热更新。请稍后重新检查，当前版本不变。','The plugin is staged, but the host has not confirmed retry availability. Check again later; the current version is unchanged.'));
+   }
   }
   // This event is emitted by the native/Core signed transaction after its
   // actual state transition. Never infer success from plugin:activated.
@@ -74,10 +98,13 @@
     if(hot&&hot.version===event.version&&hot.state===event.state&&presentHot(hot.version,hot.state))ws.pluginUpdate=null;
    }).catch(()=>{});
   });
-  function nativeInstallOutcome(info,result){
+  function nativeInstallOutcome(info,result,{retry=false}={}){
    if(result?.cancelled)return {cancelled:true};
    if(result?.pendingVersion!==info.version)throw Error(tr('官方插件尚未安装。','The official plugin was not staged.'));
-   if(result.requiresRestart===true)return {legacy:true};
+   if(result.requiresRestart===true){
+    if(retry)throw Error(tr('暂存更新的热切换资格已变化，状态尚未确认。','The staged update lost hot-switch eligibility; its state is unconfirmed.'));
+    return {legacy:true};
+   }
    if(hotAuthority(info)&&result.ok===true&&result.version===info.version&&result.requiresRestart===false&&
       result.hotPending===true&&result.installationKind==='official-signed'){
     // Do not set the legacy restart marker or display a completion modal;
@@ -99,23 +126,26 @@
     const native=official();
     const info=native?await native.check():await readChannelInfo();
     if(native&&info.hotUpdate===true&&(!hotAuthority(info)||info.hotState!=null&&!hotStates.has(info.hotState))){
-     ws.pluginUpdate=null;ctx.status.set(tr('官方热更新状态尚未确认。','The official hot update status is unconfirmed.'));return;
+     ws.pluginUpdate=null;delete ws.pluginHotUpdate;ctx.status.set(tr('官方热更新状态尚未确认。','The official hot update status is unconfirmed.'));return;
     }
     const staged=native?String(info.pendingVersion||''):pendingVersion();
     const pending=staged&&newerVersion(staged,manifest.version)?staged:'',baseline=pending||manifest.version;
     const available=newerVersion(info.version,baseline)?info:null;
     ws.pluginUpdate=available;
     const hot=native?nativeHotState(info):null;
-    if(native&&info.hotUpdate===true&&info.hotState!=null&&!hot){
-     ws.pluginUpdate=null;ctx.status.set(tr('官方热更新状态尚未确认。','The official hot update status is unconfirmed.'));return;
+    if(native&&info.hotUpdate===true&&hasNativeHotState(info)&&!hot){
+     ws.pluginUpdate=null;delete ws.pluginHotUpdate;ctx.status.set(tr('官方热更新状态尚未确认。','The official hot update status is unconfirmed.'));return;
     }
     if(hot&&(hot.pending||hot.state==='reconcile-required'||hot.state==='applying')){
      // Never supersede a still-pending native transaction or re-label it as
      // a restart install. Explicit manual check may nudge only the same
      // signed pending version once the instrument is actually idle.
      ws.pluginUpdate=null;presentHot(hot.version,hot.state);
-     if(manual&&hot.state==='deferred-active'&&hot.pending===info.version&&instrumentIdle()&&!measurementRuntime.status().shutdownUnknown)
-      await promptPluginUpdate(info);
+     if(manual&&hot.state==='deferred-active'){
+      if(exactPendingRetry(info,hot)&&instrumentIdle()&&!measurementRuntime.status().shutdownUnknown)
+       await retryPendingHotUpdate(info);
+      else if(!exactPendingRetry(info,hot))pendingRetryBlocked(info,hot);
+     }
      return;
     }
     if(hot&&hot.state==='rollback'&&!manual){ws.pluginUpdate=null;presentHot(hot.version,hot.state);return;}
@@ -132,6 +162,22 @@
     if(manual||(!native&&pluginUpdatePrefs.get('dismissed')!==available.version))await promptPluginUpdate(available);
    }catch(error){if(manual)ctx.status.set(tr('检查插件更新失败：','Plugin update check failed: ')+String(error.message||error));}
    finally{pluginUpdateBusy=false;}
+  }
+  // An explicit Check Updates on the same signed pending identity is a
+  // retry, not a new install prompt. Native still owns admission and the
+  // existing approval; never auto-retry or infer that staging applied.
+  async function retryPendingHotUpdate(info){
+   try{
+    assertInstrumentIdle();
+    const native=official();if(!native)throw Error(tr('官方更新暂不可用。','The official update route is temporarily unavailable.'));
+    ctx.status.set(tr('正在请求继续热更新 v','Requesting hot update retry for v')+info.version);
+    const result=await native.install({version:info.version,sha256:info.sha256});
+    const outcome=nativeInstallOutcome(info,result,{retry:true});
+    if(outcome.cancelled)presentHot(info.version,'deferred-active');
+   }catch(error){
+    // No restart dialog, new legacy marker or repeated attempt on error.
+    ctx.status.set(tr('热更新重试尚未确认：','Hot update retry is unconfirmed: ')+String(error.message||error));
+   }
   }
   async function promptPluginUpdate(info){
    if(!official()){
@@ -237,16 +283,17 @@
    if(native){
     if(channel!==true)throw Error(tr('Tauri 只允许安装已签名的官方插件。','Tauri accepts only signed official plugin updates.'));
     const info=await native.check();
-    if(info.hotUpdate===true&&(!hotAuthority(info)||info.hotState!=null&&!nativeHotState(info)))throw Error(tr('官方热更新状态尚未确认。','The official hot update status is unconfirmed.'));
+    if(info.hotUpdate===true&&(!hotAuthority(info)||hasNativeHotState(info)&&!nativeHotState(info)))throw Error(tr('官方热更新状态尚未确认。','The official hot update status is unconfirmed.'));
     const hot=nativeHotState(info);
-    if(hot&&(hot.state==='reconcile-required'||hot.pending&&(hot.state!=='deferred-active'||hot.pending!==info.version))){
+    if(hot&&(hot.state==='reconcile-required'||hot.pending&&!exactPendingRetry(info,hot))){
      presentHot(hot.version,hot.state);
+     if(hot.state==='deferred-active')pendingRetryBlocked(info,hot);
      return {ok:hot.state!=='reconcile-required',id:manifest.id,previousVersion:manifest.version,
       pendingVersion:hot.pending||null,requiresRestart:false,hotPending:!!hot.pending,applied:false,hotState:hot.state,installationKind:'official-signed'};
     }
     assertInstrumentIdle();
     const result=await native.install({version:info.version,sha256:info.sha256});
-    const outcome=nativeInstallOutcome(info,result);
+    const outcome=nativeInstallOutcome(info,result,{retry:!!hot?.pending});
     if(outcome.cancelled)return {ok:false,cancelled:true};
     if(outcome.hot)return {ok:true,id:manifest.id,previousVersion:manifest.version,pendingVersion:info.version,requiresRestart:false,hotPending:true,applied:false,installationKind:'official-signed'};
     ws.pluginUpdate=null;rememberInstalled(info.version);
