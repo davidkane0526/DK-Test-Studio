@@ -5,6 +5,7 @@ const fs=require('node:fs'), path=require('node:path'), cp=require('node:child_p
 const {committedDigest}=require('./core-source-integrity.cjs');
 const expectedBranch='refs/heads/feat/tauri-windows-shadow';
 const signedMainProofBranch='refs/heads/feat/tauri-signed-connected-hot-proof';
+const fullProductProofBranch='refs/heads/feat/tauri-full-product-hot-proof';
 const expectedRepo='davidkane0526/DK-Test-Studio';
 const invariant=(ok,message)=>{if(!ok)throw Error(message);};
 const read=(root,name)=>JSON.parse(fs.readFileSync(path.join(root,name),'utf8'));
@@ -28,8 +29,10 @@ function readCandidate(env=process.env){
     const signedHostedMainProof=env.GITHUB_REF===signedMainProofBranch&&env.DKTS_TAURI_SIGNED_MAIN_HOT_PROOF==='1'&&
       env.RUNNER_ENVIRONMENT==='github-hosted'&&env.DKDS_MAIN_HOT_SIGNED_PROOF==='1'&&env.DKDS_MAIN_HOT_FIXTURE_MINIMAL==='1'&&
       env.DKDS_MAIN_HOT_CONNECTIVITY_PROOF==='1'&&env.DKDS_SIGNED_MAIN_CONNECTED_PROOF==='1'&&env.DKDS_SIGNED_MAIN_PREFLIGHT_PROOF==='1';
+    const fullProductProof=env.GITHUB_REF===fullProductProofBranch&&env.DKTS_TAURI_SIGNED_MAIN_HOT_PROOF==='1'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.DKDS_TAURI_OFFICIAL_HOT_MAIN==='1'&&env.DKDS_PRODUCT_FULL_PROOF==='1'&&
+      !env.DKDS_MAIN_HOT_SIGNED_PROOF&&!env.DKDS_MAIN_HOT_FIXTURE_MINIMAL&&!env.DKDS_MAIN_HOT_CONNECTIVITY_PROOF&&!env.DKDS_SIGNED_MAIN_CONNECTED_PROOF;
     invariant(env.GITHUB_ACTIONS==='true'&&env.GITHUB_REPOSITORY===expectedRepo&&
-      (env.GITHUB_REF===expectedBranch||signedHostedMainProof),
+      (env.GITHUB_REF===expectedBranch||signedHostedMainProof||fullProductProof),
       'Tauri candidate CI can only run on the isolation branch or exact hosted signed-main proof branch.');
   }
   const p=read(__dirname,'dkds-tauri-candidate.json');

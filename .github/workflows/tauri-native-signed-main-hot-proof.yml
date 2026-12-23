@@ -1,13 +1,13 @@
-name: DKTS actual Tauri signed connected repeated main update (disposable localhost proof)
+name: DKTS actual full-catalog Tauri signed product hot update (disposable no-device proof)
 on:
   push:
-    branches: [feat/tauri-signed-connected-hot-proof]
+    branches: [feat/tauri-full-product-hot-proof]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   signed-native-main:
-    if: github.repository == 'davidkane0526/DK-Test-Studio' && github.ref == 'refs/heads/feat/tauri-signed-connected-hot-proof' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[dkts-native-signed-connected-hot-proof]'))
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && github.ref == 'refs/heads/feat/tauri-full-product-hot-proof' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[dkts-full-product-hot-proof]'))
     runs-on: windows-latest
     timeout-minutes: 35
     env:
@@ -15,11 +15,8 @@ jobs:
       DKTS_TAURI_SIGNED_MAIN_HOT_PROOF: '1'
       DKDS_TAURI_TOP_PREVIEW: '1'
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      DKDS_MAIN_HOT_FIXTURE_MINIMAL: '1'
-      DKDS_MAIN_HOT_CONNECTIVITY_PROOF: '1'
-      DKDS_MAIN_HOT_SIGNED_PROOF: '1'
-      DKDS_SIGNED_MAIN_CONNECTED_PROOF: '1'
-      DKDS_SIGNED_MAIN_PREFLIGHT_PROOF: '1'
+      DKDS_TAURI_OFFICIAL_HOT_MAIN: '1'
+      DKDS_PRODUCT_FULL_PROOF: '1'
       DKDS_SIGNED_MAIN_BASELINE_DIGEST: a14a6c642f1f383c56238f0594f81198ca567ad27abf3b096cf45ef762adfa1c
       DKDS_SIGNED_MAIN_CANDIDATE_DIGEST: 4dd782a8975724bd7d70477658f236bdfa94a18eff87424c0c62b15f1e2d3870
       DKDS_SIGNED_MAIN_REPEAT_DIGEST: 4f4dc942a780a284fd659204cb0deacb20d6dbf5660c60a692dee6f35354b015
@@ -37,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 3efb514bf1bcd2a9a422524f112d817e30a909b4
+          ref: 0e7549f7ccc353f0d0afa38e4473e365628870ab
           persist-credentials: false
           path: dkds-core
       - uses: actions/setup-node@v4
@@ -111,7 +108,7 @@ jobs:
           node dkts/tools/dkts-tauri-shadow.cjs dkds-core dkts-shadow
           if ($LASTEXITCODE -ne 0) { throw 'Clean pinned actual DKTS host derivation failed.' }
           $shadow = Get-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
-          if ($shadow.pluginVersion -cne '0.8.264' -or $shadow.dkdsCandidate -cne '3efb514bf1bcd2a9a422524f112d817e30a909b4' -or !$shadow.protectExistingData -or $shadow.hardwareTested) { throw 'Actual no-device fixture identity differs.' }
+          if ($shadow.pluginVersion -cne '0.8.264' -or $shadow.dkdsCandidate -cne '0e7549f7ccc353f0d0afa38e4473e365628870ab' -or !$shadow.protectExistingData -or $shadow.hardwareTested) { throw 'Actual no-device fixture identity differs.' }
           "DKDS_SIGNED_PACKAGE_DIR=$env:DKDS_SIGNED_PACKAGE_DIR" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "DKDS_SIGNED_BUILD_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Scoped disposable signer and actual signed DKTS native build
@@ -128,13 +125,19 @@ jobs:
             npm install --ignore-scripts --no-package-lock --no-audit --no-fund
             node scripts/prepare-tauri-desktop.cjs
             node ../dkts/tools/check-dkts-tauri-plugin-export.cjs .
-            $proofFile = (node scripts/prove-tauri-main-hot-connected.cjs --prepare $env:DKDS_SIGNED_PACKAGE_DIR | Select-Object -Last 1).Trim()
+            $proofFile = (node scripts/prove-tauri-main-hot-product-e2e.cjs --prepare $env:DKDS_SIGNED_PACKAGE_DIR | Select-Object -Last 1).Trim()
             if (!$proofFile -or !(Test-Path -LiteralPath $proofFile -PathType Leaf)) { throw 'Disposable signed main proof descriptor missing.' }
             $proof = Get-Content -LiteralPath $proofFile -Raw | ConvertFrom-Json
+            # Use the immutable release-tracked baseline history, independently
+            # verified against the actual SDK bytes and staged product record.
+            $trackedHistory = Get-Content -LiteralPath ../dkts/updates/plugin-recovery/baseline-history.json -Raw | ConvertFrom-Json
+            $fixtureHistory = Get-Content -LiteralPath src-tauri/dkts-official-baseline-history.json -Raw | ConvertFrom-Json
+            if (@($trackedHistory).Count -ne 1 -or @($fixtureHistory).Count -ne 1 -or $trackedHistory.version -cne '0.8.264' -or $trackedHistory.sha256 -cne $env:DKDS_SIGNED_MAIN_BASELINE_DIGEST -or $fixtureHistory.version -cne $trackedHistory.version -or $fixtureHistory.sha256 -cne $trackedHistory.sha256) { throw 'Tracked candidate canonical baseline history differs.' }
+            Copy-Item -LiteralPath ../dkts/updates/plugin-recovery/baseline-history.json -Destination src-tauri/dkts-official-baseline-history.json -Force
             if ($proof.oldDigest -cne $env:DKDS_SIGNED_MAIN_BASELINE_DIGEST -or $proof.nextDigest -cne $env:DKDS_SIGNED_MAIN_CANDIDATE_DIGEST -or $proof.pins.'0.8.266' -cne $env:DKDS_SIGNED_MAIN_REPEAT_DIGEST) { throw 'Disposable signer package identity differs.' }
             $env:TAURI_CONFIG = $proof.config | ConvertTo-Json -Depth 10 -Compress
-            cargo +stable build --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol,top-ci,preview-updater --target-dir (Join-Path $env:DKDS_SIGNED_BUILD_ROOT 'target')
-            node scripts/prove-tauri-main-hot-connected.cjs --run $proofFile (Join-Path $env:DKDS_SIGNED_BUILD_ROOT 'target/release/dkds-tauri-desktop.exe')
+            cargo +stable build --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol,official-hot-main-proof --target-dir (Join-Path $env:DKDS_SIGNED_BUILD_ROOT 'target')
+            node scripts/prove-tauri-main-hot-product-e2e.cjs --run $proofFile (Join-Path $env:DKDS_SIGNED_BUILD_ROOT 'target/release/dkds-tauri-desktop.exe')
           } finally {
             Pop-Location
             Remove-Item Env:TAURI_CONFIG -ErrorAction SilentlyContinue
