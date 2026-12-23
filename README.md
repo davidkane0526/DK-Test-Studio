@@ -14,7 +14,7 @@
 
 ## 插件安装与更新
 
-Windows 与 Android 使用同一个 ZIP 插件。下载的文件保留 `.dkplugin` 后缀，不必改名或解压。在「插件管理」选择文件安装，或使用「检查更新」安装后重启。旧应用先用「程序更新」升级主程序。现行 [插件索引](https://davidkane0526.github.io/DK-Test-Studio/plugin-2/latest.json) 只指向一份 ZIP；主程序更新地址不变。
+Windows 与 Android 使用同一个 ZIP 插件。下载的文件保留 `.dkplugin` 后缀，不必改名或解压。在「插件管理」选择文件安装，或使用「检查更新」。通过「检查更新」获取的官方签名包，在支持协作热更新的桌面宿主空闲后自动生效；手动安装、旧宿主或不支持的更新仍按明确提示正常重启。旧应用先用「程序更新」升级主程序。现行 [插件索引](https://davidkane0526.github.io/DK-Test-Studio/plugin-2/latest.json) 只指向一份 ZIP；主程序更新地址不变。
 
 开发：使用 Node.js 22.12+，运行 `npm run plugin:native`。SDK 来自 `tools/dkds-pin.json` 指定的 DKDS 主线。AI/MCP 的 `dkts_plugin_install` 可传 `{"channel":true}`；本地包传 `packageBase64`（ZIP 原始字节的 Base64）、`version`、`sha256`，按需传 `apiVersion`。不再支持 JSON 插件文件。
 
