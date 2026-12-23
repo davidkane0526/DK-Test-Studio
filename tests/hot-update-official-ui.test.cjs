@@ -6,18 +6,18 @@ new Function('window',source)({DKDSPluginModules:{define(_id,name,module){if(nam
 const sha='a'.repeat(64);
 const oldVersion='0.8.264',next='0.8.265';
 function setup({version=oldVersion,hot=true,idle=true,info,result}={}){
- const statuses=[],alerts=[],dialogs=[],calls=[],handlers=new Map(),prefs={dismissed:'',pending:''};
+ const statuses=[],alerts=[],dialogs=[],answers=[],calls=[],handlers=new Map(),prefs={dismissed:'',pending:''};
  let nativeInfo=info||{version:next,sha256:sha,pendingVersion:'',installedVersion:version,...(hot?{hotUpdate:true}:{})};
  let nativeResult=result||{...(hot?{ok:true,version:next,requiresRestart:false,hotPending:true,installationKind:'official-signed'}:{requiresRestart:true}),pendingVersion:next};
  let idleNow=idle;
  const official={async check(){calls.push(['check']);return nativeInfo;},async install(request){calls.push(['install',request]);return nativeResult;}};
  const ctx={project:{withRestoredIdentity(){}},packages:{newerVersion:(a,b)=>a.localeCompare(b,undefined,{numeric:true})>0,sha256Hex:async()=>sha,officialDktsUpdate:official,install:async()=>{throw Error('must never fall back to unsigned route');}},
-  ui:{settings:{define:()=>({get:key=>prefs[key],set:patch=>Object.assign(prefs,patch)})},dialogs:{show:async spec=>{dialogs.push(spec);return 'install';},alert:async spec=>{alerts.push(spec);}}},
+  ui:{settings:{define:()=>({get:key=>prefs[key],set:patch=>Object.assign(prefs,patch)})},dialogs:{show:async spec=>{dialogs.push(spec);return answers.shift()||'install';},alert:async spec=>{alerts.push(spec);}}},
   events:{on:(name,fn)=>handlers.set(name,fn)},status:{set:text=>statuses.push(text)}};
  const app={measurementRuntime:{status:()=>({shutdownUnknown:false})},manifest:{id:'com.dkts.keithley-4200',version,apiVersion:'1.19.0'},recoveryCapabilities:{deferred:true}};
  const ws={};
  updatePanel.attach({ctx,app,late:{tr:(zh,en)=>en,instrumentIdle:()=>idleNow},ws});
- return {ctx,app,ws,statuses,alerts,dialogs,calls,prefs,emit:(name,event)=>handlers.get(name)?.(event),setInfo:value=>nativeInfo=value,setResult:value=>nativeResult=value,idle:value=>idleNow=value};
+ return {ctx,app,ws,statuses,alerts,dialogs,answers,calls,prefs,emit:(name,event)=>handlers.get(name)?.(event),setInfo:value=>nativeInfo=value,setResult:value=>nativeResult=value,idle:value=>idleNow=value};
 }
 const tick=async()=>{await Promise.resolve();await Promise.resolve();await Promise.resolve();await Promise.resolve();};
 test('native signed hot install stages exact target and opens no restart/completion modal',async()=>{
@@ -98,7 +98,7 @@ test('versioned native deferred-unsupported stays signed staged, nonmodal, no re
  const f=setup({info});
  await f.app.checkPluginUpdate();await f.app.checkPluginUpdate({manual:true});
  assert.deepEqual(f.calls,[['check'],['check']]);assert.equal(f.ws.pluginHotUpdate.state,'deferred-unsupported');assert.equal(f.ws.pluginHotUpdate.version,next);
- assert.match(f.statuses.at(-1),/staged.*not currently supported.*current version remains active.*no forced restart/);
+ assert.match(f.statuses.at(-1),/not active yet; select Check Updates to continue/);
  const pending=await f.app.installPluginForAutomation({channel:true},'fixture');
  assert.equal(pending.hotState,'deferred-unsupported');assert.equal(pending.hotPending,true);assert.equal(pending.applied,false);assert.equal(pending.requiresRestart,false);
  f.emit('plugin:official-hot-status',{version:next,state:'deferred-unsupported'});await tick();
@@ -158,5 +158,9 @@ test('Check Updates retries a deferred-unsupported update, and replaces a waitin
  const g=setup({info:{...info,version:later,hotState:'deferred-active'},result});
  await g.app.checkPluginUpdate();assert.deepEqual(installs(g),[]);
  await g.app.checkPluginUpdate({manual:true});assert.deepEqual(installs(g),[later]);assert.equal(g.ws.pluginHotUpdate.version,later);
- const busy=setup({info:{...info,version:later},result,idle:false});await busy.app.checkPluginUpdate({manual:true});assert.deepEqual(installs(busy),[]);
+ const busy=setup({info:{...info,version:later},result,idle:false});await busy.app.checkPluginUpdate({manual:true});assert.deepEqual(installs(busy),[later]);
+ // The host asked for this version before, so the plugin asks before a measurement is stopped.
+ const retry=setup({info,idle:false});retry.answers.push('later');await retry.app.checkPluginUpdate({manual:true});
+ assert.deepEqual(installs(retry),[]);assert.match(retry.dialogs[0].detail,/stopped safely first/);
+ retry.answers.push('update');await retry.app.checkPluginUpdate({manual:true});assert.deepEqual(installs(retry),[next]);
 });

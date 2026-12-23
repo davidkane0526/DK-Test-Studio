@@ -66,7 +66,7 @@ test('bad content, failed transfer, reader refusal and identity changes stop bef
  }))});
  await assert.rejects(cut.auto(),/interrupted/);assert.deepEqual(cut.writes,[]);assert.deepEqual(cut.urls,['latest.json',partner.file]);
 });
-test('both entry points recheck late hardware and install permission after the asynchronous reader',async()=>{
+test('both entry points recheck late install permission, and automation late hardware, after the asynchronous reader',async()=>{
  for(const action of ['auto','manual'])for(const phase of ['busy','unknown','withdrawn']){
   const s=fixture({decode:async state=>{
    await Promise.resolve();
@@ -75,6 +75,8 @@ test('both entry points recheck late hardware and install permission after the a
    if(phase==='unknown')state.unknown=true;
    return pkg;
   }});
+  // R-20261223-009: a confirmed manual update is stored during a measurement; automation still waits.
+  if(action==='manual'&&phase!=='withdrawn'){await s.manual();assert.equal(s.writes.length,1);continue;}
   if(action==='auto')await assert.rejects(s.auto(),/测量进行中|不支持安装/);
   else {await s.manual();assert.match(s.alerts.at(-1).message,/测量进行中|不支持安装/);}
   assert.equal(s.calls.length,1);assert.deepEqual(s.writes,[]);assert.equal(s.pending.pending,undefined);
