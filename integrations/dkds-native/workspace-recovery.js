@@ -219,7 +219,34 @@
   return proof;
  }
 
- const attach=host=>Object.freeze({SCHEMA,forgetProject,owner,current,pendingHere,recoveredResult,restoreTables,stageWorkspace,persist,
+ // Undo history lives only in memory. A hot update replaces the page, so the old
+ // page leaves its history in this window's session storage and the new page
+ // takes it back. It is used only for the exact same project, tab and content.
+ const EDITS_KEY='dkts.hot-update.edits.v1',EDITS_LIMIT=3*1024*1024;
+ function carryEdits(storage,{projectId,tabId,content,past,future}){
+  try{
+   storage.removeItem(EDITS_KEY);
+   if(!past.length&&!future.length)return true;
+   // Keep the nearest steps when the whole history is too large.
+   let room=EDITS_LIMIT-content.length;
+   const nearest=rows=>{const kept=[];for(const row of [...rows].reverse()){const size=JSON.stringify(row).length;if(size>room)break;room-=size;kept.unshift(row);}return kept;};
+   const kept={past:nearest(past),future:nearest(future)};
+   storage.setItem(EDITS_KEY,JSON.stringify({projectId,tabId,content,...kept}));
+   return kept.past.length===past.length&&kept.future.length===future.length;
+  }catch{return false;}
+ }
+ function carriedEdits(storage,{projectId,tabId,content,validate}){
+  try{
+   const saved=JSON.parse(storage.getItem(EDITS_KEY)||'null');
+   if(!saved||saved.projectId!==projectId||saved.tabId!==tabId||saved.content!==content)return null;
+   // A step this version cannot read also makes every older step unreachable.
+   const readable=rows=>{const kept=[];for(const row of [...rows].reverse()){try{kept.unshift({...row,state:validate(row.state)});}catch{break;}}return kept;};
+   return {past:readable(saved.past),future:readable(saved.future)};
+  }catch{return null;}
+ }
+ const dropCarriedEdits=storage=>{try{storage.removeItem(EDITS_KEY);}catch{}};
+
+ const attach=host=>Object.freeze({SCHEMA,carryEdits,carriedEdits,dropCarriedEdits,forgetProject,owner,current,pendingHere,recoveredResult,restoreTables,stageWorkspace,persist,
   create:(storage,options={})=>host.create(storage,{...options,schema:SCHEMA,validResult}),
   memoryStorage:()=>host.memoryStorage(),
   indexedDbStorage:(factory,name='dkts-workspace-recovery-v1')=>host.indexedDbStorage(factory,name)});
