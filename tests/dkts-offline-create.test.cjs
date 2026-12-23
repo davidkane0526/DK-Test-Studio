@@ -11,7 +11,7 @@ function fixture({withCompiler=false,unifiedKinds=false}={}){
  const compiler=withCompiler?['measurement-plan','measurement-runtime','kxci-measurement']:[];
  for(const key of ['hardware-capabilities','kxci-protocol','model',...compiler,'ai-workflow'])
   vm.runInNewContext(fs.readFileSync(path.join(base,key+'.js'),'utf8'),{window,console,atob,btoa},{filename:key});
- const m=modules.get('model'),memory={tab:{id:'tab-A',history:{},projectId:'PRIVATE-DURABLE-ID'},revision:0,busy:false,
+ const m=modules.get('model'),memory={tab:{id:'tab-A',history:{},projectId:'PRIVATE-DURABLE-ID'},revision:0,busy:false,hotUpdateHeld:false,
   state:m.validate(m.initial()),status:{connection:{phase:'disconnected',sessionId:'PRIVATE-SESSION'},run:{running:false},closing:false,saving:false,shutdownUnknown:false}};
  const forbidden=key=>()=>{effects.push(key);throw Error('Forbidden '+key);};
  let methods;
@@ -20,7 +20,7 @@ function fixture({withCompiler=false,unifiedKinds=false}={}){
   commands:{register:(id,handler,meta)=>commands.set(id,{id,handler,meta,pluginId:owner})},
   capabilities:{register:(id,entry)=>{methods=entry.methods;},invoke:forbidden('I/O')},
   events:{emit:forbidden('event')},modules:{require:key=>modules.get(key)}};
- const runtime=new Proxy({status:()=>memory.status},{get:(obj,key)=>key in obj?obj[key]:forbidden('runtime.'+String(key))});
+ const runtime=new Proxy({hotUpdateHeld:()=>memory.hotUpdateHeld,status:()=>memory.status},{get:(obj,key)=>key in obj?obj[key]:forbidden('runtime.'+String(key))});
  const options={model:m,runtime,state:()=>memory.state,newTestKinds:unifiedKinds?[...m.KINDS.filter(t=>t.id!=='iv'&&!m.isMixedTimelineTemplate(t.id)),m.MIXED_TIMELINE_KIND]:m.KINDS.filter(t=>t.id!=='iv'),planOnlyKinds:new Set(['cv']),
   busy:()=>memory.busy,editRevision:()=>memory.revision,
   save:(value,message,pageId,flags)=>{assert.equal(flags?.separate,true);assert.equal(pageId,flags.renamePageId??flags.move?.pageId??value.activeId);

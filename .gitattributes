@@ -4,3 +4,9 @@ docs/reference/fspro-accepted-20261116/** -text
 
 # Pinned resource digest is computed over exact UTF-8 bytes.
 integrations/dkds-native/resources/kult-v1.json -text
+
+# SDK archive includes these committed source blobs byte-for-byte. Preserve
+# LF bytes even on Windows checkouts with core.autocrlf enabled.
+integrations/dkds-native/*.js -text
+integrations/dkds-native/*.css -text
+integrations/dkds-native/plugin.json -text

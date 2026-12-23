@@ -224,7 +224,7 @@ test('the real MCP/AI command path cannot alter, authorize or replay a blocked o
  let sent=0,captures=0,saves=0,stored,planState=model.validate(project);
  const forbidden=()=>{sent++;throw Error('Test forbids all transport.');};
  hosts.set('dkts-identity-core',{createIdentityController:()=>({status:()=>session,
-  dispose:async()=>{},measurementExchange:forbidden})});
+  hotUpdateTransportProtected:()=>false,hotUpdateRetired:()=>false,dispose:async()=>{},measurementExchange:forbidden})});
  const ctx={modules:{require:name=>hosts.get(name)},capabilities:{get:()=>null,register(){},invoke:forbidden},
   state:{create:init=>{stored=copy(init);return {get:()=>stored,patch:value=>{stored={...stored,...value};}};}},
   commands:{register:(id,fn,meta)=>commands.set(id,{fn,meta})},

@@ -10,7 +10,7 @@ function fixture(template='transfer',{dom,clock}={}){
  const model=modules.get('model'),caps=modules.get('dkts-capabilities'),compiler=modules.get('dkts-kxci-measurement');
  const state=model.addDevice(model.initial(),template),page=state.pages.at(-1);
  page.name='PRIVATE_NAME';page.note='PRIVATE_NOTE';
- const memory={tab:'tab-A',revision:7,reads:0,compiles:0,sequences:0,afterCompile:v=>v};let methods;
+ const memory={hotUpdateHeld:false,tab:'tab-A',revision:7,reads:0,compiles:0,sequences:0,afterCompile:v=>v};let methods;
  const forbidden=key=>()=>{effects.push(key);throw Error('Unexpected '+key);};
  // Never provide an instrument, session, live runtime, data APIs or execution methods.
  const deny=prefix=>new Proxy({},{get:(_,key)=>forbidden(prefix+String(key))()});
@@ -38,7 +38,7 @@ function fixture(template='transfer',{dom,clock}={}){
   project:{current:()=>memory.tab?{id:memory.tab,history:memory.history}:null,capture:forbidden('capture')},
   capabilities:{register:(id,spec)=>{methods=spec.methods;},invoke:forbidden('provider')},
   io:deny('io.'),data:deny('data.'),events:deny('events.')};
- const flow=modules.get('aiWorkflow').create(ctx,{runtime:deny('runtime.'),model,
+ const flow=modules.get('aiWorkflow').create(ctx,{runtime:new Proxy({hotUpdateHeld:()=>memory.hotUpdateHeld},{get:(o,key)=>key in o?o[key]:forbidden('runtime.'+String(key))()}),model,
   state:()=>{memory.reads++;return model.validate(state);},editRevision:()=>memory.revision,
   newTestKinds:model.KINDS.filter(x=>x.id!=='iv'),planOnlyKinds:new Set(['cv']),
   save:forbidden('save'),refresh:forbidden('render'),started:forbidden('started')});
@@ -660,4 +660,13 @@ test('diagnoseAll never bypasses the exact cursor or the 32-page cap, and revoke
   }else{assert.deepEqual(o.issues,[o.issue]);assert.equal(o.issue.path,'routine.pages');}
   assert.equal(memory.reads,1);assert.equal(memory.compiles,0);assert.deepEqual(effects,[]);
  }
+});
+
+// The offline test double exposes only the read-only admission witness.
+test('offline compiler honors an accepted cooperative hot-update lease',()=>{
+ const {call,memory,effects}=fixture();
+ memory.hotUpdateHeld=true;
+ assert.throws(()=>call(),/DKTS_PLUGIN_UPDATE_PENDING/);
+ assert.equal(memory.compiles,0);assert.equal(memory.reads,0);assert.deepEqual(effects,[]);
+ memory.hotUpdateHeld=false;assert.equal(call().compiled,true);
 });

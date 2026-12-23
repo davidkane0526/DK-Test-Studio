@@ -260,7 +260,7 @@ test('R-20261210-007: sweep direction is a dropdown; a bipolar cycle mirrors one
 // R-20261209-037 … 043.
 test('R-20261209-037/041: startup previews tests while staging history; close never discards unfinished recovery',()=>{
  const plugin=read('plugin.js');
- const restore=plugin.slice(plugin.indexOf('async function restoreWorkspace()'),plugin.indexOf('function patchStore('));
+ const restore=plugin.slice(plugin.indexOf('async function restoreWorkspace(generation,retry)'),plugin.indexOf('function patchStore('));
  // Yield through the lifecycle-owned Core scheduler, keep raw data staged,
  // and publish only after the entire history belongs to the current tab.
  assert.match(restore,/if\(Date\.now\(\)-slice>=8\)\{await yieldFrame\(\);slice=Date\.now\(\);\}/);
@@ -275,7 +275,7 @@ test('R-20261209-037/041: startup previews tests while staging history; close ne
  assert.doesNotMatch(read('panel-plots.js'),/正在后台加载历史数据/);
  assert.match(read('measurement-data.js'),/if\(capture!==false\)ctx\.project\?\.capture\?\.\(\);/);
  const closed=plugin.slice(plugin.indexOf("listen('dkds:project-closed'"),plugin.indexOf('// Journal recovery is data-only'));
- assert.match(closed,/if\(!recovery\|\|event\?\.detail\?\.saved\)return;/);
+ assert.match(closed,/if\(measurementRuntime\.hotUpdateHeld\(\)\|\|!recovery\|\|event\?\.detail\?\.saved\)return;/);
  assert.match(closed,/if\(!recoveryReady\)\{[\s\S]*activeRecovery\.controller\.abort\(\);\s*return;\s*\}/);
  assert.match(closed,/recoveryModule\.forgetProject\(recovery,recoveryStorage,current\)/);
  assert.doesNotMatch(plugin,/recovery\.clear\(\)/,'closing one project never wipes the records of another');

@@ -10,7 +10,7 @@ function fixture(){
   vm.runInNewContext(fs.readFileSync(path.join(dir,file+'.js'),'utf8'),{window,console,atob,btoa},{filename:file});
  }
  const model=registry.get('model'),protocol=registry.get('dkts-kxci');
- const memory={project:{id:'offline'},state:model.add(model.initial(),'time'),device:null,reads:0};
+ const memory={project:{id:'offline'},state:model.add(model.initial(),'time'),device:null,reads:0,hotUpdateHeld:false};
  const newTestKinds=model.KINDS.filter(k=>k.id!=='iv'),planOnlyKinds=new Set(['cv']);
  let methods=null;
  const forbidden=name=>()=>{effects.push(name);throw Error('Unexpected '+name);};
@@ -21,7 +21,7 @@ function fixture(){
   project:{current:()=>memory.project,capture:forbidden('save')},
   modules:{require:key=>registry.get(key)},events:{emit:forbidden('emit')}
  };
- const runtime=new Proxy({status:()=>{memory.reads++;return {connection:memory.device,shutdownUnknown:true};}},
+ const runtime=new Proxy({hotUpdateHeld:()=>memory.hotUpdateHeld,status:()=>{memory.reads++;return {connection:memory.device,shutdownUnknown:true};}},
   {get:(target,key)=>key in target?target[key]:forbidden('runtime.'+String(key))});
  const flow=registry.get('aiWorkflow').create(ctx,{model,runtime,state:()=>memory.state,
   newTestKinds,planOnlyKinds,save:forbidden('mutation'),refresh:forbidden('render')});

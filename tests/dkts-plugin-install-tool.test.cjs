@@ -8,6 +8,8 @@ const {readPinnedPluginPackage}=require(require('../tools/dkds-source.cjs').file
 const {nativeZip,digest}=require('./plugin-zip-fixture.cjs');
 const {bytes,args,info,source}=nativeZip();
 const block=js.slice(js.indexOf('  function assertInstrumentIdle'),js.indexOf('  async function installPluginUpdate'));
+const semverSource=js.slice(js.indexOf('  const semver='),js.indexOf('\n',js.indexOf('  const semver=')));
+assert.match(semverSource,/const semver=/);
 
 function harness({idle=true,shutdownUnknown=false,version='0.8.61',channel=null,subtle=true}={}){
  const installs=[],statuses=[];
@@ -25,7 +27,7 @@ function harness({idle=true,shutdownUnknown=false,version='0.8.61',channel=null,
   }
  };
  const names=Object.keys(env);
- const factory=new Function(...names,'let pluginUpdate=null;'+block+';return installPluginForAutomation;');
+ const factory=new Function(...names,'let pluginUpdate=null;'+semverSource+'\n'+block+';return installPluginForAutomation;');
  return {install:factory(...names.map(n=>env[n])),installs,statuses};
 }
 test('MCP passes the ZIP unchanged, with WebCrypto and WebView hash paths',async()=>{

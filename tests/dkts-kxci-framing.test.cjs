@@ -4,8 +4,9 @@ const {file}=require('../tools/dkds-source.cjs');
 test('Desktop TCP completes a split NUL frame without idle wait and rejects malformed replies',async()=>{
  const src=fs.readFileSync(file('desktop/main-modules/tcp-runtime.js'),'utf8');
  const module={exports:{}};
- vm.runInNewContext(src,{require:name=>require(name==='./tcp-frame'?file('desktop/main-modules/tcp-frame.js'):name),module,exports:module.exports,Buffer,setTimeout,clearTimeout});
- const tcp=module.exports.createTcpRuntime();
+ vm.runInNewContext(src,{require:require('node:module').createRequire(file('desktop/main-modules/tcp-runtime.js')),module,exports:module.exports,Buffer,setTimeout,clearTimeout});
+ // The fixture is a dedicated loopback server, not a host LAN discovery test.
+ const tcp=module.exports.createTcpRuntime({networkInterfaces:()=>({})});
  const peers=new Set();
  const server=net.createServer(socket=>{peers.add(socket);socket.on('close',()=>peers.delete(socket));socket.on('error',()=>{});socket.on('data',data=>{
  const cmd=data.toString('ascii');
@@ -15,7 +16,7 @@ test('Desktop TCP completes a split NUL frame without idle wait and rejects malf
  else if(cmd==='plain')socket.write('ordinary');
  });});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
- const open=()=>tcp.open({host:'127.0.0.1',port:server.address().port});
+ const open=()=>tcp.open({host:'127.0.0.1',localAddress:'127.0.0.1',port:server.address().port});
  const exchange=(s,c,framed=true)=>tcp.exchange({sessionId:s.sessionId,base64:Buffer.from(c).toString('base64'),readTimeoutMs:250,idleTimeoutMs:20,...(framed?{responseTerminator:'nul'}:{})});
  try{
   let s=await open(),start=Date.now();
