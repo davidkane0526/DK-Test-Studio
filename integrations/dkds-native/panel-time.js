@@ -5,16 +5,16 @@
  function attach({ctx,app,late,ws}){
   const {tr,t,scalarField,fsproField,isSmu,createPlanPlot,emptyPlanPlot,
    timeHelp,reciprocal,renderSamplingField,renderArbTiming,dcLayout,dcPanel,updateEditorPlan,
-   dcInput,dcSelect,redrawDc,mountParameterIssue,timingTableHeader,timingTablePager}=late;
+   dcInput,dcSelect,redrawDc,mountParameterIssue,timingTableHeader,timingTablePager,stepTable,timingWorkspace,timeUnits,keepTablePlace,saveProject,state}=late;
   const {model,units,timeDrafts,logicalNames}=app;
   Object.assign(app,{timeDraft,smuIntegrationPresets,terminalColor,renderTimeMode,renderTime});
   function timeDraft(p){
    const prior=timeDrafts.get(p.id),legacy=model.isLegacyNativeTime(p.timing);
-   const listPulse=p.template==='smu-list-pulse';
-   if(prior&&!legacy&&!model.isLegacyNativeTime(prior.settings)&&Boolean(prior.listPulse)===listPulse)return prior;
+   const listPulse=p.template==='smu-list-pulse',turn=p.timeline?.turn||0;
+   if(prior&&!legacy&&!model.isLegacyNativeTime(prior.settings)&&Boolean(prior.listPulse)===listPulse&&(prior.turn||0)===turn)return prior;
    const snapshot=JSON.stringify(p.timing);
    if(!prior||!legacy||prior.legacyBase!==snapshot)
-    timeDrafts.set(p.id,{settings:JSON.parse(snapshot),listPulse,...(legacy?{legacyBase:snapshot,legacyRanges:{}}:{})});
+    timeDrafts.set(p.id,{settings:JSON.parse(snapshot),listPulse,turn,...(legacy?{legacyBase:snapshot,legacyRanges:{}}:{})});
    return timeDrafts.get(p.id);
   }
   function smuIntegrationPresets(){
@@ -39,7 +39,7 @@
     const points=levels.flatMap((y,i)=>[{x:grid.starts[i],y},{x:grid.starts[i+1]??grid.durationS,y}]);
     data.curves.push({id:logical,label:logical+' · '+t(logicalNames[logical])+' / '+resource,color,points});
     for(const [i,y] of levels.entries())data.rows.push({source:'planned',terminal:logical,unit,segment:i+1,
-     axis:grid.pointsAxis?'point':grid.readings.length&&!grid.smuTimed?'estimated_wait_s':'planned_s',start:grid.starts[i],
+     axis:grid.pointsAxis?'point':grid.estimated?'estimated_s':grid.readings.length&&!grid.smuTimed&&grid.estimated===undefined?'estimated_wait_s':'planned_s',start:grid.starts[i],
      end:grid.pointsAxis&&grid.starts[i+1]!==undefined?grid.starts[i+1]-1:grid.starts[i+1]??grid.durationS,bias:y});
     const events=settings.events.filter(event=>event.terminal===logical);
     if(!events.length)continue;
@@ -60,8 +60,9 @@
    return data;
   }
   const timeOutputs=events=>[...new Set((Array.isArray(events)?events:[]).filter(event=>event&&typeof event.terminal==='string').map(event=>(event.quantity==='Voltage'?'V':'I')+event.terminal.toLowerCase()))].join(', ');
-  const timePageOutputs=timing=>{
-   if(timing.mode!==model.TIME_PMU_MODE)return timeOutputs(timing.events);
+  // The shared table runs only the terminals that have an SMU, so the header lists only what will be read.
+  const timePageOutputs=(timing,page)=>{
+   if(timing.mode!==model.TIME_PMU_MODE)return timeOutputs(model.smuListTiming({...page,timing}).events);
    if(!timing.pmu.biasSteps.segments.some(row=>row.measure))return '';
    const keep=model.pulseOutputQuantities(timing.pmu);
    // R-20261210-025: both PMU terminals are read.
@@ -70,19 +71,9 @@
   };
   function renderTimeMode(host,settings,label=tr('方式','Mode')){
    if(ws.editorPlan?.draft.listPulse){
-    dcSelect(host,label,settings.listEngine,[
-     {value:'native-list',label:tr('原生列表（主从步进）','Native list (master/follower steps)')},
-     {value:'timed',label:tr('定时顺序（非同步）','Timed sequence (not synchronous)')}
-    ],value=>{
-     if(!['native-list','timed'].includes(value)||value===settings.listEngine)return;
-     // Only the engine changes. Preserve levels, timed durations and native
-     // settling separately; a stale/invalid setting must remain visible.
-     settings.listEngine=value;
-     const valid=updateEditorPlan('listEngine');
-     if(valid===false)ctx.status.set(tr('模式已在草稿中切换；请修正方案校验的问题后再保存或运行。','Engine changed in the draft. Fix the plan issues before saving or running.'));
-     redrawDc();
-    },{key:'smu-list-pulse-type',path:'listEngine',size:'content',help:tr(
-     '原生列表按公共等待步进。定时时序逐路更新与读出，不会自动切换。','The native list uses common settling. Timed scheduling updates and reads sequentially. No automatic switching.')});
+    // R-20261222-002: how the outputs change is chosen on the page itself; here the type is only named.
+    dcSelect(host,label,'smu-list-pulse',[{value:'smu-list-pulse',label:tr('脉冲时序','Pulse sequence')}],null,
+     {key:'smu-list-pulse-type',disabled:true,size:'content'});
     return;
    }
    const smu=settings.mode===model.SMU_TIMED_MODE;
@@ -154,218 +145,201 @@
    },{key:'time-current-range',help:view.help});
    updates.push(()=>field.setOptions?.(options().choices,{value:saved}));
   }
+  // R-20261222-003: the same ordinary timing table as the PMU + SMU test. Each step has a duration, one level per
+  // mapped SMU and the signals to read. Terminals follow the port mapping; nothing about instrument modes is asked here.
   function renderListPulse(host,page,draft){
-   const settings=draft.settings,native=settings.listEngine!=='timed';
+   const settings=draft.settings,native=settings.listEngine==='native-list',ONCE_S=3600;
    const surface=dcLayout(host,'dkts-dc-editor dkts-time-editor');
    surface?.setAttribute?.('data-dkts-time-editor',ws.editorSection);
-   const connection=app.measurementRuntime?.status?.({summary:true})?.connection;
-   const slots=connection?.phase==='connected'&&!connection.inventoryError&&connection.inventory?.slots;
-   const detected=Array.isArray(slots)?new Set(slots.filter(slot=>slot.family==='SMU').map(slot=>'SMU'+slot.channel)):null;
-   const network=page.terminals.filter(term=>isSmu(term)&&/^SMU[1-8]$/.test(term.resource)&&(!detected||detected.has(term.resource))&&
-    page.terminals.filter(other=>other.resource===term.resource).length===1);
-   const available=network.map(term=>term.logical),label=term=>term.logical+' · '+t(logicalNames[term.logical])+' / '+term.resource;
-   let selected;
-   try{selected=model.smuListPulseSelection(settings);}catch{selected={master:settings.listMaster,followers:settings.listFollowers||[]};}
-   const {master,followers}=selected,keys=[master,...followers],visible=keys.map(key=>network.find(term=>term.logical===key)).filter(Boolean);
-   const mapped=visible.length===keys.length&&available.length>=2;
-   const update=(patch,path,redraw=true)=>{
-    if(ws.editorPlan?.draft!==draft)return;
-    Object.assign(settings,patch);
-    updateEditorPlan(path);
-    if(redraw)redrawDc();
-   };
-   const write=(parent,row,key,title,path,changed,inline=false)=>{
-    const field=scalarField(parent,inline?false:title,row[key],value=>{
-     if(ws.editorPlan?.draft!==draft)return;
-     row[key]=value;updateEditorPlan(path);changed?.();
-    },false,{'data-dkts-parameter-path':path,...(inline?{'aria-label':title,title}:{})},false,true);
-    return inline?(app.fieldInlineSize?.(field,'fill')||field):field;
-   };
+   const resource=key=>{const port=page.terminals.find(term=>term.logical===key)?.resource;return port&&port!=='None'?port:tr('未分配','not mapped');};
+   const mapped=model.smuListMembers(page);
+   // An older page keeps the terminals it was saved with until the user lets all mapped ones join.
+   const members=settings.listTable===true?mapped:[settings.listMaster,...(settings.listFollowers||[])];
+   const current=key=>settings.sourceModes[key]==='current',bank=key=>current(key)?'currentBias':'bias',sourceUnit=key=>current(key)?'A':'V';
+   const readOf=row=>model.readSignals(model.smuListRead(settings,row),members);
+   const ticked=(row,key)=>readOf(row).some(name=>name[1]===key.toLowerCase());
    const layout=(parent,geometry={})=>units.layout.create(parent,{variant:'identity',geometry});
    const note=(parent,text,variant='meta')=>units.note.create(parent,{variant,text});
-   const track=(parent,items,overflow='scroll',geometry={})=>units.layout.create(parent,{variant:'content-row',geometry,
-    widthPolicy:{items,overflow,gap:6,rowGap:5}});
-   const cell=parent=>layout(parent,{minWidth:'0'});
-   const warning=native?
-    tr('仪器主从同一步进；真实边沿偏差未标定。','Master and followers share an instrument list step; physical edge skew is uncalibrated.'):
-    tr('定时模式：各端依次更新、依次读出；不是硬件同步。','Timed engine: terminals update and read sequentially; not hardware synchronized.');
-   const editMembers=(nextMaster,nextFollowers)=>{
-    const nextKeys=[nextMaster,...nextFollowers];
-    if(nextFollowers.length<1||nextFollowers.length>2||new Set(nextKeys).size!==nextKeys.length||
-     nextKeys.some(key=>!available.includes(key)))return;
-    // Preserve retained channels. A removed or newly selected terminal must
-    // not carry a hidden nonzero level from an earlier configuration.
-    const touched=[...new Set([...keys,...nextKeys])].filter(key=>keys.includes(key)!==nextKeys.includes(key));
-    const segments=settings.segments.map(row=>{
-     const bias={...row.bias},currentBias={...row.currentBias};
-     for(const key of touched){bias[key]='0';currentBias[key]='0';}
-     return {...row,bias,currentBias};
-    });
-    const events=settings.events.filter(event=>nextKeys.includes(event.terminal));
-    if(!events.length)events.push({terminal:nextMaster,quantity:'Current',startS:'0',intervalS:'0',averageS:'0',points:'1'});
-    const biasRelations=Object.fromEntries(Object.entries(settings.biasRelations||{})
-     .filter(([target,link])=>nextFollowers.includes(target)&&link?.source===nextMaster));
-    update({listMaster:nextMaster,listFollowers:nextFollowers,segments,events,biasRelations},'listMaster');
+   const owns=()=>ws.editorPlan?.draft===draft;
+   let refresh=null;
+   const update=(patch,path)=>{
+    if(!owns())return;
+    Object.assign(settings,patch);updateEditorPlan(path);keepTablePlace(redrawDc);
    };
-   if(ws.editorSection==='sweep'){
-    const pane=dcPanel(surface,tr('通道与时序','Channels and timing'),'dkts-time-panel');
-    const limits=visible.some(term=>settings.sourceModes[term.logical]==='current');
-    const portTracks=[{min:46,preferred:57,fixed:true},{min:100,preferred:190,max:240,grow:2},
-     {min:74,preferred:105,max:135,grow:1},...(limits?[{min:87,preferred:100,max:118,grow:1}]:[])];
-    const minPortInline=portTracks.reduce((n,item)=>n+item.min,0)+6*(portTracks.length-1);
-    const setup=track(pane,[{min:minPortInline,preferred:limits?500:420,max:limits?580:500,grow:2},
-     {min:170,preferred:215,max:260,grow:1}],'reflow',{alignItems:'start'});
-    const portScroll=track(setup,[{min:minPortInline,grow:1}]);
-    const ports=layout(portScroll,{display:'grid',rowGap:'4px',minWidth:'0'});
-    const portHead=track(ports,portTracks);
-    for(const title of [tr('通道','Role'),tr('端口','Port'),tr('输出','Source'),...(limits?[tr('电压保护 (V)','Voltage limit (V)')]:[])])
-     note(cell(portHead),title);
-    const portRow=(logical,role)=>{
-     const row=track(ports,portTracks);
-     note(cell(row),role);
-     const choose=cell(row),source=cell(row),limit=limits?cell(row):null;
-     const term=network.find(entry=>entry.logical===logical);
-     if(term){
-      dcSelect(source,false,settings.sourceModes[logical],[
-       {value:'voltage',label:tr('电压源','Voltage')},{value:'current',label:tr('电流源','Current')}
-      ],value=>update({sourceModes:{...settings.sourceModes,[logical]:value}},'sourceModes.'+logical),
-      {key:'smu-list-source-'+logical,path:'sourceModes.'+logical,ariaLabel:role+' · '+tr('输出模式','Source mode')});
-      if(limit&&settings.sourceModes[logical]==='current')
-       write(limit,settings.voltageLimitsV,logical,role+' · '+tr('电压保护 (V)','Voltage limit (V)'),
-        'voltageLimitsV.'+logical,undefined,true);
-     }else note(source,'—');
-     return choose;
-    };
-    const masterRole=tr('主通道','Master');
-    dcSelect(portRow(master,masterRole),false,available.includes(master)?master:'',[
-     ...(!available.includes(master)?[{value:'',label:tr('请选择','Select')}]:[]),
-     ...network.map(term=>({value:term.logical,label:label(term)}))
-    ],value=>{
-     if(!value||value===master)return;
-     let rest=followers.map(key=>key===value?master:key).filter(key=>key!==value&&available.includes(key));
-     // Keep the requested master when repairing an incomplete mapping.
-     if(!rest.length){
-      if(available.includes(master)&&master!==value)rest=[master];
-      else {update({listMaster:value},'listMaster');return;}
-     }
-     editMembers(value,rest);
-    },{key:'smu-list-master',path:'listMaster',ariaLabel:tr('主 SMU','Master SMU'),disabled:!network.length});
-    for(let i=0;i<2;i++){
-     const current=followers[i],other=followers[1-i];
-     const choices=network.filter(term=>term.logical!==master&&(term.logical!==other||i===0&&!available.includes(current)));
-     const none={value:'',label:i===0?tr('请选择','Select') :tr('不使用','Not used')};
-     const role=tr('从通道 ','Follower ')+(i+1);
-     dcSelect(portRow(current,role),false,choices.some(term=>term.logical===current)?current:'',
-      [none,...choices.map(term=>({value:term.logical,label:label(term)}))],value=>{
-       if(i===0&&!value)return;
-       const rest=[...followers];rest[i]=value;
-       editMembers(master,[...new Set(rest.filter(key=>available.includes(key)))]);
-      },{key:'smu-list-follower-'+i,path:'listFollowers.'+i,ariaLabel:role+' · '+tr('端口','Port'),disabled:!choices.length});
+   // A typed value or a chosen signal is stored at once; only what follows from it is redrawn, so the cursor stays.
+   const type=(patch,path)=>{Object.assign(settings,patch);updateEditorPlan(path);refresh?.();};
+   const field=(parent,label,value,change,path,inline=false)=>scalarField(parent,inline?false:label,String(value??''),next=>{if(owns())change(next);},false,
+    {'data-dkts-parameter-path':path,...(inline?{'aria-label':label,title:label}:{})},false,true);
+   // Which signals exist follows from the steps; a page without any keeps one so that it stays editable.
+   const eventsFor=segments=>{
+    const wanted=model.smuListSignals({...settings,segments},members);
+    return (wanted.length?wanted:model.readChoices(members).slice(0,1)).map(name=>model.smuListEvent(settings,name));
+   };
+   const plan=()=>{
+    try{
+     if(native)return {timed:null};
+     const grid=model.timeGrid(model.resolveTimeBias(model.smuListTiming({...page,timing:settings}),members),
+      model.smuTimedContext({...page,timing:settings},port=>app.measurementRuntime?.smuPreamp?.(port)??null));
+     const timed=grid?.smuTimed;
+     return {timed,readings:(timed?.segments||[]).flatMap((row,segment)=>Array.from({length:row.readings},(_,i)=>
+      ({at:(row.startMs+row.firstReadMs+i*timed.stepMs)/1000,segment})))};
+    }catch(error){return {error};}
+   };
+   const PLC=model.SMU_INTEGRATION_PLC,preset=settings.integrationPreset==='instrument'?app.state?.()?.smuIntegration||'medium':settings.integrationPreset;
+   // The instrument list has no programmed width: wait + one reading (7.4 ms + 59.9 ms per PLC, measured) per signal.
+   const nativeStep=()=>Number(settings.listDelayMs)/1000+settings.events.length*(7.4+59.9*(PLC[preset]||1))/1000;
+   const times=()=>{
+    const lengths=settings.segments.map(row=>native?nativeStep():Number(row.durationS)||0);
+    let at=0;const starts=lengths.map(length=>{const start=at;at+=length;return start;});
+    return {starts,lengths,durationS:at};
+   };
+   if(ws.editorSection==='sweep')renderTable();
+   else if(ws.editorSection==='target')renderReads();
+   else renderStrategy();
+
+   function mappingNotes(pane){
+    const missing=members.filter(key=>!mapped.includes(key));
+    if(!mapped.length)note(pane,tr('请在上方给要用的端各分配一个 SMU。','Above, map an SMU to every terminal you want to use.'),'warning');
+    else if(missing.length||mapped.length!==members.length){
+     note(pane,missing.length?tr('请在上方给 ','Above, map ')+missing.join('、')+tr(' 分配 SMU，或只用已分配的端。',' to SMUs, or use the mapped terminals only.'):
+      tr('这个旧测试只用 ','This older test only uses ')+members.join('、')+tr('。','.'),missing.length?'warning':'meta');
+     units.action.create(layout(pane,{display:'flex'}),{id:'smu-list-use-mapped',direct:true,variant:'secondary',
+      label:tr('使用已分配的端：','Use the mapped terminals: ')+mapped.join('、'),onInvoke:()=>update({listTable:true},'listTable')});
     }
-    const timing=track(setup,[{min:100,preferred:134,grow:1},{min:65,preferred:80,grow:1}],'reflow');
-    if(native){
-     const wait=write(cell(timing),settings,'listDelayMs',tr('每步等待 (ms)','Step wait (ms)'),'listDelayMs');
-     timeHelp(wait.label,tr('不是脉宽','Not pulse width'),tr('每个列表步使用同一等待；实际时间还受稳定和读出影响。','Every list step uses the same settling delay. Settling and readout also affect the actual timing.'));
-    }else write(cell(timing),settings,'sampleStepS',tr('采样间隔 (s)','Sample interval (s)'),'sampleStepS');
-    write(cell(timing),settings,'cycles',tr('循环次数','Cycles'),'cycles');
-    if(!mapped)note(pane,tr('请在工程端口栏为所选通道分配不同的 SMU。','Map the selected master and followers to distinct SMUs in the project port toolbar.'),'warning');
-    note(pane,warning);
-    const panels=dcLayout(surface,'dkts-time-workspace');
-    const tableTitle=tr('脉冲 / 返回列表','Pulse / return list');
-    const inputs=dcPanel(panels,tableTitle,'dkts-time-panel');
-    const pairs=settings.segments.length/2;
-    const pageIndex=Math.max(0,Math.min(Math.ceil(pairs/16)-1,draft.timeSegmentPage||0));
-    const clone=row=>({...row,bias:{...row.bias},currentBias:{...row.currentBias}});
-    const unit=key=>settings.sourceModes[key]==='current'?'A':'V';
-    const shownUnits=[...new Set(visible.map(term=>unit(term.logical)))];
-    const plotUnit=shownUnits.includes(draft.previewUnit)?draft.previewUnit:shownUnits[0]||'V';
-    const keys=['phase',...(native?[]:['duration']),...visible.map(term=>term.logical),'actions'];
-    const widths=keys.map((key,i)=>key==='phase'?{min:60,preferred:72,fixed:true}:
-     key==='actions'?{min:70,preferred:70,fixed:true}:{min:68,grow:1,preferred:i===1?96:88});
-    const scroll=track(inputs,[{min:widths.reduce((n,item)=>n+item.min,0)+6*(widths.length-1),grow:1}]);
-    scroll?.setAttribute?.('data-dkts-timing-scroll','smu-list');
-    const table=layout(scroll,{display:'grid',rowGap:'4px',minWidth:'0'});
-    table?.setAttribute?.('data-dkts-timing-table','smu-list');
-    table?.setAttribute?.('role','table');
-    table?.setAttribute?.('aria-label',tableTitle);
-    const timingRow=(header=false,index=null)=>{
-     const row=track(table,widths);
-     row?.setAttribute?.('data-dkts-timing-row',header?'header':'data');
-     row?.setAttribute?.('role','row');
-     if(index!==null)row?.setAttribute?.('data-dkts-time-segment',String(index+1));
-     return Object.fromEntries(keys.map(key=>{
-      const host=cell(row);
-      host?.setAttribute?.('data-dkts-timing-col',key);
-      host?.setAttribute?.('role',header?'columnheader':'cell');
-      return [key,host];
-     }));
-    };
-    const head=timingRow(true);
-    const duration=tr('时长 (s)','Duration (s)');
-    note(head.phase,tr('相位','Phase'));
-    if(!native)note(head.duration,duration);
-    for(const term of visible)note(head[term.logical],term.logical+' ('+unit(term.logical)+')');
-    note(head.actions,tr('操作','Actions'));
-    for(let pair=pageIndex*16;pair<Math.min((pageIndex+1)*16,pairs);pair++){
-     for(let phase=0;phase<2;phase++){
-      const index=pair*2+phase,segment=settings.segments[index],lane=timingRow(false,index);
-      const phaseLabel=(pair+1)+' · '+(phase?tr('返回','Return'):tr('脉冲','Pulse'));
-      note(lane.phase,phaseLabel);
-      if(!native)write(lane.duration,segment,'durationS',phaseLabel+' · '+duration,'segments.'+index+'.durationS',undefined,true);
-      for(const term of visible){
-       const key=term.logical,bank=unit(key)==='A'?'currentBias':'bias';
-       write(lane[key],segment[bank],key,phaseLabel+' · '+key+' ('+unit(key)+')','segments.'+index+'.'+bank+'.'+key,
-        ()=>plot?.requestRender?.('list-pulse'),true);
-      }
-      if(phase)app.controls4200.rowActions(lane.actions,{id:'smu-list-pair-'+pair,
-       removeTitle:tr('删除整组脉冲和返回','Remove pulse and return pair'),addTitle:tr('复制整组脉冲和返回','Duplicate pulse and return pair'),
-       canRemove:pairs>1,canAdd:pairs<32,
-       onRemove:pairs>1?()=>update({segments:settings.segments.filter((_,i)=>i!==index&&i!==index-1)},'segments'):undefined,
-       onAdd:pairs<32?()=>{
-        const before=settings.segments.slice(0,index+1);
-        draft.timeSegmentPage=Math.floor((pair+1)/16);
-        update({segments:[...before,clone(settings.segments[index-1]),clone(segment),...settings.segments.slice(index+1)]},'segments');
-       }:undefined});
-     }
+    else{
+     const wiring=model.timelineIssue(page);
+     if(wiring)note(pane,wiring.message,'warning');
+     const idle=page.terminals.filter(term=>!mapped.includes(term.logical)&&term.resource!=='GNDU'&&
+      settings.segments.some(row=>model.readsTerminal(model.smuListRead(settings,row),term.logical))).map(term=>term.logical).join('、');
+     if(idle&&!wiring)note(pane,tr(idle+' 没有分配端口，本测试不给它加偏置，也不采集它。要用它，请在上方分配。',
+      idle+' has no port, so this test neither biases nor reads it. To use it, map a port to it above.'));
     }
-    timingTablePager(inputs,{count:settings.segments.length,page:pageIndex,onPage:value=>{draft.timeSegmentPage=value;redrawDc();}});
-    const plan=()=>{
-     const terms=visible.filter(term=>unit(term.logical)===plotUnit);
-     const grid={starts:settings.segments.map((_,i)=>i+1),durationS:settings.segments.length+1,pointsAxis:true,readings:[]};
-     return smuTimePlotData({...settings,events:[]},terms,grid);
+    const connection=app.measurementRuntime?.status?.({summary:true})?.connection;
+    const slots=connection?.phase==='connected'&&!connection.inventoryError&&connection.inventory?.slots;
+    const absent=Array.isArray(slots)?members.filter(key=>!slots.some(slot=>slot.family==='SMU'&&'SMU'+slot.channel===resource(key))):[];
+    if(absent.length&&!missing.length)note(pane,tr('仪器上没有 ','The instrument has no ')+absent.map(resource).join('、')+tr('，请改分配。','; map another SMU.'),'warning');
+   }
+
+   function renderTable(){
+    // R-20261223-002: as on the time bias page, settings of the whole run sit in their own card above the table.
+    const setup=layout(dcPanel(surface,tr('输入设置','Input settings'),'dkts-time-panel'),{display:'flex',flexWrap:'wrap',gap:'8px',alignItems:'end'});
+    const panels=timingWorkspace(surface),pane=dcPanel(panels,tr('时序表','Timing table'),'dkts-time-panel');
+    mappingNotes(pane);
+    let base=times();
+    draft.timeUnit??=base.durationS<10?'ms':'s';
+    const unit=timeUnits(1,draft.timeUnit),ms=timeUnits(1,'ms');
+    field(setup,tr('循环次数','Cycles'),settings.cycles,value=>type({cycles:value},'cycles'),'cycles');
+    if(native)field(setup,tr('每步等待 (ms)','Step wait (ms)'),settings.listDelayMs,value=>type({listDelayMs:value},'listDelayMs'),'listDelayMs');
+    else field(setup,tr('采样间隔 (ms)','Sample interval (ms)'),Number(settings.sampleStepS)>=ONCE_S?'':ms.show(settings.sampleStepS),
+     value=>type({sampleStepS:String(value).trim()?ms.store(value):String(ONCE_S)},'sampleStepS'),'sampleStepS')
+     ?.control?.setAttribute?.('placeholder',tr('每步一次','Once a step'));
+    dcSelect(setup,tr('时间单位','Time unit'),unit.name,unit.options.filter(item=>item.value!=='µs'),value=>{draft.timeUnit=value;keepTablePlace(redrawDc);},{key:'smu-list-unit',size:'content'});
+    const rows=settings.segments,pageIndex=Math.max(0,Math.min(Math.ceil(rows.length/32)-1,draft.timeSegmentPage||0));
+    const shown=value=>Number.isFinite(value)?unit.show(Number(value.toPrecision(native?3:12))):'—',startText=()=>base.starts.map(value=>(native?'≈ ':'')+shown(value));
+    const withEvents=segments=>({segments,events:eventsFor(segments)});
+    const table=members.length?stepTable(pane,{id:'smu-list',label:tr('时序表','Timing table'),unit,page:pageIndex,maxRows:64,
+     field:(parent,label,value,change,path)=>field(parent,label,value,change,path,true),
+     signals:model.readChoices(members),columns:members.map(key=>({key,label:key+' · '+resource(key)+' ('+sourceUnit(key)+')'})),
+     rows:rows.map((row,i)=>({start:startText()[i],duration:native?'≈ '+shown(base.lengths[i]):unit.show(row.durationS),durationFixed:native,
+      durationPath:'segments.'+i+'.durationS',levels:Object.fromEntries(members.map(key=>[key,row[bank(key)][key]])),
+      levelPaths:Object.fromEntries(members.map(key=>[key,'segments.'+i+'.'+bank(key)+'.'+key])),
+      read:readOf(row).join(', '),readPath:'segments.'+i+'.read'})),
+     onDuration:(i,value)=>{settings.segments[i].durationS=unit.store(value);type({},'segments.'+i+'.durationS');},
+     onLevel:(i,key,value)=>{settings.segments[i][bank(key)][key]=value;type({},'segments.'+i+'.'+bank(key)+'.'+key);},
+     onRead:(i,read)=>{
+      // The instrument list reads every step alike.
+      const next=withEvents(settings.segments.map((row,j)=>({...row,read:native||j===i?read:readOf(row).join(', ')})));
+      type(next,'segments');
+      if(native)table.setReads(settings.segments.map(row=>readOf(row).join(', ')));
+     },
+     onAdd:i=>{draft.timeSegmentPage=Math.floor((i+1)/32);update(withEvents([...settings.segments.slice(0,i+1),JSON.parse(JSON.stringify(settings.segments[i])),...settings.segments.slice(i+1)]),'segments');},
+     onRemove:i=>update(withEvents(settings.segments.filter((_,j)=>j!==i)),'segments')}):null;
+    timingTablePager(pane,{count:rows.length,page:pageIndex,onPage:value=>{draft.timeSegmentPage=value;redrawDc();}});
+    let now=plan();
+    const plot=renderPreview(panels,()=>({base,now}));
+    const explain=explainer(pane,planLines);
+    refresh=()=>{base=times();now=plan();table?.refresh(startText());explain(now);plot?.requestRender?.('list-pulse');};
+    explain(now);
+   }
+   function explainer(pane,lines=()=>[]){
+    const host=layout(pane,{display:'grid',gap:'4px'});
+    return now=>{
+     host?.replaceChildren?.();
+     if(now.error&&mapped.length)note(host,stepMessage(now.error),'warning');
+     for(const line of lines(now))note(host,line);
     };
-    const plot=createPlanPlot(panels,page,tr('设定值预览','Setpoint preview'),
-     tr('列表步号','List step index'),plotUnit==='A'?tr('设定电流 (A)','Setpoint current (A)'):tr('设定电压 (V)','Setpoint voltage (V)'),plan,()=>[
-      ...shownUnits.map(value=>({id:'smu-list-preview-'+value,label:(plotUnit===value?'✓ ':'')+value,
-       onInvoke:()=>{draft.previewUnit=value;redrawDc();}}))
-     ]);
-   }else if(ws.editorSection==='target'){
-    const signals=dcPanel(surface,tr('采集信号','Measured signals'),'dkts-time-panel');
-    if(native)units.note.create(signals,{variant:'meta',text:tr('仅在所选列表端子读出；读出顺序不代表硬件同时采样。','Readout is limited to the selected list terminals; read order does not imply simultaneous sampling.')});
-    const candidates=visible.flatMap(term=>['Current','Voltage'].map(quantity=>({terminal:term.logical,quantity})));
-    const unique=(index,terminal,quantity)=>!settings.events.some((event,i)=>i!==index&&event.terminal===terminal&&event.quantity===quantity);
-    settings.events.forEach((event,index)=>{
-     const row=dcLayout(signals,'dkts-time-event dkts-time-signal');
-     const put=patch=>update({events:settings.events.map((prev,i)=>i===index?{...prev,...patch}:prev)},'events.'+index);
-     dcSelect(row,tr('端子','Terminal'),event.terminal,visible.filter(term=>unique(index,term.logical,event.quantity)).map(term=>({value:term.logical,label:label(term)})),
-      terminal=>{if(visible.some(term=>term.logical===terminal)&&unique(index,terminal,event.quantity))put({terminal});},
-      {key:'smu-list-event-terminal-'+index,path:'events.'+index+'.terminal'});
-     dcSelect(row,tr('测量量','Quantity'),event.quantity,['Current','Voltage'].filter(value=>unique(index,event.terminal,value)).map(value=>({
-      value,label:value==='Current'?tr('电流','Current'):tr('电压','Voltage')
-     })),quantity=>{if(['Current','Voltage'].includes(quantity)&&unique(index,event.terminal,quantity))put({quantity});},
-     {key:'smu-list-event-quantity-'+index,path:'events.'+index+'.quantity'});
-     const unused=candidates.find(item=>unique(-1,item.terminal,item.quantity));
-     app.controls4200.rowActions(row,{id:'smu-list-event-'+index,removeTitle:tr('删除采集信号','Remove measured signal'),
-      addTitle:tr('新增采集信号','Add measured signal'),canAdd:Boolean(unused),canRemove:settings.events.length>1,
-      onRemove:settings.events.length>1?()=>update({events:settings.events.filter((_,i)=>i!==index)},'events'):undefined,
-      onAdd:unused?()=>update({events:[...settings.events,{...event,...unused}]},'events'):undefined});
-    });
-   }else{
-    const strategy=dcPanel(surface,tr('测量策略','Measurement strategy'),'dkts-time-panel');
-    dcSelect(strategy,tr('SMU 积分档','SMU integration preset'),settings.integrationPreset,[
-     {value:'instrument',label:tr('跟随顶栏积分档','Use toolbar integration')},...smuIntegrationPresets()
-    ],value=>update({integrationS:'',integrationPreset:value},'integrationPreset'),
-    {key:'smu-list-integration',path:'integrationPreset'});
+   }
+   function stepMessage(error){
+    const at=/^segments\.(\d+)\./.exec(error?.field||''),text=app.planMessage?.(error)||String(error?.message||error);
+    const short=page.timeline&&/must be at least/.test(String(error?.message))?tr('要更短的脉冲，请在上方把 G 接到 PMU。',' For a shorter pulse, map G to a PMU above.'):'';
+    return (at?tr('第 '+(Number(at[1])+1)+' 步：','Step '+(Number(at[1])+1)+': '):'')+text+short;
+   }
+   // Read-only: what the instrument will do with this table.
+   function planLines({timed}){
+    if(native)return [tr('各端在仪器的同一步里切换。时长由等待和读数决定，带 ≈ 的是估算。每一步都会读。','All outputs move in one instrument step. The length follows the wait and the readout; ≈ marks estimates. Every step is read.')];
+    if(!timed)return [];
+    const span=timed.readMs*timed.signals,edge=Math.max(...timed.segments.map(row=>row.edgeMs)),lines=[];
+    lines.push(tr((members.length>1?'各端由同一个仪器定时器依次切换，最多用 ':'每步切换最多用 ')+edge+' ms；读一组约 '+span+' ms，在每步末尾读。',
+     (members.length>1?'One instrument timer moves the outputs in turn, within ':'Each change takes up to ')+edge+' ms; one set of readings takes about '+span+' ms, at the end of the step.'));
+    const all=model.smuListSignals(settings,members).length;
+    if(settings.segments.some(row=>readOf(row).length&&readOf(row).length<all))lines.push(tr('要读的步里，表中选过的信号会一起读，多出的读数也会存下来。','In a step that is read, every signal chosen anywhere in the table is read, and those extra readings are saved too.'));
+    return lines;
+   }
+   function renderPreview(panels,latest){
+    const shownUnits=[...new Set(members.map(sourceUnit))],plotUnit=shownUnits.includes(draft.previewUnit)?draft.previewUnit:shownUnits[0]||'V';
+    const visible=page.terminals.filter(term=>members.includes(term.logical)&&sourceUnit(term.logical)===plotUnit).map(term=>({...term,resource:resource(term.logical)}));
+    const data=()=>{
+     const {base,now}=latest(),readings=native?base.starts.map((start,segment)=>({at:start+nativeStep()*.95,segment})):now.readings||[];
+     const made=smuTimePlotData(readings.length?settings:{...settings,events:[]},visible,{starts:base.starts,durationS:base.durationS,readings,estimated:native});
+     // A terminal that is not ticked in a read step carries no dot; the extra readings are stated in words.
+     made.markers=made.markers.filter(marker=>{const at=base.starts.findLastIndex(start=>start<=marker.x+1e-9);return at<0||ticked(settings.segments[at],marker.curveId);});
+     // One test, one legend: named and ordered as in the table, whichever ports it uses.
+     if(page.timeline)made.curves=['G','B','D'].flatMap(key=>made.curves.filter(curve=>curve.id===key)).concat(made.curves.filter(curve=>!['G','B','D'].includes(curve.id)))
+      .map(curve=>({...curve,label:curve.id,strokeWidth:curve.id==='G'?3:2}));
+     return made;
+    };
+    return createPlanPlot(panels,page,native?tr('时序预览（估算）','Timing preview (estimated)'):tr('时序预览','Timing preview'),
+     tr('时间 (s)','Time (s)'),plotUnit==='A'?tr('设定电流 (A)','Setpoint current (A)'):page.timeline?tr('计划偏置 (V)','Planned bias (V)'):tr('设定电压 (V)','Setpoint voltage (V)'),data,()=>
+      shownUnits.map(value=>({id:'smu-list-preview-'+value,label:(plotUnit===value?'✓ ':'')+value,onInvoke:()=>{draft.previewUnit=value;redrawDc();}})));
+   }
+
+   function renderReads(){
+    const pane=dcPanel(surface,tr('采集方式','How to read'),'dkts-time-panel');
+    dcSelect(pane,tr('SMU 积分档','SMU integration preset'),settings.integrationPreset,[
+     {value:'instrument',label:native?tr('跟随顶栏积分档','Use toolbar integration'):tr('自动（按步长选择）','Automatic (fits the steps)')},...smuIntegrationPresets()
+    ],value=>update({integrationS:'',integrationPreset:value},'integrationPreset'),{key:'smu-list-integration',path:'integrationPreset'});
+    note(pane,tr('在时序表的「采集」里选每一步要采的信号。','Choose the signals of each step in the Read column of the timing table.'));
+    const explain=explainer(pane,planLines);
+    refresh=()=>explain(plan());refresh();
+   }
+   // The limit belongs to the terminal of this test, so it is the same whichever port D gets.
+   function limitCurrent(key,value){
+    try{saveProject(model.edit(state(),key,{compliance:String(value).trim(),complianceMode:'custom'}));}
+    catch(error){ctx.status.set(app.planMessage?.(error)||String(error?.message||error));return;}
+    page=state().pages.find(row=>row.id===page.id)||page;refresh?.();
+   }
+   function renderStrategy(){
+    const sources=dcPanel(surface,tr('各端输出','Outputs'),'dkts-time-panel');
+    mappingNotes(sources);
+    const lanes=layout(sources,{display:'flex',flexWrap:'wrap',gap:'8px',alignItems:'end'});
+    for(const key of members){
+     const lane=layout(lanes,{display:'flex',flexWrap:'wrap',gap:'8px',alignItems:'end'});
+     dcSelect(lane,key+' · '+resource(key),settings.sourceModes[key]||'voltage',[{value:'voltage',label:tr('电压源','Voltage')},{value:'current',label:tr('电流源','Current')}],
+      value=>update({sourceModes:{...settings.sourceModes,[key]:value}},'sourceModes.'+key),{key:'smu-list-source-'+key,path:'sourceModes.'+key,ariaLabel:key+' · '+tr('输出模式','Source mode'),size:'content'});
+     if(current(key))field(lane,key+' · '+tr('电压保护 (V)','Voltage limit (V)'),settings.voltageLimitsV[key],
+      value=>type({voltageLimitsV:{...settings.voltageLimitsV,[key]:value}},'voltageLimitsV.'+key),'voltageLimitsV.'+key);
+     else if(page.timeline)field(lane,key+' · '+tr('限流 (A)','Current limit (A)'),page.terminals.find(term=>term.logical===key)?.compliance,
+      value=>limitCurrent(key,value),key+'.compliance');
+    }
+    const strategy=dcPanel(surface,tr('执行','Execution'),'dkts-time-panel');
+    dcSelect(strategy,tr('执行方式','Execution'),settings.listEngine,[
+     {value:'timed',label:tr('自动：按表中的时长','Automatic: durations as in the table')},
+     {value:'native-list',label:tr('各端同一步切换，时长不可设','Outputs move together; no set durations')}
+    ],value=>update({listEngine:value},'listEngine'),{key:'smu-list-engine',path:'listEngine'});
+    if(native&&members.length>1)dcSelect(strategy,tr('主端（步进由它带动）','Master (drives the steps)'),settings.listMaster,members.map(key=>({value:key,label:key+' · '+resource(key)})),
+     value=>update({listMaster:value,listFollowers:members.filter(key=>key!==value)},'listMaster'),{key:'smu-list-master',path:'listMaster'});
+    const explain=explainer(strategy);
+    refresh=()=>explain(plan());refresh();
    }
   }
   function renderTime(host,p){

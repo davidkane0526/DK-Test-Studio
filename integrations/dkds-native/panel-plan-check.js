@@ -282,7 +282,7 @@
     if(settings.testMode==='smu-sweep')return result;
     if(settings.testMode!=='sweep'){
      checkPmuRange(page,settings,result.rangeV,'currentRangeA');
-     if(settings.arbPartner)checkPmuRange(page,{...settings,...settings.arbPartner},result.partner.rangeV,'arbPartner.currentRangeA');
+     if(settings.arbPartner&&!model.mixedSinglePmu(page))checkPmuRange(page,{...settings,...settings.arbPartner},result.partner.rangeV,'arbPartner.currentRangeA');
      return result;
     }
     const {x,p}=pulseCaptureChecks(result);
@@ -303,6 +303,8 @@
    }
    return result;
   }
+  // A port change can move the pulse timing test to another form; a draft of the former one no longer counts.
+  const openTimeDraft=page=>{const draft=timeDrafts.get(page.id);return draft&&(draft.turn||0)===(page.timeline?.turn||0)?draft:undefined;};
   function pageParameterIssue(page){
    const numeric=app.numericDraftIssue?.(page);
    if(numeric)return numeric;
@@ -321,7 +323,9 @@
    if(planOnlyKinds.has(page.kind))return {path:'',message:tr(
     '此测试可编辑和保存方案，尚未接入仪器指令。','This plan can be edited and saved. Instrument execution is unavailable.')};
    if(page.kind==='dc'||page.timing){
-    const draft=page.kind==='dc'?dcDrafts.get(page.id):page.kind==='time'?timeDrafts.get(page.id):timingDrafts.get(page.id);
+    const steps=model.stepIssue?.(page);
+    if(steps)return {path:steps.field,message:planMessage(steps)};
+    const draft=page.kind==='dc'?dcDrafts.get(page.id):page.kind==='time'?openTimeDraft(page):page.timing?.steps?null:timingDrafts.get(page.id);
     if(draft?.pmuTimingIssue&&(page.kind==='pulse'||draft.settings.mode===model.TIME_PMU_MODE))return draft.pmuTimingIssue;
     const stored=draft?.settings||page.dc||page.timing;
     const pulse=page.kind==='pulse'?measurementRuntime.pulseSweepPlan(page,stored):null;
@@ -371,8 +375,13 @@
      if(pulse?.settings.sequenceDrainBias&&(!/^SMU[1-8]$/.test(page.terminals.find(term=>term.logical==='D')?.resource||'')||
       page.terminals.find(term=>term.logical==='S')?.resource!=='GNDU'))
       return {path:'',message:tr('双栅同步需要 D 直连 SMU，S 接 GNDU。','Synchronous dual-gate scans require a direct drain SMU and GNDU at S.')};
+    // An incomplete list plan is reported while offline too, not only after a connection.
+    if(page.template==='smu-list-pulse'){
+     try{measurementRuntimeModule.pageToBasicProgram({...page,timing:settings},model);}
+     catch(error){return {path:error.field||'',message:planMessage(error)};}
+    }
     if(page.kind==='time'&&settings.mode!==model.TIME_PMU_MODE){
-     const unmapped=settings.events.findIndex(event=>!page.terminals.some(term=>term.logical===event.terminal&&isSmu(term)));
+     const unmapped=model.smuListTiming({...page,timing:settings}).events.findIndex(event=>!page.terminals.some(term=>term.logical===event.terminal&&isSmu(term)));
      if(unmapped>=0)return {path:'events.'+unmapped+'.terminal',message:tr(
       '测量端子未映射到 SMU，请在工程顶栏分配。','Assign an SMU to the measurement terminal in the project toolbar.')};
      if(settings.mode==='linear-step')return {path:'',message:tr(
@@ -490,7 +499,7 @@
     if(labels.length)parts.push(tr('计划采集：','Planned reads: ')+labels.join(', ')+' I/V');
    }else{
     const route=measurementRuntime.pulseRouting(page,cfg),
-     companion=cfg.testMode==='sweep'?cfg.secondary:cfg.testMode==='bias-steps'?cfg.biasPartner:cfg.arbPartner;
+     companion=cfg.testMode==='sweep'?cfg.secondary:cfg.testMode==='bias-steps'?cfg.biasPartner:model.mixedSinglePmu(page)?null:cfg.arbPartner;
     [cfg,companion].filter(Boolean).forEach((source,i)=>{
      const resource=route.resources?.[i];
      if(/^PMU[1-9]-[12]$/.test(resource||''))labels.push(source.terminal+'/'+resource);
@@ -604,9 +613,10 @@
    // R-20261209-012: never overwrite what the user is typing into Outputs.
    if(ws.parameterOutputs?.control&&ws.parameterOutputs.control.ownerDocument?.activeElement!==ws.parameterOutputs.control){
     if(page.kind==='time'){
-     const timing=timeDrafts.get(page.id)?.settings||page.timing;
-     ws.parameterOutputs.control.value=timePageOutputs(timing);
-    }else if(!page.timing&&page.kind!=='cv')ws.parameterOutputs.control.value=page.targets.map(target=>target.name).join(', ');
+     const timing=openTimeDraft(page)?.settings||page.timing;
+     ws.parameterOutputs.control.value=timePageOutputs(timing,page);
+    }else if(page.timing?.steps)ws.parameterOutputs.control.value=model.stepSignals(page).join(', ');
+    else if(!page.timing&&page.kind!=='cv')ws.parameterOutputs.control.value=page.targets.map(target=>target.name).join(', ');
    }
   }
   function updateEditorPlan(path=''){

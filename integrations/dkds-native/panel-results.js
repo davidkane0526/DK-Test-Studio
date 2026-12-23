@@ -35,12 +35,12 @@
     const y=smu?'drainVoltageV':'pulseVoltageV',measI=smu?'drainCurrentA':'pulseCurrentA';
     const cols=new Set([...(I?[measI]:[]),...(V?[y]:[]),smu?'plannedDrainVoltageV':'plannedXVoltageV',
      ...(wave||pulse.spotWindows==='both'?['timeS']:[]),...(pe?[model.parseXyKind(pe).x,...model.parseXyKind(pe).y]:[]),
-     ...(pulse.sequenceDrainBias?[...(V?['gateVoltageV','bodyVoltageV']:[]),...(I?['gateCurrentA','bodyCurrentA']:[])]:[])]);
+     ...(pulse.sequenceDrainBias?['gate',...(model.mixedSinglePmu?.(page)?[]:['body'])].flatMap(role=>[...(V?[role+'VoltageV']:[]),...(I?[role+'CurrentA']:[])]):[])]);
     const first=pe||(timeFirst?(I&&(!V||page.kind==='time'||pulse.pund||pulse.endurance)?'it':'vt'):I?'iv':smu?'xy|plannedDrainVoltageV|drainVoltageV':'xy|plannedXVoltageV|pulseVoltageV');
     return {first,cols,kinds:new Set([first,...(I?['iv']:[]),...(wave||pulse.spotWindows==='both'?[...(I?['it']:[]),...(V?['vt']:[])]:[])])};
    }
    if(page?.kind==='time'){
-    const signals=(t?.events||[]).map(e=>(e.quantity==='Current'?'I':'V')+String(e.terminal).toLowerCase()),ys=signals.map(model.outputColumn).filter(Boolean);
+    const signals=((page.template==='smu-list-pulse'?model.smuListTiming(page):t)?.events||[]).map(e=>(e.quantity==='Current'?'I':'V')+String(e.terminal).toLowerCase()),ys=signals.map(model.outputColumn).filter(Boolean);
     const kinds=[...(signals.some(i=>i[0]==='I')||!signals.length?['it']:[]),...(signals.some(i=>i[0]==='V')?['vt']:[])];
     const unique=[...new Set(ys)];
     const first=!unique.length||unique.length===1&&unique[0]==='drainCurrentA'?'it':

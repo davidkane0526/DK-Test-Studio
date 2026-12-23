@@ -36,8 +36,10 @@
  // path. Structural controls have no corresponding writable array/object.
  function fieldsFor(model,page){
   const template=model.templateOf(page);
-  if(!model.KINDS.some(k=>k.id===template&&k.id!=='iv'))return null;
-  const defaults=model.add(model.initial(),template).pages.at(-1),fields=new Map();
+  const timeline=model.isMixedTimelineTemplate(template);
+  if(!timeline&&!model.KINDS.some(k=>k.id===template&&k.id!=='iv'))return null;
+  // Every form of the pulse timing test starts from the same pulse settings.
+  const defaults=model.add(model.initial(),timeline&&page.kind==='pulse'?'pmu-smu-hybrid':template).pages.at(-1),fields=new Map();
   const emit=(path,type,unit,options={})=>{
    const {fallback='',initial=read(defaults,path)??fallback,value=read(page,path)??fallback,...properties}=options;
    const f={path,type,unit,min:null,max:null,enum:null,dependency:null,default:initial,value,
@@ -187,20 +189,21 @@
  function timeFields(api){
   const {model,page,num,select,text,length,count,range}=api,t=page.timing;
   if(page.template==='smu-list-pulse'){
-   const native=t.listEngine!=='timed',mapped=available(page),selected=[t.listMaster,...(t.listFollowers||[])];
+   const native=t.listEngine!=='timed',mapped=available(page),selected=t.listTable===true?model.smuListMembers(page):[t.listMaster,...(t.listFollowers||[])];
    const keys=selected.filter(k=>mapped.includes(k)&&page.terminals.some(term=>term.logical===k&&/^SMU[1-8]$/.test(term.resource)));
    count('timing.cycles',1,10000);
    select('timing.integrationPreset',Object.keys(model.SMU_INTEGRATION_PLC));
    if(native)num('timing.listDelayMs','ms',0,6553,{rule:'Common instrument settling per list step. Not a physical pulse width.'});
-   else num('timing.sampleStepS','s',0.001,3600,{rule:'Explicit timed engine; source edges and readings are sequential.'});
-   // The generic offline length/membership setters cannot represent an
-   // atomic pulse/return pair or all channel side effects. Use the editor.
+   else num('timing.sampleStepS','s',0.001,3600,{rule:'Outputs change and are read one after another. 3600 reads once a step.'});
+   // Terminals follow the port mapping of the project.
+   if(t.listTable===true)length('timing.segments',1,64,{rule:'One row per step. New rows repeat the last one.'});
    for(const k of keys){
     const mode='timing.sourceModes.'+k;
     if(t.sourceModes[k]==='current')num('timing.voltageLimitsV.'+k,'V',0,210,{...positive});
     for(const [i] of t.segments.entries()){
      const prefix='timing.segments.'+i+'.';
-     if(!native&&k===keys[0])num(prefix+'durationS','s',0.001,3600,{rule:'Explicit timed engine only.'});
+     if(!native&&k===keys[0])num(prefix+'durationS','s',0.001,3600,{rule:'Whole milliseconds; includes the output change and the readings.'});
+     if(k===keys[0]&&t.segments[i].read!==undefined)text(prefix+'read',64,{rule:'Signals to read in this step, comma-separated: '+model.readChoices(keys).join(', ')+'. Empty only holds the level.'});
      num(prefix+'bias.'+k,'V',-210,210,{dependency:get(mode,'voltage')});
      num(prefix+'currentBias.'+k,'A',-1.05,1.05,{dependency:get(mode,'current')});
     }
@@ -409,8 +412,35 @@
   }
  }
 
+ // R-20261222-003: the PMU + SMU test is one ordinary table. Its waveforms, windows and read route follow from the
+ // rows, so only the table is offered.
+ function stepFields({model,page,num,select,count,length,range,text}){
+  const t=page.timing,p='timing.steps.',keys=model.stepColumns(page),drain=Boolean(t.sequenceDrainBias)&&(!page.timeline||model.timelineRoute(page).route==='pmu-smu');
+  length(p+'rows',1,256,{rule:'One row per step. New rows repeat the last one.'});
+  for(const [i] of t.steps.rows.entries()){
+   const row=p+'rows.'+i+'.';
+   num(row+'durationUs','µs',0,null,{...positive,rule:'Step duration, edge included.'});
+   for(const k of keys)num(row+k,'V',k==='D'&&drain?-21:-40,k==='D'&&drain?21:40);
+   text(row+'read',64,{rule:'Signals to read in this step, comma-separated: '+model.readChoices(keys).join(', ')+'. Empty reads nothing.'+(drain?' Id or Vd on a step with G or B not at 0 V is read during the pulse, otherwise after it.':'')});
+  }
+  count(p+'loops',1,1e6);
+  if(drain){
+   select(p+'readLoops',['all','last'],{rule:'Read D in every cycle or in the last one only.'});
+   num(p+'sampleMs','ms',0,null,{...optional,rule:'D sample interval inside a step. Empty reads once a step.'});
+  }
+  num(p+'edgeUs','µs',0,null,{...optional,rule:'Empty selects the edge automatically.'});
+  num(p+'rateHz','Hz',1000,2e8,{...optional,rule:'PMU sample rate. Empty selects it automatically.'});
+  select(p+'acquire',['auto','waveform','spot']);
+  if(drain)num(p+'plc',null,0.01,10,{rule:'D integration during a pulse, in power line cycles.'});
+  select(p+'rangeV',['auto','10','40']);
+  if(t.arbPartner&&keys.length-(drain?1:0)>1)select(p+'bodyRangeV',['auto','10','40']);
+  if(!drain)return;
+  range(p+'drainRangeA','A',0.1);
+  num('timing.sequenceDrainBias.complianceA','A',0,0.1,positive);
+ }
  function sequenceFields(api){
   const {model,page,template,num,int,select,text,count,toggle,length,range,flag}=api,t=page.timing;
+  if(t.steps){stepFields(api);return;}
   pmuInputs(api,'timing.',t);
   toggle('timing.arbPartner');
   const partner=t.arbPartner,standalone={...t,arbPartner:null};
@@ -980,6 +1010,9 @@
    }
    const next=model.validate({...state,pages:edited.pages});
    result.proposed=next.pages.find(p=>p.id===saved.id);
+   // An unusable table may be saved while someone types it; an edit made for them must be runnable.
+   const table=result.proposed.timing?.steps?model.stepIssue(result.proposed):null;
+   if(table)throw Object.assign(Error(table.message),{field:table.field});
    result.next=next;
    return result;
   }catch(error){return {issue:modelIssue(error,page,result.changes[0]?.path||'edits')};}

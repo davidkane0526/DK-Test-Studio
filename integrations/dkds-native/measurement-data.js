@@ -657,6 +657,12 @@ function publishRun(ctx,opts){
    const roles=Object.keys(ROLE_LETTER).filter(role=>group[0][role+'VoltageV']!=null&&group[0][role+'CurrentA']!=null);
    const terminal=mapped||(wiring.length===1?wiring[0].logical:roles.length===1?ROLE_LETTER[roles[0]]:null);
    scope={...scope,pulseTerminal:terminal};
+   // R-20261223-001: each terminal keeps the signals its own table steps ask for.
+   if(terminal&&Array.isArray(scope.readSignals)&&Array.isArray(scope.savedColumns)){
+    const role=Object.keys(ROLE_LETTER).find(name=>ROLE_LETTER[name]===terminal),asks=quantity=>scope.readSignals.includes(quantity+terminal.toLowerCase());
+    if(asks('I')||asks('V'))scope.savedColumns=[...new Set([...scope.savedColumns,...['pulse',role].flatMap(name=>[name+'VoltageV',name+'CurrentA'])])]
+     .filter(key=>!/^(?:pulse|gate|body|drain|source)(?:Voltage|Current)[VA]$/.test(key)||(key.startsWith('pulse')||key.startsWith(role))&&asks(/Current/.test(key)?'I':'V'));
+   }
   }
   artifacts.push(publishRaw(ctx,{...opts,scope,runId:groups.size>1?opts.runId+'-'+resource:opts.runId,rows:group}));
  }
@@ -691,11 +697,12 @@ function publishSequence(ctx,opts){
   catch(e){errors.push('Stage '+key+': '+String(e.message||e));}
  }
  for(const {stage,rows,phases} of interleaved.values()){
+  const drainKept=['drainCurrentA','drainVoltageV'].filter(key=>!Array.isArray(stage.savedColumns)||stage.savedColumns.includes(key));
   const scope={pageId:stage.pageId,routineId:stage.routineId,pageName:stage.pageName.replace(/ · SMU 段后 \d+$/,' · 交错扫描'),
    pageKind:'smu-post-burst',routineCycle:stage.routineCycle,routineRunId:opts.runId,
    hybrid:{phase:'post-burst',interleaved:true,timeOrigin:'host-observed-pmu-idle',phases},
-   savedColumns:['interleavePoint','programmedGatePmuV','programmedBodyPmuV','programmedDrainSmuV','drainCurrentA','drainVoltageV','timeS'],
-   xColumn:'programmedGatePmuV',outputColumns:['drainCurrentA','drainVoltageV']};
+   savedColumns:['interleavePoint','programmedGatePmuV','programmedBodyPmuV','programmedDrainSmuV',...drainKept,'timeS'],
+   xColumn:'programmedGatePmuV',outputColumns:drainKept};
   try{
    const ordinal=stage.stageIndex;
    const p=publishRun(ctx,{...opts,scope,runId:opts.runId+'-c'+stage.routineCycle+'-interleaved-'+ordinal,

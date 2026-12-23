@@ -30,13 +30,161 @@
     if(!frame.endsWith('\0')||frame.slice(0,-1).includes('\0'))throw Error('KXCI 响应不是单个完整 NUL 帧');
     return frame.slice(0,-1).trim();
   }
-  function createIdentityController(tcp,protocol,{delay,onExchange,captureRejectedFrame}={}){
+  function createIdentityController(tcp,protocol,{delay,onExchange,captureRejectedFrame,connectionAdoptionHost,activeExecution}={}){
     if(!tcp||typeof tcp.open!=='function'||typeof tcp.exchange!=='function'||typeof tcp.close!=='function')throw Error('必须提供宿主 TCP open/exchange/close 适配器');
     if(!protocol||typeof protocol.parseIdentity!=='function'||protocol.IDN_REQUEST!=='*IDN?\0')throw Error('缺少已验证的 KXCI 身份协议');
     let connection=null,phase='disconnected',identity=null,diagnostic='',settings=null,pending=null,inventory=null,inventoryError='',inventoryTrace=[],inventoryPending=null,verificationPending=null;
-    function status(){return {phase,sessionId:connection?.sessionId||'',identity,inventory,inventoryError,inventoryTrace,inventoryPending:Boolean(inventoryPending),verificationPending:Boolean(verificationPending),route:connection?{localAddress:connection.localAddress,remoteAddress:connection.remoteAddress,remotePort:connection.remotePort,interfaceName:connection.interfaceName,routeStrategy:connection.routeStrategy}:null,summary:phase==='connected'?'4200A 已识别':phase==='connecting'?'正在连接':phase==='error'?summarizeError(diagnostic):'未连接',diagnostic};}
+    // Optional native-authenticated same-socket adoption contract. This is
+    // separate from project data, never serializes commands/results, and
+    // never reconnects, sends IDN, claims or closes a native session.
+    const ownerKeys=['pluginId','ownerId','projectId','tabId','activityId','sessionId','documentGeneration','version'];
+    const validOwner=o=>!!o&&ownerKeys.every(k=>typeof o[k]==='string'&&o[k]);
+    const sameOwner=(a,b)=>validOwner(a)&&validOwner(b)&&ownerKeys.every(k=>a[k]===b[k]);
+    const sameScope=(a,b)=>validOwner(a)&&validOwner(b)&&ownerKeys.slice(0,5).every(k=>a[k]===b[k]);
+    const canonical=value=>{
+      if(value===null||typeof value==='string'||typeof value==='boolean'||typeof value==='number'&&Number.isFinite(value))return JSON.stringify(value);
+      if(Array.isArray(value))return '['+value.map(canonical).join(',')+']';
+      if(value&&typeof value==='object'&&(Object.getPrototypeOf(value)===Object.prototype||Object.getPrototypeOf(value)===null))
+        return '{'+Object.keys(value).filter(k=>value[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}';
+      throw Error('Invalid private connection adoption state');
+    };
+    const copy=value=>JSON.parse(canonical(value));
+    const equal=(a,b)=>{try{return canonical(a)===canonical(b);}catch{return false;}};
+    const plain=o=>o&&typeof o==='object'&&!Array.isArray(o);
+    const boundedString=(v,n)=>typeof v==='string'&&v.length>0&&v.length<=n;
+    let adoptionPhase=connectionAdoptionHost?.staged===true?'staged':'live',sourceLease=null,sourcePreviousPhase=null,candidateReceipt=null,expectedAdoption=false,adoptedPublished=false;
+    function pendingConnectionAdoption(){
+      try{if(connectionAdoptionHost?.readCandidate?.()!=null)expectedAdoption=true;}catch{return true;}
+      return expectedAdoption;
+    }
+    function nativePublished(receipt){try{return connectionAdoptionHost?.isPublished?.(receipt)===true;}catch{return false;}}
+    function transportProtected(){
+      if(adoptionPhase==='source-held'||adoptionPhase==='retired'||adoptionPhase==='rolled-back')return true;
+      if(!connectionAdoptionHost)return false;
+      if(adoptionPhase==='staged'){
+        // Disconnected ordinary candidate with no native connection witness:
+        // still wait for its verified native document publication.
+        if(candidateReceipt===null&&!pendingConnectionAdoption()&&phase==='disconnected'&&!connection&&!identity&&!settings&&!inventory&&nativePublished(null)){adoptionPhase='live';return false;}return true;
+      }
+      if(adoptionPhase==='candidate-restored')return true;
+      if(adoptionPhase==='candidate-ack'||candidateReceipt!==null){
+        if(nativePublished(candidateReceipt)){adoptedPublished=true;return false;}return true;
+      }
+      return false;
+    }
+    function assertTransportAdmission(ongoing=false){
+      if(!transportProtected())return;
+      // Revocation never authorizes a new run. If a previously published
+      // successor already started an actual run, preserve its internal
+      // whitelisted completion/emergency-off attempts; native authority is
+      // still checked by the transport. A held/retired source or unready
+      // candidate cannot use this path at all.
+      if(ongoing&&adoptedPublished&&adoptionPhase==='candidate-ack'&&(systemProgram||activeExecution?.()===true))return;
+      throw Error('DKTS_PLUGIN_UPDATE_PENDING');
+    }
+    function connectionIdle(){
+      return !pending&&!inventoryPending&&!verificationPending&&!inFlight&&!systemProgram&&
+        !(identity?.serial&&corunSerialOwners.has(identity.serial))&&!(lastCorunSerial&&corunSerialOwners.has(lastCorunSerial));
+    }
+    function privateConnectionState(){
+      return copy({phase,connection,identity,settings,inventory,inventoryError,inventoryTrace,diagnostic});
+    }
+    function stateValid(state,grant,owner){
+      if(!plain(state)||!Array.isArray(state.inventoryTrace)||state.inventoryTrace.length>512||typeof state.inventoryError!=='string'||typeof state.diagnostic!=='string')return false;
+      try{if(canonical(state).length>262144)return false;}catch{return false;}
+      if(state.phase==='disconnected')return state.connection===null&&state.identity===null&&state.settings===null&&state.inventory===null&&grant===null;
+      if(state.phase!=='connected'||!plain(state.connection)||!plain(state.identity)||!boundedString(state.identity.serial,128)||!plain(state.settings)||
+        state.inventory!==null&&!plain(state.inventory)||!plain(grant)||!boundedString(grant.token,256)||!boundedString(grant.sessionId,256)||
+        state.connection.sessionId!==grant.sessionId||grant.claimedPluginId!==owner.pluginId)return false;
+      try{return equal(normalizeSettings(state.settings),state.settings)&&(!state.settings.expectedSerial||state.settings.expectedSerial===state.identity.serial);}catch{return false;}
+    }
+    // Pure renderer preflight: verify logical state before native reserves
+    // the socket. A native TCP snapshot can look idle between exchanges of
+    // an active measurement, so never rely on the broker to test this.
+    function canPreflightConnectionAdoption(owner,{held=false}={}){
+      if(!validOwner(owner)||owner.pluginId!=='com.dkts.keithley-4200'||!connectionIdle()||activeExecution?.()===true||
+        phase!=='connected'||!connection||!identity||!boundedString(connection.sessionId,256)||!boundedString(identity.serial,128)||!settings)return false;
+      if(adoptionPhase==='candidate-ack'){
+        // Repeated hot update of a previously published successor. Before
+        // preflight accept require the exact previous receipt's live native
+        // marker. Once local admission is held, native reserve may transition
+        // this document to a new source scope; only the exact new source
+        // receipt can upgrade it, never the prior candidate grant.
+        if(!sameOwner(candidateReceipt?.owner,owner))return false;
+        if(!held){if(!nativePublished(candidateReceipt))return false;adoptedPublished=true;}
+        if(!adoptedPublished)return false;
+      }else if(adoptionPhase!=='live')return false;
+      try{
+        const state=privateConnectionState();
+        return Array.isArray(state.inventoryTrace)&&state.inventoryTrace.length<=512&&canonical(state).length<=262144&&
+          equal(normalizeSettings(state.settings),state.settings)&&(!state.settings.expectedSerial||state.settings.expectedSerial===state.identity.serial);
+      }catch{return false;}
+    }
+    function canPrepareConnectionAdoption(owner){
+      if(!connectionAdoptionHost||!canPreflightConnectionAdoption(owner,{held:true})||
+        !sameOwner(connectionAdoptionHost.readOldOwner?.(),owner))return false;
+      const grant=connectionAdoptionHost.canLease?.(owner,connection.sessionId);
+      return stateValid(privateConnectionState(),grant,owner);
+    }
+    function prepareConnectionAdoption(owner){
+      if(!canPrepareConnectionAdoption(owner))return {ready:false};
+      const leaseId=connectionAdoptionHost.nonce?.();if(!boundedString(leaseId,128))return {ready:false};
+      const nativeGrant=connectionAdoptionHost.canLease?.(owner,connection.sessionId);
+      const state=privateConnectionState();if(!stateValid(state,nativeGrant,owner))return {ready:false};
+      const witness=copy({schema:1,owner,leaseId,nativeGrant,state});
+      sourcePreviousPhase=adoptionPhase;sourceLease=witness;adoptionPhase='source-held';
+      return Object.freeze({ready:true,owner:copy(owner),leaseId,witness:copy(witness),release(){return releaseConnectionAdoption(witness);}});
+    }
+    function exactSource(witness){
+      return adoptionPhase==='source-held'&&sourceLease&&equal(sourceLease,witness)&&connectionIdle()&&equal(witness.state,privateConnectionState());
+    }
+    function releaseConnectionAdoption(witness){
+      if(adoptionPhase==='retired'&&sourceLease&&equal(sourceLease,witness))return true;
+      if(!exactSource(witness))return false;
+      if(connectionAdoptionHost.canRetire?.(copy(witness))===true){adoptionPhase='retired';return true;}
+      if(connectionAdoptionHost.canRelease?.(copy(witness))!==true)return false;
+      adoptionPhase=sourcePreviousPhase;sourcePreviousPhase=null;sourceLease=null;return true;
+    }
+    function retireConnectionAdoption(witness){
+      if(adoptionPhase==='retired'&&sourceLease&&equal(witness,sourceLease))return true;
+      if(!exactSource(witness)||connectionAdoptionHost.canRetire?.(copy(witness))!==true)return false;
+      adoptionPhase='retired';return true;
+    }
+    function validCandidate(receipt){
+      let trusted;try{trusted=connectionAdoptionHost?.readCandidate?.();}catch{return false;}
+      if(trusted!=null)expectedAdoption=true;
+      if(!receipt||!trusted||!equal(receipt,trusted)||receipt.schema!==1||!boundedString(receipt.ticket,128)||
+        !boundedString(receipt.checkpointReceipt,128)||!boundedString(receipt.leaseId,128)||!sameScope(receipt.owner,receipt.previousOwner)||
+        receipt.owner.pluginId!=='com.dkts.keithley-4200'||receipt.owner.sessionId===receipt.previousOwner.sessionId||receipt.owner.documentGeneration===receipt.previousOwner.documentGeneration)return false;
+      if(receipt.rollbackOfTicket!==undefined&&(!boundedString(receipt.rollbackOfTicket,128)||receipt.rollbackOfTicket===receipt.ticket||receipt.owner.version!==receipt.previousOwner.version))return false;
+      if(receipt.rollbackOfTicket===undefined&&receipt.owner.version===receipt.previousOwner.version)return false;
+      return stateValid(receipt.state,receipt.nativeGrant,receipt.owner);
+    }
+    function restoreConnectionAdoption(receipt){
+      if(candidateReceipt!==null&&equal(candidateReceipt,receipt)&&['candidate-restored','candidate-ack'].includes(adoptionPhase))return validCandidate(receipt)&&equal(privateConnectionState(),receipt.state);
+      if(adoptionPhase!=='staged'||candidateReceipt!==null||phase!=='disconnected'||connection||!connectionIdle()||!validCandidate(receipt))return false;
+      const saved=copy(receipt.state);candidateReceipt=copy(receipt);
+      phase=saved.phase;connection=saved.connection;identity=saved.identity;settings=saved.settings;inventory=saved.inventory;
+      inventoryError=saved.inventoryError;inventoryTrace=saved.inventoryTrace;diagnostic=saved.diagnostic;
+      adoptionPhase='candidate-restored';return true;
+    }
+    function acknowledgeConnectionAdoption(receipt){
+      if(adoptionPhase==='candidate-ack'&&equal(candidateReceipt,receipt))return nativePublished(receipt)||(validCandidate(receipt)&&equal(privateConnectionState(),receipt.state)&&connectionIdle());
+      if(adoptionPhase!=='candidate-restored'||!equal(candidateReceipt,receipt)||!validCandidate(receipt)||!equal(privateConnectionState(),receipt.state)||!connectionIdle())return false;
+      adoptionPhase='candidate-ack';return true;
+    }
+    function rollbackConnectionAdoption(receipt){
+      if(adoptionPhase==='rolled-back')return equal(candidateReceipt,receipt);
+      if(!['staged','candidate-restored','candidate-ack'].includes(adoptionPhase)||nativePublished(receipt)||!validCandidate(receipt)||
+        candidateReceipt!==null&&!equal(candidateReceipt,receipt))return false;
+      candidateReceipt=copy(receipt);adoptionPhase='rolled-back';connection=null;identity=null;settings=null;inventory=null;
+      inventoryError='';inventoryTrace=[];diagnostic='';phase='disconnected';return true;
+    }
+    const hotUpdateCandidatePrepared=()=>['candidate-restored','candidate-ack'].includes(adoptionPhase)&&candidateReceipt!==null&&validCandidate(candidateReceipt)&&equal(privateConnectionState(),candidateReceipt.state)&&connectionIdle();
+    const hotUpdateRetired=()=>adoptionPhase==='retired';
+    function status(){const shielded=adoptionPhase!=='live'&&connectionAdoptionHost;return {phase,sessionId:connection?.sessionId||'',identity:shielded?copy(identity):identity,inventory:shielded?copy(inventory):inventory,inventoryError,inventoryTrace:shielded?copy(inventoryTrace):inventoryTrace,inventoryPending:Boolean(inventoryPending),verificationPending:Boolean(verificationPending),route:connection?{localAddress:connection.localAddress,remoteAddress:connection.remoteAddress,remotePort:connection.remotePort,interfaceName:connection.interfaceName,routeStrategy:connection.routeStrategy}:null,summary:phase==='connected'?'4200A 已识别':phase==='connecting'?'正在连接':phase==='error'?summarizeError(diagnostic):'未连接',diagnostic};}
     async function closeCurrent(){const id=connection?.sessionId;connection=null;identity=null;inventory=null;inventoryError='';inventoryTrace=[];if(id)await tcp.close({sessionId:id}).catch(()=>{});}
-    async function connect(payload={},reuseSessionId=''){
+    async function connect(payload={},reuseSessionId=''){assertTransportAdmission();
       if(systemProgram?.corunOwner)throw Error('并行采集期间不能更换仪器连接');
       if(pending)return pending;
       const task=(async()=>{
@@ -63,7 +211,7 @@
         }
       })();pending=task;try{return await task;}finally{if(pending===task)pending=null;}
     }
-    async function inspectModules({refresh=false}={}){
+    async function inspectModules({refresh=false}={}){assertTransportAdmission();
       if(systemProgram?.corunOwner)throw Error('并行采集期间不能重新扫描模块');
       if(pending)await pending;
       if(verificationPending)await verificationPending;
@@ -204,7 +352,7 @@
       try{await request;}finally{if(inventoryPending===request)inventoryPending=null;}
       return status();
     }
-    async function verifyLiveConnection(){
+    async function verifyLiveConnection(){assertTransportAdmission();
       if(verificationPending)return verificationPending;
       if(systemProgram?.corunOwner)return status();
       if(pending||inventoryPending||phase!=='connected'||!connection)return status();
@@ -227,7 +375,7 @@
     const trace=[];
     let exchangeSequence=0,inFlight=null;
     let systemProgram=null,lastCorunSerial=null;
-    function beginSystemProgram(program){
+    function beginSystemProgram(program){assertTransportAdmission();
       if(systemProgram||corunSerialOwners.has(identity?.serial))throw Error('已有 System Mode 或并行任务');
       const reads=new Set(program.reads);
       if(program.rpmRoutes?.length)reads.add(':PMU:TEST:STATUS?');
@@ -241,10 +389,10 @@
       };
       if(program.pulseChannel)systemProgram.commands.add(':PMU:EXECUTE');
     }
-    function endSystemProgram(){if(systemProgram?.corunOwner)throw Error('并行采集拥有独立执行租约');systemProgram=null;}
+    function endSystemProgram(){assertTransportAdmission(true);if(systemProgram?.corunOwner)throw Error('并行采集拥有独立执行租约');systemProgram=null;}
     // Only the runtime's verified topology and explicit whole-instrument use
     // authorization create this private lease. No raw command endpoint is exposed.
-    function acquireCorun(topology,attemptId){
+    function acquireCorun(topology,attemptId){assertTransportAdmission();
       if(systemProgram||pending||inventoryPending||verificationPending||inFlight||phase!=='connected'||!connection||!identity||!inventory?.physicalModelsVerified||!inventory?.hardwareLimitsVerified)
         throw Error('仪器连接未空闲或未核验');
       if(!topology||topology.serial!==identity.serial||topology.sessionId!==connection.sessionId||topology.verified!==true||!attemptId)throw Error('缺少并行采集接线确认');
@@ -281,9 +429,9 @@
         }
       });
     }
-    function acknowledgeCorunShutdown(){if(lastCorunSerial&&corunSerialOwners.get(lastCorunSerial)==='uncertain')corunSerialOwners.delete(lastCorunSerial);}
+    function acknowledgeCorunShutdown(){assertTransportAdmission();if(lastCorunSerial&&corunSerialOwners.get(lastCorunSerial)==='uncertain')corunSerialOwners.delete(lastCorunSerial);}
     function measurementTrace(){return trace.map(x=>({...x}));}
-    function clearMeasurementTrace(){trace.length=0;exchangeSequence=0;inFlight=null;}
+    function clearMeasurementTrace(){assertTransportAdmission();trace.length=0;exchangeSequence=0;inFlight=null;}
     function exchangeRecords(after=0,limit=40){
       const first=trace[0]?.sequence??exchangeSequence+1;
       const entries=trace.filter(row=>row.sequence>after).slice(0,limit).map(row=>({
@@ -297,7 +445,7 @@
     const PMU_LATCH_RELEASE=['UL','EX SystemUtil systeminfo(,2048,)','GN result'];
     // User-mode RPM routing: page commands, PMU output off and RP to SMU (2) or PMU (0) only.
     const USER_RPM_SWITCH=['SS','ZE',':PMU:TEST:STATUS?'],USER_RPM_PATTERN=/^(?:RP PMU[1-9]-[12], [02]|:PMU:OUTPUT:STATE [1-8],0)$/;
-    async function measurementExchange(text,expectReply=false,corunOwner=null){
+    async function measurementExchange(text,expectReply=false,corunOwner=null){assertTransportAdmission(true);
       if(phase!=='connected'||!connection||!identity||inventoryPending||verificationPending||
          inventory?.physicalModelsVerified!==true||
          inventory?.hardwareLimitsVerified!==true)
@@ -378,9 +526,9 @@
        if(capture)try{onExchange?.({...item,wire,byteCount,transport,hostWrote});}catch{}
       }
     }
-    async function disconnect(){if(systemProgram?.corunOwner)throw Error('并行采集期间先等待模块完成');if(inventoryPending)await inventoryPending.catch(()=>{});if(pending)await pending.catch(()=>{});if(verificationPending)await verificationPending.catch(()=>{});await closeCurrent();phase='disconnected';diagnostic='';settings=null;return status();}
-    async function dispose(){await disconnect();tcp.closeAll?.();}
-    return Object.freeze({connect,inspectModules,verifyLiveConnection,disconnect,status,dispose,measurementExchange,measurementTrace,exchangeRecords,clearMeasurementTrace,beginSystemProgram,endSystemProgram,acquireCorun,acknowledgeCorunShutdown});
+    async function disconnect(){assertTransportAdmission();if(systemProgram?.corunOwner)throw Error('并行采集期间先等待模块完成');if(inventoryPending)await inventoryPending.catch(()=>{});if(pending)await pending.catch(()=>{});if(verificationPending)await verificationPending.catch(()=>{});await closeCurrent();phase='disconnected';diagnostic='';settings=null;return status();}
+    async function dispose(){if(transportProtected())return false;await disconnect();tcp.closeAll?.();return true;}
+    return Object.freeze({connect,inspectModules,verifyLiveConnection,disconnect,status,dispose,measurementExchange,measurementTrace,exchangeRecords,clearMeasurementTrace,beginSystemProgram,endSystemProgram,acquireCorun,acknowledgeCorunShutdown,canPreflightConnectionAdoption,canPrepareConnectionAdoption,prepareConnectionAdoption,verifyConnectionAdoption:exactSource,retireConnectionAdoption,restoreConnectionAdoption,acknowledgeConnectionAdoption,rollbackConnectionAdoption,hotUpdateCandidatePrepared,pendingConnectionAdoption,hotUpdateTransportProtected:transportProtected,hotUpdateRetired});
   }
   const api=Object.freeze({createIdentityController,normalizeSettings,summarizeError});
   if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-identity-core',api,{replace:true});

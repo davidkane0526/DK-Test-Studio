@@ -165,7 +165,7 @@
    return view(job);
   }
   return {reference,begin,status:(a,e)=>control(a,e,false),cancel:(a,e)=>control(a,e,true),
-   invalidate,dispose:()=>{disposed=true;invalidate();}};
+   invalidate,hotUpdateIdle:()=>latest===null,dispose:()=>{disposed=true;invalidate();}};
  }
  function simulateFixture(plan,scenario,cancelAfter){
   const {basis,templateId,x,p,fixed,points:expected}=plan;
@@ -204,8 +204,11 @@
   const append=(field,row,limit)=>update({[field]:[...snapshot()[field],stamped(row)].slice(-limit)});
   let grant=null,expiryCancel=null,serial=0,live=null,approvalPending=null;
   const pending=new Map(),pendingTurns=new Map(),projectTokens=new Map();
+  // A passive history view issues a project token even on hidden chat
+  // restore. Only a genuinely posted, unsettled turn owns active AI work.
+  const activeJournalTurns=new Map(),settledJournalTurns=new Set();
   const plans=new Map(),requests=new WeakMap(),legacyRequests=new Map(),manual=new Map(),completed=new Set();
-  let grantRevision=0;
+  let grantRevision=0,issuedRequestReceipt=false;
   // Nothing here is an instrument limit. The approved protocol is an
   // independent device-specific envelope: the selected saved routine (or
   // an individual step of it), its exact parameters, wiring and loop count.
@@ -316,6 +319,7 @@
    else if(grant)changed();
   }
   function authorize(runCount,minutes,routineId){
+   if(runtime.hotUpdateHeld?.())fail('DKTS_PLUGIN_UPDATE_PENDING');
    const unlimited=runCount===null&&minutes===null;
    const project=ensureProject(),status=runtime.status(),connection=status.connection;
    if(connection?.phase!=='connected'||!connection.identity?.serial)fail('请先连接 4200A');
@@ -408,7 +412,7 @@
     const receipt={key,source,approvalState:'pending'};
     // Set the single-slot receipt before opening UI. The first RPC returns
     // immediately; only a local affirmative press can launch the same request.
-    receipts.set(requestId,receipt);index.set(project,receipts);approvalPending=receipt;
+    receipts.set(requestId,receipt);index.set(project,receipts);issuedRequestReceipt=true;approvalPending=receipt;
     const onError=error=>{
      if(!receipts.has(requestId))receipts.set(requestId,receipt);
      receipt.approvalState='blocked';
@@ -434,7 +438,7 @@
     deviceId:spec.page?.deviceId??spec.routine?.deviceId??state().routines.find(r=>r.id===spec.page?.routineId)?.deviceId??grant.deviceId,continueOnFinish:plan.continueOnFinish};
    const owner=grant;
    owner.used.add(key);
-   if(requestId){receipts.set(requestId,ticket);index.set(project,receipts);}
+   if(requestId){receipts.set(requestId,ticket);index.set(project,receipts);issuedRequestReceipt=true;}
    let run;
    try{
     run=spec.routine?runtime.startRoutine(spec.sourcePages,spec.routine.loops,true,spec.routine.name):runtime.start(spec.page,true);
@@ -682,22 +686,66 @@
    return snapshot().turns;
   }
   function conversation(){
+   if(runtime.hotUpdateHeld?.())fail('DKTS_PLUGIN_UPDATE_PENDING');
    const key=ensureProject();
    if(!projectTokens.has(key))projectTokens.set(key,unique('context'));
-   return {token:projectTokens.get(key),turns:history(),context:journal()};
+   return {token:projectTokens.get(key),journalTurnLifecycle:1,turns:history(),context:journal()};
   }
   function scopeMatches(token){
    return !!token&&projectTokens.get(projectKey())===token;
   }
-  function appendTurn({token,row:raw}={}){
+  const validTurnId=id=>typeof id==='string'&&id.length>0&&id.length<=128&&!/[\x00-\x1f]/.test(id);
+  const journalTurnKey=(token,turnId)=>JSON.stringify([token,turnId]);
+  function journalTurnState(token){
+   let row=activeJournalTurns.get(token);
+   if(!row){row={legacy:0,exact:new Set()};activeJournalTurns.set(token,row);}
+   return row;
+  }
+  function rememberSettled(token,turnId){
+   settledJournalTurns.add(journalTurnKey(token,turnId));
+   // Bounded acknowledgement cache, not conversation history.
+   if(settledJournalTurns.size>512)settledJournalTurns.delete(settledJournalTurns.values().next().value);
+  }
+  function closeJournalTurn(token,turnId){
+   const row=activeJournalTurns.get(token);
+   if(turnId!==undefined){
+    if(settledJournalTurns.has(journalTurnKey(token,turnId)))return true;
+    if(!row?.exact.delete(turnId))return false;
+    rememberSettled(token,turnId);
+   }else{
+    if(!row?.legacy)return false;
+    row.legacy--;
+   }
+   if(!row.legacy&&!row.exact.size)activeJournalTurns.delete(token);
+   return true;
+  }
+  function settleTurn({token,turnId}={}){
+   // Called only by the provider's actual completed/cancelled request
+   // lifecycle. It settles an exact in-memory execution marker, never
+   // removes history, revokes consent or invents an assistant reply.
+   if(runtime.hotUpdateHeld?.()||!validTurnId(turnId)||
+      ![...projectTokens.values()].includes(token))return false;
+   return closeJournalTurn(token,turnId);
+  }
+  function appendTurn({token,turnId,row:raw}={}){
+   if(runtime.hotUpdateHeld?.())return false;
    const project=[...projectTokens].find(([,id])=>id===token)?.[0];
-   if(!project||raw?.role!=='user'&&raw?.role!=='assistant')return false;
+   if(!project||raw?.role!=='user'&&raw?.role!=='assistant'||turnId!==undefined&&!validTurnId(turnId))return false;
    const row=summaryTurn(raw);
    if(!row.content)return false;
+   const active=activeJournalTurns.get(token);
+   if(turnId!==undefined){
+    if(row.role==='user'&&(active?.exact.has(turnId)||settledJournalTurns.has(journalTurnKey(token,turnId))))return false;
+    if(row.role==='assistant'&&!active?.exact.has(turnId))return false;
+   }
    if(project!==projectKey()){
     if(row.role==='user')return false;
     pendingTurns.set(project,[...(pendingTurns.get(project)||[]),stamped(row)]);
    }else append('turns',row,240);
+   if(row.role==='user'){
+    const state=journalTurnState(token);
+    if(turnId===undefined)state.legacy++;else state.exact.add(turnId);
+   }else closeJournalTurn(token,turnId);
    return true;
   }
   function continueConversation(row){
@@ -759,7 +807,7 @@
   function testTypes(args={}){
    noParameters(args);
    return {source:'built-in-editor',hardwareVerified:false,...(study?{offlineRoutine:study.describe()}:{}),...(legacyMixedKinds().length?{compatibilityTemplateIds:legacyMixedKinds().map(k=>k.id)}:{}),templates:discoveryKinds().map(({id,label,testType})=>({
-    id,label,testType,groupId:model.isMixedTimelineTemplate?.(id)?'arb':model.TEST_CATEGORIES.find(g=>g.parent===id||g.kinds.includes(id))?.id||'other',
+    id,label,testType,groupId:model.TEST_CATEGORIES.find(g=>g.parent===id||g.kinds.includes(model.displayTemplateOf({template:id})))?.id||'other',
     planOnly:options.planOnlyKinds?.has(id)??null,hardware:templateHardware(id)
    }))};
   }
@@ -771,7 +819,7 @@
    if(selected[0]==='pageId'){
     ensureProject();
     const page=clone(pageRow(input.pageId));
-    return {page,source:'saved-page',templateId:model.templateOf(page)};
+    return {page,source:'saved-page',templateId:model.catalogTemplateOf(page)};
    }
    const {templateId}=input;
    if(!allowedTemplate(templateId))fail('未知内置模板');
@@ -816,7 +864,7 @@
     hardware:templateHardware(templateId),...(study&&offset===0?{offlineEditor:contract}:{}),
     fields,total,offset,nextOffset:offset+fields.length<total?offset+fields.length:null};
   }
-  const virtualBackGate=page=>page.kind==='dc'&&['dualgate','dualgate-sync'].includes(model.templateOf(page))&&
+  const virtualBackGate=page=>page.kind==='dc'&&['dualgate','dualgate-sync'].includes(model.catalogTemplateOf(page))&&
    !/^SMU[1-9]$/.test(page.dc?.bodyResource);
   function offlinePreview(input){
    return summarizeOffline(offlinePage(input,['pageId','templateId']));
@@ -976,7 +1024,7 @@
    return {...basis,source:'project-layout',hardwareVerified:false,canExecute:false,ports:{...p.portMapping},
     devices:p.devices.map(({id,name})=>({id,name})),
     routines:p.routines.map(({id,deviceId,name,loops})=>({id,deviceId,name,loops})),
-    pages:p.pages.map(page=>({id:page.id,routineId:page.routineId,name:page.name,kind:page.kind,templateId:model.templateOf(page)}))};
+    pages:p.pages.map(page=>({id:page.id,routineId:page.routineId,name:page.name,kind:page.kind,templateId:model.catalogTemplateOf(page)}))};
   }
   const fields={tabId:str,revision:{...int,minimum:0},templateId:{...str,enum:[...discoveryKinds(),...legacyMixedKinds()].map(k=>k.id)}};
   // A saved page or routine only. No supplied program, transport, hardware, grant or samples.
@@ -1022,7 +1070,7 @@
     const page=project.pages.find(p=>p.id===pageId);
     if(!page)fail('pageId：当前工程中找不到测试');
     const base={...offlineScope,schema:'dkts.offline-compile.v1',mode:'offline-compile',source:'saved-page',
-     basis:{...cursor,savedPageId:pageId},templateId:model.templateOf(page),scope:'single-page-single-cycle'};
+     basis:{...cursor,savedPageId:pageId},templateId:model.catalogTemplateOf(page),scope:'single-page-single-cycle'};
     const prepared=prepareSavedDc(project,page,false);
     if(prepared.issue)return {...base,...prepared};
     let compiled;
@@ -1038,7 +1086,7 @@
     ()=>ctx.modules.require('measurementRuntime').pageToSweepProgram(page,model,project.smuIntegration),remaining);
   }
   function fixtureOnly(project,page){
-   if(page.kind!=='dc'||page.stress||!['dc','transfer','output'].includes(model.templateOf(page)))return true;
+   if(page.kind!=='dc'||page.stress||!['dc','transfer','output'].includes(model.catalogTemplateOf(page)))return true;
    return prepareSavedDc(project,page,true).issue?.code==='UNSUPPORTED';
   }
   function dcStage(project,routine,page,row,result,system,program){
@@ -1057,7 +1105,7 @@
      basis:{...cursor,savedRoutineId:routineId}};
     const pages=project.pages.filter(p=>p.routineId===routineId),loops=Number(routine.loops);
     const locate=({issue},i)=>i===undefined?issue:{...issue,
-     stageIndex:i+1,savedPageId:pages[i].id,templateId:model.templateOf(pages[i])};
+     stageIndex:i+1,savedPageId:pages[i].id,templateId:model.catalogTemplateOf(pages[i])};
     const rejectIssues=issues=>({...base,compiled:false,issue:issues[0],...(diagnoseAll?{issues}:{})});
     const reject=(result,i)=>rejectIssues([locate(result,i)]);
     const contract=()=>reject(compileProblem('COMPILER_CONTRACT','routine','无法确认流程顺序或计划点数','检查插件版本和编译器兼容性'));
@@ -1071,7 +1119,7 @@
      const grids=[],problems=[];let pointsPerLoop=0;
      for(const [i,page] of pages.entries()){
       check();
-      const row={index:i+1,savedPageId:page.id,templateId:model.templateOf(page)};
+      const row={index:i+1,savedPageId:page.id,templateId:model.catalogTemplateOf(page)};
       if(fixtureOnly(project,page)){
        const stage=fixtureStage(project,page,65536-pointsPerLoop);
        if(stage.issue){problems.push(locate(stage,i));continue;}
@@ -1122,7 +1170,7 @@
       issues.push(locate(result,i));continue;
      }
      pointsPerLoop+=result.points;
-     const row={index:i+1,savedPageId:page.id,templateId:model.templateOf(page),points:result.points};
+     const row={index:i+1,savedPageId:page.id,templateId:model.catalogTemplateOf(page),points:result.points};
      summary.push(row);
      if(projectGrids){
       // Pass only the validated vectors and effective timing. Compiler
@@ -1159,7 +1207,7 @@
   // Shared single-cycle DC checks. A repeated routine can only be projected
   // by the full sequence path, never by single-page compilation or simulation.
   function prepareSavedDc(project,page,inRoutine){
-   const templateId=model.templateOf(page),dc=page.dc;
+   const templateId=model.catalogTemplateOf(page),dc=page.dc;
    const unsupported=(path,reason)=>compileProblem('UNSUPPORTED',path,reason,'保留原设置；可用 dkts_preview 查看模型摘要');
    if(page.kind!=='dc'||page.stress||!['dc','transfer','output'].includes(templateId))
     return unsupported('templateId','当前离线编译仅覆盖 DC、转移特性、输出特性的基础直流测试');
@@ -1319,7 +1367,7 @@
    const before=state(),savedPage=kind==='clone'||kind==='rename';
    const source=savedPage?before.pages.find(p=>p.id===input.pageId):null;
    if(savedPage&&!source)fail('pageId：请选择当前工程已保存的测试');
-   const templateId=source?model.templateOf(source):input.templateId;
+   const templateId=source?model.catalogTemplateOf(source):input.templateId;
    if(!allowedTemplate(templateId))fail('templateId：请选择 dkts_test_types 中的内置模板');
    if(Object.hasOwn(input,'name')&&(typeof input.name!=='string'||!input.name.trim()||input.name.length>64||/[\u0000-\u001f\u007f]/.test(input.name)))
     fail('name：请输入 1–64 个字符的单行名称');
@@ -1477,7 +1525,7 @@
    checkpoint:[false,'Save a concise contextual checkpoint including observations, evidence and the next plan',object({summary:str},['summary']),journal],
    inherit:[false,'Copy a context summary into this project. Hardware consent is local and never copied.',object({summary:str,source:str},['summary']),inherit],
    propose_patch:[false,'Save a versioned source patch for independent staging and review',object({title:str,baseCommit:str,patch:str,reason:str,artifactIds:ids},['title','baseCommit','patch']),propose],
-   plugin_install:[false,'Install a DKTS plugin update: pass the .dkplugin ZIP as packageBase64 with version, sha256 and optional apiVersion, or channel=true for the latest GitHub Pages build. Only the DKTS plugin ID is accepted. Refused while measuring or after unconfirmed shutdown. Restart DKTS afterwards.',
+   plugin_install:[false,'Install a DKTS plugin update: pass the .dkplugin ZIP as packageBase64 with version, sha256 and optional apiVersion, or channel=true for the latest GitHub Pages build. Only the DKTS plugin ID is accepted. Refused while measuring or after unconfirmed shutdown. On signed hosts use channel=true. A returned hotPending=true/pendingVersion is verified staging only, not active installation; restart only if requiresRestart=true.',
     object({packageBase64:str,version:str,apiVersion:str,sha256:str,channel:{type:'boolean'},allowDowngrade:{type:'boolean'}}),
     (args,context)=>typeof options.installPlugin==='function'?options.installPlugin(args||{},String(context?.source||'')):fail('当前宿主不支持安装插件')]
   };
@@ -1507,7 +1555,10 @@
      ({tabId,revision,routineId,pageId,anchorPageId,position,operation:name,offline:true});
    if(name==='offline_routine_archive')
     domainCommand.outputs=({resultArtifactId})=>[{artifactId:resultArtifactId,role:'derived',label:'Synthetic / 离线合成'}];
-   ctx.commands.register('dkts.'+name,handler,{domainCommand});
+   ctx.commands.register('dkts.'+name,(...args)=>{
+    if(name!=='stop'&&runtime.hotUpdateHeld?.())throw Error('DKTS_PLUGIN_UPDATE_PENDING');
+    return handler(...args);
+   },{domainCommand});
   }
   // --- Grant from the DKDS "AI Agent / MCP" window (R-20261207-004, simplified by R-20261208-012) ---
   const CHOICES=Object.freeze({runs:[1,5,10,20,50,null],minutes:[10,30,60,120,240,null]});
@@ -1589,9 +1640,15 @@
     '\n离线预编译：dkts_offline_compile 仅收最新 tabId、revision、pageId，用未核验的合成双 SMU 拓扑计算已保存的单页计划点数。不是实测、模拟运行、硬件校验或运行票据；失败时不要改为上机尝试。'+
     '\n流程预编译：dkts_offline_routine_compile 收最新 tabId、revision、routineId。可选 diagnoseAll:true 依已保存顺序列出每个异常测试页的一项问题。任一项有问题则整段不报点数；仅覆盖 1–32 项基础直流测试（仅 Id），不执行、不估时、不代表硬件能力。'+
     '\n合成回放：dkts_offline_simulate 用相同游标和 pageId 重编译，最多 33 点。scenario 选 full、short-read 或 cancel；仅 cancel 指定 cancelAfter（0 至计划点数减 1）。数值按序号生成，不代表器件或仪器，不写实测表；模拟取消不能停止真实测试。'+
-    '\n异步合成：dkts_offline_simulation_begin 只收 tabId、revision、pageId。用同一通道、tabId、revision、simulationId 调 dkts_offline_simulation_status 查进度或 dkts_offline_simulation_cancel 取消。仅会话内有效，编辑或换工程后失效；不自动续跑，不代表仪器状态或关断。',history,context:()=>journal(),conversation,appendTurn,scopeMatches,
-    authorization,authorize:authorizeSelected,revokeAuthorization:()=>{clearStandingAndRevoke();return true;},presenceTarget,presenceStep,presenceArrived}});
+    '\n异步合成：dkts_offline_simulation_begin 只收 tabId、revision、pageId。用同一通道、tabId、revision、simulationId 调 dkts_offline_simulation_status 查进度或 dkts_offline_simulation_cancel 取消。仅会话内有效，编辑或换工程后失效；不自动续跑，不代表仪器状态或关断。',history,context:()=>journal(),conversation,appendTurn,settleTurn,scopeMatches,
+    authorization,authorize:authorizeSelected,revokeAuthorization:()=>{if(runtime.hotUpdateHeld?.())return false;clearStandingAndRevoke();return true;},presenceTarget,presenceStep,presenceArrived}});
   return Object.freeze({authorize,revoke,grantStatus,invalidateAuthorization,connectionChanged,recordStart,recordFinish,recordRestore,readRunRecord,flush,history,journal,projectKey,exportPatch,
+   // Session-scoped grants, approvals, unarchived results and plan receipts are
+   // not implicitly transferred to another plugin instance.
+   hotUpdateIdle:()=>!grant&&!live&&!approvalPending&&!pending.size&&!pendingTurns.size&&
+    !plans.size&&!activeJournalTurns.size&&!legacyRequests.size&&!issuedRequestReceipt&&!manual.size&&
+    simulation.hotUpdateIdle()&&(!study||study.hotUpdateIdle?.()===true),
+   hotUpdateSnapshot:()=>store.snapshot?.(),
    invalidateSimulation(){simulation.invalidate();study?.invalidate();},
    disposeSimulation(){simulation.dispose();study?.dispose();},
    inherit,lastPatch:()=>snapshot().patches.at(-1),countPatches:()=>snapshot().patches.length});

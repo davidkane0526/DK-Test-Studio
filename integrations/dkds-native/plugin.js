@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.259","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.264","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -13,11 +13,12 @@
    uiShell=ctx.modules.require('uiShell'),aiModule=ctx.modules.require('aiWorkflow');
   if(typeof measurementData?.publishRaw!=='function')throw Error('KXCI Data Center publisher missing');
   const ACTIVITY='dkts-keithley-4200',PAGE='dktsKeithley4200Page';
+  const stagedActivation=ctx.runtime?.hotUpdateStaged===true;
   // The language belongs to the framework; a choice made in an older 4200A moves there once.
   const language=ctx.ui.parts.language;
   const preferences=ctx.ui.settings.define('workspace-language',{defaults:{language:''}});
-  if(preferences.get('language')==='en'&&!language.chosen())language.set('en');
-  if(preferences.get('language'))preferences.set({language:''});
+  if(!stagedActivation&&preferences.get('language')==='en'&&!language.chosen())language.set('en');
+  if(!stagedActivation&&preferences.get('language'))preferences.set({language:''});
   ws.language=language.current();
   language.register(manifest.id,{...ctx.modules.require('languageEn'),...uiShell.table});
   const wiringPreferences=ctx.ui.settings.define('instrument-wiring',{defaults:{profile:''}});
@@ -30,25 +31,24 @@
   const tr=(zh,en)=>ws.language==='en'?en:zh;
   const t=key=>uiShell.translate(key,ws.language);
   const compactTests=Object.freeze({
-   'pmu-smu-timeline':['PMU / SMU 时序','PMU / SMU timing'],
-   'smu-list-pulse':['多 SMU 主从','Multi-SMU list']
+   'pmu-smu-timeline':['脉冲时序','Pulse sequence']
   });
+  // Tests of the two former kinds keep the names they were saved with, so that two of them stay apart in the list.
   const compactTestLabel=kind=>compactTests[kind?.id]?tr(...compactTests[kind.id]):t(kind?.label||'');
   const compactPageLabel=page=>{
    const kind=model.KINDS.find(row=>row.id===model.templateOf(page));
    // Never shorten a user-renamed test. Default titles have a compact visual label only.
    const display=model.isMixedTimelineTemplate(model.templateOf(page))?model.MIXED_TIMELINE_KIND:kind;
-   return kind&&display&&compactTests[display.id]&&([kind.label,t(kind.label),display.label,t(display.label)].includes(page.name))?compactTestLabel(display):page.name;
+   return display&&compactTests[display.id]&&([display.label,t(display.label)].includes(page.name))?compactTestLabel(display):page.name;
   };
   const testIcons=Object.freeze({iv:'↗',dc:'⊖',transfer:'⇥',output:'≋',dualgate:'⇉','dualgate-sync':'⇶',pund:'⊞','pe-loop':'∞','prog-erase':'⇅',
-   endurance:'⟳',retention:'⊣',arb:'⌁','pmu-smu-hybrid':'⌁','pmu-smu-interleave':'⇄','pmu-smu-corun':'⇶',time:'◷','smu-list-pulse':'◷',pulse:'⊓',cv:'∥',stress:'⚡',bti:'⚡',hci:'⚡'});
+   endurance:'⟳',retention:'⊣',arb:'⌁','pmu-smu-hybrid':'⌁','pmu-smu-interleave':'⇄','pmu-smu-corun':'⇶',time:'◷','pmu-smu-timeline':'◷',pulse:'⊓',cv:'∥',stress:'⚡',bti:'⚡',hci:'⚡'});
   // Key into the stroke icon set in ui-shell.css (data-dkts-test-icon / data-dkts-icon).
   const testIconKey=page=>{
    const template=model.templateOf(page);
    // A DC-family test keeps its own icon; a plain DC page shows how it runs.
    if(template==='dc'&&page.dc?.preset==='point-by-point')return 'dc-pbp';
-   if(template==='smu-list-pulse')return 'time';
-   if(model.isMixedTimelineTemplate(template))return 'arb';
+   if(model.isMixedTimelineTemplate(template))return model.MIXED_TIMELINE_KIND.id;
    return testIcons[template]?template:String(page?.kind||'');
   };
   // R-20261211-010: the PUND charges, shown once a PUND waveform has been saved.
@@ -83,7 +83,7 @@
    return tr('；耐久：','; Endurance: ')+parts.join(tr('，',', '))+(e.complete?'':tr('（数据不完整或按点数分段）',' (incomplete or split by sample count)'));
   };
   const ICON_SPACER='⁠';
-  const newTestKinds=[...model.KINDS.filter(kind=>kind.id!=='iv'&&!model.isMixedTimelineTemplate(kind.id)),model.MIXED_TIMELINE_KIND];
+  const newTestKinds=model.KINDS.filter(kind=>kind.id!=='iv'&&!model.isMixedTimelineTemplate(kind.id)).flatMap(kind=>kind.id==='time'?[kind,model.MIXED_TIMELINE_KIND]:[kind]);
   const planOnlyKinds=new Set(['cv']);
   const testCategories=model.testCategories(newTestKinds);
   const uiParts=ctx.ui.parts,popoverToggle=uiParts.createPopoverToggle();
@@ -97,7 +97,8 @@
   const store=ctx.state.create(model.initial(),{projectSlice:'settings'});
   // Assigned with the recovery block below; declared early because store patches may run first.
   let recovery=null,recoveryReady=false,recoveryFailed=false,cancelRecoverySave=null;
-  let startup=null,activeRecovery=null;
+  let startup=null,activeRecovery=null,hotRecoveryWrites=0,hotJournalOffers=0;
+  let recoveryGeneration=0,recoveryStopped=false,recoveryRetry=false,recoveryPendingOtherProject=false,recoveryPendingOwner=null,recoveryRetryOrigin=null;
   const targetPlotKeys=[];
   let wb=null,plot=null,plotView=null; ws.plots=[]; let plotViews=[]; ws.frameCards=[]; ws.frameSelections=['','','','']; ws.frameKinds=['iv','transfer','it','raw']; ws.frameGroup=null; ws.frameTableHosts=[]; ws.framePlotHosts=[]; ws.lodSlots=[]; ws.frameTables=[]; ws.frameTableEmpty=[]; ws.frameLayout='4'; ws.nav=null; ws.parameters=null; let dataNote=null; ws.pad=null; ws.portPopover=null; ws.editorTabs=null; ws.terminalRegion=null;
   ws.editorSection='sweep'; ws.editorOpen=false; ws.plotScope='project'; ws.foregroundRun=null; ws.workRegion=null; ws.editorRegion=null; ws.plotRegion=null; ws.projectSurface=null;
@@ -147,7 +148,7 @@
    try{clearStandingMeasurement();}finally{aiWorkflow?.revoke?.(false);}
   }
   function setLocalStandingMeasurement(event,serial,enabled){
-   if(!localConsentHost||event?.isTrusted!==true)return false;
+   if(measurementRuntime.hotUpdateHeld()||!localConsentHost||event?.isTrusted!==true)return false;
    const s=measurementRuntime.status(),actual=s.connection?.identity?.serial;
    if(enabled&&(s.connection?.phase!=='connected'||!serial||serial!==actual||s.shutdownUnknown||
         s.run.running||s.saving||s.closing||ws.instrumentBusy))return false;
@@ -188,15 +189,45 @@
   // persistent project ID lives in the manifest; the title is display only.
   const JOURNAL_SCOPE='dkts-device',sessionRuns=new Set();
   const acquisitionChunks=ctx.modules.require('acquisitionChunks');
-  const journalOpening=globalThis.indexedDB&&typeof acquisitionChunks?.openChunkJournal==='function'?acquisitionChunks.openChunkJournal(globalThis.indexedDB):null;
-  journalOpening?.catch(error=>console.warn('DKTS acquisition journal',error));
-  const journal=journalOpening&&Object.freeze(Object.fromEntries(['begin','append','finalize','recover','listPending','markArchived','pruneArchived']
-   .map(name=>[name,async(...args)=>(await journalOpening)[name](...args)])));
+  const journalAvailable=globalThis.indexedDB&&typeof acquisitionChunks?.openChunkJournal==='function';
+  let journalOpening=null;
+  function openJournal(){
+   if(!journalOpening&&journalAvailable){
+    journalOpening=acquisitionChunks.openChunkJournal(globalThis.indexedDB);
+    journalOpening?.catch(error=>console.warn('DKTS acquisition journal',error));
+   }
+   return journalOpening;
+  }
+  if(!stagedActivation)openJournal();
+  const journal=journalAvailable&&Object.freeze(Object.fromEntries(['begin','append','finalize','recover','listPending','markArchived','pruneArchived']
+   .map(name=>[name,async(...args)=>{
+    if(stagedActivation&&ctx.runtime?.hotUpdateStaged===true)throw Error('DKTS_PLUGIN_UPDATE_PENDING');
+    return (await openJournal())[name](...args);
+   }])));
   const benchEvidence=ctx.modules.require('benchEvidence');
   app.benchEvidence=benchEvidence;
   app.benchRunRecord=id=>aiWorkflow?.readRunRecord(id);
+  // Private, native-authenticated handoff only. Resolve on each invocation:
+  // the source witness and candidate grant can appear after plugin activation.
+  const nativeAdoptionHost=()=>{
+   try{return ctx.runtime?.hotUpdateConnectionReceipt||null;}catch{return null;}
+  };
+  const nativeAdoptionCall=(name,...args)=>{
+   const host=nativeAdoptionHost();
+   return typeof host?.[name]==='function'?host[name](...args):undefined;
+  };
+  const connectionAdoptionHost=Object.freeze({
+   get staged(){return nativeAdoptionHost()?.staged===true;},
+   readOldOwner:()=>nativeAdoptionCall('readOldOwner'),
+   canLease:(...args)=>nativeAdoptionCall('canLease',...args),
+   nonce:()=>nativeAdoptionCall('nonce'),
+   canRelease:(...args)=>nativeAdoptionCall('canRelease',...args),
+   canRetire:(...args)=>nativeAdoptionCall('canRetire',...args),
+   readCandidate:()=>nativeAdoptionCall('readCandidate'),
+   isPublished:receipt=>receipt===null?ctx.runtime?.hotUpdateStaged===false:nativeAdoptionCall('isPublished',receipt)
+  });
   const measurementRuntime=measurementRuntimeModule.createRuntime(ctx,{
-   benchEvidence,benchPluginVersion:manifest.version,
+   benchEvidence,benchPluginVersion:manifest.version,hotUpdateStaged:stagedActivation,hotUpdateAuthorityPublished:()=>ctx.runtime?.hotUpdateStaged===false,connectionAdoptionHost,
    onPublished:entry=>recordPublication(entry),
    ...(journal?{durableProjectId:()=>JOURNAL_SCOPE,
     createAcquisitionPump:(meta,read)=>{
@@ -429,7 +460,7 @@
     detail:unlimited?tr('允许当前工程在这台 4200A 上执行测试，不限次数、时长或流程。每次仍校验接线、模块和输出限值。停止或撤销授权会发出停止请求；正在运行的 SMU 定时模块需等该阶段结束。','Allow tests in this project on this 4200A with no time, count or routine limit. Each run still checks wiring, modules and output limits. Stop or revoke to request a stop; an active SMU timed module must finish its stage.'):tr('仅确认该流程或其中单项的已保存参数和接线。请先核对器件允许的电压、电流、功率、脉冲和累计应力。参数变动或实际关断未知后须重新确认。','Only the saved routine or its individual steps. Verify wiring, voltage, current, power, pulses and cumulative stress for this DUT. Changed settings or unknown shutdown require fresh approval.'),
     confirmLabel:unlimited?tr('允许长期测量','Allow ongoing measurements'):tr('确认器件限值和接线','Confirm limits and wiring'),cancelLabel:tr('取消','Cancel')}),
 
-   busy:()=>ws.instrumentBusy||ws.runConfirmationPending||ws.executionDialogOpen||ws.connectionDialogOpen||
+   busy:()=>measurementRuntime.hotUpdateHeld()||ws.instrumentBusy||ws.runConfirmationPending||ws.executionDialogOpen||ws.connectionDialogOpen||
     [...timeDrafts].some(([id,draft])=>draft.legacyPending&&state().pages.some(p=>p.id===id&&model.isLegacyNativeTime(p.timing))),
    refresh:()=>render(),
    started:(page,runId,routine)=>{ws.runPageId=page.id;app.openRunResults(page,runId,routine);},
@@ -491,7 +522,8 @@
   const persist=value=>{saveProject(model.validate(value));render();};
   function workspaceEditBlocker(){
    if(!ctx.ui.edit?.register||!ctx.project.capture||!store.snapshot)return 'HOST_UNAVAILABLE';
-   if(recovery&&!recoveryReady)return recoveryFailed?'RECOVERY_FAILED':'RECOVERY_LOADING';
+   if(recovery&&!recoveryReady)return recoveryFailed?'RECOVERY_FAILED':recoveryPendingOtherProject?'RECOVERY_PENDING_OTHER_PROJECT':'RECOVERY_LOADING';
+   if(measurementRuntime.hotUpdateHeld())return 'PLUGIN_UPDATE_PENDING';
    if(creating||ws.portScanPending||ws.routineSettings||ws.routineLoopPrompt)return 'EDITOR_BUSY';
    return null;
   }
@@ -854,7 +886,7 @@
    historySplit.handle.setAttribute('aria-label',tr('调整历史数据高度','Resize history'));
    const s=state(),scope=scopeId(s);
    const owner=s.pages.find(page=>page.id===scope)||s.routines.find(routine=>routine.id===scope);
-   if(plotsHeading.title)plotsHeading.title.textContent=owner?owner.name+' · '+t('绘图区'):t('绘图区');
+   if(plotsHeading.title)plotsHeading.title.textContent=owner?(owner.kind?compactPageLabel(owner):owner.name)+' · '+t('绘图区'):t('绘图区');
    if(ws.layoutField?.control){
     ws.layoutField.control.setAttribute('aria-label',t('图窗布局'));
     ws.layoutField.control.title=t('图窗布局');
@@ -893,9 +925,10 @@
    // Another project is open now: its edits start a new history.
    if(meta.reason!=='undo'&&meta.reason!=='redo'){editHistory.past.length=0;editHistory.future.length=0;ctx.ui.edit?.changed?.({reason:meta.reason});}
    ws.routineSettings?.close();dropDrafts();
-   if(startup&&ctx.project?.current?.())render();
+   if((startup||stagedActivation)&&ctx.project?.current?.())render();
   });
   const restoreProjectResults=()=>ctx.ui.dom?.frame?.(()=>{
+   if(measurementRuntime.hotUpdateHeld())return;
    aiWorkflow.flush();
    measurementRuntime.flushPendingResults();
   });
@@ -908,22 +941,28 @@
   // memory, so keep the DKTS state and the raw input of each publication in
   // IndexedDB and restore them when the app starts on a fresh project.
   const recoveryModule=ctx.modules.require('workspaceRecovery').attach(ctx.recovery);
-  const recoveryStorage=recoveryModule?.indexedDbStorage?.(globalThis.indexedDB);
-  recovery=recoveryStorage?recoveryModule.create(recoveryStorage):null;
-  app.recoveryCapabilities=Object.freeze({deferred:typeof recovery?.loadDeferred==='function'});
+  let recoveryStorage=null;
+  function initializeRecovery(){
+   recoveryStorage=recoveryModule?.indexedDbStorage?.(globalThis.indexedDB);
+   recovery=recoveryStorage?recoveryModule.create(recoveryStorage):null;
+   app.recoveryCapabilities=Object.freeze({deferred:typeof recovery?.loadDeferred==='function'});
+  }
+  if(!stagedActivation)initializeRecovery();
+  else app.recoveryCapabilities=Object.freeze({deferred:false});
   const recoveryLog=error=>console.warn('DKTS recovery',error);
   const dktsArtifactIds=()=>(ctx.data.artifacts.listMetadata?.()||[]).map(row=>String(row?.id||'')).filter(id=>id.startsWith('dkts:kxci:'));
   const freshWorkspace=()=>JSON.stringify(state())===JSON.stringify(model.validate(model.initial()))&&!dktsArtifactIds().length&&!benchEvidence.reports(ctx.data.artifacts).length;
   function saveRecoverySnapshot(){
-   if(!recovery||!recoveryReady)return;
+   if(!recovery||!recoveryReady||measurementRuntime.hotUpdateHeld())return;
    // An empty new project (fresh launch, "+" tab) must not replace the last
    // unsaved work in the snapshot.
    if(freshWorkspace())return;
-   recovery.saveSnapshot(recoverySnapshot()).then(()=>recovery.prune()).catch(recoveryLog);
+   hotRecoveryWrites++;
+   recovery.saveSnapshot(recoverySnapshot()).then(()=>recovery.prune()).catch(recoveryLog).finally(()=>{hotRecoveryWrites--;});
   }
   function scheduleRecoverySave(){
    // Defer snapshot scheduling until a synchronous create either commits or rolls back.
-   if(creating||!recovery||!recoveryReady)return;
+   if(creating||!recovery||!recoveryReady||measurementRuntime.hotUpdateHeld())return;
    cancelRecoverySave?.();
    cancelRecoverySave=ctx.ui.dom?.timeout?.(()=>{cancelRecoverySave=null;saveRecoverySnapshot();},800)||null;
    if(!cancelRecoverySave)saveRecoverySnapshot();
@@ -946,14 +985,15 @@
    // as a durable receipt. A failed write leaves the raw journal pending.
    if(!recovery&&!journal)return;
    const origin=owner();
+   hotRecoveryWrites++;
    void persistPublication(entry,origin).catch(error=>{
     recoveryLog(error);
     if(isCurrent(origin)&&!measurementRuntime.status().shutdownUnknown)
      ctx.status.set(tr('恢复副本未确认，请保存工程：','Recovery copy not confirmed. Save the project: ')+String(error?.message||error));
-   });
+   }).finally(()=>{hotRecoveryWrites--;});
   }
-  async function restoreWorkspace(){
-   const original=owner(),controller=new AbortController(),job={scope:original,controller};
+  async function restoreWorkspace(generation,retry){
+   const original=owner(),controller=new AbortController(),job={scope:original,controller,generation};
    const yieldFrame=()=>new Promise(resolve=>{
     const signal=controller.signal;
     if(signal.aborted||typeof ctx.ui.dom?.timeout!=='function'){resolve();return;}
@@ -970,14 +1010,22 @@
     render();refreshData();rendered=true;
    };
    const current=()=>{
-    if(controller.signal.aborted||!job.scope||!isCurrent(job.scope))
-     throw Error('Project switched during history restore; original data kept');
+    if(recoveryStopped||generation!==recoveryGeneration||controller.signal.aborted||!job.scope||!isCurrent(job.scope)){
+     const error=Error('Project switched during history restore; original data kept');error.code='DKTS_RECOVERY_OWNER_CHANGED';throw error;
+    }
    };
-   if(!recovery){showWorkspace();return;}
+   if(!recovery){showWorkspace();return 'unavailable';}
    activeRecovery=job;
    try{
-    const saved=!freshWorkspace()?null:await (typeof recovery.loadDeferred==='function'?recovery.loadDeferred():recovery.load());
+    // After an aborted startup we must establish whether a durable prior
+    // snapshot exists even if the newly selected project is nonempty. Never
+    // restore a different project's crash data into a newly selected tab.
+    const saved=!freshWorkspace()&&!retry?null:await (typeof recovery.loadDeferred==='function'?recovery.loadDeferred():recovery.load());
     current();
+    if(saved&&retry&&(!freshWorkspace()||(!recoveryRetryOrigin||!isCurrent(recoveryRetryOrigin))&&(!saved.projectId||saved.projectId!==original.projectId))){
+     recoveryPendingOtherProject=true;recoveryPendingOwner=original;showWorkspace();return 'pending-other';
+    }
+    recoveryPendingOtherProject=false;recoveryPendingOwner=null;
     if(saved){
      if(!freshWorkspace())throw Error('Project changed while loading recovery');
      const restored=model.validate(saved.state);
@@ -1053,23 +1101,26 @@
       tr(' 个测试页，',' tests, ')+runs+tr(' 条测量记录。',' measurement records.'));
     }else showWorkspace();
     current();
-    recoveryReady=true;
+    recoveryReady=true;return 'ready';
    }catch(error){
-    // Leave recoveryReady false: neither a partial restore nor closing or
-    // switching tabs mid-restore can replace/prune the original recovery data.
+    // Only our explicit owner-change cancellation or the matching abort
+    // signal is retryable. A real storage/restore error stays failed, even
+    // if the user happens to switch tabs concurrently.
+    if(error?.code==='DKTS_RECOVERY_OWNER_CHANGED'||(controller.signal.aborted&&error?.name==='AbortError'))return 'cancelled';
     recoveryFailed=true;
     recoveryLog(error);
     if(!controller.signal.aborted&&job.scope&&isCurrent(job.scope)){
      showWorkspace();
      ctx.status.set(tr('工程恢复数据读取失败，本次不会覆盖：','Recovery data unreadable; it will not be overwritten: ')+String(error?.message||error));
     }
+    return 'failed';
    }finally{job.preview?.remove?.();if(activeRecovery===job)activeRecovery=null;}
   }
   function patchStore(value){store.patch(value);scheduleRecoverySave();}
   listen('dkds:project-changed',()=>scheduleRecoverySave());
   // R-20261209-041: a project closed without saving is gone; never bring it back on the next start.
   listen('dkds:project-closed',event=>{
-   if(!recovery||event?.detail?.saved)return;
+   if(measurementRuntime.hotUpdateHeld()||!recovery||event?.detail?.saved)return;
    if(!recoveryReady){
     if(activeRecovery?.scope&&(!isCurrent(activeRecovery.scope)||event?.detail?.id===activeRecovery.scope.tabId))
      activeRecovery.controller.abort();
@@ -1146,14 +1197,34 @@
     ctx.status.set(tr('断电恢复日志读取失败：','Crash-recovery journal unreadable: ')+String(error?.message||error));
    }
   }
-  const checkJournal=()=>{offerQueue=offerQueue.then(offerInterruptedRuns).catch(recoveryLog);};
+  const checkJournal=()=>{
+   if(measurementRuntime.hotUpdateHeld())return;
+   hotJournalOffers++;
+   offerQueue=offerQueue.then(offerInterruptedRuns).catch(recoveryLog).finally(()=>{hotJournalOffers--;});
+  };
   // Core activates plugins before it creates and mounts the first tab. Wait
   // for that tab before capturing the identity used across recovery.load().
   // A plugin enabled later already has a tab and can start immediately.
   function startRecovery(){
-   if(startup||!ctx.project?.current?.())return;
-   startup=restoreWorkspace();
-   void startup.then(checkJournal);
+   if(recoveryStopped||measurementRuntime.hotUpdateStaged()||startup||recoveryFailed||!ctx.project?.current?.()||recoveryPendingOwner&&isCurrent(recoveryPendingOwner))return;
+   const generation=++recoveryGeneration,retry=recoveryRetry,origin=owner();
+   const job=restoreWorkspace(generation,retry);startup=job;
+   void job.then(result=>{
+    if(recoveryStopped||generation!==recoveryGeneration||startup!==job)return;
+    if(result==='cancelled'){
+     startup=null;recoveryRetry=true;if(!recoveryRetryOrigin)recoveryRetryOrigin=origin;
+     // The previous job has fully removed its staging preview before the
+     // new owner starts. No two recovery jobs can overlap.
+     startRecovery();
+    }else if(result==='pending-other'){
+     startup=null;recoveryRetry=true; // wait for an actual project change
+    }else if(result==='ready'){
+     recoveryRetry=false;recoveryRetryOrigin=null;checkJournal();
+    }
+   }).catch(error=>{
+    if(recoveryStopped||generation!==recoveryGeneration||startup!==job)return;
+    recoveryFailed=true;recoveryLog(error);
+   });
   }
   listen('dkds:project-changed',()=>{
    if(!startup)startRecovery();
@@ -1166,34 +1237,46 @@
    (Number(session.settings.port)===1225||
     (saved.host&&sameHost(session.settings.host,saved.host)&&Number(session.settings.port)===Number(saved.port)));
   const offTcp=ctx.events?.on?.('communication:interactive-tcp',({event,session})=>{
+   if(measurementRuntime.hotUpdateHeld())return;
    if(event==='opened'&&isInstrumentSession(session,connectionSettings.get()))void updateInstrument({session});
    if(event==='disconnect-requested'&&session?.owner===manifest.id)void disconnectInstrument();
   });
   const stopConnectionCheck=ctx.ui.dom?.interval?.(()=>{
-   if(instrumentIdle()&&!ws.runConfirmationPending)void measurementRuntime.checkConnection();
+   if(!measurementRuntime.hotUpdateHeld()&&instrumentIdle()&&!ws.runConfirmationPending)void measurementRuntime.checkConnection();
   },15000);
   // In-app plugin updates. GitHub Pages serves the channel with CORS (release
   // asset downloads do not), see tools/publish-plugin-channel.cjs. Nothing is
   // installed without confirmation, and never during a measurement.
   // Browser previews have the public packages facade but no installer.
   // Do not schedule an external lookup while using the offline workbench.
-  const pluginUpdatesEnabled=!ctx.runtime?.isWebClient&&typeof fetch==='function'&&typeof pluginInstaller()==='function';
-  const cancelFirstPluginCheck=pluginUpdatesEnabled?ctx.ui.dom?.timeout?.(()=>void checkPluginUpdate(),8000):null;
-  const stopPluginUpdateCheck=pluginUpdatesEnabled?ctx.ui.dom?.interval?.(()=>{if(instrumentIdle())void checkPluginUpdate();},30*60*1000):null;
+  const canCheckPluginUpdate=()=>{
+   const native=ctx.packages.officialDktsUpdate;
+   return typeof native?.check==='function'&&typeof native?.install==='function'||typeof fetch==='function'&&typeof pluginInstaller()==='function';
+  };
+  const pluginUpdatesEnabled=!ctx.runtime?.isWebClient;
+  // Native signed facade is owner-scoped and may only appear after Core
+  // registers the active instance. Resolve it at callback time, not boot.
+  const cancelFirstPluginCheck=pluginUpdatesEnabled?ctx.ui.dom?.timeout?.(()=>{if(!measurementRuntime.hotUpdateHeld()&&canCheckPluginUpdate())void checkPluginUpdate();},8000):null;
+  const stopPluginUpdateCheck=pluginUpdatesEnabled?ctx.ui.dom?.interval?.(()=>{if(!measurementRuntime.hotUpdateHeld()&&instrumentIdle()&&canCheckPluginUpdate())void checkPluginUpdate();},30*60*1000):null;
   // R-20261209-023: 「检查更新」 on this plugin's card in DKDS Plugin Manager (hosts that show card actions).
   if(pluginUpdatesEnabled)ctx.registry?.add?.('ui.pluginManagerActions','check-update',{
    label:tr('检查更新','Check for updates'),title:tr('立即检查 DKTS 插件更新','Check for a DKTS plugin update now'),
-   onInvoke:()=>checkPluginUpdate({manual:true})});
+   onInvoke:()=>{if(measurementRuntime.hotUpdateHeld())return false;if(canCheckPluginUpdate())return checkPluginUpdate({manual:true});ctx.status.set(tr('当前宿主不支持插件更新','This host does not support plugin updates'));}});
   async function restoreInstrument(){
    try{
     const session=await measurementRuntime.currentTcp(),saved=connectionSettings.get();
+    if(measurementRuntime.hotUpdateHeld())return;
     if(isInstrumentSession(session,saved))await updateInstrument({session});
     else if(!session&&saved.host&&saved.autoReconnect)await updateInstrument({settings:saved});
     else if(instrumentIdle()&&measurementRuntime.status().connection.phase==='disconnected')showOfflineStatus();
    }catch(error){ctx.status.set(String(error.message||error));}
   }
   function beforeUnload(event){
-   const {run,saving,shutdownUnknown}=measurementRuntime.status();
+   const {run,runId,saving,shutdownUnknown}=measurementRuntime.status();
+   // A genuinely unopened candidate carries no run ownership. But a live
+   // candidate may lose its native marker after actual acquisition began;
+   // do not skip the ordinary emergency-stop/unknown-shutdown path then.
+   if((measurementRuntime.hotUpdateStaged()||measurementRuntime.hotUpdateTransportProtected?.())&&!run.running&&!saving&&!runId)return;
    if(!run.running&&!saving&&!shutdownUnknown)return;
    measurementRuntime.stop();
    event.preventDefault();
@@ -1201,18 +1284,168 @@
   }
   const EXIT_EVENTS=['dkds:prepare-to-close','dkts:prepare-to-close'];
   function prepareToExit(event){
+   const {run,runId,saving}=measurementRuntime.status();
+   if((measurementRuntime.hotUpdateStaged()||measurementRuntime.hotUpdateTransportProtected?.())&&!run.running&&!saving&&!runId)return;
    event.detail?.waitUntil?.(measurementRuntime.prepareToClose());
   }
   listen('beforeunload',beforeUnload);
   // Hosts up to V0.3.65 send the second name; a host sends only one that is answered.
   for(const name of EXIT_EVENTS)listen(name,prepareToExit);
-  if(measurementRuntime.status().shutdownUnknown)ctx.status.set(shutdownWarning());
-  else void restoreInstrument();
-  return {async deactivate(){
+  if(!stagedActivation){
+   if(measurementRuntime.status().shutdownUnknown)ctx.status.set(shutdownWarning());
+   else void restoreInstrument();
+  }
+  // The host must freeze this owner's UI/commands, then capture its existing
+  // project slice and artifact references; this hook is not an activation or
+  // teardown probe. The candidate must not run restoreInstrument while staged.
+  // Rendering an editor creates a cache of the saved settings even when
+  // it is hidden. Presence of that cache is not evidence of an unsaved edit.
+  // Compare exact canonical content; never clear, transfer or rewrite drafts.
+  function hotUpdateDraftsDirty(project,drafts){
+   const pages=new Map((project?.pages||[]).map(page=>[page.id,page]));
+   function canonical(value){
+    const seen=new Set();
+    function encode(v){
+     if(v===null||typeof v==='string'||typeof v==='boolean'||typeof v==='number'&&Number.isFinite(v))return JSON.stringify(v);
+     if(!v||typeof v!=='object'||seen.has(v)||(!Array.isArray(v)&&![Object.prototype,null].includes(Object.getPrototypeOf(v))))throw Error('Unsafe draft');
+     seen.add(v);let out;
+     if(Array.isArray(v)){const rows=[];for(let i=0;i<v.length;i++){if(!Object.hasOwn(v,i))throw Error('Sparse draft');rows.push(encode(v[i]));}out='['+rows.join(',')+']';}
+     else out='{'+Object.keys(v).sort().map(k=>{const d=Object.getOwnPropertyDescriptor(v,k);if(!d||!Object.hasOwn(d,'value'))throw Error('Unsafe draft');return JSON.stringify(k)+':'+encode(d.value);}).join(',')+'}';
+     seen.delete(v);return out;
+    }
+    return encode(value);
+   }
+   try{
+    for(const [map,key,wrapped] of [[drafts.dc,'dc',true],[drafts.time,'timing',true],[drafts.timing,'timing',true],[drafts.stress,'stress',false]]){
+     for(const [id,draft] of map){
+      const page=pages.get(id),saved=page?.[key],value=wrapped?draft?.settings:draft;
+      if(saved==null||value==null||canonical(saved)!==canonical(value))return true;
+      if(wrapped&&(draft.legacyPending||draft.pmuTimingIssue||Object.keys(draft.legacyRanges||{}).length))return true;
+      if(map===drafts.time&&((draft.turn||0)!==(page.timeline?.turn||0)||Boolean(draft.listPulse)!==(page.template==='smu-list-pulse')))return true;
+     }
+    }
+    for(const issues of [drafts.field,drafts.segment])for(const [id,rows] of issues){
+     if(!pages.has(id)||!rows||typeof rows.size!=='number'||rows.size>0)return true;
+    }
+    return false;
+   }catch{return true;}
+  }
+  function hotUpdateRefusal(request){
+   const current=owner(),defer=reason=>({ready:false,reason});
+   const field=ws.editorRegion?.ownerDocument?.activeElement;
+   if(!request||request.pluginId!==manifest.id||request.version!==manifest.version||
+      request.projectId!==current.projectId||request.tabId!==current.tabId||!request.projectId)return defer('OWNER_SCOPE');
+   if(!recovery)return defer('RECOVERY_UNAVAILABLE');
+   if(recoveryFailed)return defer('RECOVERY_FAILED');
+   if(recoveryPendingOtherProject)return defer('RECOVERY_PENDING_OTHER_PROJECT');
+   if(!recoveryReady||activeRecovery)return defer('RECOVERY_LOADING');
+   if(hotRecoveryWrites||cancelRecoverySave)return defer('RECOVERY_WRITE_PENDING');
+   if(hotJournalOffers)return defer('RECOVERY_JOURNAL_PENDING');
+   if(sessionRuns.size)return defer('UNARCHIVED_RUN');
+   if(!aiWorkflow.hotUpdateIdle())return defer('AI_SESSION');
+   if(creating||ws.portScanPending||ws.routineSettings||ws.routineLoopPrompt)return defer('EDITOR_TRANSACTION');
+   if(editHistory.past.length||editHistory.future.length)return defer('UNDO_HISTORY');
+   if(ws.instrumentBusy||ws.runConfirmationPending||ws.executionDialogOpen||ws.connectionDialogOpen)return defer('INSTRUMENT_UI_BUSY');
+   if(field&&ws.editorRegion?.contains(field)&&!field.readOnly&&
+      (field.tagName==='INPUT'||field.tagName==='TEXTAREA'||field.isContentEditable))return defer('FOCUSED_EDIT');
+   const project=state();
+   if(project.pages.some(page=>app.numericDraftIssue?.(page))||hotUpdateDraftsDirty(project,{dc:dcDrafts,time:timeDrafts,timing:timingDrafts,stress:stressDrafts,field:fieldIssues,segment:segmentDrafts}))return defer('DIRTY_DRAFT');
+   return null;
+  }
+  function prepareMainHotUpdatePreflight(request){
+   const refusal=hotUpdateRefusal(request);if(refusal)return refusal;
+   const lease=measurementRuntime.prepareMainHotUpdatePreflight(request);
+   if(lease?.ready!==true)return lease?.release?lease:{ready:false,reason:'RUNTIME_BUSY'};
+   // Core authenticates this exact per-plugin local preflight ID. Recheck
+   // the real editor/recovery/AI idle gate at upgrade, without clearing any
+   // state, and preserve the original release callback for native abort.
+   return Object.freeze({...lease,verify:()=>!hotUpdateRefusal(request)&&lease.verify()===true});
+  }
+  function prepareHotUpdate(request,preflightId){
+   const refusal=hotUpdateRefusal(request);if(refusal)return refusal;
+   const lease=measurementRuntime.prepareHotUpdate(request,preflightId);
+   return lease?.ready===true||lease?.release?lease:{ready:false,reason:'RUNTIME_BUSY'};
+  }
+  // Kept only in this isolated plugin instance. Never add network receipts,
+  // instrument identity or native grants to a project slice or recovery save.
+  let boundConnectionAdoption=null,boundConnectionFingerprint=null;
+  const adoptionOwnerKeys=['pluginId','ownerId','projectId','tabId','activityId','sessionId','documentGeneration','version'];
+  const sameAdoptionOwner=(a,b)=>!!a&&!!b&&adoptionOwnerKeys.every(k=>typeof a[k]==='string'&&a[k]&&a[k]===b[k]);
+  function restoreCandidateConnection(requestOwner,checkpointReceipt){
+   const receipt=connectionAdoptionHost.readCandidate();
+   if(receipt===undefined||receipt===null){
+    // Legacy hosts can stage a disconnected candidate but never invent a
+    // native session or silently disconnect a connected old owner.
+    const current=measurementRuntime.status({summary:true}).connection;
+    return boundConnectionAdoption===null&&current.phase==='disconnected'&&!current.sessionId;
+   }
+   if(receipt.schema!==1||typeof checkpointReceipt!=='string'||!checkpointReceipt||
+      checkpointReceipt!==receipt.checkpointReceipt||!sameAdoptionOwner(requestOwner,receipt.owner))return false;
+   let fingerprint,immutableReceipt;
+   try{fingerprint=JSON.stringify(receipt,(_key,value)=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value);immutableReceipt=JSON.parse(fingerprint);}catch{return false;}
+   if(boundConnectionAdoption!==null)return boundConnectionFingerprint===fingerprint;
+   if(measurementRuntime.restoreConnectionAdoption?.(immutableReceipt)!==true)return false;
+   boundConnectionAdoption=immutableReceipt;boundConnectionFingerprint=fingerprint;
+   return true;
+  }
+  const candidateAdmission=measurementRuntimeModule.createHotUpdateCandidate({
+   // Core alone authenticates ownerId/sessionId/documentGeneration/receipt.
+   // Abort may precede successful slice hydration, but must still address
+   // this exact staged plugin/document's current project and activity.
+   canBindRollback(requestOwner){
+    const current=owner();
+    return stagedActivation&&ctx.runtime?.hotUpdateStaged===true&&measurementRuntime.hotUpdateStaged()&&
+     requestOwner.pluginId===manifest.id&&requestOwner.version===manifest.version&&requestOwner.activityId===ACTIVITY&&
+     requestOwner.projectId===current.projectId&&requestOwner.tabId===current.tabId;
+   },
+   read(requestOwner,checkpointReceipt){
+    const current=owner();
+    if(!stagedActivation||ctx.runtime?.hotUpdateStaged!==true||!measurementRuntime.hotUpdateStaged()||
+       !globalThis.indexedDB||!journalAvailable||typeof recoveryModule?.indexedDbStorage!=='function'||
+       requestOwner.pluginId!==manifest.id||requestOwner.version!==manifest.version||requestOwner.activityId!==ACTIVITY||
+       requestOwner.projectId!==current.projectId||requestOwner.tabId!==current.tabId||
+       !aiWorkflow.hotUpdateIdle()||startup||activeRecovery||hotRecoveryWrites||hotJournalOffers||
+       cancelRecoverySave||sessionRuns.size||!restoreCandidateConnection(requestOwner,checkpointReceipt))return null;
+    const status=measurementRuntime.status({summary:true}),connected=status.connection.phase==='connected';
+    if((connected?(!boundConnectionAdoption||status.connection.sessionId!==boundConnectionAdoption.nativeGrant?.sessionId):
+       (status.connection.phase!=='disconnected'||status.connection.sessionId))||
+       status.run.running!==false||status.shutdownUnknown||status.saving||status.closing)return null;
+    // Core has strictly restored and compared both slices before invoking this.
+    // Pin their local fingerprint until the authenticated native commit callback.
+    const settings=store.snapshot?.(),workflow=aiWorkflow.hotUpdateSnapshot();
+    if(!settings||!workflow||!Array.isArray(settings.pages)||!Array.isArray(workflow.runs))return null;
+    return {ready:true,fingerprint:JSON.stringify([settings,workflow,boundConnectionFingerprint])};
+   },
+   commit(){
+    // Synchronous creation of recovery facade only. Do not load the old IDB
+    // snapshot or replay journals over the authenticated current project.
+    initializeRecovery();
+    if(!recovery||!journal||!measurementRuntime.commitHotUpdateStage())return false;
+    recoveryReady=true;startup=Promise.resolve();lastOffered=owner();
+    return true;
+   },
+   // Core calls this only after native durable publication. The Core getter
+   // stays true until the exact publish receipt and frozen UI are reconciled.
+   publishStage(){
+    if(boundConnectionAdoption&&measurementRuntime.acknowledgeConnectionAdoption?.(boundConnectionAdoption)!==true)return false;
+    // Render the already adopted metadata while native still denies I/O.
+    if(boundConnectionAdoption)render();
+    return measurementRuntime.publishHotUpdateStage();
+   },
+   rollbackStage(){
+    if(measurementRuntime.rollbackHotUpdateStage()!==true)return false;
+    return !boundConnectionAdoption||measurementRuntime.rollbackConnectionAdoption?.(boundConnectionAdoption)===true;
+   }
+  });
+  return {prepareMainHotUpdatePreflight,prepareHotUpdate,hotUpdateReady:candidateAdmission.ready,commitHotUpdate:candidateAdmission.commit,
+   publishHotUpdate:candidateAdmission.publish,rollbackHotUpdate:candidateAdmission.rollback,async deactivate(){
+   recoveryStopped=true;recoveryGeneration++;
    activeRecovery?.controller.abort();
    aiWorkflow.disposeSimulation?.();
    aiWorkflow.revoke();
-   const safe=await measurementRuntime.dispose().catch(()=>false);
+   // A rolled-back candidate never had instrument rights and must not use
+   // ordinary shutdown/dispose routines which can send hardware requests.
+   const safe=await measurementRuntime.dispose().catch(()=>false); // runtime suppresses socket teardown when protected, still handles active stop
    if(!safe)ctx.status.set(shutdownWarning());
    for(const stop of stopListening)stop?.();
    stopLanguage();

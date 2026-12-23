@@ -11,7 +11,7 @@
    segmentStepFor,nextSweepSegment,insertSweepSegment,editSweepSegment,focusParameter,parameterInput,orientStepInput});
   // Numeric edits are drafts until the whole literal is valid. A cleared optional
   // value belongs to the model (e.g. no area, auto window end), not to Number('').
-  const optionalNumber=path=>/(?:^|\.)(?:areaUm2|widthMinusUs|averageEndS|measureStopUs|windowStartUs|windowTimeUs|basePeakV)$/.test(path||'');
+  const optionalNumber=path=>/^steps\.(?:sampleMs|edgeUs|rateHz)$/.test(path||'')||path==='sampleStepS'&&ws.editorPlan?.draft?.listPulse===true||/(?:^|\.)(?:areaUm2|widthMinusUs|averageEndS|measureStopUs|windowStartUs|windowTimeUs|basePeakV)$/.test(path||'');
   const normalized=value=>String(value??'').replace(/\u2212/g,'-');
   function validNumber(value,allowEmpty){
    if(ctx.ui.parts?.numericState)return ctx.ui.parts.numericState(value,allowEmpty)==='valid';
