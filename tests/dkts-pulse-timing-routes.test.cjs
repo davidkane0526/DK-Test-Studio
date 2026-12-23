@@ -159,3 +159,17 @@ test('the assistant sees the table of the present ports and previews only what c
  const blocked=at({G:'PMU1-1',B:'PMU1-2',D:'PMU2-1'}).grid;
  assert.equal(blocked.compiled,false);assert.match(JSON.stringify(blocked.issue),/不能同时接 PMU/);
 });
+test('the advice for a wrong wiring can be followed',()=>{
+ const say=ports=>m.timelineRoute(page(made(ports))).message;
+ assert.match(say({G:'PMU1-1',B:'SMU2'}),/把它接到同一张 PMU 卡，或设为未分配/);
+ assert.match(say({G:'PMU1-1',B:'SMU2',D:'PMU1-2'}),/两路已用完，请在上方把 B 设为未分配/);
+ assert.match(say({G:'SMU1',B:'SMU2',D:'PMU1-2'}),/其中一个接到同一张 PMU 卡，另一个设为未分配/);
+ // Following it gives a wiring that runs.
+ for(const ports of [{G:'PMU1-1',B:'PMU1-2'},PAIR,{G:'PMU1-1',D:'PMU1-2'}])assert.equal(m.stepIssue(page(made(ports))),null);
+});
+test('the preview names and orders its lines alike for every wiring',()=>{
+ for(const [ports,ids] of [[SMU,['G','B','D']],[MIX,['G','B','D']],[PAIR,['G','D']]]){
+  const f=mount(A,{ports:{S:'GNDU',G:'None',B:'None',D:'None',...ports}}),curves=f.plan().curves.filter(x=>x.legend!==false);
+  assert.deepEqual(plain(curves.map(x=>[x.id,x.label])),ids.map(x=>[x,x]));
+ }
+});

@@ -293,10 +293,13 @@
      const made=smuTimePlotData(readings.length?settings:{...settings,events:[]},visible,{starts:base.starts,durationS:base.durationS,readings,estimated:native});
      // A terminal that is not ticked in a read step carries no dot; the extra readings are stated in words.
      made.markers=made.markers.filter(marker=>{const at=base.starts.findLastIndex(start=>start<=marker.x+1e-9);return at<0||ticked(settings.segments[at],marker.curveId);});
+     // One test, one legend: named and ordered as in the table, whichever ports it uses.
+     if(page.timeline)made.curves=['G','B','D'].flatMap(key=>made.curves.filter(curve=>curve.id===key)).concat(made.curves.filter(curve=>!['G','B','D'].includes(curve.id)))
+      .map(curve=>({...curve,label:curve.id,strokeWidth:curve.id==='G'?3:2}));
      return made;
     };
     return createPlanPlot(panels,page,native?tr('时序预览（估算）','Timing preview (estimated)'):tr('时序预览','Timing preview'),
-     tr('时间 (s)','Time (s)'),plotUnit==='A'?tr('设定电流 (A)','Setpoint current (A)'):tr('设定电压 (V)','Setpoint voltage (V)'),data,()=>
+     tr('时间 (s)','Time (s)'),plotUnit==='A'?tr('设定电流 (A)','Setpoint current (A)'):page.timeline?tr('计划偏置 (V)','Planned bias (V)'):tr('设定电压 (V)','Setpoint voltage (V)'),data,()=>
       shownUnits.map(value=>({id:'smu-list-preview-'+value,label:(plotUnit===value?'✓ ':'')+value,onInvoke:()=>{draft.previewUnit=value;redrawDc();}})));
    }
 

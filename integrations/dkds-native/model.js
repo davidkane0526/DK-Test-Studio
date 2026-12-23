@@ -2789,11 +2789,13 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const card=key=>/^PMU([1-9])/.exec(timelinePort(page,key))?.[1];
   if(pmu.length===2&&card(pmu[0])!==card(pmu[1]))return bad(pmu[1],pmu.join('、')+' 要接在同一张 PMU 卡的两路上，请在上方修改。');
   if(on('D','SMU')){
-   if(on('B','SMU'))return bad('B','G 接 PMU、D 接 SMU 时，B 不能接 SMU。请在上方把 B 接到同一张 PMU 卡的另一路，或不分配。');
+   if(on('B','SMU'))return bad('B','G 接 PMU、D 接 SMU 时，B 不能接 SMU。请在上方把 B 接到同一张 PMU 卡的另一路，或设为未分配。');
    if(!pmu.includes('G'))return bad('G','D 接 SMU 时，要加脉冲的端请接成 G。请在上方给 G 分配 PMU。');
    return {route:'pmu-smu',columns:[...pmu,'D']};
   }
-  if(smu.length)return bad(smu[0],pmu.join('、')+' 接 PMU 时，'+smu.join('、')+' 不能接 SMU。请在上方把它接到同一张 PMU 卡，或不分配。');
+  // Two channels to a card: the advice must fit the ones still free.
+  if(smu.length)return bad(smu[0],pmu.join('、')+' 接 PMU 时，'+smu.join('、')+' 不能接 SMU。'+(pmu.length===2?'这张卡的两路已用完，请在上方把 '+smu[0]+' 设为未分配。':
+   smu.length===2?'请在上方把其中一个接到同一张 PMU 卡，另一个设为未分配。':'请在上方把它接到同一张 PMU 卡，或设为未分配。'));
   return {route:'pmu',columns:pmu};
  }
  const timelineBase=()=>{const t=hybridTiming();return {...t,currentRangeA:t.currentRangeA||'0.01'};};
