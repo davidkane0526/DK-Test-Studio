@@ -5,7 +5,7 @@
  function attach({ctx,app,late,ws}){
   const {tr,t,scalarField,fsproField,isSmu,createPlanPlot,emptyPlanPlot,
    timeHelp,reciprocal,renderSamplingField,renderArbTiming,dcLayout,dcPanel,updateEditorPlan,
-   dcInput,dcSelect,redrawDc,mountParameterIssue,timingTableHeader,timingTablePager,stepTable,timeUnits,keepTablePlace}=late;
+   dcInput,dcSelect,redrawDc,mountParameterIssue,timingTableHeader,timingTablePager,stepTable,timingWorkspace,timeUnits,keepTablePlace}=late;
   const {model,units,timeDrafts,logicalNames}=app;
   Object.assign(app,{timeDraft,smuIntegrationPresets,terminalColor,renderTimeMode,renderTime});
   function timeDraft(p){
@@ -150,7 +150,7 @@
    const settings=draft.settings,native=settings.listEngine==='native-list',ONCE_S=3600;
    const surface=dcLayout(host,'dkts-dc-editor dkts-time-editor');
    surface?.setAttribute?.('data-dkts-time-editor',ws.editorSection);
-   const resource=key=>page.terminals.find(term=>term.logical===key)?.resource||'';
+   const resource=key=>{const port=page.terminals.find(term=>term.logical===key)?.resource;return port&&port!=='None'?port:tr('未分配','not mapped');};
    const mapped=model.smuListMembers(page);
    // An older page keeps the terminals it was saved with until the user lets all mapped ones join.
    const members=settings.listTable===true?mapped:[settings.listMaster,...(settings.listFollowers||[])];
@@ -214,7 +214,7 @@
    function renderTable(){
     // R-20261223-002: as on the time bias page, settings of the whole run sit in their own card above the table.
     const setup=layout(dcPanel(surface,tr('输入设置','Input settings'),'dkts-time-panel'),{display:'flex',flexWrap:'wrap',gap:'8px',alignItems:'end'});
-    const panels=dcLayout(surface,'dkts-time-workspace'),pane=dcPanel(panels,tr('时序表','Timing table'),'dkts-time-panel');
+    const panels=timingWorkspace(surface),pane=dcPanel(panels,tr('时序表','Timing table'),'dkts-time-panel');
     mappingNotes(pane);
     let base=times();
     draft.timeUnit??=base.durationS<10?'ms':'s';
@@ -230,7 +230,7 @@
     const withEvents=segments=>({segments,events:eventsFor(segments)});
     const table=members.length?stepTable(pane,{id:'smu-list',label:tr('时序表','Timing table'),unit,page:pageIndex,maxRows:64,
      field:(parent,label,value,change,path)=>field(parent,label,value,change,path,true),
-     signals:model.readChoices(members),columns:members.map(key=>({key,label:key+' · '+(resource(key)||'—')+' ('+sourceUnit(key)+')'})),
+     signals:model.readChoices(members),columns:members.map(key=>({key,label:key+' · '+resource(key)+' ('+sourceUnit(key)+')'})),
      rows:rows.map((row,i)=>({start:startText()[i],duration:native?'≈ '+shown(base.lengths[i]):unit.show(row.durationS),durationFixed:native,
       durationPath:'segments.'+i+'.durationS',levels:Object.fromEntries(members.map(key=>[key,row[bank(key)][key]])),
       levelPaths:Object.fromEntries(members.map(key=>[key,'segments.'+i+'.'+bank(key)+'.'+key])),
@@ -277,7 +277,7 @@
    }
    function renderPreview(panels,latest){
     const shownUnits=[...new Set(members.map(sourceUnit))],plotUnit=shownUnits.includes(draft.previewUnit)?draft.previewUnit:shownUnits[0]||'V';
-    const visible=page.terminals.filter(term=>members.includes(term.logical)&&sourceUnit(term.logical)===plotUnit);
+    const visible=page.terminals.filter(term=>members.includes(term.logical)&&sourceUnit(term.logical)===plotUnit).map(term=>({...term,resource:resource(term.logical)}));
     const data=()=>{
      const {base,now}=latest(),readings=native?base.starts.map((start,segment)=>({at:start+nativeStep()*.95,segment})):now.readings||[];
      const made=smuTimePlotData(readings.length?settings:{...settings,events:[]},visible,{starts:base.starts,durationS:base.durationS,readings,estimated:native});
@@ -302,9 +302,10 @@
    function renderStrategy(){
     const sources=dcPanel(surface,tr('各端输出','Outputs'),'dkts-time-panel');
     mappingNotes(sources);
+    const lanes=layout(sources,{display:'flex',flexWrap:'wrap',gap:'8px',alignItems:'end'});
     for(const key of members){
-     const lane=layout(sources,{display:'flex',flexWrap:'wrap',gap:'8px',alignItems:'end'});
-     dcSelect(lane,key+' · '+(resource(key)||'—'),settings.sourceModes[key]||'voltage',[{value:'voltage',label:tr('电压源','Voltage')},{value:'current',label:tr('电流源','Current')}],
+     const lane=layout(lanes,{display:'flex',flexWrap:'wrap',gap:'8px',alignItems:'end'});
+     dcSelect(lane,key+' · '+resource(key),settings.sourceModes[key]||'voltage',[{value:'voltage',label:tr('电压源','Voltage')},{value:'current',label:tr('电流源','Current')}],
       value=>update({sourceModes:{...settings.sourceModes,[key]:value}},'sourceModes.'+key),{key:'smu-list-source-'+key,path:'sourceModes.'+key,ariaLabel:key+' · '+tr('输出模式','Source mode'),size:'content'});
      if(current(key))field(lane,key+' · '+tr('电压保护 (V)','Voltage limit (V)'),settings.voltageLimitsV[key],
       value=>type({voltageLimitsV:{...settings.voltageLimitsV,[key]:value}},'voltageLimitsV.'+key),'voltageLimitsV.'+key);

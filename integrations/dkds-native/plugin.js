@@ -84,7 +84,7 @@
    return tr('；耐久：','; Endurance: ')+parts.join(tr('，',', '))+(e.complete?'':tr('（数据不完整或按点数分段）',' (incomplete or split by sample count)'));
   };
   const ICON_SPACER='⁠';
-  const newTestKinds=[...model.KINDS.filter(kind=>kind.id!=='iv'&&!model.isMixedTimelineTemplate(kind.id)),model.MIXED_TIMELINE_KIND];
+  const newTestKinds=model.KINDS.filter(kind=>kind.id!=='iv'&&!model.isMixedTimelineTemplate(kind.id)).flatMap(kind=>kind.id==='smu-list-pulse'?[kind,model.MIXED_TIMELINE_KIND]:[kind]);
   const planOnlyKinds=new Set(['cv']);
   const testCategories=model.testCategories(newTestKinds);
   const uiParts=ctx.ui.parts,popoverToggle=uiParts.createPopoverToggle();
@@ -855,7 +855,7 @@
    historySplit.handle.setAttribute('aria-label',tr('调整历史数据高度','Resize history'));
    const s=state(),scope=scopeId(s);
    const owner=s.pages.find(page=>page.id===scope)||s.routines.find(routine=>routine.id===scope);
-   if(plotsHeading.title)plotsHeading.title.textContent=owner?owner.name+' · '+t('绘图区'):t('绘图区');
+   if(plotsHeading.title)plotsHeading.title.textContent=owner?(owner.kind?compactPageLabel(owner):owner.name)+' · '+t('绘图区'):t('绘图区');
    if(ws.layoutField?.control){
     ws.layoutField.control.setAttribute('aria-label',t('图窗布局'));
     ws.layoutField.control.title=t('图窗布局');

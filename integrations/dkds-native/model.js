@@ -823,7 +823,7 @@
   if(page){
    const resources=terminals.map(role=>page.terminals.find(t=>t.logical===role)?.resource);
    if(resources.some(port=>!/^SMU[1-8]$/.test(port||''))||new Set(resources).size!==resources.length)
-    invalidField('listFollowers','主通道与从通道必须分别映射到不同的实装 SMU1–8');
+    invalidField('listFollowers','用到的每一端都要在上方分配一个不同的 SMU。');
   }
   return {master,followers:followers.slice(),terminals,engine,delayMs};
  }

@@ -6,7 +6,7 @@
  const copy=value=>JSON.parse(JSON.stringify(value));
  function attach({ctx,app,late,ws}){
   const {tr,state,active,scalarField,dcSelect,dcPanel,render,commitTransaction,pulsePort,timingTablePager,rangeChoices,
-   createPlanPlot,emptyPlanPlot,terminalColor,stepTable,timeUnits,keepTablePlace,saveProject,refreshParameterIssue}=late;
+   createPlanPlot,emptyPlanPlot,terminalColor,stepTable,timingWorkspace,timeUnits,keepTablePlace,saveProject,refreshParameterIssue}=late;
   const {model,units,measurementRuntime,timingDrafts,controls4200}=app;
   const views=new Map();
   const notes=(host,text,variant='meta')=>units.note.create(host,{variant,text});
@@ -68,8 +68,7 @@
     const unit=timeUnits(1e6,view.unit),t=page.timing;
     // R-20261223-002: the table card holds the table only; what applies to the whole run has its own card above.
     const setup=bar(dcPanel(host,tr('输入设置','Input settings'),'dkts-timing-panel dkts-time-panel'));
-    const work=units.layout.create(host,{variant:'identity',geometry:{display:'grid',gridTemplateColumns:'minmax(0,1fr)',minWidth:'0',gap:'8px',alignItems:'start'},
-     responsiveGeometry:[{minWidth:1120,geometry:{gridTemplateColumns:'minmax(0,1.25fr) minmax(320px,.75fr)'}}]});
+    const work=timingWorkspace(host);
     const pane=dcPanel(work,tr('时序表','Timing table'),'dkts-timing-panel dkts-time-panel');
     field(setup,controls4200.label('cycles'),steps.loops,value=>type({loops:value}),'steps.loops');
     field(setup,tr('D 采样间隔 (ms)','D sample interval (ms)'),steps.sampleMs,value=>type({sampleMs:value}),'steps.sampleMs').control?.setAttribute?.('placeholder',tr('每步一次','Once a step'));

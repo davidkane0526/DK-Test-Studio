@@ -7,7 +7,7 @@
   const {popoverWithBody,units,ICON_SPACER}=app;
   const PLOT_MARGIN_BOTTOM=50,TICK_GAP=8; // R-20261213-003, see spacedXTicks
   Object.assign(app,{createPlanPlot,spacedXTicks,PLOT_MARGIN_BOTTOM,arbSegmentColor,closeTimeTimingTip,timeHelp,formatSi,pmuLoadChooser,
-   timeWaitHelp,reciprocal,renderSamplingField,timingTableHeader,timingTablePager,formatSampleRate,stepTable,timeUnits,keepTablePlace});
+   timeWaitHelp,reciprocal,renderSamplingField,timingTableHeader,timingTablePager,formatSampleRate,stepTable,timingWorkspace,timeUnits,keepTablePlace});
   // R-20261212-008 item 7: a two-way text switch in the table header (no icon, no hover tip); the active view is
   // the pressed one, and pressing the other view toggles.
   function timingTableHeader(host,{showDetails,onToggle,labels}){
@@ -68,6 +68,11 @@
    // A value edit keeps the cursor: only the derived start times are rewritten.
    return {starts,refresh:next=>{for(const {index,element} of starts)if(element)element.textContent=next[index];},
     setReads:next=>{for(const [index,field] of Object.entries(reads))if(field?.control)field.control.value=next[index];}};
+  }
+  // Both timing tests: the preview goes beside the table only where the whole table still fits.
+  function timingWorkspace(host){
+   return units.layout.create(host,{variant:'identity',geometry:{display:'grid',gridTemplateColumns:'minmax(0,1fr)',minWidth:'0',gap:'8px',alignItems:'start'},
+    responsiveGeometry:[{minWidth:1120,geometry:{gridTemplateColumns:'minmax(0,1.25fr) minmax(320px,.75fr)'}}]});
   }
   // R-20261223-001: the same signal picker as Outputs. A click adds or removes a signal; typing "Ig, Id" works too.
   function readPicker(host,{name,value,path,signals,onRead}){

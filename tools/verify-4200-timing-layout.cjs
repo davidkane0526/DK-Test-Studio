@@ -77,6 +77,7 @@ function measure({rootSelector,kind,desktop}){
  const sb=rect(scroll),bb=rect(body),computed=getComputedStyle(scroll);
  if(sb.left<bb.left-2||sb.right>bb.right+2)fail('scroll owner extends beyond panel');
  if(scroll.scrollWidth>scroll.clientWidth+2&&!['auto','scroll'].includes(computed.overflowX))fail('horizontal overflow is not confined to a table scroller');
+ if(innerWidth>=900&&scroll.scrollWidth>scroll.clientWidth+2)fail('a two-terminal table must fit without scrolling: '+scroll.clientWidth+' of '+scroll.scrollWidth);
  if(desktop&&sb.width>=rect(table).width-2&&scroll.scrollWidth>scroll.clientWidth+3)fail('unnecessary desktop overflow');
  return {rows:rows.length,columns:keys,controls,inset,scroll:[scroll.clientWidth,scroll.scrollWidth]};
 }

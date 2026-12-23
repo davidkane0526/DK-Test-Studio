@@ -751,6 +751,7 @@
   "采样间隔须大于 0，留空表示每步读一次。":"The sample interval must be above 0; leave it empty to read once a step.",
   "脉冲中读 D 一次测试最多 888 次，请减少循环，或改为只读最后一轮。":"A test reads D during pulses at most 888 times. Use fewer cycles or read the last cycle only.",
   "一次测试最多分 § 段。请减少循环，或改为只读最后一轮。":"A test has at most § parts. Use fewer cycles or read the last cycle only.",
+  "用到的每一端都要在上方分配一个不同的 SMU。":"Above, map a different SMU to every terminal in use.",
   "「各端同一步切换」最多带 3 个 SMU 端子，请改回自动。":"Moving outputs together supports at most 3 SMU terminals. Switch back to automatic.",
   "PMU 脉冲 + SMU 读出":"PMU pulse + SMU read",
   "分段脉冲":"Segmented pulse",
