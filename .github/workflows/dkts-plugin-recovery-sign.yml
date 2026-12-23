@@ -171,9 +171,46 @@ jobs:
             echo 'Recovery version already exists; refusing overwrite' >&2; exit 1
           fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$APPROVED" >/dev/null
-          gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "DKTS recovery plugin $VERSION" --notes "Signed recovery-compatible plugin from $APPROVED"
+          draft_url="$(gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "DKTS recovery plugin $VERSION" --notes "Signed recovery-compatible plugin from $APPROVED")"
+          [[ "$draft_url" == "https://github.com/$GITHUB_REPOSITORY/releases/tag/"* ]]
           gh release upload "$tag" "$dir/latest-recovery.json" "$dir/latest-recovery.json.sig" "$dir/DKTS-4200A-native-v$VERSION.dkplugin"
-          release="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -sc --arg tag "$tag" '[.[][] | select(.tag_name==$tag and .draft==true)] | if length==1 then .[0] else error("Exact draft not found") end')"
+          # Drafts may not be visible immediately in the paginated releases list.
+          # Resolve the exact authenticated tag/API numeric ID, then require
+          # the URL returned by this creation and exact immutable asset digests.
+          find_created_draft() {
+            local candidate api_url
+            if candidate="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>/dev/null)"; then
+              printf '%s' "$candidate"; return
+            fi
+            if api_url="$(gh release view "$tag" --json apiUrl --jq .apiUrl 2>/dev/null)" &&
+              [[ "$api_url" =~ ^https://api\.github\.com/repos/davidkane0526/DK-Test-Studio/releases/[0-9]+$ ]]; then
+              gh api "$api_url"; return
+            fi
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+              jq -sc --arg tag "$tag" --arg url "$draft_url" '[.[][] | select(.tag_name==$tag and .draft==true and .html_url==$url)] | if length==1 then .[0] else error("Exact created draft not found") end'
+          }
+          created_draft_matches() {
+            local candidate="$1" file asset bytes local_sha
+            jq -e --arg tag "$tag" --arg url "$draft_url" --arg version "$VERSION" --arg src "$APPROVED" '
+              .tag_name==$tag and .draft==true and .prerelease==true and .html_url==$url and
+              .name==("DKTS recovery plugin " + $version) and
+              .body==("Signed recovery-compatible plugin from " + $src) and
+              (.id|type)=="number" and (.assets|length)==3' <<<"$candidate" >/dev/null || return 1
+            for file in "$dir"/*; do
+              asset="$(basename "$file")"; bytes="$(stat -c%s "$file")"; local_sha="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+              jq -e --arg n "$asset" --arg h "$local_sha" --argjson b "$bytes" '
+                [.assets[] | select(.name==$n and .digest==$h and .size==$b and .state=="uploaded")] | length==1' <<<"$candidate" >/dev/null || return 1
+            done
+          }
+          release=""
+          for attempt in 1 2 3 4 5; do
+            if candidate="$(find_created_draft)" && created_draft_matches "$candidate"; then
+              release="$candidate"; break
+            fi
+            sleep 3
+          done
+          test -n "$release"
+          release_id="$(jq -r .id <<<"$release")"; [[ "$release_id" =~ ^[0-9]+$ ]]
           test "$(jq -r '.assets | length' <<< "$release")" = 3
           for file in "$dir"/*; do
             local_sha="sha256:$(sha256sum "$file" | cut -d' ' -f1)"; bytes="$(stat -c%s "$file")"; asset="$(basename "$file")"
@@ -181,7 +218,16 @@ jobs:
             jq -e --arg n "$asset" --arg h "$local_sha" --argjson b "$bytes" '[.assets[] | select(.name==$n and .digest==$h and .size==$b and .state=="uploaded")] | length==1' <<< "$release" >/dev/null
           done
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$APPROVED"
-          gh release edit "$tag" --draft=false --prerelease --latest=false
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feat/tauri-windows-shadow" --jq .object.sha)" = "$GITHUB_SHA"
+          # Re-read the exact numeric draft immediately before the only
+          # visibility change. Never upload again, relabel a tag or overwrite.
+          current="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id")"
+          created_draft_matches "$current"
+          jq -en --argjson a "$release" --argjson b "$current" '
+            def projection: [.id,.tag_name,.name,.body,.draft,.prerelease,.html_url,
+              (.assets|map([.id,.name,.digest,.size,.state])|sort_by(.[0]))];
+            ($a|projection)==($b|projection)' >/dev/null
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F draft=false -F prerelease=true -f make_latest=false >/dev/null
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$APPROVED"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" | jq -e --arg tag "$tag" '.tag_name==$tag and .draft==false and .prerelease==true and (.assets|length)==3' >/dev/null
           for file in "$dir"/*; do
@@ -190,135 +236,3 @@ jobs:
             cmp "$file" "$RUNNER_TEMP/public-$asset"
           done
 
-  # Resume only the already-created 0.8.265 draft from the previously verified
-  # protected signer. No signing keys, new tags, new drafts, uploads or relabels.
-  # The original publisher failed after all assets uploaded, while its listing
-  # API could not resolve the draft. Recheck exact identity and signed bytes.
-  resume-0265-existing-draft:
-    if: github.repository == 'davidkane0526/DK-Test-Studio' && contains(github.event.head_commit.message, '[dkts-plugin-recovery-resume-0.8.265]')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    permissions:
-      contents: write
-      actions: read
-    env:
-      SOURCE_COMMIT: 60dc2d86f1637119867acb68f262104f42b41bfb
-      CORE_COMMIT: 5922bdb8f9e2517e14e9c7c417bffc44bb89ca2f
-      ORIGINAL_RUN: '51316243002'
-      ORIGINAL_HEAD: 91d196bdc429d2d0af7e1da73fdfeea6c887323c
-      SIGNED_ARTIFACT_ID: '17655192757'
-      SIGNED_ARTIFACT_DIGEST: sha256:dd45eabd7666ad1821a84361bd147c324c728b0e3c2ddf1604a4e204528aea99
-      EXPECTED_BYTES: '2054737'
-      EXPECTED_ARCHIVE: 927ac350328724197dc75f94dd43e0505288e0112c7c71d772783ccc82b2ff9a
-      EXPECTED_DESCRIPTOR: 5eed53d6224bb7cfd405fbc861ef428c04db0bfa9c4bb5eabc51233c4f5d4e65
-      DRAFT_URL: https://github.com/davidkane0526/DK-Test-Studio/releases/tag/untagged-2ecbf0f7f76b7779a85b
-      TAG: dkts-plugin-recovery-v0.8.265
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - uses: actions/setup-node@v4
-        with: {node-version: '22'}
-      - uses: actions/checkout@v4
-        with:
-          repository: davidkane0526/DK-Data-Studio
-          ref: 5922bdb8f9e2517e14e9c7c417bffc44bb89ca2f
-          path: core
-          persist-credentials: false
-      - name: Verify original protected signer and exact immutable artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git -C core rev-parse HEAD)" = "$CORE_COMMIT"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feat/tauri-windows-shadow" --jq .object.sha)" = "$GITHUB_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE_COMMIT"
-          node -e 'const r=require("./updates/plugin-recovery/request.json"); if(r.sourceCommit!==process.env.SOURCE_COMMIT||r.coreCommit!==process.env.CORE_COMMIT||r.version!=="0.8.265")process.exit(1)'
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN" | jq -e --arg head "$ORIGINAL_HEAD" '
-            .head_sha==$head and .head_branch=="feat/tauri-windows-shadow" and .event=="push" and .conclusion=="failure" and (.path|startswith(".github/workflows/dkts-plugin-recovery-sign.yml"))' >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN/jobs?per_page=100" | jq -e '
-            ([.jobs[]|select(.id==158527770367 and .name=="prepare" and .conclusion=="success")]|length)==1 and
-            ([.jobs[]|select(.id==158527955767 and .name=="sign" and .conclusion=="success")]|length)==1 and
-            ([.jobs[]|select(.id==158528514423 and .name=="publish" and .conclusion=="failure")]|length)==1' >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SIGNED_ARTIFACT_ID" | jq -e --arg digest "$SIGNED_ARTIFACT_DIGEST" --arg head "$ORIGINAL_HEAD" '
-            .name=="recovery-plugin-signed" and .expired==false and .digest==$digest and .workflow_run.id==51316243002 and .workflow_run.head_sha==$head' >/dev/null
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 51316243002
-          name: recovery-plugin-signed
-          path: ${{ runner.temp }}/dkts-plugin-resume
-      - name: Independently verify and publish ONLY the exact existing draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          dir="$RUNNER_TEMP/dkts-plugin-resume"
-          row="$(node tools/plugin-recovery-channel.cjs verify "$dir" core)"
-          jq -e --arg src "$SOURCE_COMMIT" --arg sha "$EXPECTED_ARCHIVE" --argjson bytes "$EXPECTED_BYTES" '
-            .commit==$src and .version=="0.8.265" and .sha256==$sha and .bytes==$bytes' <<<"$row" >/dev/null
-          test "$(sha256sum "$dir/latest-recovery.json" | cut -d' ' -f1)" = "$EXPECTED_DESCRIPTOR"
-          test "$(sha256sum "$dir/DKTS-4200A-native-v0.8.265.dkplugin" | cut -d' ' -f1)" = "$EXPECTED_ARCHIVE"
-          test "$(stat -c%s "$dir/DKTS-4200A-native-v0.8.265.dkplugin")" = "$EXPECTED_BYTES"
-          # The CLI already resolved this draft during the original upload.
-          # Prefer the exact authenticated direct endpoint, not a list race.
-          find_release() {
-            local url reply
-            if reply="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" 2>/dev/null)"; then
-              printf '%s' "$reply"; return
-            fi
-            if url="$(gh release view "$TAG" --json apiUrl --jq .apiUrl 2>/dev/null)" &&
-              [[ "$url" =~ ^https://api.github.com/repos/davidkane0526/DK-Test-Studio/releases/[0-9]+$ ]]; then
-              gh api "$url"; return
-            fi
-            if reply="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/untagged-2ecbf0f7f76b7779a85b" 2>/dev/null)"; then
-              printf '%s' "$reply"; return
-            fi
-            gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -sc --arg tag "$TAG" --arg url "$DRAFT_URL" '
-              [.[][] | select(.tag_name==$tag or .html_url==$url)] | if length==1 then .[0] else error("Exact existing release not found") end'
-          }
-          release=""
-          for attempt in 1 2 3 4; do
-            if release="$(find_release)" && [[ -n "$release" ]]; then break; fi
-            release=""; sleep 3
-          done
-          test -n "$release"
-          # Bind the exact existing draft to the observed draft URL, exact tag,
-          # source notes, and all three hosted, signed byte digests. Refuse any
-          # mismatch; never overwrite or relabel an asset or release.
-          jq -e --arg tag "$TAG" --arg url "$DRAFT_URL" --arg src "$SOURCE_COMMIT" '
-            .tag_name==$tag and .name=="DKTS recovery plugin 0.8.265" and
-            .body==("Signed recovery-compatible plugin from " + $src) and
-            .prerelease==true and (.id|type)=="number" and
-            ((.draft==true and .html_url==$url) or .draft==false) and (.assets|length)==3' <<<"$release" >/dev/null
-          for file in "$dir"/*; do
-            asset="$(basename "$file")"; bytes="$(stat -c%s "$file")"; local_sha="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
-            asset_id="$(jq -er --arg n "$asset" --arg h "$local_sha" --argjson b "$bytes" '
-              [.assets[] | select(.name==$n and .digest==$h and .size==$b and .state=="uploaded")] | if length==1 and (.[0].id|type)=="number" then .[0].id else error("Draft asset mismatch") end' <<<"$release")"
-            [[ "$asset_id" =~ ^[0-9]+$ ]]
-            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > "$RUNNER_TEMP/draft-$asset"
-            cmp "$file" "$RUNNER_TEMP/draft-$asset"
-          done
-          id="$(jq -r .id <<<"$release")"; [[ "$id" =~ ^[0-9]+$ ]]
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE_COMMIT"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feat/tauri-windows-shadow" --jq .object.sha)" = "$GITHUB_SHA"
-          # Re-read exact numeric identity immediately before the single draft
-          # state transition. Already-public exact recovery is idempotent.
-          current="$(gh api "repos/$GITHUB_REPOSITORY/releases/$id")"
-          jq -en --argjson a "$release" --argjson b "$current" '
-            def projection: [.id,.tag_name,.name,.body,.draft,.prerelease,.html_url,
-              (.assets|map([.id,.name,.digest,.size,.state])|sort_by(.[0]))];
-            ($a|projection)==($b|projection)' >/dev/null
-          if [[ "$(jq -r .draft <<<"$current")" == true ]]; then
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -F prerelease=true -f make_latest=false >/dev/null
-          fi
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE_COMMIT"
-          gh api "repos/$GITHUB_REPOSITORY/releases/$id" | jq -e --arg tag "$TAG" '
-            .tag_name==$tag and .draft==false and .prerelease==true and (.assets|length)==3' >/dev/null
-          for file in "$dir"/*; do
-            asset="$(basename "$file")"; bytes="$(stat -c%s "$file")"
-            curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 90 --max-filesize "$bytes" "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$asset" -o "$RUNNER_TEMP/resumed-$asset"
-            cmp "$file" "$RUNNER_TEMP/resumed-$asset"
-          done
-          echo "Verified and published exact previously signed recovery draft with immutable tag $TAG"
