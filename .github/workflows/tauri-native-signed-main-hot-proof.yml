@@ -83,7 +83,9 @@ jobs:
             const pattern=/^ const manifest=(\{.*\});$/m;
             assert.ok(pattern.test(model.files['plugin.js']));model.files['plugin.js']=model.files['plugin.js'].replace(pattern,()=> ' const manifest='+JSON.stringify(model.manifest)+';');
             const bytes=writePackage(model);assert.equal(bytes.length,2036195);assert.equal(createHash('sha256').update(bytes).digest('hex'),digest);
-            const reread=readPackage(bytes);assert.equal(reread.manifest.id,baseline.manifest.id);assert.equal(reread.manifest.version,version);assert.equal(Object.keys(reread.files).length,48);
+            const reread=readPackage(bytes,{bytes:bytes.length,sha256:digest,packageFormat:2,id:baseline.manifest.id,version,apiVersion:baseline.manifest.apiVersion});
+            assert.equal(reread.manifest.id,baseline.manifest.id);assert.equal(reread.manifest.version,version);assert.equal(reread.files.length,48);
+            assert.deepEqual(writePackage(JSON.parse(reread.schema1Bytes().toString('utf8'))),bytes);
             fs.writeFileSync(path.join(out,'dkts-'+version+'.dkplugin'),bytes,{flag:'wx'});
           }
           '@ | node -
