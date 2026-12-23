@@ -98,6 +98,7 @@
   // Assigned with the recovery block below; declared early because store patches may run first.
   let recovery=null,recoveryReady=false,recoveryFailed=false,cancelRecoverySave=null;
   let startup=null,activeRecovery=null,hotRecoveryWrites=0,hotJournalOffers=0;
+  let recoveryGeneration=0,recoveryStopped=false,recoveryRetry=false,recoveryPendingOtherProject=false,recoveryPendingOwner=null,recoveryRetryOrigin=null;
   const targetPlotKeys=[];
   let wb=null,plot=null,plotView=null; ws.plots=[]; let plotViews=[]; ws.frameCards=[]; ws.frameSelections=['','','','']; ws.frameKinds=['iv','transfer','it','raw']; ws.frameGroup=null; ws.frameTableHosts=[]; ws.framePlotHosts=[]; ws.lodSlots=[]; ws.frameTables=[]; ws.frameTableEmpty=[]; ws.frameLayout='4'; ws.nav=null; ws.parameters=null; let dataNote=null; ws.pad=null; ws.portPopover=null; ws.editorTabs=null; ws.terminalRegion=null;
   ws.editorSection='sweep'; ws.editorOpen=false; ws.plotScope='project'; ws.foregroundRun=null; ws.workRegion=null; ws.editorRegion=null; ws.plotRegion=null; ws.projectSurface=null;
@@ -521,7 +522,7 @@
   const persist=value=>{saveProject(model.validate(value));render();};
   function workspaceEditBlocker(){
    if(!ctx.ui.edit?.register||!ctx.project.capture||!store.snapshot)return 'HOST_UNAVAILABLE';
-   if(recovery&&!recoveryReady)return recoveryFailed?'RECOVERY_FAILED':'RECOVERY_LOADING';
+   if(recovery&&!recoveryReady)return recoveryFailed?'RECOVERY_FAILED':recoveryPendingOtherProject?'RECOVERY_PENDING_OTHER_PROJECT':'RECOVERY_LOADING';
    if(measurementRuntime.hotUpdateHeld())return 'PLUGIN_UPDATE_PENDING';
    if(creating||ws.portScanPending||ws.routineSettings||ws.routineLoopPrompt)return 'EDITOR_BUSY';
    return null;
@@ -991,8 +992,8 @@
      ctx.status.set(tr('恢复副本未确认，请保存工程：','Recovery copy not confirmed. Save the project: ')+String(error?.message||error));
    }).finally(()=>{hotRecoveryWrites--;});
   }
-  async function restoreWorkspace(){
-   const original=owner(),controller=new AbortController(),job={scope:original,controller};
+  async function restoreWorkspace(generation,retry){
+   const original=owner(),controller=new AbortController(),job={scope:original,controller,generation};
    const yieldFrame=()=>new Promise(resolve=>{
     const signal=controller.signal;
     if(signal.aborted||typeof ctx.ui.dom?.timeout!=='function'){resolve();return;}
@@ -1009,14 +1010,22 @@
     render();refreshData();rendered=true;
    };
    const current=()=>{
-    if(controller.signal.aborted||!job.scope||!isCurrent(job.scope))
-     throw Error('Project switched during history restore; original data kept');
+    if(recoveryStopped||generation!==recoveryGeneration||controller.signal.aborted||!job.scope||!isCurrent(job.scope)){
+     const error=Error('Project switched during history restore; original data kept');error.code='DKTS_RECOVERY_OWNER_CHANGED';throw error;
+    }
    };
-   if(!recovery){showWorkspace();return;}
+   if(!recovery){showWorkspace();return 'unavailable';}
    activeRecovery=job;
    try{
-    const saved=!freshWorkspace()?null:await (typeof recovery.loadDeferred==='function'?recovery.loadDeferred():recovery.load());
+    // After an aborted startup we must establish whether a durable prior
+    // snapshot exists even if the newly selected project is nonempty. Never
+    // restore a different project's crash data into a newly selected tab.
+    const saved=!freshWorkspace()&&!retry?null:await (typeof recovery.loadDeferred==='function'?recovery.loadDeferred():recovery.load());
     current();
+    if(saved&&retry&&(!freshWorkspace()||(!recoveryRetryOrigin||!isCurrent(recoveryRetryOrigin))&&(!saved.projectId||saved.projectId!==original.projectId))){
+     recoveryPendingOtherProject=true;recoveryPendingOwner=original;showWorkspace();return 'pending-other';
+    }
+    recoveryPendingOtherProject=false;recoveryPendingOwner=null;
     if(saved){
      if(!freshWorkspace())throw Error('Project changed while loading recovery');
      const restored=model.validate(saved.state);
@@ -1092,16 +1101,19 @@
       tr(' 个测试页，',' tests, ')+runs+tr(' 条测量记录。',' measurement records.'));
     }else showWorkspace();
     current();
-    recoveryReady=true;
+    recoveryReady=true;return 'ready';
    }catch(error){
-    // Leave recoveryReady false: neither a partial restore nor closing or
-    // switching tabs mid-restore can replace/prune the original recovery data.
+    // Only our explicit owner-change cancellation or the matching abort
+    // signal is retryable. A real storage/restore error stays failed, even
+    // if the user happens to switch tabs concurrently.
+    if(error?.code==='DKTS_RECOVERY_OWNER_CHANGED'||(controller.signal.aborted&&error?.name==='AbortError'))return 'cancelled';
     recoveryFailed=true;
     recoveryLog(error);
     if(!controller.signal.aborted&&job.scope&&isCurrent(job.scope)){
      showWorkspace();
      ctx.status.set(tr('工程恢复数据读取失败，本次不会覆盖：','Recovery data unreadable; it will not be overwritten: ')+String(error?.message||error));
     }
+    return 'failed';
    }finally{job.preview?.remove?.();if(activeRecovery===job)activeRecovery=null;}
   }
   function patchStore(value){store.patch(value);scheduleRecoverySave();}
@@ -1194,9 +1206,25 @@
   // for that tab before capturing the identity used across recovery.load().
   // A plugin enabled later already has a tab and can start immediately.
   function startRecovery(){
-   if(measurementRuntime.hotUpdateStaged()||startup||!ctx.project?.current?.())return;
-   startup=restoreWorkspace();
-   void startup.then(checkJournal);
+   if(recoveryStopped||measurementRuntime.hotUpdateStaged()||startup||recoveryFailed||!ctx.project?.current?.()||recoveryPendingOwner&&isCurrent(recoveryPendingOwner))return;
+   const generation=++recoveryGeneration,retry=recoveryRetry,origin=owner();
+   const job=restoreWorkspace(generation,retry);startup=job;
+   void job.then(result=>{
+    if(recoveryStopped||generation!==recoveryGeneration||startup!==job)return;
+    if(result==='cancelled'){
+     startup=null;recoveryRetry=true;if(!recoveryRetryOrigin)recoveryRetryOrigin=origin;
+     // The previous job has fully removed its staging preview before the
+     // new owner starts. No two recovery jobs can overlap.
+     startRecovery();
+    }else if(result==='pending-other'){
+     startup=null;recoveryRetry=true; // wait for an actual project change
+    }else if(result==='ready'){
+     recoveryRetry=false;recoveryRetryOrigin=null;checkJournal();
+    }
+   }).catch(error=>{
+    if(recoveryStopped||generation!==recoveryGeneration||startup!==job)return;
+    recoveryFailed=true;recoveryLog(error);
+   });
   }
   listen('dkds:project-changed',()=>{
    if(!startup)startRecovery();
@@ -1264,19 +1292,60 @@
   // The host must freeze this owner's UI/commands, then capture its existing
   // project slice and artifact references; this hook is not an activation or
   // teardown probe. The candidate must not run restoreInstrument while staged.
+  // Rendering an editor creates a cache of the saved settings even when
+  // it is hidden. Presence of that cache is not evidence of an unsaved edit.
+  // Compare exact canonical content; never clear, transfer or rewrite drafts.
+  function hotUpdateDraftsDirty(project,drafts){
+   const pages=new Map((project?.pages||[]).map(page=>[page.id,page]));
+   function canonical(value){
+    const seen=new Set();
+    function encode(v){
+     if(v===null||typeof v==='string'||typeof v==='boolean'||typeof v==='number'&&Number.isFinite(v))return JSON.stringify(v);
+     if(!v||typeof v!=='object'||seen.has(v)||(!Array.isArray(v)&&![Object.prototype,null].includes(Object.getPrototypeOf(v))))throw Error('Unsafe draft');
+     seen.add(v);let out;
+     if(Array.isArray(v)){const rows=[];for(let i=0;i<v.length;i++){if(!Object.hasOwn(v,i))throw Error('Sparse draft');rows.push(encode(v[i]));}out='['+rows.join(',')+']';}
+     else out='{'+Object.keys(v).sort().map(k=>{const d=Object.getOwnPropertyDescriptor(v,k);if(!d||!Object.hasOwn(d,'value'))throw Error('Unsafe draft');return JSON.stringify(k)+':'+encode(d.value);}).join(',')+'}';
+     seen.delete(v);return out;
+    }
+    return encode(value);
+   }
+   try{
+    for(const [map,key,wrapped] of [[drafts.dc,'dc',true],[drafts.time,'timing',true],[drafts.timing,'timing',true],[drafts.stress,'stress',false]]){
+     for(const [id,draft] of map){
+      const page=pages.get(id),saved=page?.[key],value=wrapped?draft?.settings:draft;
+      if(saved==null||value==null||canonical(saved)!==canonical(value))return true;
+      if(wrapped&&(draft.legacyPending||draft.pmuTimingIssue||Object.keys(draft.legacyRanges||{}).length))return true;
+      if(map===drafts.time&&((draft.turn||0)!==(page.timeline?.turn||0)||Boolean(draft.listPulse)!==(page.template==='smu-list-pulse')))return true;
+     }
+    }
+    for(const issues of [drafts.field,drafts.segment])for(const [id,rows] of issues){
+     if(!pages.has(id)||!rows||typeof rows.size!=='number'||rows.size>0)return true;
+    }
+    return false;
+   }catch{return true;}
+  }
   function prepareHotUpdate(request){
-   const current=owner();
+   const current=owner(),defer=reason=>({ready:false,reason});
    const field=ws.editorRegion?.ownerDocument?.activeElement;
    if(!request||request.pluginId!==manifest.id||request.version!==manifest.version||
-      request.projectId!==current.projectId||request.tabId!==current.tabId||!request.projectId||
-      !recoveryReady||recoveryFailed||activeRecovery||hotRecoveryWrites||hotJournalOffers||
-      cancelRecoverySave||sessionRuns.size||!aiWorkflow.hotUpdateIdle()||creating||editHistory.past.length||editHistory.future.length||
-      ws.instrumentBusy||ws.runConfirmationPending||ws.executionDialogOpen||ws.connectionDialogOpen||
-      ws.portScanPending||ws.routineSettings||ws.routineLoopPrompt||
-      [dcDrafts,timeDrafts,timingDrafts,stressDrafts,fieldIssues,segmentDrafts].some(d=>d.size)||
-      (field&&ws.editorRegion?.contains(field)&&!field.readOnly&&
-       (field.tagName==='INPUT'||field.tagName==='TEXTAREA'||field.isContentEditable)))return {ready:false};
-   return measurementRuntime.prepareHotUpdate(request);
+      request.projectId!==current.projectId||request.tabId!==current.tabId||!request.projectId)return defer('OWNER_SCOPE');
+   if(!recovery)return defer('RECOVERY_UNAVAILABLE');
+   if(recoveryFailed)return defer('RECOVERY_FAILED');
+   if(recoveryPendingOtherProject)return defer('RECOVERY_PENDING_OTHER_PROJECT');
+   if(!recoveryReady||activeRecovery)return defer('RECOVERY_LOADING');
+   if(hotRecoveryWrites||cancelRecoverySave)return defer('RECOVERY_WRITE_PENDING');
+   if(hotJournalOffers)return defer('RECOVERY_JOURNAL_PENDING');
+   if(sessionRuns.size)return defer('UNARCHIVED_RUN');
+   if(!aiWorkflow.hotUpdateIdle())return defer('AI_SESSION');
+   if(creating||ws.portScanPending||ws.routineSettings||ws.routineLoopPrompt)return defer('EDITOR_TRANSACTION');
+   if(editHistory.past.length||editHistory.future.length)return defer('UNDO_HISTORY');
+   if(ws.instrumentBusy||ws.runConfirmationPending||ws.executionDialogOpen||ws.connectionDialogOpen)return defer('INSTRUMENT_UI_BUSY');
+   if(field&&ws.editorRegion?.contains(field)&&!field.readOnly&&
+      (field.tagName==='INPUT'||field.tagName==='TEXTAREA'||field.isContentEditable))return defer('FOCUSED_EDIT');
+   const project=state();
+   if(project.pages.some(page=>app.numericDraftIssue?.(page))||hotUpdateDraftsDirty(project,{dc:dcDrafts,time:timeDrafts,timing:timingDrafts,stress:stressDrafts,field:fieldIssues,segment:segmentDrafts}))return defer('DIRTY_DRAFT');
+   const lease=measurementRuntime.prepareHotUpdate(request);
+   return lease?.ready===true||lease?.release?lease:defer('RUNTIME_BUSY');
   }
   // Kept only in this isolated plugin instance. Never add network receipts,
   // instrument identity or native grants to a project slice or recovery save.
@@ -1351,6 +1420,7 @@
   });
   return {prepareHotUpdate,hotUpdateReady:candidateAdmission.ready,commitHotUpdate:candidateAdmission.commit,
    publishHotUpdate:candidateAdmission.publish,rollbackHotUpdate:candidateAdmission.rollback,async deactivate(){
+   recoveryStopped=true;recoveryGeneration++;
    activeRecovery?.controller.abort();
    aiWorkflow.disposeSimulation?.();
    aiWorkflow.revoke();
