@@ -1,0 +1,79 @@
+'use strict';
+// DKTS-brand build-time only: preserve published native bundle bytes without
+// changing Core package registration, parsing or installed override behavior.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{createHash}=require('node:crypto');
+const id='com.dkts.keithley-4200',resource='resources/kult-v1.json';
+const lockedResource='e6f0496f02083b563d78eabdf1c52d95f5ad22b8a61b42bf05bb33eecadaa0dd';
+const canonicalFile='src-tauri/dkts-tauri-canonical.dkplugin';
+const digest=b=>createHash('sha256').update(b).digest('hex');
+const pins=Object.freeze({'0.8.259':'46f2cd90db930a256ad081e0df5fa6080040864cff3841592eb49f572e2c64b5'});
+function moduleFor(root){return require(path.join(root,'desktop/plugin-package-reader.js'));}
+function verifySdk(root,bytes,version){
+ const sha256=digest(bytes);
+ if(pins[version])assert.equal(sha256,pins[version],'Branded bundle differs from published DKTS package bytes');
+ const codec=moduleFor(root);
+ const pkg=codec.readPinnedPluginPackage(bytes,{id,version,apiVersion:'1.19.0',packageFormat:2,bytes:bytes.length,sha256});
+ assert.ok(typeof pkg.files[resource]==='string','Sanctioned bundled KULT resource is absent');
+ if(version==='0.8.259')assert.equal(digest(pkg.files[resource]),lockedResource,'Published DKTS 0.8.259 resource changed');
+ assert.ok(codec.writePluginPackage(pkg).equals(bytes),'Branded bundle did not round-trip through the SDK codec');
+ return pkg;
+}
+function stageCanonical(root,pkg){
+ assert.equal(pkg?.manifest?.id,id);
+ const bytes=moduleFor(root).writePluginPackage(pkg);
+ assert.deepEqual(verifySdk(root,bytes,pkg.manifest.version),pkg);
+ const input=path.join(root,canonicalFile);
+ fs.mkdirSync(path.dirname(input),{recursive:true});
+ fs.writeFileSync(input,bytes,{flag:'wx'});
+ const helper=path.join(root,'scripts/dkts-tauri-canonical-package.cjs');
+ fs.copyFileSync(__filename,helper,fs.constants.COPYFILE_EXCL);
+ const generator=path.join(root,'scripts/prepare-tauri-desktop.cjs');
+ const source=fs.readFileSync(generator,'utf8');
+ const anchor='  stageBuiltinPluginExports(root,temp,dist);';
+ if(source.split(anchor).length!==2)throw Error('Pinned Core bundled export seam changed');
+ fs.writeFileSync(generator,source.replace(anchor,anchor+
+  "\n  require('./dkts-tauri-canonical-package.cjs').replaceCanonical(root,dist);"));
+}
+function inventory(dist){
+ const index=path.join(dist,'tauri-builtin-plugin-export.tsv'),bin=path.join(dist,'tauri-builtin-plugin-export.bin');
+ const all=fs.readFileSync(bin),seen=new Set();
+ let offset=0;
+ const rows=fs.readFileSync(index,'utf8').trimEnd().split(/\r?\n/).map(line=>{
+  const [key,n,sha,...extra]=line.split('\t'),size=Number(n);
+  assert.ok(/^[a-z0-9][a-z0-9._-]*$/i.test(key)&&!seen.has(key.toLowerCase())&&extra.length===0&&
+   /^[1-9][0-9]*$/.test(n)&&size<=10485760&&offset+size<=all.length,'Invalid native package inventory');
+  const bytes=all.subarray(offset,offset+size);assert.equal(digest(bytes),sha);
+  seen.add(key.toLowerCase());offset+=size;
+  return {key,bytes};
+ });
+ assert.equal(offset,all.length,'Native package inventory did not consume complete blob');
+ assert.equal(rows.filter(row=>row.key===id).length,1,'Expected exact single DKTS bundle');
+ return {index,bin,rows};
+}
+function checked(root,dist){
+ const shadow=JSON.parse(fs.readFileSync(path.join(root,'DKTS_TAURI_SHADOW.json'),'utf8'));
+ assert.equal(shadow.identity,'studio.dk.test.tauripreview');assert.equal(shadow.plugin,id);
+ const bytes=fs.readFileSync(path.join(root,canonicalFile));
+ const pkg=verifySdk(root,bytes,shadow.pluginVersion);
+ for(const [name,text] of Object.entries(pkg.files)){
+  const asset=path.join(root,'src/plugins/dkts-4200a',name);
+  const file=fs.readFileSync(asset);
+  assert.ok(file.equals(Buffer.from(text)), 'Bundled source differs from publisher: '+name);
+ }
+ return {bytes,version:shadow.pluginVersion,...inventory(dist)};
+}
+function replaceCanonical(root,dist){
+ const {bytes,version,index,bin,rows}=checked(root,dist);
+ const row=rows.find(x=>x.key===id),prior=moduleFor(root).readPluginPackageBytes(row.bytes);
+ assert.equal(prior.manifest.id,id);assert.equal(prior.manifest.version,version);
+ row.bytes=bytes;
+ // All other plugin byte slices stay byte-for-byte unchanged.
+ fs.writeFileSync(bin,Buffer.concat(rows.map(x=>x.bytes)));
+ fs.writeFileSync(index,rows.map(x=>[x.key,x.bytes.length,digest(x.bytes)].join('\t')).join('\n')+'\n');
+ checkCanonical(root,dist);
+}
+function checkCanonical(root,dist){
+ const {bytes,rows}=checked(root,dist);
+ assert.ok(rows.find(x=>x.key===id).bytes.equals(bytes),'Native DKTS embedded archive differs from canonical publisher');
+}
+module.exports={stageCanonical,replaceCanonical,checkCanonical,verifySdk};
