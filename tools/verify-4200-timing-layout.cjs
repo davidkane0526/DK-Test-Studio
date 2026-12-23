@@ -30,7 +30,7 @@ function measure({rootSelector,kind,desktop}){
  const rect=el=>el.getBoundingClientRect(), close=(a,b)=>Math.abs(a-b)<=2;
  const track=el=>{const r=rect(el);return [r.x,r.width];};
  const baseline=header.map(track);
- if(baseline.some(([,w])=>w<12))fail('collapsed table column');
+ if(baseline.some(([,w])=>w<12))fail('collapsed table column: '+keys.map((key,i)=>key+' '+Math.round(baseline[i][1])).join(', '));
  const actionGeometry=[],readGeometry=[];
  let controls=0;
  for(let i=1;i<rows.length;i++){
@@ -99,7 +99,9 @@ async function main(){
  const host=fs.realpathSync(process.argv[2]||'');const dir=process.argv[3]&&path.resolve(process.argv[3]);
  if(dir){if(fs.existsSync(dir))throw Error('Use a new evidence directory');fs.mkdirSync(dir,{recursive:true});}
  const browser=await chromium.launch({headless:true,executablePath:process.env.DKTS_CHROMIUM||undefined,args:['--disable-background-networking','--no-sandbox','--disable-sync','--no-first-run']});
+ const problems=[];
  try{
+  // Every size and test is measured, so one run lists everything that is wrong.
   for(const [width,height,language,theme,touch] of VIEWS)for(const [kind,table] of KINDS){
    const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,hasTouch:touch,isMobile:touch,locale:language,colorScheme:theme,serviceWorkers:'block',acceptDownloads:false});
    try{
@@ -118,9 +120,11 @@ async function main(){
     assert.deepEqual(errors,[],'Page errors after opening the signal list');
     if(dir)await page.screenshot({path:path.join(dir,kind+'-'+width+'.png'),animations:'disabled',caret:'hide'});
     console.log(kind,width,JSON.stringify(report));
-   }finally{await context.close();}
+   }catch(error){problems.push(kind+' '+width+'×'+height+': '+error.message.split('\n')[0]);}
+   finally{await context.close();}
   }
  }finally{await browser.close();}
+ if(problems.length)throw Error('Timing table layout:\n'+problems.join('\n'));
 }
 module.exports={VIEWS,KINDS,measure,measurePicker};
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});

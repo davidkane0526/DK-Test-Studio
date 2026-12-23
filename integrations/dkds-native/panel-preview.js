@@ -40,8 +40,7 @@
    table?.setAttribute?.('data-dkts-timing-table',id);
    table?.setAttribute?.('role','table');table?.setAttribute?.('aria-label',label);
    const line=header=>{
-    const row=units.layout.create(table,{variant:'content-row',widthPolicy:{items,overflow:'scroll',gap:6,rowGap:4},
-     ...(header?{className:'dkts-time-column-head'}:{})});
+    const row=units.layout.create(table,{variant:'content-row',widthPolicy:{items,overflow:'scroll',gap:6,rowGap:4}});
     row?.setAttribute?.('role','row');row?.setAttribute?.('data-dkts-timing-row',header?'header':'data');
     return Object.fromEntries(keys.map(key=>{
      const cell=cellBox(row);
