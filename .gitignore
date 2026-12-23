@@ -24,3 +24,5 @@ android/signing-private/
 
 # Read-only pinned DKDS source fetched for local DKTS Core development
 .dkts-cache/
+
+tools/fixtures/*/target/
