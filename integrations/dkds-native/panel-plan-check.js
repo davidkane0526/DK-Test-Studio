@@ -379,7 +379,7 @@
      catch(error){return {path:error.field||'',message:planMessage(error)};}
     }
     if(page.kind==='time'&&settings.mode!==model.TIME_PMU_MODE){
-     const unmapped=settings.events.findIndex(event=>!page.terminals.some(term=>term.logical===event.terminal&&isSmu(term)));
+     const unmapped=model.smuListTiming({...page,timing:settings}).events.findIndex(event=>!page.terminals.some(term=>term.logical===event.terminal&&isSmu(term)));
      if(unmapped>=0)return {path:'events.'+unmapped+'.terminal',message:tr(
       '测量端子未映射到 SMU，请在工程顶栏分配。','Assign an SMU to the measurement terminal in the project toolbar.')};
      if(settings.mode==='linear-step')return {path:'',message:tr(
@@ -612,7 +612,7 @@
    if(ws.parameterOutputs?.control&&ws.parameterOutputs.control.ownerDocument?.activeElement!==ws.parameterOutputs.control){
     if(page.kind==='time'){
      const timing=timeDrafts.get(page.id)?.settings||page.timing;
-     ws.parameterOutputs.control.value=timePageOutputs(timing);
+     ws.parameterOutputs.control.value=timePageOutputs(timing,page);
     }else if(page.timing?.steps)ws.parameterOutputs.control.value=model.stepSignals(page).join(', ');
     else if(!page.timing&&page.kind!=='cv')ws.parameterOutputs.control.value=page.targets.map(target=>target.name).join(', ');
    }

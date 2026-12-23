@@ -274,7 +274,7 @@
     dcSelect(refs,'Ref Node',model.timeReference(p,timing),model.timeGroundNodes(p),value=>{timing.reference=value;},
      {key:'reference',path:'reference',size:'content',disabled:!model.legacyTimeShape(timing)});
     dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV',size:'content'});
-    ws.parameterOutputs=dcInput(refs,'Outputs',timePageOutputs(timing),null,{readOnly:true,key:'outputs',
+    ws.parameterOutputs=dcInput(refs,'Outputs',timePageOutputs(timing,p),null,{readOnly:true,key:'outputs',
      help:tr('在「目标」页逐个编辑信号和采集事件。','Edit each signal and schedule on Target.')});
     return;
    }
@@ -287,11 +287,11 @@
     dcInput(refs,'Ref Node',ground?ground.logical:'GND',null,{readOnly:true,key:'reference',size:'content'});
    }
    dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV',size:'content'});
-   const outputs=p.kind==='time'?timePageOutputs(timing):
+   const outputs=p.kind==='time'?timePageOutputs(timing,p):
     p.kind==='retention'?'Vd, Id, R':p.kind==='cv'?'C (F)':p.targets.map(target=>target.name).join(', ');
    if(p.kind==='time'&&timing.mode!==model.TIME_PMU_MODE){
     // R-20261209-012: Outputs and the Target tab edit the same measured signals.
-    if(p.template==='smu-list-pulse'){tableOutputs(refs,p,timePageOutputs(timing));return;}
+    if(p.template==='smu-list-pulse'){tableOutputs(refs,p,timePageOutputs(timing,p));return;}
     const allowed=model.visible(p).filter(term=>/^SMU/i.test(term.resource)).flatMap(term=>['I','V'].map(q=>q+term.logical.toLowerCase()));
     const apply=value=>{
      const sig=event=>(event.quantity==='Voltage'?'V':'I')+event.terminal.toLowerCase();

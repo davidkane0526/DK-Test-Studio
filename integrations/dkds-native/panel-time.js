@@ -60,8 +60,9 @@
    return data;
   }
   const timeOutputs=events=>[...new Set((Array.isArray(events)?events:[]).filter(event=>event&&typeof event.terminal==='string').map(event=>(event.quantity==='Voltage'?'V':'I')+event.terminal.toLowerCase()))].join(', ');
-  const timePageOutputs=timing=>{
-   if(timing.mode!==model.TIME_PMU_MODE)return timeOutputs(timing.events);
+  // The shared table runs only the terminals that have an SMU, so the header lists only what will be read.
+  const timePageOutputs=(timing,page)=>{
+   if(timing.mode!==model.TIME_PMU_MODE)return timeOutputs(model.smuListTiming({...page,timing}).events);
    if(!timing.pmu.biasSteps.segments.some(row=>row.measure))return '';
    const keep=model.pulseOutputQuantities(timing.pmu);
    // R-20261210-025: both PMU terminals are read.
@@ -204,6 +205,13 @@
       tr('这个旧测试只用 ','This older test only uses ')+members.join('、')+tr('。','.'),missing.length?'warning':'meta');
      units.action.create(layout(pane,{display:'flex'}),{id:'smu-list-use-mapped',direct:true,variant:'secondary',
       label:tr('使用已分配的端：','Use the mapped terminals: ')+mapped.join('、'),onInvoke:()=>update({listTable:true},'listTable')});
+    }
+    else{
+     // Ports are shared by the whole project, so G often sits on a PMU here: say that it takes no part.
+     const idle=page.terminals.filter(term=>!mapped.includes(term.logical)&&term.resource!=='GNDU'&&
+      (/^PMU/.test(term.resource||'')||settings.segments.some(row=>model.readsTerminal(model.smuListRead(settings,row),term.logical)))).map(term=>term.logical).join('、');
+     if(idle)note(pane,tr(idle+' 没有分配 SMU，本测试不给它加偏置，也不采集它。要用它，请在上方给它分配一个 SMU。',
+      idle+' has no SMU, so this test neither biases nor reads it. To use it, map an SMU to it above.'));
     }
     const connection=app.measurementRuntime?.status?.({summary:true})?.connection;
     const slots=connection?.phase==='connected'&&!connection.inventoryError&&connection.inventory?.slots;

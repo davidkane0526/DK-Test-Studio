@@ -40,7 +40,7 @@
     return {first,cols,kinds:new Set([first,...(I?['iv']:[]),...(wave||pulse.spotWindows==='both'?[...(I?['it']:[]),...(V?['vt']:[])]:[])])};
    }
    if(page?.kind==='time'){
-    const signals=(t?.events||[]).map(e=>(e.quantity==='Current'?'I':'V')+String(e.terminal).toLowerCase()),ys=signals.map(model.outputColumn).filter(Boolean);
+    const signals=((page.template==='smu-list-pulse'?model.smuListTiming(page):t)?.events||[]).map(e=>(e.quantity==='Current'?'I':'V')+String(e.terminal).toLowerCase()),ys=signals.map(model.outputColumn).filter(Boolean);
     const kinds=[...(signals.some(i=>i[0]==='I')||!signals.length?['it']:[]),...(signals.some(i=>i[0]==='V')?['vt']:[])];
     const unique=[...new Set(ys)];
     const first=!unique.length||unique.length===1&&unique[0]==='drainCurrentA'?'it':

@@ -386,7 +386,7 @@
     clockBasis:'As in the saved sweep cursor: explicit X/P segments and repeats only. P delay on level change, X delay per step; no acquisition time.'}};
  }
  function timeFixture(model,page,sweepProgram,remaining){
-  const t=page.timing,samples=[],signal=e=>(e.quantity==='Current'?'I':'V')+e.terminal.toLowerCase();
+  const t=model.smuListTiming(page),samples=[],signal=e=>(e.quantity==='Current'?'I':'V')+e.terminal.toLowerCase();
   if(t.mode===model.SMU_TIMED_MODE){
    const {plan,channels,cycles}=sweepProgram().smuTimed;
    if(plan.readsPerCycle*cycles>remaining)fixtureLimit();

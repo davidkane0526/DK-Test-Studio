@@ -173,3 +173,10 @@ test('the timed KULT plan reports Current as I and Voltage as V, not C and V',()
  assert.match(view.text(),/Planned reads: D\/SMU1 I, G\/SMU2 V/);
  assert.doesNotMatch(view.text(),/SMU1 C/);
 });
+test('the SMU timing test is checked on the terminals it runs, not on a signal of a terminal that sits on a PMU',()=>{
+ let state=m.add(m.initial(),'smu-list-pulse');
+ for(const [role,resource] of Object.entries({S:'GNDU',G:'PMU1-1',D:'SMU1'}))state=m.edit(state,role,{resource});
+ const page=state.pages.find(row=>row.id===state.activeId),view=panel(page);
+ assert.ok(page.timing.events.some(event=>event.terminal==='G'),'the saved plan still names G');
+ assert.equal(view.app.pageParameterIssue(page),null);
+});
