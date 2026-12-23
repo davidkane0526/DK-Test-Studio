@@ -39,3 +39,15 @@ test('only the known pre-baseline DKTS Tauri versions can recover without both s
  assert.throws(()=>verifiedBaselinePair([{name:baseline}],'0.3.126'),/incomplete/);
  assert.deepEqual(verifiedBaselinePair([{name:baseline},{name:baseline+'.sig'}],'0.3.127'),[baseline,baseline+'.sig']);
 });
+
+test('official hot release is strictly explicit and seals only exact current baseline history',()=>{
+ const key=Buffer.from('fixture public key'),fp=crypto.createHash('sha256').update(key).digest('hex');
+ const request={version:'0.3.146',publicKeySha256:fp};
+ for(const flag of [false,true])assert.equal(release.validateRequest({...request,officialHotMain:flag},key,'0.3.145'),'0.3.146');
+ for(const flag of ['true',1,null,{}])assert.throws(()=>release.validateRequest({...request,officialHotMain:flag},key,'0.3.145'));
+ const digest='a'.repeat(64),older='b'.repeat(64),current={version:'0.8.264',sha256:digest},history=[{version:'0.8.263',sha256:older},current];
+ release.validateBaselineHistory(history,current.version,digest);
+ for(const rows of [[],[history[0]],[{...current,sha256:older}],[current,current],[current,{version:'0.8.266',sha256:older}],[current,{version:'0.8.263',sha256:digest}],[{...current,extra:1}]]){
+   assert.throws(()=>release.validateBaselineHistory(rows,current.version,digest));
+ }
+});

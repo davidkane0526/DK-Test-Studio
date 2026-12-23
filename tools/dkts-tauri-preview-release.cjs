@@ -11,9 +11,38 @@ const manifestPath=folder+'latest.json';
 const semver=/^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/;
 function newer(a,b){const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]>y[i];}return false;}
 function sha256(bytes){return crypto.createHash('sha256').update(bytes).digest('hex');}
+function validateBaselineHistory(rows,currentVersion,currentDigest){
+  if(!Array.isArray(rows)||!rows.length||rows.length>128||!semver.test(currentVersion)||!/^[a-f0-9]{64}$/.test(currentDigest))throw Error('Invalid official plugin baseline history');
+  const versions=new Set(),digests=new Set();
+  for(const row of rows){
+    if(!row||typeof row!=='object'||Object.keys(row).sort().join(',')!=='sha256,version'||!semver.test(row.version||'')||!/^[a-f0-9]{64}$/.test(row.sha256||'')||
+       newer(row.version,currentVersion)||versions.has(row.version)||digests.has(row.sha256))throw Error('Invalid, duplicate or future official baseline history record');
+    versions.add(row.version);digests.add(row.sha256);
+  }
+  if(!rows.some(row=>row.version===currentVersion&&row.sha256===currentDigest))throw Error('Canonical bundled official plugin is not sealed by exact tracked history');
+}
+function boundedRegular(file,limit){
+  const st=fs.lstatSync(file);
+  if(!st.isFile()||st.isSymbolicLink()||!st.size||st.size>limit)throw Error('Expected bounded regular baseline resource');
+  const bytes=fs.readFileSync(file);
+  if(bytes.length!==st.size)throw Error('Baseline resource changed during staging');
+  return bytes;
+}
+function stageOfficialHotBaseline(stage){
+  if(process.env.RUNNER_ENVIRONMENT!=='github-hosted'||!process.env.GITHUB_WORKSPACE)throw Error('Official hot baseline requires hosted release workspace');
+  const stageRoot=fs.realpathSync(stage),workspace=fs.realpathSync(process.env.GITHUB_WORKSPACE);
+  if(path.basename(stageRoot)!=='dkts-shadow'||path.dirname(stageRoot)!==workspace)throw Error('Unexpected derived DKTS stage');
+  const tracked=boundedRegular(path.join(root,'updates/plugin-recovery/baseline-history.json'),32768);
+  const canonical=boundedRegular(path.join(stageRoot,'src-tauri/dkts-tauri-canonical.dkplugin'),10*1024*1024);
+  const pkg=require(path.join(stageRoot,'desktop/plugin-package-reader.js')).readPluginPackageBytes(canonical);
+  const manifest=pkg.manifest;
+  if(!manifest||manifest.id!=='com.dkts.keithley-4200'||manifest.apiVersion!=='1.19.0'||manifest.pluginType!=='workbench')throw Error('Unexpected canonical DKTS plugin identity');
+  validateBaselineHistory(JSON.parse(tracked.toString('utf8')),manifest.version,sha256(canonical));
+  fs.writeFileSync(path.join(stageRoot,'src-tauri/dkts-official-baseline-history.json'),tracked,{flag:'wx'});
+}
 function validateRequest(request,pubkey,currentVersion){
   channel.validateChannel();
-  if(!request||typeof request.version!=='string'||!semver.test(request.version)||!newer(request.version,currentVersion)||
+  if(!request||(Object.hasOwn(request,'officialHotMain')&&typeof request.officialHotMain!=='boolean')||typeof request.version!=='string'||!semver.test(request.version)||!newer(request.version,currentVersion)||
      !/^[a-f0-9]{64}$/.test(request.publicKeySha256||'')||sha256(Buffer.from(pubkey.toString("utf8").trim(),"utf8"))!==request.publicKeySha256)
     throw Error('Expected dedicated pinned signing public key and a newer numeric preview version');
   return request.version;
@@ -26,7 +55,7 @@ function request(){
   const protectedFingerprint=process.env.DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256;
   if(!/^[a-f0-9]{64}$/.test(protectedFingerprint||'')||protectedFingerprint!==spec.publicKeySha256)
     throw Error('Dedicated protected environment public key fingerprint missing or mismatched.');
-  return {releaseVersion:version,publicKeyFile:pubPath,publicKeySha256:protectedFingerprint,resumeCommit:spec.resumeCommit??null};
+  return {releaseVersion:version,publicKeyFile:pubPath,publicKeySha256:protectedFingerprint,resumeCommit:spec.resumeCommit??null,officialHotMain:spec.officialHotMain===true};
 }
 function exactRuntime(){
   if(process.env.DKTS_TAURI_SHADOW!=='1'||process.env.DKTS_FINAL_BUILD||process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||
@@ -234,18 +263,20 @@ function verifiedBaselinePair(assets,version){
     throw Error('Published DKTS UI baseline pair is incomplete.');
  return pair;
 }
-module.exports={validateRequest,newer,validatePrior,verifiedBaselinePair,github,branchHead,fetchPublic};
+module.exports={validateBaselineHistory,validateRequest,newer,validatePrior,verifiedBaselinePair,github,branchHead,fetchPublic};
 if(require.main===module){
  const [command,arg,stage]=process.argv.slice(2);
  if(command==='overlay'){
    exactRuntime();if(!stage)throw Error('Expected derived DKTS stage directory');const base=request(),cfg=channel.overlay({...base,stage});
+   if(base.officialHotMain)stageOfficialHotBaseline(stage);
    // Bundle an ordinary NSIS EXE with the embedded updater public key; sign its
    // exact bytes in a separate job step without exposing key material to builds.
    fs.writeFileSync(arg,JSON.stringify(cfg,null,2)+'\n',{flag:'wx'});
    console.log(base.releaseVersion);
- }else if(command==='version'){exactRuntime();console.log(request().releaseVersion);}
+ }else if(command==='hot-feature'){exactRuntime();console.log(request().officialHotMain?'official-hot-main':'ordinary');}
+ else if(command==='version'){exactRuntime();console.log(request().releaseVersion);}
  else if(command==='baseline'){generateBaseline(arg,stage).catch(e=>{console.error(e.message);process.exitCode=1;});}
  else if(command==='publish'){publish(arg).catch(e=>{console.error(e.message);process.exitCode=1;});}
  else if(command==='recover-index'){recoverPublishedIndex(arg).catch(e=>{console.error(e.message);process.exitCode=1;});}
- else throw Error('Expected overlay|version|publish command.');
+ else throw Error('Expected overlay|version|hot-feature|publish command.');
 }

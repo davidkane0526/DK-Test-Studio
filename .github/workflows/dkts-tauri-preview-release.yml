@@ -18,6 +18,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 50
     steps:
+      - name: Preserve exact Git source bytes for signed package
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot pin exact raw plugin source checkout.' }
       - uses: actions/checkout@v4
         with:
           path: dkts
@@ -26,15 +31,20 @@ jobs:
       - name: Build dedicated DKTS updater-capable installer without private key
         shell: pwsh
         env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
           DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256: ${{ vars.DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256 }}
         run: |
           $version = node dkts/tools/dkts-tauri-preview-release.cjs version
           if ($LASTEXITCODE -ne 0) { throw 'Dedicated DKTS release request required.' }
+          $hotFeature = node dkts/tools/dkts-tauri-preview-release.cjs hot-feature
+          if ($LASTEXITCODE -ne 0 -or $hotFeature -cnotin @('ordinary','official-hot-main')) { throw 'Invalid explicit DKTS feature request.' }
+          $featureArgs = @{}
+          if ($hotFeature -ceq 'official-hot-main') { $featureArgs.OfficialHotMain = $true }
           node dkts/tools/dkts-tauri-preview-release.cjs overlay "$env:RUNNER_TEMP/dkts-preview-overlay.json" dkts-shadow
           if ($LASTEXITCODE -ne 0) { throw 'Dedicated DKTS updater overlay failed.' }
           Push-Location dkts-shadow
           try {
-            ./scripts/build-tauri-preview-release.ps1 -Overlay "$env:RUNNER_TEMP/dkts-preview-overlay.json" -UiBaselineSnapshot "$env:RUNNER_TEMP/dkts-staged-ui-baseline"
+            ./scripts/build-tauri-preview-release.ps1 -Overlay "$env:RUNNER_TEMP/dkts-preview-overlay.json" -UiBaselineSnapshot "$env:RUNNER_TEMP/dkts-staged-ui-baseline" @featureArgs
             if ($LASTEXITCODE -ne 0) { throw 'DKTS release build failed.' }
             $installers = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
             if ($installers.Count -ne 1) { throw 'Expected one dedicated DKTS installer.' }
