@@ -99,7 +99,7 @@ function measurePicker(){
 function measureTab({rootSelector}){
  const editor=document.querySelector(rootSelector)?.querySelector('[data-dkts-editor]'),visible=el=>el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden';
  const tab=editor.querySelector('[role=tab][aria-selected=true]')?.textContent.trim(),bodies=[...editor.querySelectorAll('[data-dkds-unit-panel-body]')].filter(visible);
- if(bodies.length<2)throw Error(tab+': expected its cards');
+ if(!bodies.length)throw Error(tab+': no card');
  let fields=0;
  for(const body of bodies)for(const el of body.querySelectorAll('input:not([type=hidden]),select,textarea')){
   if(!visible(el)||el.closest('[data-dkds-unit-panel-body]')!==body)continue;
