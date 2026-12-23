@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.267","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.268","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -1341,6 +1341,8 @@
     return false;
    }catch{return true;}
   }
+  const hotSession=()=>{try{return globalThis.sessionStorage;}catch{return null;}};
+  const editScope=()=>{const {projectId,tabId}=owner();return {projectId,tabId,content:editContent(state())};};
   function hotUpdateRefusal(request){
    const current=owner(),defer=reason=>({ready:false,reason});
    const field=ws.editorRegion?.ownerDocument?.activeElement;
@@ -1355,7 +1357,6 @@
    if(sessionRuns.size)return defer('UNARCHIVED_RUN');
    if(!aiWorkflow.hotUpdateIdle())return defer('AI_SESSION');
    if(creating||ws.portScanPending||ws.routineSettings||ws.routineLoopPrompt)return defer('EDITOR_TRANSACTION');
-   if(editHistory.past.length||editHistory.future.length)return defer('UNDO_HISTORY');
    if(ws.instrumentBusy||ws.runConfirmationPending||ws.executionDialogOpen||ws.connectionDialogOpen)return defer('INSTRUMENT_UI_BUSY');
    if(field&&ws.editorRegion?.contains(field)&&!field.readOnly&&
       (field.tagName==='INPUT'||field.tagName==='TEXTAREA'||field.isContentEditable))return defer('FOCUSED_EDIT');
@@ -1375,6 +1376,7 @@
   function prepareHotUpdate(request,preflightId){
    const refusal=hotUpdateRefusal(request);if(refusal)return refusal;
    const lease=measurementRuntime.prepareHotUpdate(request,preflightId);
+   if(lease?.ready===true)recoveryModule.carryEdits(hotSession(),{...editScope(),past:editHistory.past,future:editHistory.future});
    return lease?.ready===true||lease?.release?lease:{ready:false,reason:'RUNTIME_BUSY'};
   }
   // Kept only in this isolated plugin instance. Never add network receipts,
@@ -1433,6 +1435,8 @@
     initializeRecovery();
     if(!recovery||!journal||!measurementRuntime.commitHotUpdateStage())return false;
     recoveryReady=true;startup=Promise.resolve();lastOffered=owner();
+    const edits=recoveryModule.carriedEdits(hotSession(),{...editScope(),validate:model.validate});
+    if(edits)Object.assign(editHistory,edits);
     return true;
    },
    // Core calls this only after native durable publication. The Core getter
@@ -1441,13 +1445,17 @@
     if(boundConnectionAdoption&&measurementRuntime.acknowledgeConnectionAdoption?.(boundConnectionAdoption)!==true)return false;
     // Render the already adopted metadata while native still denies I/O.
     if(boundConnectionAdoption)render();
-    return measurementRuntime.publishHotUpdateStage();
+    const published=measurementRuntime.publishHotUpdateStage();
+    if(published===true){recoveryModule.dropCarriedEdits(hotSession());try{ctx.ui.edit?.changed?.({reason:'edit'});}catch{}}
+    return published;
    },
    rollbackStage(){
     if(measurementRuntime.rollbackHotUpdateStage()!==true)return false;
     return !boundConnectionAdoption||measurementRuntime.rollbackConnectionAdoption?.(boundConnectionAdoption)===true;
    }
   });
+  // Why an update would wait right now, for the message shown to the user.
+  app.hotUpdateBlocker=()=>{const {projectId,tabId}=owner();return hotUpdateRefusal({pluginId:manifest.id,version:manifest.version,projectId,tabId})?.reason||null;};
   return {prepareMainHotUpdatePreflight,prepareHotUpdate,hotUpdateReady:candidateAdmission.ready,commitHotUpdate:candidateAdmission.commit,
    publishHotUpdate:candidateAdmission.publish,rollbackHotUpdate:candidateAdmission.rollback,async deactivate(){
    recoveryStopped=true;recoveryGeneration++;

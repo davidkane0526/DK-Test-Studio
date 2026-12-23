@@ -38,7 +38,35 @@
   // Staging is not activation; candidate registration is not native ACK.
   const hotStates=new Set(['staged','applying','deferred-active','deferred-unsupported','reconcile-required','applied','rollback']);
   const stagedStates=new Set(['staged','applying','deferred-active','deferred-unsupported']);
-  function presentHot(version,state){
+  // Say what holds the update back. The host names the refusal of the actual
+  // attempt; an older host names none, so ask this workspace instead.
+  const waitingFor={
+   UNARCHIVED_RUN:()=>tr('有测量数据还没保存完，请等它保存','measurement data is still being saved'),
+   AI_SESSION:()=>tr('AI 测量还有授权或未完成的任务，请先结束授权','an AI measurement grant or task is open; end it first'),
+   EDITOR_TRANSACTION:()=>tr('端口扫描、流程设置或新建测试还没完成，请先完成或关闭','a port scan, routine setting or new test is still open'),
+   INSTRUMENT_UI_BUSY:()=>tr('仪器操作或确认窗口还没结束','an instrument operation or confirmation is open'),
+   RUNTIME_BUSY:()=>tr('仪器正在使用，请等测量结束','the instrument is in use'),
+   DIRTY_DRAFT:()=>tr('有参数没填完或没生效，请先改好','a parameter is incomplete or not applied'),
+   FOCUSED_EDIT:()=>tr('光标还在参数框里，请先点一下别处','a parameter field is being edited; click elsewhere'),
+   RECOVERY_LOADING:()=>tr('工程恢复还没完成','project recovery is still loading'),
+   'local-settings-visible':()=>tr('请先关闭 AI / MCP 设置窗口','close the AI / MCP settings window'),
+   'local-settings-draft':()=>tr('AI / MCP 设置有未保存的修改','AI / MCP settings have unsaved changes'),
+   'local-chat-visible':()=>tr('请先关闭 AI 对话窗口','close the AI chat window'),
+   'local-chat-draft-or-private-turn':()=>tr('AI 对话里还有没发出的内容或附件','the AI chat has an unsent draft or attachment'),
+   'local-ai-task-active':()=>tr('AI 正在回答，请等它结束','the AI is still replying'),
+   'local-mcp-active':()=>tr('MCP 正在运行，请先停止','MCP is running; stop it first'),
+   'local-tcp-session-or-draft':()=>tr('通信窗口有连接或未完成的输入','the communication window has a connection or draft'),
+   'local-smb-task-or-draft':()=>tr('请先关闭网络文件窗口','close the network files window'),
+   'native-resources-busy':()=>tr('请先关闭独立窗口，并停止局域网网页服务和跨电脑 MCP','close separate windows and stop the LAN web service and cross-computer MCP'),
+   'external-catalog-unsupported':()=>tr('装有其他外部插件，需要重启 DKTS 才能启用','other external plugins are installed; restart DKTS to use it')
+  };
+  function waitingReason(state,reported){
+   if(state!=='deferred-active'&&state!=='deferred-unsupported')return '';
+   let own=null;try{own=app.hotUpdateBlocker?.();}catch{}
+   const known=[reported,own].find(code=>typeof code==='string'&&Object.hasOwn(waitingFor,code));
+   return known?tr('。原因：','. Reason: ')+waitingFor[known]():'';
+  }
+  function presentHot(version,state,reported){
    if(!semver(version)||!hotStates.has(state))return false;
    if(state==='applied'&&version!==manifest.version)return false; // never claim a staged/old renderer is active
    ws.pluginHotUpdate=Object.freeze({version,state});
@@ -51,7 +79,7 @@
     applied:tr(' 已热更新，无需重启',' applied without restart'),
     rollback:tr(' 热更新未生效，已恢复原版本',' not applied; previous version restored')
    }[state];
-   ctx.status.set(tr('DKTS 插件 v','DKTS plugin v')+version+label);
+   ctx.status.set(tr('DKTS 插件 v','DKTS plugin v')+version+label+waitingReason(state,reported));
    return true;
   }
   const hotAuthority=info=>info?.hotUpdate===true&&semver(info.installedVersion)&&info.installedVersion===manifest.version;
@@ -71,14 +99,19 @@
       state==='applied'&&stateVersion!=null&&stateVersion!==info.installedVersion)return null;
    const version=state==='applied'?info.installedVersion:pending||stateVersion||info.version;
    if(!semver(version)||state==='rollback'&&!newerVersion(version,manifest.version))return null;
-   return {version,state,pending};
+   return {version,state,pending,reason:info.hotReason};
   }
   const hasNativeHotState=info=>info.hotState!=null||info.hotStateVersion!=null||!!info.pendingVersion;
-  const exactPendingRetry=(info,hot)=>hot?.state==='deferred-active'&&hot.pending===info.version&&
+  const deferredHot=hot=>hot?.state==='deferred-active'||hot?.state==='deferred-unsupported';
+  const exactPendingRetry=(info,hot)=>deferredHot(hot)&&hot.pending===info.version&&
    hot.version===info.version&&/^[0-9a-f]{64}$/.test(info.sha256||'')&&
    (info.hotRetryAvailable==null||info.hotRetryAvailable===true)&&!info.deferredReason;
+  // The channel may publish again while an update waits. A host that reports the
+  // version of its own transition accepts a newer signed one in its place.
+  const newerThanPending=(info,hot)=>deferredHot(hot)&&info.hotStateVersion===hot.pending&&newerVersion(info.version,hot.pending)&&
+   /^[0-9a-f]{64}$/.test(info.sha256||'')&&(info.hotRetryAvailable==null||info.hotRetryAvailable===true)&&!info.deferredReason;
   function pendingRetryBlocked(info,hot){
-   if(hot?.state!=='deferred-active'||hot.pending!==info.version||hot.version!==info.version||
+   if(!deferredHot(hot)||hot.pending!==info.version||hot.version!==info.version||
       !/^[0-9a-f]{64}$/.test(info.sha256||'')){
     ctx.status.set(tr('已暂存的更新身份与当前通道不同，请保持现有工作区。','The staged update identity differs from the current channel. Keep the current workspace.'));
    }else if(info.hotRetryAvailable===false||info.hotRetryAvailable!=null&&info.hotRetryAvailable!==true||info.deferredReason){
@@ -95,7 +128,7 @@
    void Promise.resolve().then(async()=>{
     const native=official();if(!native)return;
     const hot=nativeHotState(await native.check());
-    if(hot&&hot.version===event.version&&hot.state===event.state&&presentHot(hot.version,hot.state))ws.pluginUpdate=null;
+    if(hot&&hot.version===event.version&&hot.state===event.state&&presentHot(hot.version,hot.state,hot.reason))ws.pluginUpdate=null;
    }).catch(()=>{});
   });
   function nativeInstallOutcome(info,result,{retry=false}={}){
@@ -140,11 +173,12 @@
      // Never supersede a still-pending native transaction or re-label it as
      // a restart install. Explicit manual check may nudge only the same
      // signed pending version once the instrument is actually idle.
-     ws.pluginUpdate=null;presentHot(hot.version,hot.state);
-     if(manual&&hot.state==='deferred-active'){
-      if(exactPendingRetry(info,hot)&&instrumentIdle()&&!measurementRuntime.status().shutdownUnknown)
-       await retryPendingHotUpdate(info);
-      else if(!exactPendingRetry(info,hot))pendingRetryBlocked(info,hot);
+     ws.pluginUpdate=null;presentHot(hot.version,hot.state,hot.reason);
+     if(manual&&deferredHot(hot)){
+      const idle=instrumentIdle()&&!measurementRuntime.status().shutdownUnknown;
+      if(exactPendingRetry(info,hot)){if(idle)await retryPendingHotUpdate(info,hot.state);}
+      else if(newerThanPending(info,hot)){if(idle)await promptPluginUpdate(info);}
+      else if(hot.state==='deferred-active')pendingRetryBlocked(info,hot);
      }
      return;
     }
@@ -166,14 +200,14 @@
   // An explicit Check Updates on the same signed pending identity is a
   // retry, not a new install prompt. Native still owns admission and the
   // existing approval; never auto-retry or infer that staging applied.
-  async function retryPendingHotUpdate(info){
+  async function retryPendingHotUpdate(info,state){
    try{
     assertInstrumentIdle();
     const native=official();if(!native)throw Error(tr('官方更新暂不可用。','The official update route is temporarily unavailable.'));
     ctx.status.set(tr('正在请求继续热更新 v','Requesting hot update retry for v')+info.version);
     const result=await native.install({version:info.version,sha256:info.sha256});
     const outcome=nativeInstallOutcome(info,result,{retry:true});
-    if(outcome.cancelled)presentHot(info.version,'deferred-active');
+    if(outcome.cancelled)presentHot(info.version,state);
    }catch(error){
     // No restart dialog, new legacy marker or repeated attempt on error.
     ctx.status.set(tr('热更新重试尚未确认：','Hot update retry is unconfirmed: ')+String(error.message||error));
@@ -285,15 +319,15 @@
     const info=await native.check();
     if(info.hotUpdate===true&&(!hotAuthority(info)||hasNativeHotState(info)&&!nativeHotState(info)))throw Error(tr('官方热更新状态尚未确认。','The official hot update status is unconfirmed.'));
     const hot=nativeHotState(info);
-    if(hot&&(hot.state==='reconcile-required'||hot.pending&&!exactPendingRetry(info,hot))){
-     presentHot(hot.version,hot.state);
+    if(hot&&(hot.state==='reconcile-required'||hot.pending&&!exactPendingRetry(info,hot)&&!newerThanPending(info,hot))){
+     presentHot(hot.version,hot.state,hot.reason);
      if(hot.state==='deferred-active')pendingRetryBlocked(info,hot);
      return {ok:hot.state!=='reconcile-required',id:manifest.id,previousVersion:manifest.version,
-      pendingVersion:hot.pending||null,requiresRestart:false,hotPending:!!hot.pending,applied:false,hotState:hot.state,installationKind:'official-signed'};
+      pendingVersion:hot.pending||null,requiresRestart:false,hotPending:!!hot.pending,applied:false,hotState:hot.state,...(hot.reason?{hotReason:hot.reason}:{}),installationKind:'official-signed'};
     }
     assertInstrumentIdle();
     const result=await native.install({version:info.version,sha256:info.sha256});
-    const outcome=nativeInstallOutcome(info,result,{retry:!!hot?.pending});
+    const outcome=nativeInstallOutcome(info,result,{retry:exactPendingRetry(info,hot)});
     if(outcome.cancelled)return {ok:false,cancelled:true};
     if(outcome.hot)return {ok:true,id:manifest.id,previousVersion:manifest.version,pendingVersion:info.version,requiresRestart:false,hotPending:true,applied:false,installationKind:'official-signed'};
     ws.pluginUpdate=null;rememberInstalled(info.version);
