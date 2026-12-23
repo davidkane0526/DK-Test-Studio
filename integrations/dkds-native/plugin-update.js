@@ -73,8 +73,8 @@
    const label={
     staged:tr(' 已验证并暂存，等待热更新',' verified and staged for hot update'),
     applying:tr(' 正在热更新…',' applying hot update…'),
-    'deferred-active':tr(' 已暂存，当前操作结束后点击「检查更新」重试',' staged; select Check Updates to retry after the current operation finishes'),
-    'deferred-unsupported':tr(' 已暂存，当前工作区或宿主暂不支持热切换；保持当前版本，不会强制重启',' staged; hot switching is not currently supported. The current version remains active; no forced restart'),
+    'deferred-active':tr(' 已下载，尚未启用；点「检查更新」继续',' downloaded, not active yet; select Check Updates to continue'),
+    'deferred-unsupported':tr(' 已下载，尚未启用；点「检查更新」继续',' downloaded, not active yet; select Check Updates to continue'),
     'reconcile-required':tr(' 热更新尚未确认，请保留当前工作',' hot update is not confirmed; keep the current workspace'),
     applied:tr(' 已热更新，无需重启',' applied without restart'),
     rollback:tr(' 热更新未生效，已恢复原版本',' not applied; previous version restored')
@@ -170,14 +170,13 @@
      ws.pluginUpdate=null;delete ws.pluginHotUpdate;ctx.status.set(tr('官方热更新状态尚未确认。','The official hot update status is unconfirmed.'));return;
     }
     if(hot&&(hot.pending||hot.state==='reconcile-required'||hot.state==='applying')){
-     // Never supersede a still-pending native transaction or re-label it as
-     // a restart install. Explicit manual check may nudge only the same
-     // signed pending version once the instrument is actually idle.
+     // R-20261223-009: the user decides. An explicit check continues a waiting
+     // update at once, whatever this workspace is doing; the host never applies
+     // one by itself.
      ws.pluginUpdate=null;presentHot(hot.version,hot.state,hot.reason);
      if(manual&&deferredHot(hot)){
-      const idle=instrumentIdle()&&!measurementRuntime.status().shutdownUnknown;
-      if(exactPendingRetry(info,hot)){if(idle)await retryPendingHotUpdate(info,hot.state);}
-      else if(newerThanPending(info,hot)){if(idle)await promptPluginUpdate(info);}
+      if(exactPendingRetry(info,hot))await retryPendingHotUpdate(info,hot.state);
+      else if(newerThanPending(info,hot))await promptPluginUpdate(info);
       else if(hot.state==='deferred-active')pendingRetryBlocked(info,hot);
      }
      return;
@@ -202,7 +201,12 @@
   // existing approval; never auto-retry or infer that staging applied.
   async function retryPendingHotUpdate(info,state){
    try{
-    assertInstrumentIdle();
+    // The host asked before it first staged this version and does not ask again.
+    if(!instrumentIdle()&&await ctx.ui.dialogs.show({title:tr('正在测量','Measurement in progress'),tone:'warning',
+     message:tr('现在更新到 v','Update now to v')+info.version+tr('？','?'),
+     detail:tr('正在运行的测量会先安全停止。','The running measurement is stopped safely first.'),
+     defaultAction:'later',cancelAction:'later',
+     actions:[{id:'later',label:tr('稍后','Later'),kind:'secondary'},{id:'update',label:tr('停止并更新','Stop and update'),kind:'primary'}]})!=='update')return;
     const native=official();if(!native)throw Error(tr('官方更新暂不可用。','The official update route is temporarily unavailable.'));
     ctx.status.set(tr('正在请求继续热更新 v','Requesting hot update retry for v')+info.version);
     const result=await native.install({version:info.version,sha256:info.sha256});
@@ -217,8 +221,8 @@
    if(!official()){
     const result=await ctx.ui.dialogs.show({title:tr('发现 DKTS 插件更新','DKTS plugin update'),tone:'info',
     message:'v'+manifest.version+' → v'+info.version,
-    detail:tr('安装后重启 DKTS 生效，可在插件管理中恢复内置版本。测量进行中不会安装。',
-     'Restart DKTS after installing; the built-in version can be restored in the plugin manager. Updates never install during a measurement.')+
+    detail:tr('安装后重启 DKTS 生效，可在插件管理中恢复内置版本。安装不影响正在进行的测量。',
+     'Restart DKTS after installing; the built-in version can be restored in the plugin manager. Installing does not affect a running measurement.')+
      (info.commit?'\n'+tr('来源提交 ','Source commit ')+String(info.commit).slice(0,7):''),
     defaultAction:'later',cancelAction:'later',
     actions:[{id:'later',label:tr('稍后','Later'),kind:'secondary'},{id:'install',label:tr('安装更新','Install update'),kind:'primary',autofocus:true}]});
@@ -253,6 +257,9 @@
   }
   function assertPluginInstallAllowed(){
    assertInstrumentIdle();
+   return hostInstaller();
+  }
+  function hostInstaller(){
    const install=pluginInstaller();
    if(typeof install!=='function')throw Error(tr('当前宿主不支持安装插件','This host cannot install plugins'));
    return install;
@@ -350,7 +357,6 @@
     requiresRestart:result?.requiresRestart!==false,installationKind:result?.installationKind||null};
   }
   async function installPluginUpdate(info){
-   assertInstrumentIdle();
    const native=official();
    if(native){
     ctx.status.set(tr('正在验证官方 DKTS 插件 v','Verifying the official DKTS plugin v')+info.version);
@@ -358,10 +364,10 @@
     const outcome=nativeInstallOutcome(info,result);
     if(outcome.cancelled||outcome.hot)return;
    }else{
-    assertPluginInstallAllowed();
+    // This only stores the package; the running version stays until a restart.
+    hostInstaller();
     const pkg=await fetchChannelPackage(info);
-    // The measurement may have changed during download; recheck at handoff.
-    await assertPluginInstallAllowed()(pkg,{enable:true});
+    await hostInstaller()(pkg,{enable:true});
    }
    ws.pluginUpdate=null;rememberInstalled(info.version);
    ctx.status.set(tr('DKTS 插件 v','DKTS plugin v')+info.version+tr(' 已安装，重启 DKTS 后生效',' installed; restart DKTS to use it'));
