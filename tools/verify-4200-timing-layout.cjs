@@ -10,11 +10,27 @@ const KINDS=[['pmu-smu-timeline','smu-list',{}],['pmu-smu-timeline','steps',{G:'
 const settle=page=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
 async function mapPorts(page,ports){
  const entries=Object.entries(ports);if(!entries.length)return;
- const field=role=>page.locator('select[aria-label*="('+role+')"]:visible').first();
- const folded=!await field('G').isVisible();
- if(folded){await page.locator(ROOT+' [data-dkts-port-mobile="true"]:visible').first().evaluate(el=>el.click());await settle(page);}
- for(const [role,resource] of entries){await field(role).selectOption(resource);await settle(page);}
- if(folded){await page.locator('[data-action-id="apply-port-map"]:visible').first().evaluate(el=>el.click());await settle(page);}
+ // The toolbar folds into one button a moment after the page is drawn: look once it has stopped changing.
+ const button=page.locator(ROOT+' [data-action-id="mobile-port-map"]').first(),toolbar=page.locator(ROOT+' [data-dkts-port-desktop="true"]').first();
+ let folded,last;
+ for(let i=0,same=0;i<30&&same<4;i++){folded=await button.isVisible()&&!await toolbar.isVisible();same=folded===last?same+1:0;last=folded;await page.waitForTimeout(50);}
+ const scope=folded?ROOT+' .dkts-dc-port-popover':ROOT+' [data-dkts-port-desktop="true"]';
+ if(folded){await button.evaluate(el=>el.click());await page.locator(scope+' select').first().waitFor({timeout:5000});}
+ for(const [role,resource] of entries){
+  const done=await page.evaluate(({scope,role,resource})=>{
+   const el=document.querySelector(scope+' select[aria-label*="('+role+')"]');
+   if(!el||![...el.options].some(option=>option.value===resource&&!option.disabled))return false;
+   el.value=resource;el.dispatchEvent(new Event('change',{bubbles:true}));return true;
+  },{scope,role,resource});
+  if(!done)throw Error('cannot assign '+resource+' to '+role+(folded?' in the port form':' in the toolbar'));
+  await settle(page);
+ }
+ if(folded){await page.locator(scope+' [data-action-id="apply-port-map"]').first().evaluate(el=>el.click());await settle(page);}
+ const missing=await page.evaluate(({ROOT,ports})=>{
+  const text=[...document.querySelectorAll(ROOT+' [data-dkts-timing-row="header"]')].map(el=>el.textContent).join(' ');
+  return Object.values(ports).filter(resource=>!text.includes(resource));
+ },{ROOT,ports});
+ if(missing.length)throw Error('the table does not show the new ports '+missing.join(', '));
 }
 function measure({rootSelector,kind,desktop}){
  const fail=message=>{throw Error(kind+': '+message);};
