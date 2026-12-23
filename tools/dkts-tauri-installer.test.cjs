@@ -6,7 +6,7 @@ const {createHash} = require('node:crypto');
 const {channel, overlay, signedOverlay} = require('./dkts-tauri-installer.cjs');
 const config = {identifier: 'studio.dk.test.tauripreview', productName: 'DK Test Studio', version: '0.3.123'};
 const preview = {bundle: {targets: ['nsis'], windows: {nsis: {installMode: 'currentUser'}, allowDowngrades: false}, createUpdaterArtifacts: false}};
-const evidence = {identity: config.identifier, appVersion: config.version, nativeAcceptance: true, dkdsCandidate: '409688d48abb26d3d136d587ef1b6e6d29ea9567'};
+const evidence = {identity: config.identifier, appVersion: config.version, nativeAcceptance: true, dkdsCandidate: '6c87f4883b8c3073e24af365b194baa96345e61b', dkdsTreeDigest: 'dbcad1a7b2f9af5d5fc2a839aa957d2c934507666d1f748746377f645c371649', coreVersion: '3.72.87'};
 const publicKey = Buffer.from('untrusted comment: minisign public key: test fixture\nRWRmaXh0dXJl\n').toString('base64');
 const publicKeySha256 = createHash('sha256').update(publicKey).digest('hex');
 const spec = {version: '0.3.124', publicKey, publicKeySha256};
@@ -34,6 +34,10 @@ test('signed configuration is scoped to DKTS shadow; sign the exact tested NSIS 
   assert.equal(channel.releaseTagPrefix, 'dkts-tauri-preview-v');
   for (const [proof, metadata, fingerprint] of [
     [{...evidence, dkdsCandidate: 'unreviewed'}, spec, publicKeySha256],
+    [{...evidence, dkdsCandidate: '409688d48abb26d3d136d587ef1b6e6d29ea9567'}, spec, publicKeySha256],
+    [{...evidence, dkdsTreeDigest: '0'.repeat(64)}, spec, publicKeySha256],
+    [{...evidence, dkdsTreeDigest: undefined}, spec, publicKeySha256],
+    [{...evidence, coreVersion: '3.72.88'}, spec, publicKeySha256],
     [evidence, {...spec, version: config.version}, publicKeySha256],
     [evidence, {...spec, version: '0.3.122'}, publicKeySha256],
     [evidence, spec, undefined],

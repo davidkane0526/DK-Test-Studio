@@ -29,14 +29,20 @@ function overlay(config, preview, evidence) {
 // tested and a dedicated environment supplies the trusted public fingerprint.
 function signedOverlay(config, preview, evidence, spec, fingerprint) {
   const base = overlay(config, preview, evidence);
-  const reviewedCore = '409688d48abb26d3d136d587ef1b6e6d29ea9567';
+  const reviewedCore = Object.freeze({
+    commit: '6c87f4883b8c3073e24af365b194baa96345e61b',
+    sourceTreeSha256: 'dbcad1a7b2f9af5d5fc2a839aa957d2c934507666d1f748746377f645c371649',
+    version: '3.72.87'
+  });
   const key = typeof spec?.publicKey === 'string' ? spec.publicKey.trim() : '';
   const hash = createHash('sha256').update(key).digest('hex');
   const number = s => s.split('.').map(Number);
   const next = numericVersion.test(spec?.version || '') && number(spec.version);
   const current = number(config.version);
   const diff = next && next.findIndex((part, i) => part !== current[i]);
-  if (evidence.dkdsCandidate !== reviewedCore ||
+  if (evidence.dkdsCandidate !== reviewedCore.commit ||
+      evidence.dkdsTreeDigest !== reviewedCore.sourceTreeSha256 ||
+      evidence.coreVersion !== reviewedCore.version ||
       !next || diff < 0 || next[diff] <= current[diff] ||
       !/^[a-f0-9]{64}$/.test(fingerprint || '') ||
       spec.publicKeySha256 !== fingerprint || hash !== fingerprint ||
