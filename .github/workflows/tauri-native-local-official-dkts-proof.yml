@@ -1,0 +1,85 @@
+name: Tauri native local official DKTS ZIP proof
+on:
+  push:
+    branches: [feat/tauri-windows-shadow]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && github.ref == 'refs/heads/feat/tauri-windows-shadow' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[dkts-native-local-official-proof]'))
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [valid, tamper, same]
+        owner: [production]
+    env:
+      DKTS_TAURI_SHADOW: '1'
+      DKDS_TAURI_TOP_PREVIEW: '1'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: dkts
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: 409688d48abb26d3d136d587ef1b6e6d29ea9567
+          persist-credentials: false
+          path: dkds-core
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Derive and test isolated hosted owner, no artifact upload
+        shell: pwsh
+        env:
+          DKDS_PROOF_MODE: ${{ matrix.mode }}
+          DKDS_PROOF_OWNER: ${{ matrix.owner }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (!$IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:DKDS_PROOF_MODE -cnotin @('valid','tamper','same') -or $env:DKDS_PROOF_OWNER -cnotin @('production','experimental')) { throw 'Hosted proof only.' }
+          if (Test-Path -LiteralPath 'C:\S4200') { throw 'Unexpected instrument tooling; refusing test.' }
+          foreach ($known in @([Environment]::GetFolderPath('ApplicationData'),[Environment]::GetFolderPath('LocalApplicationData'))) {
+            if (!$known -or ![IO.Path]::IsPathFullyQualified($known) -or (Test-Path -LiteralPath (Join-Path $known 'studio.dk.test.tauripreview'))) { throw 'Pre-existing DKTS profile.' }
+          }
+          $proofTools = Join-Path $PWD 'dkts/scripts/official-dkts-hosted-proof'
+          $env:DKDS_PROOF_CORE_SOURCE = Join-Path $PWD 'dkds-core'
+          $root = Join-Path $env:RUNNER_TEMP ('dkts-official-proof-'+[Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $baselineHash = '46f2cd90db930a256ad081e0df5fa6080040864cff3841592eb49f572e2c64b5'
+          $baseline = Join-Path $root 'DKTS-4200A-native-v0.8.259.dkplugin'
+          curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 45 --max-filesize 1945114 --output $baseline 'https://github.com/davidkane0526/DK-Test-Studio/releases/download/dkts-plugin-recovery-v0.8.259/DKTS-4200A-native-v0.8.259.dkplugin'
+          if ((Get-FileHash -LiteralPath $baseline -Algorithm SHA256).Hash.ToLowerInvariant() -cne $baselineHash) { throw 'Published baseline ZIP hash differs.' }
+          $exactCore = Join-Path $PWD 'dkds-core'
+          $source = Join-Path $exactCore 'src-tauri/src/official_dkts_plugin.rs'
+          $sha = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
+          node dkts/tools/dkts-tauri-shadow.cjs dkds-core dkts-shadow
+          node (Join-Path $proofTools 'prepare-local-picker-proof.cjs')
+          Get-ChildItem -LiteralPath $proofTools -Filter 'local-*.cjs' | ForEach-Object { node --check $_.FullName }
+          $shadow = Get-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
+          if ($shadow.pluginVersion -cne '0.8.259' -or $shadow.dkdsCandidate -cne '409688d48abb26d3d136d587ef1b6e6d29ea9567') { throw 'Unexpected exact shadow candidate.' }
+          rustup toolchain install stable --profile minimal
+          Push-Location dkts-shadow
+          try {
+            npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+            node scripts/prepare-tauri-desktop.cjs
+            node ../dkts/tools/check-dkts-tauri-plugin-export.cjs .
+            $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+            if ($pkg.name -cne 'dk-test-studio-host' -or $pkg.sdkExportIdentity.appName -cne 'DK Test Studio' -or $pkg.sdkExportIdentity.coreVersion -cne '3.72.87') { throw 'Unexpected branded host identity.' }
+            $candidate = Join-Path $root 'DKTS-4200A-native-v0.8.260.dkplugin'
+            if ($env:DKDS_PROOF_MODE -cne 'same') { node (Join-Path $proofTools 'derive-signed-test-zip.cjs') $exactCore . $baseline $candidate }
+            node (Join-Path $proofTools 'local-stage-tauri-official-dkts-proof.cjs') $root $env:DKDS_PROOF_MODE $sha
+            node (Join-Path $proofTools 'local-stage-owned-update-host.cjs') $root
+            $env:TAURI_CONFIG = Get-Content -LiteralPath (Join-Path $root 'owned-overlay.json') -Raw
+            $features = 'custom-protocol,experimental-top,preview-updater'
+            if ($env:DKDS_PROOF_OWNER -ceq 'production') { $features += ',native-project-sharing' }
+            cargo +stable build --locked --release --manifest-path src-tauri/Cargo.toml --features $features --target-dir (Join-Path $root 'target')
+            node (Join-Path $proofTools 'local-seal-hosted-build.cjs') $root $env:DKDS_PROOF_MODE
+            node (Join-Path $proofTools 'local-prove-owned-update-host.cjs') $root (Join-Path $root 'target/release/dkds-tauri-desktop.exe') $env:DKDS_PROOF_MODE
+          } finally {
+            Pop-Location
+          }
