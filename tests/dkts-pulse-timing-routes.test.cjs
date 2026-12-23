@@ -173,3 +173,11 @@ test('the preview names and orders its lines alike for every wiring',()=>{
   assert.deepEqual(plain(curves.map(x=>[x.id,x.label])),ids.map(x=>[x,x]));
  }
 });
+test('a terminal that sourced current goes to the pulse form at 0 V and comes back as it was',()=>{
+ const s=plain(made({G:'SMU1',D:'SMU3'})),p=page(s);
+ p.timing.sourceModes.D='current';p.timing.voltageLimitsV={...p.timing.voltageLimitsV,D:'1'};for(const row of p.timing.segments)row.currentBias.D='1e-6';
+ const set=m.validate(s),pulse=wire(set,{G:'PMU1-1',D:'SMU3'});
+ assert.deepEqual(plain(page(pulse).timing.steps.rows.map(row=>[row.G,row.D])),[['0.5','0'],['0','0']]);
+ const back=page(wire(pulse,{G:'SMU1',D:'SMU3'}));
+ assert.equal(back.timing.sourceModes.D,'current');assert.deepEqual(plain(back.timing.segments.map(row=>row.currentBias.D)),['1e-6','1e-6']);
+});

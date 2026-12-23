@@ -2815,7 +2815,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  // D has one current limit in every form of the test.
  function setDrainLimit(page,limit){const drain=drainTerminal(page);if(drain&&Number(limit)>0)Object.assign(drain,{compliance:String(limit),complianceMode:'custom'});}
  const timelineForm=page=>{const {route,columns}=timelineRoute(page);return route&&route+':'+columns.join('');};
- const tableText=page=>JSON.stringify(page.kind==='time'?[page.timing.cycles,page.timing.sampleStepS,page.timing.segments.map(row=>[row.durationS,row.bias,row.read])]:
+ const tableText=page=>JSON.stringify(page.kind==='time'?[page.timing.cycles,page.timing.sampleStepS,page.timing.segments.map(row=>[row.durationS,row.bias,row.read]),
+   ...(['G','B','D'].some(key=>page.timing.sourceModes?.[key]==='current')?[page.timing.sourceModes,page.timing.segments.map(row=>row.currentBias)]:[])]:
   [page.timing.steps.loops,page.timing.steps.sampleMs,page.timing.steps.rows]);
  function seedTimeline(page,terminals){
   const {route,columns}=timelineRoute({terminals});
@@ -2841,7 +2842,9 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const saved=page.timing;let t=saved;
   try{t=resolveTimeBias(saved);}catch{}
   const base=page.timeline.pulse||timelineBase(),number=value=>Number.isFinite(Number(value))&&String(value).trim()!=='';
-  const rows=t.segments.map(row=>({durationUs:number(row.durationS)?stepText(Number(row.durationS)*1e6):'',G:String(row.bias.G),B:String(row.bias.B),D:String(row.bias.D),
+  // This form sources voltage only. A terminal that sourced current starts at 0 V, never at the voltage hidden behind it.
+  const volts=(row,key)=>t.sourceModes?.[key]==='current'?'0':String(row.bias[key]);
+  const rows=t.segments.map(row=>({durationUs:number(row.durationS)?stepText(Number(row.durationS)*1e6):'',G:volts(row,'G'),B:volts(row,'B'),D:volts(row,'D'),
    read:readText(readSignals(smuListRead(t,row),STEP_TERMINALS))}));
   const every=Number(t.sampleStepS),limit=Math.min(0.1,Number(drainTerminal(page)?.compliance)||0.001);
   const drain={...(page.timeline.drain||base.sequenceDrainBias||timelineBase().sequenceDrainBias)};
