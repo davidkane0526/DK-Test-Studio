@@ -95,6 +95,21 @@ function measurePicker(){
  if(look('true')===undefined||look('true')===look('false'))fail('a chosen signal is not marked');
  return choices.map(el=>el.textContent.trim());
 }
+// The other tabs of a test: every field keeps the inset of its card and stays inside it.
+function measureTab({rootSelector}){
+ const editor=document.querySelector(rootSelector)?.querySelector('[data-dkts-editor]'),visible=el=>el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden';
+ const tab=editor.querySelector('[role=tab][aria-selected=true]')?.textContent.trim(),bodies=[...editor.querySelectorAll('[data-dkds-unit-panel-body]')].filter(visible);
+ if(bodies.length<2)throw Error(tab+': expected its cards');
+ let fields=0;
+ for(const body of bodies)for(const el of body.querySelectorAll('input:not([type=hidden]),select,textarea')){
+  if(!visible(el)||el.closest('[data-dkds-unit-panel-body]')!==body)continue;
+  fields++;
+  const b=body.getBoundingClientRect(),q=el.getBoundingClientRect(),name=el.getAttribute('aria-label')||el.dataset.dktsParameterPath||el.tagName;
+  if(q.left<b.left+6||innerWidth>=900&&q.right>b.right-6)throw Error(tab+': '+name+' touches the edge of its card '+[q.left-b.left,b.right-q.right].map(Math.round));
+ }
+ if(!fields)throw Error(tab+': no fields');
+ return tab+' '+fields;
+}
 async function main(){
  const {chromium}=require('playwright');
  const host=fs.realpathSync(process.argv[2]||'');const dir=process.argv[3]&&path.resolve(process.argv[3]);
@@ -119,6 +134,14 @@ async function main(){
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     report.signals=await page.evaluate(measurePicker);
     assert.deepEqual(errors,[],'Page errors after opening the signal list');
+    await page.keyboard.press('Escape');
+    report.tabs=[];
+    for(const index of [1,2]){
+     await page.locator(ROOT+' [data-dkts-editor] [role=tab]').nth(index).evaluate(el=>el.click());
+     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+     report.tabs.push(await page.evaluate(measureTab,{rootSelector:ROOT}));
+    }
+    assert.deepEqual(errors,[],'Page errors on the other tabs');
     if(dir)await page.screenshot({path:path.join(dir,kind+'-'+width+'.png'),animations:'disabled',caret:'hide'});
     console.log(kind,width,JSON.stringify(report));
    }catch(error){problems.push(kind+' '+width+'×'+height+': '+error.message.split('\n')[0]);}
@@ -127,5 +150,5 @@ async function main(){
  }finally{await browser.close();}
  if(problems.length)throw Error('Timing table layout:\n'+problems.join('\n'));
 }
-module.exports={VIEWS,KINDS,measure,measurePicker};
+module.exports={VIEWS,KINDS,measure,measurePicker,measureTab};
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});

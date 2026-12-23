@@ -33,7 +33,7 @@
     page=saved;steps=model.stepsOf(page);solve();refreshParameterIssue?.(page);refresh?.();
    };
    if(!steps){
-    const old=dcPanel(host,tr('时序表','Timing table'),'dkts-timing-panel');
+    const old=dcPanel(host,tr('时序表','Timing table'),'dkts-timing-panel dkts-time-panel');
     notes(old,tr('这个旧测试仍按原来保存的指令运行。要修改，请先转成时序表。转换后请核对每一步。',
      'This older test still runs exactly as saved. Convert it to the timing table to edit it, then check every step.'));
     units.action.create(layout(old,{display:'flex'}),{id:'dkts-steps-convert',label:tr('转成时序表','Convert to timing table'),direct:true,variant:'secondary',
@@ -151,13 +151,13 @@
    }
 
    function renderReads(){
-    const pane=dcPanel(host,tr('采集方式','How to read'),'dkts-timing-panel');
-    dcSelect(pane,tr('G、B 保存','Keep for G and B'),steps.acquire,options([['auto',tr('自动','Automatic')],['waveform',tr('整段波形','Whole waveform')],['spot',tr('每步一个平均值','One mean value a step')]]),
+    const pane=dcPanel(host,tr('采集方式','How to read'),'dkts-timing-panel dkts-time-panel'),fields=bar(pane);
+    dcSelect(fields,tr('G、B 保存','Keep for G and B'),steps.acquire,options([['auto',tr('自动','Automatic')],['waveform',tr('整段波形','Whole waveform')],['spot',tr('每步一个平均值','One mean value a step')]]),
      value=>edit({acquire:value}),{key:'steps-acquire',path:'steps.acquire'});
-    dcSelect(pane,tr('D 采集','Read D'),steps.readLoops,options([['all',tr('每一轮','Every cycle')],['last',tr('只在最后一轮','Last cycle only')]]),
+    dcSelect(fields,tr('D 采集','Read D'),steps.readLoops,options([['all',tr('每一轮','Every cycle')],['last',tr('只在最后一轮','Last cycle only')]]),
      value=>edit({readLoops:value}),{key:'steps-read-loops',path:'steps.readLoops'});
-    field(pane,tr('PMU 采样率 (点/秒)','PMU sample rate (samples/s)'),steps.rateHz,value=>type({rateHz:value}),'steps.rateHz').control?.setAttribute?.('placeholder',resolved?tr('自动 ','Auto ')+resolved.timing.rateHz:tr('自动','Automatic'));
-    field(pane,tr('脉冲中读 D 的积分时间 (PLC)','D integration during a pulse (PLC)'),steps.plc,value=>type({plc:value}),'steps.plc');
+    field(fields,tr('PMU 采样率 (点/秒)','PMU sample rate (samples/s)'),steps.rateHz,value=>type({rateHz:value}),'steps.rateHz').control?.setAttribute?.('placeholder',resolved?tr('自动 ','Auto ')+resolved.timing.rateHz:tr('自动','Automatic'));
+    field(fields,tr('脉冲中读 D 的积分时间 (PLC)','D integration during a pulse (PLC)'),steps.plc,value=>type({plc:value}),'steps.plc');
     notes(pane,tr('在时序表的「采集」里选每一步要采的信号。D 的读数时间和 PMU 分开记录。','Choose the signals of each step in the Read column. D readings keep their own time, separate from the PMU.'));
     warn(pane);
    }
@@ -169,7 +169,7 @@
    }
    function renderPorts(){
     const t=page.timing,rows=steps.rows;
-    const ports=dcPanel(host,tr('端口与量程','Ports and ranges'),'dkts-timing-panel');
+    const ports=dcPanel(host,tr('端口与量程','Ports and ranges'),'dkts-timing-panel dkts-time-panel');
     for(const [key,config,rangeKey] of [['G',t,'rangeV'],['B',t.arbPartner,'bodyRangeV']]){
      if(key==='B'&&single)continue;
      const lane=layout(ports,{display:'flex',alignItems:'start',flexWrap:'wrap',gap:'8px'}),port=pulsePort(page,{...t,...config});
@@ -182,12 +182,12 @@
      controls4200.pmuLoad(lane,config.loadOhms,value=>set('loadOhms',value),render,(target,label)=>field(target,label,config.loadOhms,value=>type({timing:key==='G'?{loadOhms:value}:{arbPartner:{loadOhms:value}}})),'steps-load-'+key);
     }
     const auto=resolved?.stepPlan.edgeUs;
-    field(ports,tr('边沿 (µs)','Edge (µs)'),steps.edgeUs,value=>type({edgeUs:value}),'steps.edgeUs').control?.setAttribute?.('placeholder',tr('自动','Auto')+(auto?' '+auto:''));
-    const drain=dcPanel(host,tr('D · SMU 读数与保护','D · SMU readout and protection'),'dkts-timing-panel');
-    field(drain,tr('限流 (A)','Current limit (A)'),t.sequenceDrainBias.complianceA,value=>type({timing:{sequenceDrainBias:{complianceA:value}}}),'sequenceDrainBias.complianceA');
+    field(bar(ports),tr('边沿 (µs)','Edge (µs)'),steps.edgeUs,value=>type({edgeUs:value}),'steps.edgeUs').control?.setAttribute?.('placeholder',tr('自动','Auto')+(auto?' '+auto:''));
+    const drain=dcPanel(host,tr('D · SMU 读数与保护','D · SMU readout and protection'),'dkts-timing-panel dkts-time-panel'),limits=bar(drain);
+    field(limits,tr('限流 (A)','Current limit (A)'),t.sequenceDrainBias.complianceA,value=>type({timing:{sequenceDrainBias:{complianceA:value}}}),'sequenceDrainBias.complianceA');
     const resource=page.terminals.find(row=>row.logical==='D')?.resource,peak=Math.max(0,...rows.map(row=>Math.abs(Number(row.D)||0)));
     const ranges=rangeChoices(measurementRuntime.drainFixedCurrentRanges(resource,String(peak),t.sequenceDrainBias.complianceA),steps.drainRangeA);
-    dcSelect(drain,tr('SMU 电流量程','SMU current range'),steps.drainRangeA,ranges.choices,value=>edit({drainRangeA:value}),{key:'steps-drain-range',path:'steps.drainRangeA',help:ranges.help});
+    dcSelect(limits,tr('SMU 电流量程','SMU current range'),steps.drainRangeA,ranges.choices,value=>edit({drainRangeA:value}),{key:'steps-drain-range',path:'steps.drainRangeA',help:ranges.help});
     warn(drain);
    }
   }

@@ -123,7 +123,7 @@
    const type=dcLayout(row,'dkts-dc-preset');
    const combined=['pmu-smu-hybrid','pmu-smu-interleave','pmu-smu-corun'].includes(p.template);
    if(combined)dcSelect(type,tr('类型','Type'),'fixed',
-    [{value:'fixed',label:tr('PMU 脉冲 + SMU 读出','PMU pulse + SMU read')}],null,{key:'test-type',disabled:true,size:'content'});
+    [{value:'fixed',label:tr('PMU + SMU 读出','PMU + SMU read')}],null,{key:'test-type',disabled:true,size:'content'});
    else renderIvType(type,p);
    const refs=dcLayout(row,'dkts-dc-reference-fields'),settings=ws.editorPlan.draft.settings;
    if(p.kind==='pulse'){
