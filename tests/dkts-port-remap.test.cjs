@@ -24,19 +24,19 @@ test('source, gate and body all support swapping; DC body alternate settings fol
  for(const p of state.pages)if(p.dc)assert.equal(p.dc.bodyResource,'GNDU');
  state=remap(state,'G','SMU1');assert.equal(state.portMapping.G,'SMU1');assert.equal(state.portMapping.D,'SMU2');assertShared(state);
 });
-test('displaced logical terminal becomes unassigned if old port is None, not detected, or unsuitable for body',()=>{
+test('displaced logical terminal becomes unassigned if old port is None or not detected; a displaced body takes a PMU port too',()=>{
  let state=remap(model.initial(),'D','None');state=remap(state,'D','SMU2');
  assert.equal(state.portMapping.G,'None');assert.equal(state.portMapping.D,'SMU2');assertShared(state);
  state=remap(model.initial(),'D','SMU2',['None','GNDU','SMU2','SMU3']);
  assert.equal(state.portMapping.G,'None');assertShared(state);
  state=remap(model.initial(),'B','SMU3');state=remap(state,'D','PMU1-1');state=remap(state,'D','SMU3');
- assert.equal(state.portMapping.B,'None');assert.equal(state.portMapping.D,'SMU3');
+ assert.equal(state.portMapping.B,'PMU1-1');assert.equal(state.portMapping.D,'SMU3');
  for(const p of state.pages)if(p.dc)assert.equal(p.dc.bodyResource,'None');
- assert.equal(model.validate(state).portMapping.B,'None');assertShared(state);
+ assert.equal(model.validate(state).portMapping.B,'PMU1-1');assertShared(state);
 });
 test('invalid, absent, and incompatible targets reject without mutating the project; None may be shared',()=>{
  const old=model.initial(),before=JSON.stringify(old);
- for(const [role,port] of [['bad','SMU1'],['D','BAD'],['D','SMU9'],['B','PMU1-1']])assert.throws(()=>remap(old,role,port));
+ for(const [role,port] of [['bad','SMU1'],['D','BAD'],['D','SMU9'],['B','PMU2-1']])assert.throws(()=>remap(old,role,port));
  assert.equal(JSON.stringify(old),before);
  const next=remap(remap(old,'D','None'),'G','None');assert.equal(next.portMapping.B,'None');assertShared(next);
 });
@@ -86,4 +86,20 @@ test('mobile invalid exchange red marker follows the displaced field immediately
  assert.equal(f.fields.get('G').control.value,'None');assert.equal(f.fields.get('G').control.attrs['aria-invalid'],'true');assert.equal(f.saves,0);
  f.actions.get('apply-port-map')();assert.equal(f.saves,1);f.render();
  assert.equal(f.fields.get('G').control.attrs['aria-invalid'],'true');
+});
+test('R-20261223-005: S, D, G and B offer the same ports on every test page, PMU channels included',()=>{
+ for(const kind of ['dc','time','pulse']){
+  const f=fixture(kind==='dc'?model.initial():model.add(model.initial(),kind)),list=role=>plain(f.fields.get(role).spec.options.map(o=>o.value));
+  for(const role of ['S','D','G'])assert.deepEqual(list('B'),list(role),kind+' '+role);
+  assert.ok(['PMU1-1','PMU1-2'].every(port=>list('B').includes(port)),kind);
+  f.choose('B','PMU1-2');assert.equal(f.saves,1);assert.equal(f.current.portMapping.B,'PMU1-2');assertShared(f.current);
+ }
+});
+test('R-20261223-005: a DC sweep with its body on a PMU channel is reported, never run with B left out',()=>{
+ const state=remap(model.initial(),'B','PMU1-2'),page=state.pages.find(p=>p.kind==='dc');
+ assert.deepEqual(plain(model.dcBodyIssue(page)),{field:'port.B',port:'PMU1-2'});
+ const smu=remap(state,'B','SMU3');assert.equal(model.dcBodyIssue(smu.pages.find(p=>p.kind==='dc')),null);
+ const read=name=>fs.readFileSync(path.join(root,name+'.js'),'utf8');
+ assert.match(read('measurement-runtime'),/const body=model\.dcBodyIssue\(page\);\s+if\(body\)throw Error/);
+ assert.match(read('panel-plan-check'),/const body=model\.dcBodyIssue\(page\);\s+if\(body\)throw Object\.assign/);
 });

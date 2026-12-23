@@ -1838,6 +1838,11 @@
  });
  const dcResource=t=>t?.resource==='GNDU'||/^SMU[1-9]$/.test(t?.resource||'');
  const validDcBody=value=>value==='None'||dcResource({resource:value});
+ // A body on a PMU channel is left out of a DC program: say so instead of running with B unconnected.
+ function dcBodyIssue(page){
+  const port=page?.kind==='dc'&&page.terminals.find(row=>row.logical==='B')?.resource||'';
+  return port.startsWith('PMU')?{field:'port.B',port}:null;
+ }
  function dcTerminals(p,settings=p.dc){
   return ['D','G','S','B'].map(key=>{
    const terminal=p.terminals.find(t=>t.logical===key);
@@ -3716,17 +3721,14 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    throw Error('Invalid available ports');
   const previous=s.portMapping[logical];
   if(resource===previous)return s;
-  const active=s.pages.find(page=>page.id===s.activeId);
-  const bodyPmu=(active?.kind==='pulse'&&active.timing?.testMode==='sequence')||
-   (active?.kind==='time'&&active.timing?.mode===TIME_PMU_MODE);
-  const eligible=(terminal,port)=>validResource(port)&&(available===null||available.includes(port))&&
-   (terminal!=='B'||validDcBody(port)||bodyPmu&&port.startsWith('PMU'));
-  if(!eligible(logical,resource))throw Error('Port is not available for this terminal: '+resource);
+  // R-20261223-005: B takes the same ports as S, D and G. A test that cannot use a PMU body reports it (dcBodyIssue).
+  const eligible=port=>validResource(port)&&(available===null||available.includes(port));
+  if(!eligible(resource))throw Error('Port is not available for this terminal: '+resource);
   const displaced=resource==='None'?null:logicalsList.find(key=>key!==logical&&s.portMapping[key]===resource);
   const changed=[logical];
   s.portMapping[logical]=resource;
   if(displaced){
-   s.portMapping[displaced]=eligible(displaced,previous)?previous:'None';
+   s.portMapping[displaced]=eligible(previous)?previous:'None';
    changed.push(displaced);
   }
   // Clear stale DC body metadata even if an occupied body was displaced to
@@ -4079,7 +4081,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({gridLevel,interleavePlan,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,catalogTemplateOf,displayTemplateOf,MIXED_TIMELINE_KIND,isMixedTimelineTemplate,mixedSinglePmu,timelineRoute,timelineIssue,stepColumns,STEP_DEFAULTS,compileSteps,resolveSteps,stepIssue,stepsOf,stepsLike,editSteps,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,remapProjectPort,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuListPulseSelection,smuListMembers,readChoices,readSignals,readUnknown,readsTerminal,stepSignals,smuListRead,smuListSignals,smuListEvent,smuListTiming,smuTimedUsesBody,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
+ const api=Object.freeze({dcBodyIssue,gridLevel,interleavePlan,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,catalogTemplateOf,displayTemplateOf,MIXED_TIMELINE_KIND,isMixedTimelineTemplate,mixedSinglePmu,timelineRoute,timelineIssue,stepColumns,STEP_DEFAULTS,compileSteps,resolveSteps,stepIssue,stepsOf,stepsLike,editSteps,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,remapProjectPort,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuListPulseSelection,smuListMembers,readChoices,readSignals,readUnknown,readsTerminal,stepSignals,smuListRead,smuListSignals,smuListEvent,smuListTiming,smuTimedUsesBody,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
  if(typeof window==='undefined')globalThis.DKTSPlotWorkerModel=api;
  else window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

@@ -52,11 +52,9 @@
    const reportPortIssues=issues=>{
     if(issues.size)ctx.status.set([...issues].map(issueText).join(' '));
    };
-   const active=project.pages.find(page=>page.id===project.activeId);
-   const bodyPmu=(active?.kind==='pulse'&&active.timing?.testMode==='sequence')||
-    (active?.kind==='time'&&active.timing?.mode===model.TIME_PMU_MODE);
-   const portOptions=(value,logical)=>[
-    ...resources.filter(resource=>logical!=='B'||bodyPmu||!resource.startsWith('PMU')||resource===value).map(resource=>({value:resource,
+   // R-20261223-005: ports are shared by the project, so every terminal offers the same list on every test page.
+   const portOptions=value=>[
+    ...resources.map(resource=>({value:resource,
      label:resource==='None'?t(resource):resource.replace(/^SMU(\d)$/,'SMU $1')})),
     ...(resources.includes(value)?[]:[{value,label:value+' · '+(inventory?
      tr('未检测到','Not detected'):tr('未核验','Unverified'))}])
@@ -94,8 +92,8 @@
     renderTerminalBadge(terminal,logical);
     const portField=fsproField(terminal,{kind:'select',label:t(logicalNames[logical])+' · '+logical,
      controlOnly:true,controlClassName:'dkts-terminal-field',value:resource,
-     attributes:{'aria-label':portLabel(logical),title:tooltip,...(issue?{'aria-invalid':'true'}:{}),style:'min-width:'+fitText(portOptions(resource,logical).find(option=>option.value===resource)?.label)},
-     options:portOptions(resource,logical),onChange:event=>changeDesktopPort(logical,event.target.value)});
+     attributes:{'aria-label':portLabel(logical),title:tooltip,...(issue?{'aria-invalid':'true'}:{}),style:'min-width:'+fitText(portOptions(resource).find(option=>option.value===resource)?.label)},
+     options:portOptions(resource),onChange:event=>changeDesktopPort(logical,event.target.value)});
     if(portField?.control){
      app.selectionFit(portField,'unbounded');
      units.layout.apply(portField.control,{variant:'identity',geometry:{flex:'none'}});
@@ -121,7 +119,7 @@
       throw Error(tr('工程配置已变化，请重新打开端口映射。','The project configuration changed. Reopen the port map.'));
     };
     let stopLeave=null;
-    const leave=()=>{if(!pop.element?.contains?.(document.activeElement))pop.close();};
+    const leave=()=>{if(!pop.element?.contains?.(document.activeElement)&&!app.selectListOf?.(document.activeElement))pop.close();};
     const pop=popoverWithBody(ws.workspace,{variant:'picker',title:t('Terminal 端口映射'),
      className:'dkts-dc-port-popover',role:'dialog',ariaLabel:tr('S、D、G、B 端口映射','S, D, G and B port mapping'),
      anchor,placement:'bottom-start',dismissOnOutside:true,offset:4,onClose:()=>{stopLeave?.();popoverClosed('port');if(ws.portPopover===pop)ws.portPopover=null;}},
@@ -131,7 +129,7 @@
     // except while a native drop-down of this panel is open.
     stopLeave=ctx.ui.dom?.on?.(window,'blur',leave);
     pop.element?.addEventListener?.('focusout',event=>{
-     if(event.relatedTarget&&!pop.element.contains(event.relatedTarget)&&ws.portPopover===pop)pop.close();
+     if(event.relatedTarget&&!pop.element.contains(event.relatedTarget)&&!app.selectListOf?.(event.relatedTarget)&&ws.portPopover===pop)pop.close();
     });
     const form=units.layout.create(pop.body,{variant:'identity',className:'dkts-mobile-port-grid'});
     for(const logical of logicals){
@@ -139,7 +137,7 @@
      const pair=units.layout.create(form,{variant:'identity',className:'dkts-port-map-row'});
      renderTerminalBadge(pair,logical);
      // Fill the grid track but preserve the select theme's existing maximum.
-     const field=fsproField(pair,{kind:'select',label:false,value:resource,options:portOptions(resource,logical),
+     const field=fsproField(pair,{kind:'select',label:false,value:resource,options:portOptions(resource),
       attributes:{'aria-label':portLabel(logical)},onChange:event=>{try{
        assertCurrent();
        const next=changePort(draft,logical,event.target.value);

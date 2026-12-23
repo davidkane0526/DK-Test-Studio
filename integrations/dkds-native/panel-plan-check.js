@@ -242,6 +242,9 @@
    if(page.kind==='dc'){
     if(page.dc.bodyResource!=='None'&&page.dc.bodyResource!==page.terminals.find(term=>term.logical==='B')?.resource)
      throw Error(tr('工程体端映射与旧 DC 方案不同，请在工程端口栏确认体端。','The project body mapping differs from this legacy DC test. Confirm it in the project toolbar.'));
+    const body=model.dcBodyIssue(page);
+    if(body)throw Object.assign(Error(tr('体端接在 ','Body is on ')+body.port+tr('，直流扫描不能使用 PMU。请在上方把体端改接 SMU 或 GNDU，或设为未分配。',
+     '. A DC sweep cannot use a PMU. Above, map the body to an SMU or GNDU, or leave it unassigned.')),{field:body.field});
     return model.dcSummary(page,{...settings,bodyResource:page.dc.bodyResource,specIds:page.dc.specIds});
    }
    const pmuTime=page.kind==='time'&&settings.mode===model.TIME_PMU_MODE;
