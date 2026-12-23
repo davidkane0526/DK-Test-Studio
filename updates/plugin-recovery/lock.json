@@ -32,6 +32,14 @@
       "signatureSha256": "eccfab0e6d8df646db67cd36a7fa90ed22f22162530116f65126e40c3ae0ef50",
       "archiveSha256": "a14a6c642f1f383c56238f0594f81198ca567ad27abf3b096cf45ef762adfa1c",
       "bytes": 2048697
+    },
+    {
+      "version": "0.8.265",
+      "commit": "60dc2d86f1637119867acb68f262104f42b41bfb",
+      "descriptorSha256": "5eed53d6224bb7cfd405fbc861ef428c04db0bfa9c4bb5eabc51233c4f5d4e65",
+      "signatureSha256": "d6abac78b127371dffa9e91279bacc1153eb28f8a74cc5ae2190bb01011b036d",
+      "archiveSha256": "927ac350328724197dc75f94dd43e0505288e0112c7c71d772783ccc82b2ff9a",
+      "bytes": 2054737
     }
   ]
 }
