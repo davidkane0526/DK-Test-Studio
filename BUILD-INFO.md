@@ -1,10 +1,10 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a586` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.134`.
-- **Pinned read-only DKDS source:** 3.72.98, see `tools/dkds-pin.json`.
+- **Development identity:** `a587` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.135`.
+- **Pinned read-only DKDS source:** 3.72.99, see `tools/dkds-pin.json`.
 - **Bundled DKTS native plugin:** `0.8.270` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.133 a586`.
+- **Previous published full release:** `V0.3.134 a587`.
 
 ## 2026-12-23 · Core 3.72.94 / cooperative signed plugin updates
 
