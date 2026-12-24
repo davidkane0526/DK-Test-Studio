@@ -322,7 +322,7 @@
    assertInstrumentIdle();
    const native=official();
    if(native){
-    if(channel!==true)throw Error(tr('Tauri 只允许安装已签名的官方插件。','Tauri accepts only signed official plugin updates.'));
+    if(channel!==true)throw Error(tr('只能安装已签名的官方插件。','Only signed official plugin updates can be installed.'));
     const info=await native.check();
     if(info.hotUpdate===true&&(!hotAuthority(info)||hasNativeHotState(info)&&!nativeHotState(info)))throw Error(tr('官方热更新状态尚未确认。','The official hot update status is unconfirmed.'));
     const hot=nativeHotState(info);

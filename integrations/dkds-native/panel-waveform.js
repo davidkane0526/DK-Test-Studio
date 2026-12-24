@@ -582,8 +582,8 @@
       draft.arbBlock=Number(v);draft.arbPage=0;delete draft.arbPreviewBlock;draft.arbPreviewSegment='';redrawDc();
      },{key:'arb-block'});
      timeHelp(sequence.label,sequenceLabel,tr(
-      '选择要编辑的序列。下方段表随之切换，时序预览可以单独筛选。实机按编号执行全部序列。',
-      'Choose the sequence to show in the segment table. The preview has its own filters. The instrument runs every sequence in order.'));
+      '实机按编号执行全部序列。',
+      'The instrument runs every sequence in order.'));
      if(cycleSeries){
       // R-20261212-008: the DC − / + beside the phase list; − removes the chosen custom phase, + adds one after it.
       const custom=selected>=firstCustom?selected-firstCustom:-1;
@@ -1031,9 +1031,6 @@
      {value:'',label:tr('全部序列','All sequences')},
      ...blocks.map((_,i)=>({value:String(i),label:tr('序列 ','Sequence ')+(i+1)}))
     ],value=>{draft.arbPreviewBlock=value;draft.arbPreviewSegment='';if(previewOnly)render();else redrawDc();},{key:'arb-preview-block'});
-    timeHelp(sequence.label,label,tr(
-     '全部序列按执行顺序各显示一遍。单看一个序列时，预览时间从 0 开始。',
-     'All sequences are shown once in execution order. A single sequence starts at zero in the preview.'));
     const segmentOptions=blocks.flatMap((block,i)=>previewBlock!==''&&Number(previewBlock)!==i?[]:
      block.segments.map((_,j)=>({value:(i+1)+'.'+(j+1),label:tr('序列 ','Sequence ')+(i+1)+tr(' · 段 ',' · Segment ')+(j+1)})));
     dcSelect(filters,tr('显示时序段','Show segments'),draft.arbPreviewSegment??'',[{value:'',label:tr('全部时序段','All segments')},

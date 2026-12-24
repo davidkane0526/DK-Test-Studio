@@ -220,7 +220,6 @@
    if(rpms.length){
     const row=units.layout.create(body,{variant:'row-wrap',className:'dkts-port-scan-confirm'});
     confirmLinks=units.action.create(row,{id:'dkts-confirm-rpm-links',label:tr('确认接线','Confirm wiring'),
-     title:tr('选完全部通道后一起保存。只保存接线记录，不改变硬件输出。','Save all channels together. This saves wiring only; it does not change instrument outputs.'),
      variant:'primary',direct:true,enabled:draft.pending()&&instrumentIdle(),onInvoke:()=>saveRpmLinks(draft.links())});
    }
    const records=instrumentRecords(inv);

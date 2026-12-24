@@ -130,7 +130,7 @@
     const ground=p.terminals.find(term=>term.resource==='GNDU')?.logical||'GND';
     const active=measurementRuntime.pulseSweepPlan(p,settings).settings;
     const signal=active.testMode==='smu-sweep'?'d':active.terminal.toLowerCase();
-    dcSelect(refs,'Ref Node',ground,[ground],null,{key:'reference',size:'content',help:tr('脉冲参考为仪器地。','Pulse measurements use instrument ground.')});
+    dcSelect(refs,'Ref Node',ground,[ground],null,{key:'reference',size:'content'});
     dcInput(refs,'Ref (V)','0',null,{readOnly:true,key:'referenceV',size:'content'});
     const partner=measuredPulsePartner(active,settings=>pulsePort(p,settings).resource);
     if(settings.steps||p.timing?.steps){tableOutputs(refs,p,model.stepSignals(p));return;}
@@ -158,8 +158,7 @@
    },{key:'reference',path:'reference',size:'content'});
    dcInput(refs,'Ref (V)',isGround(dc.reference)?'0':dc.referenceV,
     value=>{dc.referenceV=value;},{key:'referenceV',path:'referenceV',readOnly:isGround(dc.reference),size:'content'});
-   const outputs=dcInput(refs,'Outputs',dc.outputs,value=>{dc.outputs=value;},{key:'outputs',path:'outputs',
-    help:tr('点选下方信号或直接输入，只采集这里列出的信号','Pick signals below or type them; only these signals are acquired')});
+   const outputs=dcInput(refs,'Outputs',dc.outputs,value=>{dc.outputs=value;},{key:'outputs',path:'outputs'});
    outputsPicker(outputs,model.dcOutputs(p,dc),value=>{dc.outputs=value;updateEditorPlan('outputs');});
   }
   // R-20261209-013: pulse Outputs pick which measured quantities are saved; the instrument still
@@ -302,8 +301,7 @@
       terminal:name.slice(1).toUpperCase(),quantity:name[0]==='V'?'Voltage':'Current'}));
      timing.events=[...kept,...added];
     };
-    ws.parameterOutputs=dcInput(refs,'Outputs',outputs,apply,{key:'outputs',path:'events',
-     help:tr('点选下方信号或直接输入，只采集这里列出的信号','Pick signals below or type them; only these signals are acquired')});
+    ws.parameterOutputs=dcInput(refs,'Outputs',outputs,apply,{key:'outputs',path:'events'});
     outputsPicker(ws.parameterOutputs,allowed,value=>{apply(value);updateEditorPlan('events');});
     return;
    }

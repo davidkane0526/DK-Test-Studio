@@ -109,11 +109,8 @@
   }
   function pulseSourceMode(host,logical,ground,key){
    const value=ground?'common':'voltage',label=tr('模式','Mode');
-   const field=dcSelect(host,label,value,[{value,label:ground?'Common':'Voltage'}],null,
+   dcSelect(host,label,value,[{value,label:ground?'Common':'Voltage'}],null,
     {key,terminal:logical,disabled:true});
-   const help=ground?tr('GNDU 是公共地。','GNDU is the common ground.'):
-    tr('当前 SMU 脉冲由 mpulse 输出电压并读取 V/I。','The current SMU pulse uses mpulse to source voltage and measure V/I.');
-   timeHelp(field.label,label,help);
   }
   function renderPulseSweepInputs(host,hardwareFields,page,values,put,refresh){
    const roles=[
@@ -169,8 +166,7 @@
       else if(outer)put('secondary',{...values.secondary,role:next,conditionV:values.secondary.conditionV??'0'});
       else put('secondary',model.pulseCompanion(values,logical,next));
       redrawDc();
-     },{key:modeKey,ariaLabel:logical+' '+roleLabel,disabled:primary,
-      help:tr('Condition 为固定偏置，Psweep 为第二扫描。','Condition applies fixed bias. Psweep adds a second sweep.')});
+     },{key:modeKey,ariaLabel:logical+' '+roleLabel,disabled:primary});
     }
     const set=(key,value)=>{
      if(outer)put('secondary',{...values.secondary,[key]:String(value)});
