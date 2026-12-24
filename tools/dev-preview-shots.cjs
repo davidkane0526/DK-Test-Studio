@@ -77,7 +77,7 @@ const EDITOR=`document.querySelector('#dktsKeithley4200Page [data-dkts-editor]')
 async function openTest(page,name){
  await page.evaluate(`(()=>{
   const root=document.querySelector('#dktsKeithley4200Page');
-  const button=[...root.querySelectorAll('button')].filter(b=>b.textContent.trim()===${JSON.stringify(name)}&&b.offsetWidth).pop();
+  const button=[...root.querySelectorAll('button')].filter(b=>b.textContent.replace(/\\u2060/g,'').trim()===${JSON.stringify(name)}&&b.offsetWidth).pop();
   if(!button)throw Error('No template button: ${name}');
   button.click();
  })()`);

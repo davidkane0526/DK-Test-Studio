@@ -43,5 +43,5 @@ test('no legacy downgrade on unavailable atomic recovery, failed signature or ca
  assert.deepEqual(cancelled.calls.map(x=>x[0]),['check','install']);
  const busy=start({idle:false});await busy.app.checkPluginUpdate({manual:true});
  assert.deepEqual(busy.calls.map(x=>x[0]),['check','install','pref']);
- await assert.rejects(start().app.installPluginForAutomation({packageBase64:'signed?'},'test'),/only signed official/);
+ await assert.rejects(start().app.installPluginForAutomation({packageBase64:'signed?'},'test'),/Only signed official/);
 });

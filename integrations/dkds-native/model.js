@@ -39,11 +39,11 @@
  // R-20261211-019: built-ins as base tests with the tests derived from them: DC 测试 (resistors and transistors),
  // 时间扫描 and C–V. The base test and each derived one open as a test and join the routine.
  const TEST_CATEGORIES=Object.freeze([
-  {id:'dc',parent:'dc',label:'DC 测试',hint:'电阻及晶体管',kinds:['transfer','output','dualgate','dualgate-sync','pulse']},
-  {id:'arb',parent:'arb',label:'任意波形',hint:'分段波形、铁电与存储',kinds:['pund','pe-loop','endurance','prog-erase']},
-  {id:'time',parent:'time',label:'时间扫描',hint:'偏置随时间',kinds:[MIXED_TIMELINE,'retention']},
-  {id:'cv',parent:'cv',label:'C–V 扫描',hint:'电容',kinds:[]},
-  {id:'stress',parent:'stress',label:'应力–测量',hint:'应力与测量交替',kinds:['bti','hci']}
+  {id:'dc',parent:'dc',label:'DC 测试',kinds:['transfer','output','dualgate','dualgate-sync','pulse']},
+  {id:'arb',parent:'arb',label:'任意波形',kinds:['pund','pe-loop','endurance','prog-erase']},
+  {id:'time',parent:'time',label:'时间扫描',kinds:[MIXED_TIMELINE,'retention']},
+  {id:'cv',parent:'cv',label:'C–V 扫描',kinds:[]},
+  {id:'stress',parent:'stress',label:'应力–测量',kinds:['bti','hci']}
  ]);
  // Kinds that are offered as new tests, by group; a kind in no group goes to 其他.
  function testCategories(kinds){
@@ -56,7 +56,7 @@
    return {...category,kinds:category.kinds.filter(id=>byId.has(id)&&!placed.has(id)&&placed.add(id))};
   });
   const rest=kinds.map(kind=>kind.id).filter(id=>!placed.has(id));
-  if(rest.length)rows.push({id:'other',parent:null,label:'其他',hint:'',kinds:rest});
+  if(rest.length)rows.push({id:'other',parent:null,label:'其他',kinds:rest});
   return rows.filter(row=>row.parent||row.kinds.length).map(row=>({...row,parentKind:row.parent?byId.get(row.parent):null,kinds:row.kinds.map(id=>byId.get(id))}));
  }
  const clone=x=>JSON.parse(JSON.stringify(x));
