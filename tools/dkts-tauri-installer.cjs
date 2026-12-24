@@ -30,8 +30,8 @@ function overlay(config, preview, evidence) {
 function signedOverlay(config, preview, evidence, spec, fingerprint) {
   const base = overlay(config, preview, evidence);
   const reviewedCore = Object.freeze({
-    commit: '3bf07120707d201c3d8e4e2faa880c2ba87605dd',
-    sourceTreeSha256: 'db4b7c3c22b3efd712e6faf5f740e013af9b8661b724bbcdffebbad4fa5173f4',
+    commit: '7de991c75a7a5bc7e9b011255e923bc025aae466',
+    sourceTreeSha256: '315e51e9fe8f594ee08917141f1a61bbb5b6dac6c19f64472f34505d0b0faab6',
     version: '3.72.87'
   });
   const key = typeof spec?.publicKey === 'string' ? spec.publicKey.trim() : '';
@@ -54,7 +54,7 @@ function signedOverlay(config, preview, evidence, spec, fingerprint) {
     build: {features: ['preview-updater']},
     bundle: {...base.bundle, createUpdaterArtifacts: false},
     plugins: {updater: {pubkey: key, endpoints: [channel.index],
-      requireSignedVersion: true, windows: {installMode: 'passive'}}}
+      requireSignedVersion: true, windows: {installMode: 'quiet'}}}
   };
 }
 module.exports = {channel, overlay, signedOverlay};
