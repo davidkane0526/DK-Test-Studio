@@ -6,7 +6,7 @@ const id='com.dkts.keithley-4200',resource='resources/kult-v1.json';
 const lockedResource='e6f0496f02083b563d78eabdf1c52d95f5ad22b8a61b42bf05bb33eecadaa0dd';
 const canonicalFile='src-tauri/dkts-tauri-canonical.dkplugin';
 const digest=b=>createHash('sha256').update(b).digest('hex');
-const pins=Object.freeze({'0.8.259':'46f2cd90db930a256ad081e0df5fa6080040864cff3841592eb49f572e2c64b5'});
+const pins=Object.freeze({'0.8.259':'46f2cd90db930a256ad081e0df5fa6080040864cff3841592eb49f572e2c64b5','0.8.271':'353aa554f579005dc12af67d85f5ca989c19fb3e73c0e503eda490d5835e157c'});
 function moduleFor(root){return require(path.join(root,'desktop/plugin-package-reader.js'));}
 function verifySdk(root,bytes,version){
  const sha256=digest(bytes);
