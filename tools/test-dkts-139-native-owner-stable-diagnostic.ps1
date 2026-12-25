@@ -10,6 +10,23 @@ $signed=Join-Path $workspace 'dist/paired-native-signed/dkds-paired-project-host
 if((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -cne '766a7e0b721100aae8687c0593385ea519dc943cc0aa70335a55c02e80845f95' -or (Get-FileHash -LiteralPath $signed -Algorithm SHA256).Hash.ToLowerInvariant() -cne '7c2869161b3118f3dabec313d61fe394e25e662bbae25d9e80229c80e1eaaf9a'){throw 'Exact retained immutable app/helper artifact required.'}
 $root=Join-Path $env:RUNNER_TEMP ('dkts-139-stable-retained-owner-'+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root|Out-Null
+# Native UIA constructor preflight in the same PowerShell 5.1 host, before
+# any costly package repack. No packaged process or user profile opened.
+$preflight=Join-Path $root 'uia-condition-preflight.ps1'
+@'
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$names=[System.Windows.Automation.Condition[]]@([System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'one'))
+$named=if($names.Count -eq 1){$names[0]}else{[System.Windows.Automation.OrCondition]::new($names)}
+if($named -isnot [System.Windows.Automation.PropertyCondition]){throw 'Exact one-name condition refused.'}
+$names=[System.Windows.Automation.Condition[]]@([System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'one'),[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'two'))
+$named=if($names.Count -eq 1){$names[0]}else{[System.Windows.Automation.OrCondition]::new($names)}
+if($named -isnot [System.Windows.Automation.OrCondition]){throw 'Exact multiple-name condition refused.'}
+Write-Host 'PASS actual UIAutomation single and multiple name condition constructors.'
+'@|Set-Content -LiteralPath $preflight -Encoding utf8
+$preflightHost=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+& $preflightHost -NoProfile -NonInteractive -File $preflight
 Push-Location $stage
 try {
  $seven='C:\Program Files\7-Zip\7z.exe'
@@ -48,6 +65,10 @@ try {
  # Keep actual physical smoke unchanged except diagnostic-only bounded
  # logging on the precise missing-button catch; no renderer injection.
  $source=(Get-Content -Raw -LiteralPath 'tools/windows/test-paired-native-owner.ps1').Replace("`r`n","`n").Replace("`r","`n")
+ $conditionAnchor='  $named=[System.Windows.Automation.OrCondition]::new($names)'
+ $conditionExact='  $named=if($names.Count -eq 1){$names[0]}else{[System.Windows.Automation.OrCondition]::new($names)}'
+ if([regex]::Matches($source,[regex]::Escape($conditionAnchor)).Count -ne 1){throw 'Exact UIA name condition seam changed.'}
+ $source=$source.Replace($conditionAnchor,$conditionExact)
  $clickAnchor=@'
 function Click-Exact([System.Diagnostics.Process]$Process,[string[]]$Labels){
   $match=Wait-Condition { Find-ExactButton $Process $Labels } 25 ('fixed Unit '+($Labels -join '/'))
