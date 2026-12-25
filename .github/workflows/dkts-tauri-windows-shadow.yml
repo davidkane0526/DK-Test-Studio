@@ -24,7 +24,7 @@ jobs:
           node-version: '22'
       - name: Check DKTS installer channel isolation
         working-directory: dkts
-        run: node --test tools/dkts-tauri-installer.test.cjs
+        run: node --test tools/dkts-tauri-installer.test.cjs tools/stage-resource-adapter.test.cjs
       - name: Resolve the explicitly pinned candidate
         id: candidate
         working-directory: dkts
@@ -73,6 +73,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Native DKTS shadow build failed." }
           node dkts/tools/smoke-dkts-tauri-shadow.cjs dkts-shadow
           if ($LASTEXITCODE -ne 0) { throw "Actual DKTS WebView2 gate failed." }
+      - name: Prove the staged native resource adapter on disposable Windows
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[tauri-resource-proof]')
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path -LiteralPath 'C:\S4200')) { throw 'Disposable Windows proof must not contain an instrument host.' }
+          if (!(Test-Path -LiteralPath 'dkts-shadow/src-tauri/product-resource-adapter.json')) { throw 'Branded resource adapter was not staged.' }
+          $env:DKDS_RESOURCE_WINDOWS_PROOF = '1'
+          $env:DKDS_KULT_RESOURCE_FIXTURE = (Resolve-Path 'dkts/integrations/dkds-native/resources/kult-v1.json').Path
+          try {
+            cargo +stable test --locked --manifest-path dkts-shadow/src-tauri/Cargo.toml --features preview-updater plugin_resource::product -- --nocapture | Tee-Object -Variable resourceProof
+            if ($LASTEXITCODE -ne 0 -or ($resourceProof -join "`n") -notmatch 'native_hosted_windows_fixed_resource_launcher.*ok') { throw 'Branded native fixed resource launcher proof failed.' }
+            cargo +stable test --locked --manifest-path dkts-shadow/src-tauri/Cargo.toml --features preview-updater kult_uses_only_the_confirmed_running_revision_and_fixed_recipe_path -- --nocapture | Tee-Object -Variable selectionProof
+            if ($LASTEXITCODE -ne 0 -or ($selectionProof -join "`n") -notmatch 'kult_uses_only_the_confirmed_running_revision_and_fixed_recipe_path.*ok') { throw 'Confirmed active resource selection proof failed.' }
+          } finally {
+            Remove-Item Env:DKDS_RESOURCE_WINDOWS_PROOF -ErrorAction SilentlyContinue
+            Remove-Item Env:DKDS_KULT_RESOURCE_FIXTURE -ErrorAction SilentlyContinue
+          }
       - name: Build fixture-free protected preview
         shell: pwsh
         run: |

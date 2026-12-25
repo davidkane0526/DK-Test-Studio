@@ -101,6 +101,9 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  // Product profile schema 1 owns app identity, close compatibility and
  // initial workspace. No compatibility rewrites on profile-capable Core.
  const profileTool=path.join(tmp,'tools/product-profile.cjs');
+ // Only Core versions declaring the fixed native build seam receive the adapter.
+ const resourceAdapter=fs.existsSync(path.join(tmp,'src-tauri/product-resource-adapter-build.rs'))?require('./stage-resource-adapter.cjs'):null;
+ if(resourceAdapter)resourceAdapter.stage(tmp,{dktsRoot});
  let configured=null;
  if(fs.existsSync(profileTool)){
   const sdk=require(profileTool);
