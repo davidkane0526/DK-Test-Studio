@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "repository": "davidkane0526/DK-Data-Studio",
-  "commit": "1da79f18591206d061674d6b6dd2150db6cb1acb",
+  "commit": "2c0d573ba610a067dbb5c2252ea894836e8087da",
   "version": "3.72.87",
-  "sourceTreeSha256": "d882b25845c84502b88a96058ce49da0cc0b26f30651d0363503ef87e323503b",
+  "sourceTreeSha256": "4243abd579419296239414d05ebeef882ed3941f932b64163ecfd972083799e5",
   "purpose": "nonpublishing-windows-tauri-shadow"
 }
