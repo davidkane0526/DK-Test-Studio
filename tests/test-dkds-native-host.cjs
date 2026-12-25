@@ -22,13 +22,14 @@ for(const file of ['ui/language-translate.js','ui/language-runtime.js','ui/look.
 assert.equal(definitions.length,1);
 const record={actions:[],fields:[],panels:[],plots:[],plotViews:[],headers:[],layoutSpecs:[],dividers:[],summaries:[],metrics:[],
  listItems:[],notes:[],popovers:[],plotGroups:[],tables:[],closedPads:0,top:null,activity:null,composed:null,disposals:0,captures:0,status:[],pageHeaders:0,fullReads:0,exports:[]};
-const el=()=>({children:[],textContent:'',dataset:{},attributes:{},hidden:false,classList:{add(){},remove(){},toggle(){}},setAttribute(k,v){this.attributes[k]=String(v);},getAttribute(k){return this.attributes[k]??null;},appendChild(node){this.children.push(node);return node;},prepend(node){this.children.unshift(node);},querySelector(){return null;},querySelectorAll(){return[];},replaceChildren(...nodes){this.children=nodes;}});
+const el=()=>({children:[],textContent:'',dataset:{},attributes:{},hidden:false,classList:{add(){},remove(){},toggle(){}},setAttribute(k,v){this.attributes[k]=String(v);},getAttribute(k){return this.attributes[k]??null;},removeAttribute(k){delete this.attributes[k];},appendChild(node){this.children.push(node);return node;},prepend(node){this.children.unshift(node);},querySelector(){return null;},querySelectorAll(){return[];},replaceChildren(...nodes){this.children=nodes;}});
 // Only these exact ownership transfers. The 3/5 px responsive gaps must remain in domain CSS.
 const segmentLayouts=new Map([
  ['dkts-dc-segment-actions',{display:'flex',alignItems:'center',minWidth:'0',justifyContent:'center'}],
  ['dkts-dc-segment-actions dkts-row-actions',{display:'flex',alignItems:'center',minWidth:'0'}],
  ['dkts-row-action-cell',{display:'flex',alignItems:'center'}]
 ]);
+const progressLayouts=new WeakMap();
 const setChrome=(node,part,value,result=node)=>{
  assert.ok(node,'expected a '+part+' unit');
  (record.chrome??=[]).push({part,value,node});
@@ -65,7 +66,7 @@ const units={
    // values are not guaranteed and previously failed real Core activation.
    assert.ok(['identity','form-grid-2','form-grid-4','row-wrap','two-card-grid',
      'stack-comfortable','stack-compact','sidebar-main-compact','sidebar-main-standard','content-actions','scroll-pane','row',
-     'responsive-two-column','plot-card-fill','action-grid-4','grid'].includes(spec.variant),
+     'responsive-two-column','plot-card-fill','action-grid-4','grid','overlay-center','surface-header-stack'].includes(spec.variant),
      'Unknown DKDS Unit layout recipe: '+String(spec.variant));
    if(spec.variant==='form-grid-4'&&spec.responsiveGeometry){
     assert.deepEqual(Array.from(spec.responsiveGeometry,row=>Number(row.maxWidth)),[620,520]);
@@ -101,6 +102,20 @@ const units={
     assert.equal(spec.variant,'identity');
     assert.deepEqual({...spec.geometry},{display:'inline-block'});
     assert.equal(spec.responsiveGeometry,undefined);
+   }else if(['dkts-plot-progress','dkts-plot-progress-center','dkts-plot-progress-content'].includes(spec.className)){
+    // Explicit local PlotView ownership: only these exact public Unit recipes,
+    // accepted geometry values and parent/child roles, never arbitrary CSS.
+    const expected={
+     'dkts-plot-progress':['identity',{position:'absolute',inset:'0'},undefined],
+     'dkts-plot-progress-center':['overlay-center',{position:'absolute',padding:'12px'},'dkts-plot-progress'],
+     'dkts-plot-progress-content':['surface-header-stack',{width:'100%',maxWidth:'190px'},'dkts-plot-progress-center']
+    }[spec.className];
+    assert.equal(spec.variant,expected[0]);
+    assert.deepEqual({...spec.geometry},expected[1]);
+    assert.equal(progressLayouts.get(host),expected[2]);
+    assert.equal(spec.responsiveGeometry,undefined);
+    assert.equal(spec.responsiveTarget,undefined);
+    const node=el();progressLayouts.set(node,spec.className);host.children.push(node);return node;
    }else if(spec.className==='dkts-project-plot-area'){
     assert.equal(spec.variant,'stack-comfortable');
     assert.deepEqual({...spec.geometry},{display:'flex',flexDirection:'column',minWidth:'0',
@@ -137,6 +152,11 @@ const units={
  list:{leadingIcon:(row,mode)=>setChrome(row,'leading-icon',mode),create:host=>{const list=el();host.children.push(list);return {
   item:spec=>{record.listItems.push(spec);list.children.push(spec);return spec;}
  }}},
+ meter:{create:(host,spec)=>{
+  assert.equal(progressLayouts.get(host),'dkts-plot-progress-content');
+  assert.equal(spec.variant,'thin');assert.equal(spec.min,0);assert.equal(spec.max,100);
+  const element=el();host.children.push(element);return {element,setValue(value){element.setAttribute('aria-valuenow',value);}};
+ }},
  note:{create:(host,spec)=>{const n=el();n.textContent=spec.text;record.notes.push(spec.text);host?.children?.push(n);return n}},
  divider:{create:(host,spec)=>{record.dividers.push(spec);const n=el();host.children.push(n);return n}},
  emptyState:{create:(host,spec)=>{host.children.push(spec);return{element:el()}}},

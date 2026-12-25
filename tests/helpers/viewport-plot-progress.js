@@ -27,6 +27,7 @@
  f.send('measurement-started');f.send('measurement-progress');await raf();
  assert(visible(0)&&visible(1)&&!visible(2)&&!visible(3),'only active-run following graph windows show progress');
  assert(meter(0).dataset.dkdsUnitTemplate==='meter-v2','progress must be the Core Meter Unit');
+ assert(overlay(0).querySelector('.dkts-plot-progress-center').dataset.dkdsUnitLayoutRecipe==='overlay-center'&&overlay(0).querySelector('.dkts-plot-progress-content').dataset.dkdsUnitLayoutRecipe==='surface-header-stack','progress must use registered Core layout recipes');
  const estimate=Number(meter(0).getAttribute('aria-valuenow'));
  assert(estimate>=19&&estimate<26&&/预计|est\./.test(overlay(0).textContent),'incorrect or unlabeled planned estimate');
  const chart=ws.framePlotHosts[0].getBoundingClientRect(),bar=meter(0).getBoundingClientRect();
@@ -38,7 +39,8 @@
  assert(Number(meter(0).getAttribute('aria-valuenow'))>=50,'wall-clock estimate did not update');
  timer.startedAt=Date.now()-25000;f.send('measurement-progress');await raf();
  assert(visible(0)&&!meter(0).hasAttribute('aria-valuenow')&&/读回|readback/.test(overlay(0).textContent),'readback must be indeterminate, not fake 100%');
- delete f.status.run.moduleTimer;
+ delete f.status.run.moduleTimer;f.send('measurement-progress');await raf();
+ assert(visible(0)&&!meter(0).hasAttribute('aria-valuenow')&&/采集数据|Acquiring data/.test(overlay(0).textContent),'unknown duration must show indeterminate acquisition, not a guessed percentage');
  // One received row without valid selected Y is not a drawable point.
  const base={pageId:page.id,routineId:page.routineId,cycle:1};
  rows=[{...base,rowIndex:0,sequence:1,drainVoltageV:0}];n=1;
@@ -57,5 +59,5 @@
  assert([0,1,2,3].every(i=>!visible(i)),'stop left progress stuck');
  f.status.run.running=false;f.status.run.state='completed';f.send('measurement-finished',{rows:n});await raf();
  assert([0,1,2,3].every(i=>!visible(i)),'terminal progress stuck');
- return {entry:'actual SDK renderer, native Meter Unit',estimate,firstValidPointImmediatelyDrawn:true,otherFollowingGraphStillWaiting:true,stopAndProjectCleared:true,meterCentered:true,deviceUsed:false};
+ return {entry:'actual SDK renderer, native Meter Unit',estimate,firstValidPointImmediatelyDrawn:true,otherFollowingGraphStillWaiting:true,stopAndProjectCleared:true,meterCentered:true,unknownDurationIndeterminate:true,registeredLayoutRecipes:true,deviceUsed:false};
 })()
