@@ -47,7 +47,7 @@ try {
  }
  # Keep actual physical smoke unchanged except diagnostic-only bounded
  # logging on the precise missing-button catch; no renderer injection.
- $source=Get-Content -Raw -LiteralPath 'tools/windows/test-paired-native-owner.ps1'
+ $source=(Get-Content -Raw -LiteralPath 'tools/windows/test-paired-native-owner.ps1').Replace("`r`n","`n").Replace("`r","`n")
  $clickAnchor=@'
 function Click-Exact([System.Diagnostics.Process]$Process,[string[]]$Labels){
   $match=Wait-Condition { Find-ExactButton $Process $Labels } 25 ('fixed Unit '+($Labels -join '/'))
@@ -71,6 +71,7 @@ function Click-Exact([System.Diagnostics.Process]$Process,[string[]]$Labels){
   [PairedProofMouse]::Click($match.Hwnd,[uint32]$Process.Id,[int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))
 }
 '@
+ $clickAnchor=$clickAnchor.Replace("`r`n","`n").Replace("`r","`n");$clickStable=$clickStable.Replace("`r`n","`n").Replace("`r","`n")
  if([regex]::Matches($source,[regex]::Escape($clickAnchor)).Count -ne 1){throw 'Exact physical click seam changed.'}
  $source=$source.Replace($clickAnchor,$clickStable)
  $lanAnchor=@'
@@ -96,6 +97,7 @@ function Click-Exact([System.Diagnostics.Process]$Process,[string[]]$Labels){
   }
   if(!$opened){throw 'Physical LAN panel did not open after bounded stable clicks.'}
 '@
+ $lanAnchor=$lanAnchor.Replace("`r`n","`n").Replace("`r","`n");$lanStable=$lanStable.Replace("`r`n","`n").Replace("`r","`n")
  if([regex]::Matches($source,[regex]::Escape($lanAnchor)).Count -ne 1){throw 'Exact LAN navigation seam changed.'}
  $source=$source.Replace($lanAnchor,$lanStable)
  $anchor='Click-Exact $process @(''跨电脑工程'',''Cross-computer project'')'

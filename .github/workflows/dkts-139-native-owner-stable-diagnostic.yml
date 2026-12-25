@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -25,8 +25,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse 'HEAD^').Trim() -cne '765cedf91cbf0e17b03049bb3be7157cadfbcea4' -or (git rev-parse 'HEAD^^{tree}').Trim() -cne '53f18f3e6141e13e54f1f5e44bd14e4943b183b7'){throw 'Exact .139 source parent required.'}
-          $files=@(git diff --name-only HEAD^ HEAD)
+          if((git rev-parse 'HEAD^^').Trim() -cne '765cedf91cbf0e17b03049bb3be7157cadfbcea4' -or (git rev-parse 'HEAD^^^{tree}').Trim() -cne '53f18f3e6141e13e54f1f5e44bd14e4943b183b7'){throw 'Exact .139 source parent required.'}
+          $files=@(git diff --name-only HEAD^^ HEAD)
           if($files.Count -ne 2 -or $files -cnotcontains '.github/workflows/dkts-139-native-owner-stable-diagnostic.yml' -or $files -cnotcontains 'tools/test-dkts-139-native-owner-stable-diagnostic.ps1'){throw 'Diagnostic-only source expected.'}
       - uses: actions/checkout@v4
         with:
