@@ -1,0 +1,56 @@
+name: DKTS .139 retained signed owner diagnosis (unpublished)
+on:
+  push:
+    branches: [feat/dkts-139-native-owner-diagnostic]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  windows:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feat/dkts-139-native-owner-diagnostic' && contains(github.event.head_commit.message, '[dkts-139-native-owner-diagnostic]') }}
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      DKTS_BUILD_NUMBER: '598'
+      DKTS_APP_VERSION: '0.3.139'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact .139 source and diagnostic-only files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git rev-parse 'HEAD^').Trim() -cne '765cedf91cbf0e17b03049bb3be7157cadfbcea4' -or (git rev-parse 'HEAD^^{tree}').Trim() -cne '53f18f3e6141e13e54f1f5e44bd14e4943b183b7'){throw 'Exact .139 source parent required.'}
+          $files=@(git diff --name-only HEAD^ HEAD)
+          if($files.Count -ne 2 -or $files -cnotcontains '.github/workflows/dkts-139-native-owner-diagnostic.yml' -or $files -cnotcontains 'tools/test-dkts-139-native-owner-diagnostic.ps1'){throw 'Diagnostic-only source expected.'}
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: 7b4976ea0e5cf591cddaa0afd8456bf1fa1babcf
+          path: upstream/dkds
+          persist-credentials: false
+      - name: Stage exact derived source without regeneration
+        shell: pwsh
+        run: node tools/stage-dkds-host.cjs upstream/dkds dist/dkts-framework-staging
+      - name: Download retained exact signed app archive
+        uses: actions/download-artifact@v4
+        with:
+          name: DKTS-Paired-App-765cedf91cbf0e17b03049bb3be7157cadfbcea4
+          run-id: 51786348460
+          github-token: ${{ github.token }}
+          path: dist/paired-release-input
+      - name: Download retained exact signed helper (no new sign)
+        uses: actions/download-artifact@v4
+        with:
+          name: DKTS-Paired-Signed-765cedf91cbf0e17b03049bb3be7157cadfbcea4
+          run-id: 51786348460
+          github-token: ${{ github.token }}
+          path: dist/paired-native-signed
+      - name: Exact native package witness and physical UI diagnosis
+        shell: pwsh
+        run: ./tools/test-dkts-139-native-owner-diagnostic.ps1
