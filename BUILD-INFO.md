@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a592` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.137`.
-- **Pinned read-only DKDS source:** 3.72.102 (signed a1306), see `tools/dkds-pin.json`.
+- **Development identity:** `a596` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.138`.
+- **Pinned read-only DKDS source:** 3.72.103 (signed a1311), see `tools/dkds-pin.json`.
 - **Bundled DKTS native plugin:** `0.8.273` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.136 a592`.
+- **Previous published full release:** `V0.3.137 a596`.
+
+## 2026-12-25 · Core 3.72.103 / Windows update verification
+
+- Follow the exact signed Windows and Android Core 3.72.103 a1311. Repair native Authenticode verification when the legacy Windows PowerShell Security module cannot load, retaining the exact publisher and tamper checks. Signed Setup integrity metadata is regenerated after outer signing.
+- The existing signed 0.8.273 instrument plugin and exact KULT resources remain unchanged.
 
 ## 2026-12-25 · Core 3.72.102 / idle algorithm updates
 
