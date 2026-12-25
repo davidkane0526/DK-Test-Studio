@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a589` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.136`.
-- **Pinned read-only DKDS source:** 3.72.101, see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.271` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.135 a589`.
+- **Development identity:** `a592` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.137`.
+- **Pinned read-only DKDS source:** 3.72.102 (signed a1306), see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.273` (same source and exact KULT resource bytes as the independent update).
+- **Previous published full release:** `V0.3.136 a592`.
+
+## 2026-12-25 · Core 3.72.102 / idle algorithm updates
+
+- Follow the exact signed Windows and Android Core 3.72.102 a1306. Opt-in external cooperative algorithm providers can hot-update when idle on Electron, with rollback and exact-version registration. Android uses normal restart for that provider update. Existing saved results and provenance remain unchanged.
+- Embed the verified signed 0.8.273 instrument plugin with the corrected registered Unit graph progress layout; its exact independent update archive and KULT resources match the bundled baseline.
 
 ## 2026-12-23 · Core 3.72.94 / cooperative signed plugin updates
 
