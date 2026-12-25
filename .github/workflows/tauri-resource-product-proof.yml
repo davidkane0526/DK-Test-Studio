@@ -1,0 +1,76 @@
+name: Prove owned DKTS native resource adapter
+on:
+  push:
+    branches: [feat/tauri-resource-product-proof]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  branded:
+    if: github.ref == 'refs/heads/feat/tauri-resource-product-proof'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DKTS_TAURI_SHADOW: '1'
+      DKDS_TAURI_TOP_PREVIEW: '1'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dkts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact product source adapter and resolve clean Core pin
+        id: core
+        working-directory: dkts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path -LiteralPath 'C:\S4200')) { throw 'Disposable hosted Windows only.' }
+          node --test tools/stage-resource-adapter.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Exact adapter source stage tests failed.' }
+          node -e "const p=require('./tools/dkts-tauri-shadow.cjs').readCandidate(); require('fs').appendFileSync(process.env.GITHUB_OUTPUT,'commit='+p.commit+'\n');"
+          if ($LASTEXITCODE -ne 0) { throw 'Core pin resolution failed.' }
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: ${{ steps.core.outputs.commit }}
+          path: dkds-candidate
+          persist-credentials: false
+      - name: Derive exact authorized product stage without release configuration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node dkts/tools/dkts-tauri-shadow.cjs dkds-candidate dkts-shadow
+          if ($LASTEXITCODE -ne 0) { throw 'Verified branded stage failed.' }
+          git -C dkts diff --exit-code HEAD -- tools/dkds-pin.json
+          if ($LASTEXITCODE -ne 0) { throw 'Stable Electron Core pin changed.' }
+          if (!(Test-Path -LiteralPath 'dkts-shadow/src-tauri/product-resource-adapter.json')) { throw 'Native adapter stage absent.' }
+      - name: Stage actual canonical plugin and verify native resource adapter
+        working-directory: dkts-shadow
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Dependencies failed.' }
+          node scripts/prepare-tauri-desktop.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Renderer stage failed.' }
+          node ../dkts/tools/check-dkts-tauri-plugin-export.cjs .
+          if ($LASTEXITCODE -ne 0) { throw 'Canonical official plugin bytes differ.' }
+          rustup toolchain install stable --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Rust setup failed.' }
+          $features = 'custom-protocol,experimental-top,preview-updater,native-project-sharing,native-window-recording-internal,paired-peer'
+          $env:DKDS_RESOURCE_WINDOWS_PROOF = '1'
+          $env:DKDS_KULT_RESOURCE_FIXTURE = (Resolve-Path '../dkts/integrations/dkds-native/resources/kult-v1.json').Path
+          try {
+            cargo +stable test --locked --manifest-path src-tauri/Cargo.toml --features $features plugin_resource::product -- --nocapture | Tee-Object -Variable resourceProof
+            if ($LASTEXITCODE -ne 0 -or ($resourceProof -join "`n") -notmatch 'native_hosted_windows_fixed_resource_launcher.*ok' -or ($resourceProof -join "`n") -notmatch 'active_selection_rejects_pending_and_replaced_revisions_and_invalid_embedded_bytes.*ok') { throw 'Branded native resource and actual fixed installer proof failed.' }
+            cargo +stable test --locked --manifest-path src-tauri/Cargo.toml --features $features kult_uses_only_the_confirmed_running_revision_and_fixed_recipe_path -- --nocapture | Tee-Object -Variable selectionProof
+            if ($LASTEXITCODE -ne 0 -or ($selectionProof -join "`n") -notmatch 'kult_uses_only_the_confirmed_running_revision_and_fixed_recipe_path.*ok') { throw 'Confirmed running signed resource selection proof failed.' }
+          } finally {
+            Remove-Item Env:DKDS_RESOURCE_WINDOWS_PROOF -ErrorAction SilentlyContinue
+            Remove-Item Env:DKDS_KULT_RESOURCE_FIXTURE -ErrorAction SilentlyContinue
+          }
+          Write-Output 'PASS exact branded resource tests and fixed local not-local installer receipt. No hardware or signing.'

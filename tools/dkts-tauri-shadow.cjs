@@ -3,7 +3,7 @@
 // Explicit, SHA-verified preview lane. No path from this lane to release.
 const fs=require('node:fs'), path=require('node:path'), cp=require('node:child_process');
 const {committedDigest}=require('./core-source-integrity.cjs');
-const expectedBranch='refs/heads/feat/tauri-windows-shadow';
+const expectedBranch='refs/heads/feat/tauri-resource-product-proof';
 const expectedRepo='davidkane0526/DK-Test-Studio';
 const invariant=(ok,message)=>{if(!ok)throw Error(message);};
 const read=(root,name)=>JSON.parse(fs.readFileSync(path.join(root,name),'utf8'));
