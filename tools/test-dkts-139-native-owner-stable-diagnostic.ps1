@@ -79,17 +79,21 @@ function Click-Exact([System.Diagnostics.Process]$Process,[string[]]$Labels){
   Click-Exact $process @('局域网网页版','LAN Web','LAN web')
 '@
  $lanStable=@'
-  $lanSettings=@('应用设置','Apply settings','Apply Settings')
+  $lanSettings=@('应用设置','应用并启动','应用并刷新','Apply settings','Apply Settings','Apply and start','Apply and refresh','隐藏面板，网页版服务继续运行','Hide panel, keep web service running')
+  function Find-LanPanelWitness([System.Diagnostics.Process]$Process,[string[]]$Labels){
+    foreach($label in $Labels){if(Find-ExactButton $Process @($label)){return $true}}
+    return $false
+  }
   $lanMenu=@('局域网网页版','LAN Web','LAN web')
   $manage=@('软件管理 ▾','软件管理','Manage ▾','Manage')
   $opened=$false
   for($attempt=1;$attempt -le 3;$attempt++){
-    if(Find-ExactButton $process $lanSettings){$opened=$true;break}
+    if(Find-LanPanelWitness $process $lanSettings){$opened=$true;break}
     if(!(Find-ExactButton $process $lanMenu)){Click-Exact $process $manage}
     Click-Exact $process $lanMenu
     $deadline=[DateTime]::UtcNow.AddSeconds(5)
     do{
-      if(Find-ExactButton $process $lanSettings){$opened=$true;break}
+      if(Find-LanPanelWitness $process $lanSettings){$opened=$true;break}
       Start-Sleep -Milliseconds 250
     }while([DateTime]::UtcNow -lt $deadline)
     if($opened){Write-Host ('PASS actual basic LAN settings panel visible after stable physical attempt '+$attempt);break}
@@ -110,7 +114,7 @@ catch {
     $rootElement=[System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
     $rect=$rootElement.Current.BoundingRectangle
     Write-Host ('Fixed actual window rectangle: '+[string]$rect.X+','+[string]$rect.Y+','+[string]$rect.Width+','+[string]$rect.Height+'; title brand='+[string]($process.MainWindowTitle.Contains('DK Test Studio')))
-    foreach($label in @('跨电脑工程','Cross-computer project','局域网网页版','LAN Web','LAN web','应用设置','Apply settings','停止服务','Stop service','换一个 Key','网页版模式','Web mode','复制地址','隐藏到状态栏','服务设置')){
+    foreach($label in @('跨电脑工程','Cross-computer project','局域网网页版','LAN Web','LAN web','应用设置','应用并启动','应用并刷新','Apply settings','Apply and start','Apply and refresh','隐藏面板，网页版服务继续运行','停止服务','Stop service','换一个 Key','网页版模式','Web mode','复制地址','隐藏到状态栏','服务设置')){
       $query=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$label)
       $items=$rootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants,$query)
       $geometry=@($items|Select-Object -First 8|ForEach-Object{$r=$_.Current.BoundingRectangle;@{offscreen=$_.Current.IsOffscreen;enabled=$_.Current.IsEnabled;x=[int]$r.X;y=[int]$r.Y;width=[int]$r.Width;height=[int]$r.Height;type=$_.Current.ControlType.ProgrammaticName}})
