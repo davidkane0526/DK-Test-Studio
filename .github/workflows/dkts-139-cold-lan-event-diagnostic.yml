@@ -1,0 +1,84 @@
+name: DKTS .139 cold LAN trusted click event diagnosis (unpublished)
+on:
+  push:
+    branches: [feat/dkts-139-cold-lan-event-diagnostic]
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feat/dkts-139-cold-lan-event-diagnostic' && contains(github.event.head_commit.message, '[dkts-139-cold-lan-event-diagnostic]') }}
+    runs-on: windows-latest
+    timeout-minutes: 18
+    env:
+      DKTS_BUILD_NUMBER: '598'
+      DKTS_APP_VERSION: '0.3.139'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact .139 source and diagnostic-only fixtures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git rev-parse 'HEAD^').Trim() -cne '765cedf91cbf0e17b03049bb3be7157cadfbcea4' -or (git rev-parse 'HEAD^^{tree}').Trim() -cne '53f18f3e6141e13e54f1f5e44bd14e4943b183b7'){throw 'Exact .139 source parent required.'}
+          $files=@(git diff --name-only HEAD^ HEAD)
+          if($files.Count -ne 3 -or $files -cnotcontains '.github/workflows/dkts-139-cold-lan-event-diagnostic.yml' -or $files -cnotcontains 'tools/instrument-dkts-cold-lan-event.cjs' -or $files -cnotcontains 'tools/test-dkts-cold-lan-event.ps1'){throw 'Diagnostic-only source expected.'}
+          foreach($name in @('WINDOWS_SIGNING_PFX','WINDOWS_SIGNING_PASSWORD','CSC_LINK','CSC_KEY_PASSWORD','WIN_CSC_LINK','WIN_CSC_KEY_PASSWORD','CSC_KEY_LINK')){if([Environment]::GetEnvironmentVariable($name)){throw 'No signing credentials.'}}
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: 7b4976ea0e5cf591cddaa0afd8456bf1fa1babcf
+          path: upstream/dkds
+          persist-credentials: false
+      - name: Stage exact DKTS source, then fixed-label disposable instrumentation
+        shell: pwsh
+        run: |
+          node tools/stage-dkds-host.cjs upstream/dkds dist/dkts-framework-staging
+          node tools/instrument-dkts-cold-lan-event.cjs
+      - name: Actual normal instrumented unsigned package, no native helper
+        shell: pwsh
+        working-directory: dist/dkts-framework-staging
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          npm.cmd install --include=dev --no-audit --no-fund
+          npm.cmd run runtime:build
+          npm.cmd run styles:build
+          npm.cmd run sdk:authoring
+          npm.cmd run plugin:index
+          npm.cmd run plugin:validate
+          npm.cmd run brand:assets
+          node scripts/prepare-build.js
+          npx.cmd --yes --package=electron-builder@26.15.7 electron-builder --win --dir --x64 --publish never
+          npx.cmd --yes --package=electron-builder@26.15.7 electron-builder --win nsis portable --prepackaged dist/win-unpacked --publish never
+          # Reproduce original package/extraction workload before first launch.
+          $seven='C:\Program Files\7-Zip\7z.exe'
+          $root=Join-Path $env:RUNNER_TEMP ('dkts-cold-lan-extract-'+[Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $root|Out-Null
+          $parent=(Get-FileHash 'dist/win-unpacked/DK Test Studio.exe' -Algorithm SHA256).Hash
+          $asar=(Get-FileHash 'dist/win-unpacked/resources/app.asar' -Algorithm SHA256).Hash
+          $assets=@(Get-ChildItem -LiteralPath dist -File -Filter '*.exe')
+          if($assets.Count -ne 2){throw 'Exact two diagnostic package shapes required.'}
+          foreach($asset in $assets){
+            $outer=Join-Path $root ($asset.BaseName+'-outer');$inner=Join-Path $root ($asset.BaseName+'-inner')
+            New-Item -ItemType Directory -Path $outer,$inner|Out-Null
+            & $seven x -y -bso0 -bsp0 ("-o"+$outer) $asset.FullName
+            $package=@(Get-ChildItem -LiteralPath $outer -Recurse -File|Where-Object{$_.Name -ceq 'app-64.7z'})
+            if($package.Count -ne 1){throw 'Exact x64 diagnostic archive required.'}
+            & $seven x -y -bso0 -bsp0 ("-o"+$inner) $package[0].FullName
+            if((Get-FileHash (Join-Path $inner 'DK Test Studio.exe') -Algorithm SHA256).Hash -cne $parent -or (Get-FileHash (Join-Path $inner 'resources/app.asar') -Algorithm SHA256).Hash -cne $asar){throw 'Diagnostic runtime/ASAR changed.'}
+          }
+      - name: Actual trusted cold Manage/LAN clicks and fixed event witness
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          $fixture=Join-Path $env:RUNNER_TEMP 'dkts-cold-lan-event.ps1'
+          [IO.File]::WriteAllText($fixture,(Get-Content -Raw -LiteralPath 'tools/test-dkts-cold-lan-event.ps1'),[Text.UTF8Encoding]::new($true))
+          $ps=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+          & $ps -NoProfile -NonInteractive -File $fixture
+          if(git -C upstream/dkds status --porcelain){throw 'Upstream source changed.'}
