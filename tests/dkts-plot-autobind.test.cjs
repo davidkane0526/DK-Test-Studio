@@ -13,6 +13,10 @@ function mount(kind,before=()=>{}){
  const page=()=>s.pages.find(p=>p.id===s.activeId);
  before(s,page());
  const tables=new Map(),{app,late,ws}=m.panelContext.create(), host={clientWidth:410,clientHeight:230};
+ const unitNode=()=>({hidden:false,textContent:'',setAttribute(){},removeAttribute(){}});
+ const units={layout:{create:unitNode},note:{create:unitNode},meter:{create:()=>({element:unitNode(),setValue(){}})},
+  scientificPlot:{create:(_host,spec)=>({spec,requestRender(){},dispose(){}})}};
+
  Object.assign(ws,{plotScope:'page',frameKinds:[],frameSelections:[],frameTables:[],framePlotHosts:Array(4).fill(host),plots:[]});
  const acquisition=meta=>({...meta?.metadata?.acquisition,...meta?.metadata?.dktsRun,...meta?.metadata?.dktsScope});
  const scopeId=st=>ws.plotScope==='page'?st.activeId:st.activeRoutineId;
@@ -23,7 +27,7 @@ function mount(kind,before=()=>{}){
  let writes=0;
  const ctx={project:{current:()=>project,capture(){}},data:{artifacts:data},ui:{settings:{define:()=>({get:()=>''})}}};
  Object.assign(app,{model,pagePlots:plots,historyChoices:new Map(),measurementRuntime:{status:()=>status},targetPlotKeys:[],
-  units:{scientificPlot:{create:(_host,spec)=>({spec,requestRender(){},dispose(){}})}},
+  units,
   tr:(_zh,en)=>en,xyName:key=>model.XY_SIGNALS[key][0],xyTitle:key=>model.XY_SIGNALS[key][0]+' ('+model.XY_SIGNALS[key][1]+')',
   isTargetPlot:k=>k==='target'||k==='target-h',sweepName:()=>'',state:()=>s,active:page,
   frameOptions:st=>[...new Set(st.pages.filter(p=>ws.plotScope==='routine'?p.routineId===st.activeRoutineId:p.id===st.activeId).flatMap(p=>plots[p.kind]||[]).concat('raw'))],

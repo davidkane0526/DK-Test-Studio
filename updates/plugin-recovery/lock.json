@@ -1,4 +1,101 @@
 {
   "schema": 1,
-  "releases": []
+  "releases": [
+    {
+      "version": "0.8.259",
+      "commit": "bac68790422f3d1da62d75d83bd8e7a04ccdfb28",
+      "descriptorSha256": "9fadc73afa2cba8f237968ff8071bddc55edb89226ea5ec0937d586b7b9720b0",
+      "signatureSha256": "bc6dce982dbab2b345e4f3bf091aa3c7276f4e1605e25ac167d7fcbe569e2cee",
+      "archiveSha256": "46f2cd90db930a256ad081e0df5fa6080040864cff3841592eb49f572e2c64b5",
+      "bytes": 1945114
+    },
+    {
+      "version": "0.8.261",
+      "commit": "9f1b6de9e292b80008baa47cc1a163d0ff1b36c6",
+      "descriptorSha256": "e0d0e3baf764b4bb3b21cf2f897d4be4d58df9dba24eddd47496b6561a0ca0fc",
+      "signatureSha256": "1f651bde428364f98d28ef60289a980be39ff521541835ddf13bcd4a3799283d",
+      "archiveSha256": "c83eaab7ae2d928b229d8cb5b41643589b7418b64ef07b24f09325bb40379eeb",
+      "bytes": 1972507
+    },
+    {
+      "version": "0.8.263",
+      "commit": "7bf367c9612d053cd9edcacfd7d0b2f51ddc7ae2",
+      "descriptorSha256": "e86e585bb9730f7e70640b4e3110d474d49540f3902e4d25b63f32034eb9133d",
+      "signatureSha256": "bdced9d0b62b43dad83dd18a26d452e120c0ffee768e1674558ff6c7ad4bce32",
+      "archiveSha256": "afab7f69702f9e5aa5ec3f5c8a9b700b808c509f6e7b337c0866f35620265eb3",
+      "bytes": 1993917
+    },
+    {
+      "version": "0.8.264",
+      "commit": "a3b258241a429033550a50c8ad24161b049ff565",
+      "descriptorSha256": "19ae92ee79979fb550c9f836bd7190268a8a31895395f8eebc6091b1cb7801c8",
+      "signatureSha256": "eccfab0e6d8df646db67cd36a7fa90ed22f22162530116f65126e40c3ae0ef50",
+      "archiveSha256": "a14a6c642f1f383c56238f0594f81198ca567ad27abf3b096cf45ef762adfa1c",
+      "bytes": 2048697
+    },
+    {
+      "version": "0.8.265",
+      "commit": "60dc2d86f1637119867acb68f262104f42b41bfb",
+      "descriptorSha256": "5eed53d6224bb7cfd405fbc861ef428c04db0bfa9c4bb5eabc51233c4f5d4e65",
+      "signatureSha256": "d6abac78b127371dffa9e91279bacc1153eb28f8a74cc5ae2190bb01011b036d",
+      "archiveSha256": "927ac350328724197dc75f94dd43e0505288e0112c7c71d772783ccc82b2ff9a",
+      "bytes": 2054737
+    },
+    {
+      "version": "0.8.266",
+      "commit": "1eb93618a9ec67f55dc069330a295ad302979ecc",
+      "descriptorSha256": "835a3de648b9c6bbc1ccb27da1ceb3cdf26c1606cac1a577446ac0e69a21f485",
+      "signatureSha256": "d70d05c4487f84e78283fd957a3a6e2a0eef4621351f1bdda338dce094d035f4",
+      "archiveSha256": "c30db40c2604a69c1ea8f87fada5990ac2bdf47926e532eadf62987b181a40e2",
+      "bytes": 2058301
+    },
+    {
+      "version": "0.8.267",
+      "commit": "81287ea3219a8ae3a0f69584f5f3535daf8110f7",
+      "descriptorSha256": "df8c0f0eacac65e6078c4480093922de2a4b15232cb31e5b2265cd4ddb461d7f",
+      "signatureSha256": "9ad3c48b2876fd61856394607ef79d73aca9d99779428c095090f3d098ddcfa0",
+      "archiveSha256": "1831744cbc12df66e33be9b4350473df210545e62cb9bca855b23d39dedb7c9e",
+      "bytes": 2061908
+    },
+    {
+      "version": "0.8.268",
+      "commit": "fd8ca2dd403f1f3b65b33c99c19caa97050dbbc2",
+      "descriptorSha256": "011528fd9f2c5e07fb6c63dbd9dc67d57ac5859feec01c89089744f3044b041e",
+      "signatureSha256": "9aeffcd27402bdb2da8c302422ae54ec74e9fb79bd513adead4e05eb15c905c5",
+      "archiveSha256": "7efa58849fc186fe92afaf7e4e573363f43a6a6f589b90938c0462a40d4aaf86",
+      "bytes": 2067902
+    },
+    {
+      "version": "0.8.269",
+      "commit": "0f2524d712469b2949be59e1900d7583c5bf525a",
+      "descriptorSha256": "95ad5479c1c131386fc882fc3df72295bd03ef61745ed561c864c7b56942fc9d",
+      "signatureSha256": "86e50fd3a5d098405053f7924c2ec6183015b9c9660956c5b32f2454742165e7",
+      "archiveSha256": "9ead5004ffd99370e61480a899e6d436f03c884a1581f61bb95be7f4b71b1b7c",
+      "bytes": 2068234
+    },
+    {
+      "version": "0.8.270",
+      "commit": "ae8fad845967413a174aa8e2c8396b0c5361717c",
+      "descriptorSha256": "aea32c6c86b989b11e49b172effe7652dea220a9008219b78dfc3f6ba355fd4c",
+      "signatureSha256": "6dc92c62b9b136303c957fbee69beb69ed7c93b206636566ac892d1d9954ded2",
+      "archiveSha256": "5faf659805f4c46c0f94e07d0dd683b052f66f5291da1e3c5ad5a8322135e469",
+      "bytes": 2065172
+    },
+    {
+      "version": "0.8.271",
+      "commit": "34387c6f4988bb3be39c464c56f19522282b6343",
+      "descriptorSha256": "0758daab5c19a9c71e852e6c7085b0399e79232915f386dacedf00d6df8a7b3f",
+      "signatureSha256": "00378e76ed3f51f6c02f9c8229e20c78a5d1edb707eb536c3fb4e3fc01f508a1",
+      "archiveSha256": "353aa554f579005dc12af67d85f5ca989c19fb3e73c0e503eda490d5835e157c",
+      "bytes": 2065719
+    },
+    {
+      "version": "0.8.272",
+      "commit": "13269f24be4107fe2b29f0164dcefb18d598e634",
+      "descriptorSha256": "67a0fa530f8bd0f487594ee4350331fe6d9eb6614770520922f9b41ecf036c75",
+      "signatureSha256": "b6e342199f22933979b3ee0e652ea20fa2875c24418ad047ec135ca609e76055",
+      "archiveSha256": "23e62ffe79ec6d5282fb6b1ee91689ca98f288565f0db92d127a7fd5a5963add",
+      "bytes": 2070351
+    }
+  ]
 }

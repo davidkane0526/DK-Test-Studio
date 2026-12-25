@@ -11,7 +11,7 @@ const checkNarrowScientificNavigation=require('./helpers/scientific-navigation-t
  await new Promise((r,j)=>sv.once('error',j).listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+sv.address().port;
  let browser;try{
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--disable-background-networking','--disable-quic','--no-first-run','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
-  for(const mobile of [false,true])for(const scenario of mobile?['archive','live']:['archive','live','grouped']){
+  for(const mobile of [false,true])for(const scenario of process.argv.includes('--progress-only')?['progress']:mobile?['archive','live']:['archive','live','grouped','progress']){
    const live=scenario==='live',grouped=scenario==='grouped',archive=scenario==='archive';
    const c=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1280,height:800},isMobile:mobile,hasTouch:mobile,serviceWorkers:'block'}),errors=[];
    try{
@@ -24,7 +24,7 @@ const checkNarrowScientificNavigation=require('./helpers/scientific-navigation-t
      await p.waitForFunction(()=>window.DKDSPlugins?.startupState?.().deferredPending===false,null,{timeout:25000});
      await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     }else await p.evaluate(()=>{window.DKTS_MEASUREMENT_IMMEDIATE=true;});
-    const data=await p.evaluate(fixture(live?'viewport-live-mount.js':grouped?'viewport-grouped-measurement.js':'viewport-lod-mount.js'));
+    const data=await p.evaluate(fixture(scenario==='progress'?'viewport-plot-progress.js':live?'viewport-live-mount.js':grouped?'viewport-grouped-measurement.js':'viewport-lod-mount.js'));
     if(archive){
      const prior=await p.evaluate(()=>{const x=window.plotFixture.ui.ws.plots[0].spec.getView().xDomain;return x[1]-x[0];});
      if(mobile){
