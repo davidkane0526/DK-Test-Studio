@@ -83,7 +83,7 @@ test('main-only direct update works; an edited branch field cannot authorize a r
  assert.deepEqual(f.snapshot(),before);
 });
 test('manual and held workflows stay on main and validate source before publication',()=>{
- const read=n=>content('.github/workflows/'+n+'.yml');
+ const read=n=>content('.github/workflows/'+n+'.yml').replace(/\r\n?/g,'\n');
  for(const n of ['dkts-framework-contract','follow-dkds','publish-held-build','core-pages','ui-update','source-zip']){
   const firstJob=read(n).split('jobs:\n')[1].split('runs-on:')[0];
   assert.match(firstJob,/if: (?:\$\{\{ )?github\.ref == 'refs\/heads\/main'/,n);

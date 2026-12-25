@@ -668,10 +668,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Read the exact DKDS commit from the sole product pin
+        id: dkds
+        shell: bash
+        run: echo "commit=$(jq -r .commit tools/dkds-pin.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 7b4976ea0e5cf591cddaa0afd8456bf1fa1babcf
+          ref: ${{ steps.dkds.outputs.commit }}
           path: upstream/dkds
           persist-credentials: false
       - name: Stage identical DKTS source for prepackaged repack (no runtime regeneration)
