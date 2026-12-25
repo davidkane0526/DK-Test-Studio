@@ -13,6 +13,7 @@ test('paired native stage accepts only exact pinned product and source',()=>{
  assert.match(patch,/receipt\.productFamily!==FAMILY/);
  assert.match(patch,/DKDS-Paired-Project\\dkts-v1/);
  assert.match(patch,new RegExp(NATIVE));
+ assert.match(patch,/stable fixed Unit/);assert.match(patch,/应用并启动/);assert.match(patch,/应用并刷新/);assert.match(patch,/Find-LanPanelWitness/);assert.ok(patch.includes('if($names.Count -eq 1){$names[0]}'));assert.match(patch,/PASS actual basic LAN settings panel visible/);assert.match(patch,/Physical LAN panel did not open after bounded stable clicks/);
  assert.equal(rows.filter(x=>x.file==='desktop/main-modules/paired-native-launcher.js').length,3);
  assert.throws(()=>applyPairedNative(()=>assert.fail('unexpected patch'),{...product,appId:'com.dk.datastudio'},{commit:CORE,version:'3.72.104'}));
  assert.throws(()=>applyPairedNative(()=>assert.fail('unexpected patch'),product,{commit:CORE,version:'3.72.103'}));
