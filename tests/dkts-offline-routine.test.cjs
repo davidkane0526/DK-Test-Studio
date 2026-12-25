@@ -7,7 +7,7 @@ const dir=path.join(__dirname,'../integrations/dkds-native'),copy=x=>JSON.parse(
 const d='dc.terminals.D.segments.0.',g='dc.terminals.G.segments.0.';
 const set=(path,value,unit='V')=>({path,value,unit});
 function fixture(){
- const registry=new Map(),commands=new Map(),ticks=[],saved=[],effects=[],artifacts=[],clock={now:500};
+ const registry=new Map(),commands=new Map(),ticks=[],saved=[],effects=[],artifacts=[],clock={now:500,hotUpdateHeld:false};
  const window={DKDSPluginModules:{define:(id,key,v)=>registry.set(key,v),require:(id,key)=>registry.get(key)}};
  class Clock extends Date{static now(){return clock.now;}}
  for(const file of ['hardware-capabilities','measurement-plan','kxci-protocol','model','measurement-runtime','kxci-measurement','offline-parameters','offline-routine','ai-workflow'])
@@ -30,7 +30,7 @@ function fixture(){
    artifacts:{listMetadata:({id})=>artifacts.filter(a=>!id||a.id===id),publish:v=>{assert.equal(v.kind,'result.analysis');artifacts.push(copy(v));}}}
  };
  const flow=registry.get('aiWorkflow').create(ctx,{model,offlineRoutine:registry.get('offlineRoutine'),
-  runtime:mock('runtime',{status:()=>({connection:{phase:'disconnected'},run:{running:false},saving:false,closing:false,shutdownUnknown:false})}),
+  runtime:mock('runtime',{hotUpdateHeld:()=>clock.hotUpdateHeld,status:()=>({connection:{phase:'disconnected'},run:{running:false},saving:false,closing:false,shutdownUnknown:false})}),
   state:()=>s.state,newTestKinds:model.KINDS.filter(k=>k.id!=='iv'),editRevision:()=>s.revision,
   workspaceEditBlocker:()=>s.workspaceEditBlocker??null,
   save:(next,msg,id,flags)=>{

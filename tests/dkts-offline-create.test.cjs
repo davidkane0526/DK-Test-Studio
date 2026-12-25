@@ -11,7 +11,7 @@ function fixture({withCompiler=false,unifiedKinds=false}={}){
  const compiler=withCompiler?['measurement-plan','measurement-runtime','kxci-measurement']:[];
  for(const key of ['hardware-capabilities','kxci-protocol','model',...compiler,'ai-workflow'])
   vm.runInNewContext(fs.readFileSync(path.join(base,key+'.js'),'utf8'),{window,console,atob,btoa},{filename:key});
- const m=modules.get('model'),memory={tab:{id:'tab-A',history:{},projectId:'PRIVATE-DURABLE-ID'},revision:0,busy:false,
+ const m=modules.get('model'),memory={tab:{id:'tab-A',history:{},projectId:'PRIVATE-DURABLE-ID'},revision:0,busy:false,hotUpdateHeld:false,
   state:m.validate(m.initial()),status:{connection:{phase:'disconnected',sessionId:'PRIVATE-SESSION'},run:{running:false},closing:false,saving:false,shutdownUnknown:false}};
  const forbidden=key=>()=>{effects.push(key);throw Error('Forbidden '+key);};
  let methods;
@@ -20,7 +20,7 @@ function fixture({withCompiler=false,unifiedKinds=false}={}){
   commands:{register:(id,handler,meta)=>commands.set(id,{id,handler,meta,pluginId:owner})},
   capabilities:{register:(id,entry)=>{methods=entry.methods;},invoke:forbidden('I/O')},
   events:{emit:forbidden('event')},modules:{require:key=>modules.get(key)}};
- const runtime=new Proxy({status:()=>memory.status},{get:(obj,key)=>key in obj?obj[key]:forbidden('runtime.'+String(key))});
+ const runtime=new Proxy({hotUpdateHeld:()=>memory.hotUpdateHeld,status:()=>memory.status},{get:(obj,key)=>key in obj?obj[key]:forbidden('runtime.'+String(key))});
  const options={model:m,runtime,state:()=>memory.state,newTestKinds:unifiedKinds?[...m.KINDS.filter(t=>t.id!=='iv'&&!m.isMixedTimelineTemplate(t.id)),m.MIXED_TIMELINE_KIND]:m.KINDS.filter(t=>t.id!=='iv'),planOnlyKinds:new Set(['cv']),
   busy:()=>memory.busy,editRevision:()=>memory.revision,
   save:(value,message,pageId,flags)=>{assert.equal(flags?.separate,true);assert.equal(pageId,flags.renamePageId??flags.move?.pageId??value.activeId);
@@ -661,11 +661,11 @@ test('unified timeline discovery and AI create preserve legacy executable templa
  const id=m.MIXED_TIMELINE_KIND.id,old=['pmu-smu-hybrid','pmu-smu-interleave','pmu-smu-corun'];
  const types=call('test_types'),visible=types.templates.map(t=>t.id);
  assert.equal(visible.filter(x=>x===id).length,1);
- assert(!visible.some(x=>old.includes(x)));assert.deepEqual(types.compatibilityTemplateIds.slice().sort(),old.slice().sort());
+ assert(!visible.some(x=>old.includes(x)));assert.deepEqual(types.compatibilityTemplateIds.slice().sort(),[...old.slice().sort(),'smu-list-pulse']);
  assert.deepEqual(types.templates.find(t=>t.id===id).hardware.families,['PMU','SMU']);
  const shape=call('page_schema',{templateId:id});assert.equal(shape.templateId,id);
  const created=call('page_create',{...basis(),routineId:memory.state.routines[0].id,templateId:id,name:'Unified timing fixture'});
- assert.equal(memory.state.pages.find(p=>p.id===created.pageId).template,'pmu-smu-hybrid');
+ assert.equal(memory.state.pages.find(p=>p.id===created.pageId).template,'smu-list-pulse','the ports of the project decide the form');
  const legacy=call('page_create',{...basis(),routineId:memory.state.routines[0].id,templateId:'pmu-smu-corun',name:'Legacy timing fixture'});
  assert.equal(memory.state.pages.find(p=>p.id===legacy.pageId).template,'pmu-smu-corun');
  assert.deepEqual(memory.state.portMapping,m.validate(m.initial()).portMapping);

@@ -34,7 +34,7 @@ test('actual plugin uses signed native next-start install only after the user in
  await f.app.checkPluginUpdate({manual:true});
  assert.deepEqual(f.calls,[['check'],['check'],['install',['version','sha256'],'0.8.260'],['pref','0.8.260']]);
 });
-test('no legacy downgrade on unavailable atomic recovery, failed signature, cancel or active measurement',async()=>{
+test('no legacy downgrade on unavailable atomic recovery, failed signature or cancel; a measurement does not block the approved install',async()=>{
  const missing=start({ready:false});await missing.app.checkPluginUpdate({manual:true});
  assert.equal(missing.calls.length,0);assert.match(missing.status.at(-1),/signed recovery channel/);
  const invalid=start({fault:true});await invalid.app.checkPluginUpdate({manual:true});
@@ -42,6 +42,6 @@ test('no legacy downgrade on unavailable atomic recovery, failed signature, canc
  const cancelled=start({cancel:true});await cancelled.app.checkPluginUpdate({manual:true});
  assert.deepEqual(cancelled.calls.map(x=>x[0]),['check','install']);
  const busy=start({idle:false});await busy.app.checkPluginUpdate({manual:true});
- assert.deepEqual(busy.calls,[['check']]);assert.match(busy.status.at(-1),/Finish the measurement/);
- await assert.rejects(start().app.installPluginForAutomation({packageBase64:'signed?'},'test'),/only signed official/);
+ assert.deepEqual(busy.calls.map(x=>x[0]),['check','install','pref']);
+ await assert.rejects(start().app.installPluginForAutomation({packageBase64:'signed?'},'test'),/Only signed official/);
 });

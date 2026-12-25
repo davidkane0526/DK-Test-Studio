@@ -14,13 +14,47 @@ test('R-20261207-006: RPM wiring is chosen from a list of free SMUs, not typed',
  assert.match(wiring,/\{value:'None',label:tr\('未接 SMU'/);
  assert.doesNotMatch(wiring,/toUpperCase\(\)/);
 });
-test('R-20261210-014: the port scan picks each RPM channel\'s SMU in place and saves it at once',()=>{
- const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../integrations/dkds-native/panel-connection.js'),'utf8');
- assert.match(source,/'data-dkts-rpm-link':port\.id/);
- assert.match(source,/onChange:event=>saveRpmLink\(connection,rpms,port\.id,String\(event\.target\.value\),wiring\)/);
- assert.match(source,/smu!=='None'&&old===smu\?'None':old/,'an SMU chosen here is freed on the other channel');
- assert.doesNotMatch(source,/id:'dkts-port-wiring'/,'no separate dialog chain from the port scan');
- // Choosing SMU2 for PMU1-2 moves it off PMU1-1; the result still passes the topology check.
- const links=[{pmu:'PMU1-1',smu:'None'},{pmu:'PMU1-2',smu:'SMU2'}];
- assert.equal(p.confirmTopology(inventory,'mock',links).links[1].smu,'SMU2');
+// Runs the real panel with stand-ins for the host units: selects, buttons and saves are observed.
+function portScan(){
+ const mods=new Map([['dkts-kxci',p]]),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+ const window={DKDSPluginModules:{define:(_id,key,value)=>mods.set(key,value),require:(_id,key)=>mods.get(key)}};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../integrations/dkds-native/panel-connection.js'),'utf8'),{window});
+ const fields=new Map(),buttons=new Map(),saves=[],statuses=[],run={running:false};let profile='',closed=0;
+ const node=()=>({textContent:'',classList:{add(){}},setAttribute(){},replaceChildren(){},addEventListener(){}});
+ const ws={},late={tr:zh=>zh,t:v=>v,active:()=>({}),popoverShouldSkip:()=>false,popoverOpened(){},popoverClosed(){},render(){},syncInstrumentButtons(){},
+  fsproField(_host,spec){const control={value:spec.value};fields.set(spec.attributes['data-dkts-rpm-link'],{control,spec});return {control};}};
+ const app={model:{visible:()=>[]},manifest:{id:'x'},connectionSettings:{get:()=>({})},
+  popoverWithBody:()=>({element:node(),body:node(),reposition(){},close(){closed++;ws.portScanPopover=null;}}),
+  wiringPreferences:{get:()=>profile,set:value=>{profile=value.profile;}},
+  units:{layout:{create:node},note:{create:node},action:{create(_host,spec){const button={disabled:spec.enabled===false};buttons.set(spec.id,{spec,button});return {button};}}},
+  measurementRuntime:{setTopologyProfile(){},inspectModules:async()=>{},status:()=>({connection:{phase:'connected',identity:{serial:'mock'},inventory},run}),
+   confirmWiring:links=>{saves.push(JSON.parse(JSON.stringify(links)));return p.confirmTopology(inventory,'mock',links);}}};
+ mods.get('connectionPanel').attach({ctx:{status:{set:v=>statuses.push(v)},modules:{require:key=>mods.get(key)}},app,late,ws});
+ const choose=(pmu,smu)=>{const f=fields.get(pmu);f.control.value=smu;f.spec.onChange({target:f.control});};
+ return {ws,run,saves,statuses,choose,open:()=>app.scanPorts(),value:pmu=>fields.get(pmu).control.value,
+  confirm:()=>buttons.get('dkts-confirm-rpm-links').spec.onInvoke(),disabled:()=>buttons.get('dkts-confirm-rpm-links').button.disabled,get closed(){return closed;}};
+}
+test('R-20261223-005: every RPM channel is chosen first, then one confirmation saves them together',async()=>{
+ const f=portScan();await f.open();
+ assert.equal(f.disabled(),false,'wiring never confirmed for these modules can be confirmed as it stands');
+ f.choose('PMU1-1','SMU2');f.choose('PMU1-2','SMU3');
+ assert.equal(f.saves.length,0);assert.equal(f.closed,0);
+ f.confirm();
+ assert.deepEqual(f.saves,[[{pmu:'PMU1-1',smu:'SMU2'},{pmu:'PMU1-2',smu:'SMU3'}]]);
+ assert.equal(f.disabled(),true);assert.equal(f.closed,0);
+});
+test('R-20261223-005: an SMU moves off the other channel at once; the draft outlives a closed panel; going back leaves nothing to confirm',async()=>{
+ const f=portScan();await f.open();f.choose('PMU1-1','SMU2');f.confirm();
+ f.choose('PMU1-2','SMU2');assert.equal(f.value('PMU1-1'),'None');assert.equal(f.disabled(),false);
+ f.ws.portScanPopover=null;await f.open();assert.equal(f.value('PMU1-2'),'SMU2');assert.equal(f.saves.length,1);
+ f.choose('PMU1-1','SMU2');assert.equal(f.value('PMU1-2'),'None');assert.equal(f.disabled(),true);
+});
+test('R-20261223-005: a running test blocks the confirmation and keeps the choices',async()=>{
+ const f=portScan();await f.open();f.choose('PMU1-1','SMU3');f.run.running=true;f.confirm();
+ assert.equal(f.saves.length,0);assert.match(f.statuses.at(-1),/结束后再确认接线/);assert.equal(f.value('PMU1-1'),'SMU3');
+});
+test('R-20261223-005: a click in the list of a select does not dismiss the popover that holds it',()=>{
+ const read=name=>require('node:fs').readFileSync(require('node:path').join(__dirname,'../integrations/dkds-native',name+'.js'),'utf8');
+ assert.match(read('plugin'),/!pop\.element\.contains\(event\.target\)&&!selectListOf\(event\.target\)/);
+ assert.match(read('panel-editor'),/!app\.selectListOf\?\.\(event\.relatedTarget\)/);
 });

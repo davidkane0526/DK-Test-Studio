@@ -57,12 +57,12 @@ test('prune keeps referenced runs, expires old unreferenced ones and caps the to
 test('plugin restores only on a fresh project and never overwrites an unreadable snapshot',()=>{
  const js=require('./workbench-source.cjs').workbenchSource();
  assert.match(js,/const freshWorkspace=\(\)=>JSON\.stringify\(state\(\)\)===JSON\.stringify\(model\.validate\(model\.initial\(\)\)\)&&!dktsArtifactIds\(\)\.length/);
- assert.match(js,/const saved=!freshWorkspace\(\)\?null:await/);
+ assert.match(js,/const saved=!freshWorkspace\(\)&&!retry\?null:await/);
  assert.match(js,/if\(!freshWorkspace\(\)\)throw Error\('Project changed during recovery preview/);
  // An empty new project never replaces the last unsaved work.
  assert.match(js,/if\(freshWorkspace\(\)\)return;/);
  assert.match(js,/recoveryFailed=true;\s*recoveryLog\(error\);/);
- assert.match(js,/if\(!recovery\|\|!recoveryReady\)return;/);
+ assert.match(js,/if\(!recovery\|\|!recoveryReady\|\|measurementRuntime\.hotUpdateHeld\(\)\)return;/);
  assert.match(js,/onPublished:entry=>recordPublication\(entry\)/);
  // Every state change goes through patchStore so the snapshot stays current.
  assert.equal(js.split('store.patch(').length-1,3);
@@ -76,7 +76,7 @@ test('successful recovery drops old editor drafts before rendering the restored 
  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../integrations/dkds-native/plugin.js'),'utf8').replace(/\r\n/g,'\n');
  const drop=source.slice(source.indexOf('function dropDrafts()'));
  assert.match(drop.slice(0,260),/dcDrafts,timeDrafts,timingDrafts,stressDrafts,fieldIssues,segmentDrafts\]\)drafts\.clear\(\);\s+ws\.sweepIssue=null;\s+ws\.editorPlan=null;/);
- const restore=source.slice(source.indexOf('async function restoreWorkspace()'),source.indexOf('function patchStore('));
+ const restore=source.slice(source.indexOf('async function restoreWorkspace(generation,retry)'),source.indexOf('function patchStore('));
  const commit=restore.indexOf('staged.commit(');
  const dropIndex=restore.indexOf('dropDrafts();',commit);
  const refresh=restore.indexOf('render();refreshData();',dropIndex);

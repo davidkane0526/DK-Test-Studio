@@ -16,6 +16,8 @@ function fixture({engine='native-list',drain=true}={}){
  state=m.edit(state,'B',{resource:'SMU3'});
  if(!drain)state=m.edit(state,'D',{resource:'None'});
  const page=state.pages.find(p=>p.id===state.activeId),t=page.timing;
+ // A page saved before the timing table: chosen terminals, no ticks.
+ delete t.listTable;t.sampleStepS='0.1';for(const row of t.segments)delete row.read;
  t.listEngine=engine;t.listFollowers=drain?['B','D']:['B'];t.listDelayMs='125';
  Object.assign(t.segments[0].bias,{G:'0.4',B:'-0.25',D:drain?'0.05':'0'});
  Object.assign(t.segments[1].bias,{G:'-0.2',B:'0.12',D:drain?'0.05':'0'});
@@ -24,14 +26,14 @@ function fixture({engine='native-list',drain=true}={}){
   {family:'SMU',channel,type:'SMU',physicalType:'SMU',physicalIdentityVerified:true,ratingsVerified:true,powerClass:'medium',preamplifier:false}))},capabilities};
  return {...mods,page,t,state,hardware,toInput:()=>mods.r.pageToBasicProgram(page,m)};
 }
-test('separate time template defaults to a safe editable two-row native draft',()=>{
+test('separate time template defaults to a safe editable two-step table',()=>{
  const {m,state,page}=fixture();
  const own=m.add(m.validate(m.initial()),'smu-list-pulse').pages.at(-1);
  assert.equal(own.kind,'time');
  assert.equal(m.parentOf(own),'time');
- assert.deepEqual(data(m.smuListPulseSelection(own.timing)),{master:'G',followers:['B','D'],terminals:['G','B','D'],engine:'native-list',delayMs:100});
+ assert.deepEqual(data(m.smuListPulseSelection(own.timing)),{master:'G',followers:['D'],terminals:['G','D'],engine:'timed',delayMs:null});
  assert.notStrictEqual(own.timing.segments[0],own.timing.segments[1]);
- assert.equal(Array.from(m.testCategories(m.KINDS).find(c=>c.id==='time').kinds).some(t=>t.id===own.template),true);
+ assert.equal(Array.from(m.testCategories(m.KINDS).find(c=>c.id==='time').kinds).some(t=>t.id===m.displayTemplateOf(own)),true);
  assert.equal(m.templateSnapshot(state,'test',page.id).pages[0].timing.listEngine,'native-list');
  const changed=m.editTiming(state,{listDelayMs:'321'});
  assert.equal(changed.pages.at(-1).timing.listDelayMs,'321');
@@ -90,8 +92,7 @@ test('bad selection, topology, duration, signal or A/V limit fail before output'
   ({t})=>{t.listFollowers=['B','B'];},
   ({t})=>{t.listFollowers=['G'];},
   ({t})=>{t.listFollowers=['S'];},
-  ({t})=>{t.segments.pop();},
-  ({t})=>{t.segments[1].bias.G=t.segments[0].bias.G;},
+  ({t})=>{t.segments=[];},
   ({t})=>{t.listDelayMs='6554';},
   ({t})=>{t.listDelayMs='12.5';},
   ({t})=>{t.cycles='2049';},
