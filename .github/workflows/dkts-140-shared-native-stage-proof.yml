@@ -1,0 +1,129 @@
+name: DKTS 0.3.140 shared native paired current-project proof (unpublished)
+on:
+  push:
+    branches: [feat/dkts-140-shared-native-stage-proof]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  windows:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feat/dkts-140-shared-native-stage-proof' && contains(github.event.head_commit.message, '[dkts-140-shared-native-stage-proof]') }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DKTS_BUILD_NUMBER: '999'
+      DKTS_APP_VERSION: '0.3.140'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact source and release-lane parser
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          if($env:GITHUB_ACTIONS -ne 'true' -or (git rev-parse 'HEAD^').Trim() -cne '75c1bf045a7400186c01af60ee2ee4654b56baa6' -or (git rev-parse 'HEAD^^{tree}').Trim() -cne '6579fe5505290601bacb954c5435c9f1ba383495'){throw 'Exact held DKTS source required.'}
+          git checkout --detach 75c1bf045a7400186c01af60ee2ee4654b56baa6
+          foreach($name in @('WINDOWS_SIGNING_PFX','WINDOWS_SIGNING_PASSWORD','CSC_LINK','CSC_KEY_PASSWORD','WIN_CSC_LINK','WIN_CSC_KEY_PASSWORD','CSC_KEY_LINK')){if([Environment]::GetEnvironmentVariable($name)){throw 'Signing credentials forbidden in proof.'}}
+          foreach($file in @('tools/build-dkts-paired-native.ps1','tools/repack-dkts-paired-native.ps1')){
+            $tokens=$null;$errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file),[ref]$tokens,[ref]$errors)|Out-Null
+            if($errors.Count){$errors|ForEach-Object{Write-Host $_.Message};throw 'Production PowerShell parse failed.'}
+          }
+          $yamlRoot=Join-Path $env:RUNNER_TEMP 'dkts-140-yaml-parser'
+          npm.cmd install --prefix $yamlRoot --no-save --no-audit --no-fund js-yaml@4.1.0
+          $env:DKTS_YAML_MODULE=Join-Path $yamlRoot 'node_modules/js-yaml'
+          node -e "const fs=require('node:fs'),a=require('node:assert/strict'),y=require(process.env.DKTS_YAML_MODULE),doc=y.load(fs.readFileSync('.github/workflows/dkts-framework-contract.yml','utf8')),jobs=doc.jobs,sign=jobs['windows-paired-native-sign'],repack=jobs['windows-paired-native-repack'],publish=jobs['publish-core-preview'];a(sign.needs.includes('framework-readonly-check'));a(sign.needs.includes('windows-core-preview'));a.equal(sign.permissions.contents,'read');a.equal(sign.permissions.actions,'read');a(!sign.steps.some(s=>s.uses?.includes('checkout')));a.equal(sign.steps.filter(s=>s.env?.WINDOWS_SIGNING_PFX).length,1);a(repack.needs.includes('windows-paired-native-sign'));a(!repack.steps.some(s=>s.env?.WINDOWS_SIGNING_PFX));a(publish.needs.includes('windows-paired-native-repack'));a(publish.if.includes('windows-paired-native-repack.result'));a.equal(publish.steps.filter(s=>s.env?.WINDOWS_SIGNING_PFX).length,1);console.log('PASS exact isolated DKTS inner signer, unsigned repack and existing outer signer topology.');"
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: e7c049d4de0fe8b0ca54f66f58166b447857dea2
+          path: upstream/dkds
+          persist-credentials: false
+      - name: Exact read-only Core source staging, existing SDK and update contracts
+        shell: pwsh
+        env:
+          DKTS_DKDS_SOURCE: upstream/dkds
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          node tools/dkds-host-profile.cjs upstream/dkds dist/dkds-profile.json
+          node tools/stage-dkds-host.cjs upstream/dkds dist/dkts-framework-staging
+          npm.cmd install --ignore-scripts --no-package-lock --no-audit --no-fund
+          npm.cmd test
+          node tests/test-staged-core-updater.cjs dist/dkts-framework-staging
+          node tests/test-dkts-paired-native-stage.cjs dist/dkts-framework-staging
+          node upstream/dkds/sdk/tools/dkds-plugin.js validate integrations/dkds-native
+          npm.cmd run plugin:native
+          node tests/verify-plugin-format2.cjs
+          if(git -C upstream/dkds status --porcelain){throw 'Read-only upstream source changed.'}
+      - name: Actual generated derived runtime and genuine Electron host boot
+        shell: pwsh
+        working-directory: dist/dkts-framework-staging
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          npm.cmd install --include=dev --no-audit --no-fund
+          if(!(Test-Path 'node_modules/electron/dist/electron.exe')){
+            Remove-Item Env:ELECTRON_SKIP_BINARY_DOWNLOAD -ErrorAction SilentlyContinue
+            node node_modules/electron/install.js
+          }
+          npm.cmd run runtime:build
+          npm.cmd run styles:build
+          npm.cmd run sdk:authoring
+          npm.cmd run plugin:index
+          npm.cmd run plugin:validate
+          npm.cmd run brand:assets
+          node scripts/prepare-build.js
+      - name: Actual nonblank DKTS workspace smoke and built-in ZIPs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          node tools/run-core-host-smoke.cjs dist/dkts-framework-staging dist/core-smoke-evidence
+          node tests/verify-builtin-zips.cjs dist/dkts-framework-staging
+      - name: Actual normal unsigned DKTS unpacked app and brand-native seal
+        shell: pwsh
+        working-directory: dist/dkts-framework-staging
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          npx.cmd --yes --package=electron-builder@26.15.7 electron-builder --win --dir --x64 --publish never
+          node tools/windows/prepare-paired-helper-package.js seal
+          $seal=Get-Content -Raw 'dist/paired-helper-seal.json'|ConvertFrom-Json
+          if($seal.schema -ne 2 -or $seal.productFamily -cne 'dkts' -or $seal.appId -cne 'studio.dk.test' -or $seal.parentExe -cne 'DK Test Studio.exe' -or $seal.productVersion -cne '0.3.140'){throw 'Exact staged production family missing.'}
+          $root=Join-Path $env:RUNNER_TEMP 'dkts-140-unsigned-native-proof'
+          if(Test-Path -LiteralPath $root){throw 'Fresh hosted proof required.'}
+          New-Item -ItemType Directory -Path $root|Out-Null
+          npm.cmd install --prefix (Join-Path $root 'asar') --no-save --no-audit --no-fund @electron/asar@3.4.1
+          $env:DKDS_PROOF_ASAR_MODULE=Join-Path $root 'asar/node_modules/@electron/asar'
+          node -e "const fs=require('node:fs'),path=require('node:path'),a=require(process.env.DKDS_PROOF_ASAR_MODULE),archive='dist/win-unpacked/resources/app.asar';const names=new Set(a.listPackage(archive).map(n=>String(n).split(path.sep).join('/').replace(/^[/]+/,'')));for(const p of ['desktop/main-modules/paired-native-signature.ps1','desktop/main-modules/paired-native-signature.js','desktop/main-modules/windows-publisher-pin.js','desktop/main-modules/paired-native-launcher.js','desktop/main-modules/paired-native-product.js','desktop/preload.js','src/core/host/product-profile.js','build-info.json']){if(!names.has(p)||!Buffer.from(a.extractFile(archive,path.join(...p.split('/')))).equals(fs.readFileSync(p)))throw Error('Branded package source mismatch: '+p);}console.log('PASS exact branded native owner sources in actual DKTS app.asar');"
+          $pin=Get-Content -Raw 'tools/windows/paired-native-source-pin.json'|ConvertFrom-Json
+          if($pin.commit -cne 'c584467bb6dc54cacb20d51c5a70481ab7f90366' -or $pin.tree -cne 'a044c331fe314f48fb5186a2640d72f1f0ee0791'){throw 'Exact native family source pin required.'}
+          $env:DKDS_ELECTRON_PRODUCT_FAMILY='dkts'
+          $env:DKDS_ELECTRON_PACKAGE_VERSION=$seal.productVersion
+          $env:DKDS_ELECTRON_PARENT_SHA256=$seal.parentSha256
+          $env:DKDS_ELECTRON_ASAR_SHA256=$seal.asarSha256
+          $env:CARGO_TARGET_DIR=Join-Path $root 'target'
+          $upstream=Join-Path $env:GITHUB_WORKSPACE 'upstream/dkds'
+          $native=Join-Path $root 'native'
+          git -C $upstream fetch --no-tags origin $pin.commit
+          git -C $upstream worktree add --detach $native $pin.commit
+          Push-Location $native
+          try{
+            if((git rev-parse HEAD).Trim() -cne $pin.commit -or (git rev-parse 'HEAD^{tree}').Trim() -cne $pin.tree -or (git rev-parse HEAD:paired-project-core/Cargo.lock).Trim() -cne $pin.standaloneCargoLockBlob -or (git rev-parse HEAD:src-tauri/Cargo.lock).Trim() -cne $pin.coreCargoLockBlob){throw 'Exact native source drift.'}
+            cargo +stable build --locked --release --manifest-path paired-project-core/Cargo.toml --features electron-native-host --bin dkds-paired-project-host
+            git diff --exit-code -- paired-project-core/Cargo.lock src-tauri/Cargo.lock
+          }finally{Pop-Location}
+          $helperDir='dist/paired-helper-build'
+          New-Item -ItemType Directory -Path $helperDir|Out-Null
+          $helper=Join-Path $helperDir 'dkds-paired-project-host.exe'
+          Copy-Item -LiteralPath (Join-Path $root 'target/release/dkds-paired-project-host.exe') -Destination $helper
+          node -e "const fs=require('node:fs'),p=require('./tools/windows/prepare-paired-helper-package'),seal=JSON.parse(fs.readFileSync('dist/paired-helper-seal.json')),unpacked='dist/win-unpacked',src='dist/paired-helper-build/dkds-paired-project-host.exe',helperSha256=p.hashFile(src),record={schema:1,seal,helperSha256};p.copyHelperBytes(unpacked,seal,src,helperSha256);if(!p.verifyEmbeddedSeal(unpacked,record))throw Error('Exact shared native seal missing');console.log('PASS actual unsigned DKTS native seal via shared unmodified Core package API.');"
+          # The proof deliberately has no signature and may not activate a helper.
+          node -e "const path=require('node:path'),s=require('./desktop/main-modules/paired-native-signature');s.verifyPinnedSignature(path.resolve('dist/win-unpacked/resources/dkds-native/dkds-paired-project-host.exe')).then(()=>{throw Error('Unsigned helper unexpectedly accepted')},()=>console.log('PASS unsigned native helper refused by production verifier')).catch(e=>{console.error(e.message);process.exitCode=1;});"
+          if(git -C $upstream status --porcelain){throw 'Upstream tracked source changed.'}
