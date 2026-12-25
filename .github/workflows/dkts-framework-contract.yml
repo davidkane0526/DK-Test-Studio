@@ -231,8 +231,16 @@ jobs:
 
   windows-core-preview:
     needs: [change-scope, resolve-build-identity]
+    outputs:
+      helper_sha: ${{ steps.paired.outputs.helper_sha }}
+      parent_sha: ${{ steps.paired.outputs.parent_sha }}
+      asar_sha: ${{ steps.paired.outputs.asar_sha }}
+      app_archive_sha: ${{ steps.paired.outputs.app_archive_sha }}
+      metadata_sha: ${{ steps.paired.outputs.metadata_sha }}
+      report_sha: ${{ steps.paired.outputs.report_sha }}
     env:
       DKTS_BUILD_NUMBER: ${{ needs.resolve-build-identity.outputs.build_number }}
+      DKTS_APP_VERSION: ${{ needs.resolve-build-identity.outputs.app_version }}
     if: ${{ github.event_name == 'pull_request' || needs.change-scope.outputs.update_channel == 'full-app' || needs.change-scope.outputs.update_channel == 'ui-hot' }}
     name: Actual DKDS Core Electron boot and Windows portable preview
     runs-on: windows-latest
@@ -292,8 +300,32 @@ jobs:
         run: |
           $status=git -C upstream/dkds status --porcelain
           if ($status) { throw "Upstream DKDS checkout was modified: $status" }
-      # Setup (installs for the current user) and portable; both are signed later in the release job.
-      - name: Build isolated Windows Core Build Setup and portable executables
+      # Main release builds the exact sealed unsigned app and helper once.
+      # The separate trusted signer sees only the helper; final repack runs
+      # without credentials before the existing outer-package signer.
+      - name: Build exact unsigned branded Windows helper and immutable app
+        id: paired
+        if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        shell: pwsh
+        run: ./tools/build-dkts-paired-native.ps1
+      - name: Upload exact unsigned native helper
+        if: ${{ steps.paired.conclusion == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: DKTS-Paired-Unsigned-${{ github.sha }}
+          path: dist/paired-native-unsigned/dkds-paired-project-host.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload exact sealed unsigned app and actual Core smoke report
+        if: ${{ steps.paired.conclusion == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: DKTS-Paired-App-${{ github.sha }}
+          path: dist/paired-release-input/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Build ordinary unsigned preview only outside trusted main release
+        if: ${{ !(github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
         shell: pwsh
         working-directory: dist/dkts-framework-staging
         run: |
@@ -301,7 +333,8 @@ jobs:
       # Artifacts count against the private-repository storage quota
       # (R-20261207-002): packages are only passed to later jobs of this run,
       # and screenshots are kept only when the job fails.
-      - name: Upload DKTS Windows Setup and portable for the release job of this run
+      - name: Upload ordinary unsigned preview outside trusted main release
+        if: ${{ !(github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
         uses: actions/upload-artifact@v4
         with:
           name: DKTS-Core-Windows-V${{ needs.resolve-build-identity.outputs.app_version }}-PR${{ github.run_number }}-${{ github.sha }}
@@ -558,9 +591,127 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  windows-paired-native-sign:
+    needs: [change-scope, resolve-build-identity, framework-readonly-check, windows-core-preview]
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && (needs.change-scope.outputs.update_channel == 'full-app' || needs.change-scope.outputs.update_channel == 'ui-hot') && needs.framework-readonly-check.result == 'success' && needs.windows-core-preview.result == 'success' }}
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      signed_sha: ${{ steps.sign.outputs.signed_sha }}
+    steps:
+      - name: Download exactly the unsigned helper from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: DKTS-Paired-Unsigned-${{ github.sha }}
+          path: unsigned
+      - name: Sign only the one exact native helper with existing DKTS publisher
+        id: sign
+        env:
+          WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          EXPECTED_UNSIGNED_SHA256: ${{ needs.windows-core-preview.outputs.helper_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          helper=unsigned/dkds-paired-project-host.exe
+          test -f "$helper" && test ! -L "$helper"
+          [[ "$EXPECTED_UNSIGNED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          test "$(sha256sum "$helper" | cut -d' ' -f1)" = "$EXPECTED_UNSIGNED_SHA256"
+          test "$(find unsigned -type f | wc -l)" -eq 1
+          test -n "$WINDOWS_SIGNING_PFX"
+          sudo apt-get install -y --no-install-recommends osslsigncode >/dev/null
+          pfx="$RUNNER_TEMP/dkts-native-signing.pfx"
+          sig="$RUNNER_TEMP/dkts-native-signature.der"
+          trap 'rm -f "$pfx" "$sig"' EXIT
+          umask 077
+          printf '%s' "$WINDOWS_SIGNING_PFX" | base64 -d > "$pfx"
+          mkdir signed
+          out=signed/dkds-paired-project-host.exe
+          for tsa in http://timestamp.digicert.com http://timestamp.sectigo.com; do
+            if osslsigncode sign -pkcs12 "$pfx" -pass "$WINDOWS_SIGNING_PASSWORD" -n 'DK Test Studio' -h sha256 -ts "$tsa" -in "$helper" -out "$out" >/dev/null; then break; fi
+            rm -f "$out"
+          done
+          test -s "$out"
+          osslsigncode extract-signature -in "$out" -out "$sig"
+          actual="$(openssl pkcs7 -inform DER -in "$sig" -print_certs | openssl x509 -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')"
+          test "$actual" = '1A4C0243E07E5F26E19E2ACACD2589A855D683B6'
+          echo "signed_sha=$(sha256sum "$out" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Upload the one signed native helper
+        uses: actions/upload-artifact@v4
+        with:
+          name: DKTS-Paired-Signed-${{ github.sha }}
+          path: signed/dkds-paired-project-host.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-paired-native-repack:
+    needs: [change-scope, resolve-build-identity, windows-core-preview, windows-paired-native-sign]
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.windows-core-preview.result == 'success' && needs.windows-paired-native-sign.result == 'success' }}
+    permissions:
+      actions: read
+      contents: read
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      DKTS_BUILD_NUMBER: ${{ needs.resolve-build-identity.outputs.build_number }}
+      DKTS_APP_VERSION: ${{ needs.resolve-build-identity.outputs.app_version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: 7b4976ea0e5cf591cddaa0afd8456bf1fa1babcf
+          path: upstream/dkds
+          persist-credentials: false
+      - name: Stage identical DKTS source for prepackaged repack (no runtime regeneration)
+        shell: pwsh
+        run: node tools/stage-dkds-host.cjs upstream/dkds dist/dkts-framework-staging
+      - name: Install staged builder dependencies
+        shell: pwsh
+        working-directory: dist/dkts-framework-staging
+        run: npm install --include=dev --no-audit --no-fund
+      - name: Download exact immutable app archive from unsigned build
+        uses: actions/download-artifact@v4
+        with:
+          name: DKTS-Paired-App-${{ github.sha }}
+          path: dist/paired-release-input
+      - name: Download exact signed native helper
+        uses: actions/download-artifact@v4
+        with:
+          name: DKTS-Paired-Signed-${{ github.sha }}
+          path: dist/paired-native-signed
+      - name: Exact signed helper stage, both actual installer payloads and real native owner
+        shell: pwsh
+        env:
+          EXPECTED_SIGNED_SHA256: ${{ needs.windows-paired-native-sign.outputs.signed_sha }}
+          EXPECTED_PARENT_SHA256: ${{ needs.windows-core-preview.outputs.parent_sha }}
+          EXPECTED_ASAR_SHA256: ${{ needs.windows-core-preview.outputs.asar_sha }}
+          EXPECTED_APP_ARCHIVE_SHA256: ${{ needs.windows-core-preview.outputs.app_archive_sha }}
+          EXPECTED_METADATA_SHA256: ${{ needs.windows-core-preview.outputs.metadata_sha }}
+          EXPECTED_REPORT_SHA256: ${{ needs.windows-core-preview.outputs.report_sha }}
+        run: ./tools/repack-dkts-paired-native.ps1
+      - name: Upload verified DKTS Setup and portable for existing outer signer
+        uses: actions/upload-artifact@v4
+        with:
+          name: DKTS-Core-Windows-V${{ needs.resolve-build-identity.outputs.app_version }}-PR${{ github.run_number }}-${{ github.sha }}
+          path: |
+            dist/paired-release-input/report.json
+            dist/dkts-framework-staging/dist/*.exe
+          if-no-files-found: error
+          retention-days: 1
+
   publish-core-preview:
-    needs: [change-scope, resolve-build-identity, framework-readonly-check, windows-core-preview, android-core-preview, android-core-fixed-sign-preview]
-    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.change-scope.result == 'success' && (needs.change-scope.outputs.update_channel == 'full-app' || needs.change-scope.outputs.update_channel == 'ui-hot') && needs.framework-readonly-check.result == 'success' && needs.windows-core-preview.result == 'success' && needs.android-core-preview.result == 'success' && needs.android-core-fixed-sign-preview.result == 'success' }}
+    needs: [change-scope, resolve-build-identity, framework-readonly-check, windows-core-preview, windows-paired-native-repack, android-core-preview, android-core-fixed-sign-preview]
+    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.change-scope.result == 'success' && (needs.change-scope.outputs.update_channel == 'full-app' || needs.change-scope.outputs.update_channel == 'ui-hot') && needs.framework-readonly-check.result == 'success' && needs.windows-core-preview.result == 'success' && needs.windows-paired-native-repack.result == 'success' && needs.android-core-preview.result == 'success' && needs.android-core-fixed-sign-preview.result == 'success' }}
     permissions:
       actions: write
       contents: write
