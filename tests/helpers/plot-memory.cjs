@@ -17,7 +17,8 @@ function cacheHarness(resultsPanel,model,n){
 }
 function axesHarness(plotsPanel,model,kind,curves,{follow=false,plan=null}={}){
  const ws={framePlotHosts:[{clientWidth:200,clientHeight:200}],plots:[],frameKinds:[kind],foregroundRun:follow?{id:'active'}:null};
- const api={model:{...model,dcXRange:()=>plan},units:{scientificPlot:{create:(_host,spec)=>({spec})}},targetPlotKeys:[],
+ const node=()=>({hidden:false,textContent:'',setAttribute(){},removeAttribute(){}});
+ const api={model:{...model,dcXRange:()=>plan},units:{layout:{create:()=>node()},note:{create:()=>node()},meter:{create:()=>({element:node(),setValue(){}})},scientificPlot:{create:(_host,spec)=>({spec})}},targetPlotKeys:[],
   measurementRuntime:{status:()=>({activeProjectRun:false,run:{}})}};
  const tr=(_zh,en)=>en;
  const late={tr,xyName:key=>model.XY_SIGNALS[key][0],xyTitle:key=>model.XY_SIGNALS[key][0]+' ('+model.XY_SIGNALS[key][1]+')',

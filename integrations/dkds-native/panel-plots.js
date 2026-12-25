@@ -31,8 +31,8 @@
    // to detached placements. Core Layout, Note and Meter own its appearance.
    const overlay=units.layout.create(host,{variant:'identity',className:'dkts-plot-progress',geometry:{position:'absolute',inset:'0'}});
    overlay.setAttribute('data-dkts-plot-progress',String(index+1));overlay.hidden=true;
-   const center=units.layout.create(overlay,{variant:'identity',geometry:{display:'grid',placeItems:'center',height:'100%',padding:'12px'}});
-   const content=units.layout.create(center,{variant:'identity',geometry:{display:'grid',width:'100%',maxWidth:'190px',gap:'6px'}});
+   const center=units.layout.create(overlay,{variant:'overlay-center',className:'dkts-plot-progress-center',geometry:{position:'absolute',padding:'12px'}});
+   const content=units.layout.create(center,{variant:'surface-header-stack',className:'dkts-plot-progress-content',geometry:{width:'100%',maxWidth:'190px'}});
    const title=units.note.create(content,{variant:'normal',text:''});
    const detail=units.note.create(content,{variant:'meta',text:''});
    const meter=units.meter.create(content,{variant:'thin',min:0,max:100,value:0,valueText:()=>title.textContent+' · '+detail.textContent});
