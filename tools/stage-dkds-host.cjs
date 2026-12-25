@@ -14,7 +14,7 @@ const {verify}=require('./dkds-host-profile.cjs');
 const {verifyUpdaterParity}=require('./verify-dkds-updater-parity.cjs');
 const {buildIdentity}=require('./core-build-identity.cjs');
 const {hookUpdates}=require('./dkts-update.cjs');
-const {applyPairedNative}=require('./dkts-paired-native.cjs');
+const {verifyPairedNative,applySmokeReadiness}=require('./dkts-paired-native.cjs');
 const product=require('./dkts-product.cjs');
 // A single-quoted JavaScript string, as DKDS writes its own source.
 const quote=value=>"'"+String(value).replace(/[\\']/g,'\\$&')+"'";
@@ -146,7 +146,8 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  const upstreamBrand=path.join(tmp,'scripts/generate-brand-assets.js');
  fs.appendFileSync(upstreamBrand,
   "\nrequire('../tools/dkts-core-brand.cjs').applyBrand(require('node:path').resolve(__dirname,'..'));\n");
- const pairedNative=patchUpdaters&&applyPairedNative(replaceExact,product,pin);
+ const pairedNative=patchUpdaters&&verifyPairedNative(tmp,pkg,product);
+ if(pairedNative)applySmokeReadiness(replaceExact);
  if(patchUpdaters)hookUpdates(replaceExact,configured?.update||product.update,{pairedNative});
  const staging={...profile,updaterSafety,productProfileSchema:configured?.schema||null,
   upstream:{...profile.upstream,...provenance,packageSha256:sourceHash},

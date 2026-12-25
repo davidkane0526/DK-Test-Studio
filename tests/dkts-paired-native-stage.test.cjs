@@ -1,24 +1,17 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const product=require('../tools/dkts-product.cjs');
-const {applyPairedNative,CORE,NATIVE,FAMILY}=require('../tools/dkts-paired-native.cjs');
+const {validNativePin,applySmokeReadiness,FAMILY}=require('../tools/dkts-paired-native.cjs');
 const {hookUpdates}=require('../tools/dkts-update.cjs');
 const collect=fn=>{const rows=[];const result=fn((file,search,replace)=>rows.push({file,search,replace}));return {rows,result};};
-test('paired native stage accepts only exact pinned product and source',()=>{
- const {rows,result}=collect(replace=>applyPairedNative(replace,product,{commit:CORE,version:'3.72.104'}));
- assert.equal(result,true);assert.equal(FAMILY,'dkts');
- const patch=rows.map(x=>x.replace).join('\n');
- assert.match(patch,/NATIVE_PRODUCT\.appId!==.*studio\.dk\.test.*NATIVE_PRODUCT\.name!==.*DK Test Studio/);
- assert.match(patch,/productFamily:FAMILY,appId:APP_ID/);
- assert.match(patch,/receipt\.productFamily!==FAMILY/);
- assert.match(patch,/DKDS-Paired-Project\\dkts-v1/);
- assert.match(patch,new RegExp(NATIVE));
- assert.match(patch,/stable fixed Unit/);assert.match(patch,/应用并启动/);assert.match(patch,/应用并刷新/);assert.match(patch,/Find-LanPanelWitness/);assert.ok(patch.includes('if($names.Count -eq 1){$names[0]}'));assert.match(patch,/PASS actual basic LAN settings panel visible/);assert.match(patch,/Physical LAN panel did not open after bounded stable clicks/);
- assert.equal(rows.filter(x=>x.file==='desktop/main-modules/paired-native-launcher.js').length,3);
- assert.throws(()=>applyPairedNative(()=>assert.fail('unexpected patch'),{...product,appId:'com.dk.datastudio'},{commit:CORE,version:'3.72.104'}));
- assert.throws(()=>applyPairedNative(()=>assert.fail('unexpected patch'),product,{commit:CORE,version:'3.72.103'}));
- const old=collect(replace=>applyPairedNative(replace,product,{commit:'206a20c87125b59861e3dfe6b0b0c123c9e836a9',version:'3.72.103'}));
- assert.equal(old.result,false);assert.equal(old.rows.length,0);
+test('shared native pin accepts only exact source contract, no identity override',()=>{
+ const good={schema:1,repository:'davidkane0526/DK-Data-Studio',commit:'1'.repeat(40),tree:'2'.repeat(40),coreCargoLockBlob:'3'.repeat(40),standaloneCargoLockBlob:'4'.repeat(40),features:'electron-native-host',binary:'dkds-paired-project-host'};
+ assert.equal(FAMILY,'dkts');assert.ok(validNativePin(good));
+ for(const wrong of [{...good,repository:'other/repo'},{...good,commit:'main'},{...good,tree:'0'.repeat(40)},{...good,features:'fixture'},{...good,binary:'other'},{...good,extra:true}])assert.equal(validNativePin(wrong),false);
+ const {rows}=collect(replace=>applySmokeReadiness(replace));
+ assert.equal(rows.length,3);assert(rows.every(row=>row.file==='tools/windows/test-paired-native-owner.ps1'));
+ const patch=rows.map(row=>row.replace).join('\n');
+ assert.match(patch,/stable fixed Unit/);assert.match(patch,/应用并启动/);assert.match(patch,/应用并刷新/);assert.match(patch,/Find-LanPanelWitness/);assert.ok(patch.includes('if($names.Count -eq 1){$names[0]}'));
 });
 test('DKTS build identity patch preserves paired helper drain and legacy source',()=>{
  for(const pairedNative of [false,true]){

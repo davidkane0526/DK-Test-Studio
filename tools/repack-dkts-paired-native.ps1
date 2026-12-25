@@ -6,8 +6,10 @@ if($env:GITHUB_ACTIONS -ne 'true' -or !$env:RUNNER_TEMP -or $env:GITHUB_REF -cne
 foreach($name in @('WINDOWS_SIGNING_PFX','WINDOWS_SIGNING_PASSWORD','CSC_LINK','CSC_KEY_PASSWORD','WIN_CSC_LINK','WIN_CSC_KEY_PASSWORD','CSC_KEY_LINK')){if([Environment]::GetEnvironmentVariable($name)){throw 'Signing credentials must not reach repack.'}}
 $workspace=$PWD.Path
 $stage=Join-Path $workspace 'dist/dkts-framework-staging'
+$productPin=Get-Content -Raw (Join-Path $workspace 'tools/dkds-pin.json')|ConvertFrom-Json
+if($productPin.repository -cne 'davidkane0526/DK-Data-Studio' -or $productPin.branch -cne 'main' -or $productPin.commit -cnotmatch '^[a-f0-9]{40}$' -or $productPin.sourceTreeSha256 -cnotmatch '^[a-f0-9]{64}$'){throw 'Exact recorded Core pin required.'}
 $metadata=Get-Content -Raw (Join-Path $stage 'DKTS_FRAMEWORK_STAGING.json')|ConvertFrom-Json
-if($metadata.appId -cne 'studio.dk.test' -or $metadata.pairedNativeProductFamily -cne 'dkts' -or -not $metadata.upstream.verified -or $metadata.upstream.commit -cne '7b4976ea0e5cf591cddaa0afd8456bf1fa1babcf' -or $metadata.dktsVersion -cne $env:DKTS_APP_VERSION -or $metadata.buildId -cne ('a'+$env:DKTS_BUILD_NUMBER)){throw 'Exact DKTS staged identity required.'}
+if($metadata.appId -cne 'studio.dk.test' -or $metadata.pairedNativeProductFamily -cne 'dkts' -or -not $metadata.upstream.verified -or $metadata.upstream.commit -cne $productPin.commit -or $metadata.upstream.sourceTreeSha256 -cne $productPin.sourceTreeSha256 -or $metadata.dktsVersion -cne $env:DKTS_APP_VERSION -or $metadata.buildId -cne ('a'+$env:DKTS_BUILD_NUMBER)){throw 'Exact DKTS staged identity required.'}
 $input=Join-Path $workspace 'dist/paired-release-input'
 $archive=Join-Path $input 'paired-app-stage.zip'
 $report=Join-Path $input 'report.json'
@@ -45,7 +47,7 @@ try{
   if($package.Count -ne 1){throw 'Expected exact x64 embedded archive.'}
   & $seven x -y -bso0 -bsp0 ("-o"+$inner) $package[0].FullName
   $env:DKDS_FINAL_PAIRED_PAYLOAD=$inner
-  node -e "const fs=require('node:fs'),p=require('./tools/windows/prepare-paired-helper-package'),record=JSON.parse(fs.readFileSync('dist/paired-helper-stage.json'));const helper=p.verifyStage(process.env.DKDS_FINAL_PAIRED_PAYLOAD,record);p.verifyEmbeddedSeal(helper,record.seal);"
+  node -e "const fs=require('node:fs'),p=require('./tools/windows/prepare-paired-helper-package'),record=JSON.parse(fs.readFileSync('dist/paired-helper-stage.json'));p.verifyStage(process.env.DKDS_FINAL_PAIRED_PAYLOAD,record);p.verifyEmbeddedSeal(process.env.DKDS_FINAL_PAIRED_PAYLOAD,record);"
   Write-Host ('PASS exact signed branded native payload '+$entry.kind)
  }
  $runtime=Join-Path $PWD 'dist/win-unpacked/DK Test Studio.exe'

@@ -8,9 +8,10 @@ $stage=Join-Path $workspace 'dist/dkts-framework-staging'
 $upstream=Join-Path $workspace 'upstream/dkds'
 $root=Join-Path $env:RUNNER_TEMP ('dkts-paired-native-'+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root | Out-Null
-$expectedCore='7b4976ea0e5cf591cddaa0afd8456bf1fa1babcf'
+$productPin=Get-Content -Raw (Join-Path $workspace 'tools/dkds-pin.json')|ConvertFrom-Json
+if($productPin.repository -cne 'davidkane0526/DK-Data-Studio' -or $productPin.branch -cne 'main' -or $productPin.commit -cnotmatch '^[a-f0-9]{40}$' -or $productPin.sourceTreeSha256 -cnotmatch '^[a-f0-9]{64}$'){throw 'Exact recorded Core pin required.'}
 $metadata=Get-Content -Raw (Join-Path $stage 'DKTS_FRAMEWORK_STAGING.json')|ConvertFrom-Json
-if($metadata.appId -cne 'studio.dk.test' -or $metadata.pairedNativeProductFamily -cne 'dkts' -or -not $metadata.upstream.verified -or $metadata.upstream.commit -cne $expectedCore -or (git -C $upstream rev-parse HEAD).Trim() -cne $expectedCore){throw 'Exact verified DKTS branded stage required.'}
+if($metadata.appId -cne 'studio.dk.test' -or $metadata.pairedNativeProductFamily -cne 'dkts' -or -not $metadata.upstream.verified -or $metadata.upstream.sourceTreeSha256 -cne $productPin.sourceTreeSha256 -or $metadata.upstream.commit -cne $productPin.commit -or (git -C $upstream rev-parse HEAD).Trim() -cne $productPin.commit){throw 'Exact verified DKTS branded stage required.'}
 if($metadata.dktsVersion -cne $env:DKTS_APP_VERSION -or $metadata.buildId -cne ('a'+$env:DKTS_BUILD_NUMBER)){throw 'DKTS build identity mismatch.'}
 Push-Location $stage
 try{
@@ -23,9 +24,9 @@ try{
   $asarTool=Join-Path $root 'asar'
   npm.cmd install --prefix $asarTool --no-save --no-audit --no-fund @electron/asar@3.4.1
   $env:DKDS_PROOF_ASAR_MODULE=Join-Path $asarTool 'node_modules/@electron/asar'
-  node -e "const fs=require('node:fs'),path=require('node:path'),a=require(process.env.DKDS_PROOF_ASAR_MODULE),archive='dist/win-unpacked/resources/app.asar';const names=new Set(a.listPackage(archive).map(n=>String(n).split(path.sep).join('/').replace(/^[/]+/,'')));for(const p of ['desktop/main-modules/paired-native-signature.ps1','desktop/main-modules/paired-native-signature.js','desktop/main-modules/windows-publisher-pin.js','desktop/main-modules/paired-native-launcher.js','desktop/preload.js','src/core/host/product-profile.js','build-info.json']){if(!names.has(p)||!Buffer.from(a.extractFile(archive,path.join(...p.split('/')))).equals(fs.readFileSync(p)))throw Error('Exact staged DKTS ASAR entry missing or changed: '+p);}console.log('PASS exact branded native owner and build identity in immutable ASAR');"
+  node -e "const fs=require('node:fs'),path=require('node:path'),a=require(process.env.DKDS_PROOF_ASAR_MODULE),archive='dist/win-unpacked/resources/app.asar';const names=new Set(a.listPackage(archive).map(n=>String(n).split(path.sep).join('/').replace(/^[/]+/,'')));for(const p of ['desktop/main-modules/paired-native-signature.ps1','desktop/main-modules/paired-native-signature.js','desktop/main-modules/windows-publisher-pin.js','desktop/main-modules/paired-native-launcher.js','desktop/main-modules/paired-native-product.js','desktop/preload.js','src/core/host/product-profile.js','build-info.json']){if(!names.has(p)||!Buffer.from(a.extractFile(archive,path.join(...p.split('/')))).equals(fs.readFileSync(p)))throw Error('Exact staged DKTS ASAR entry missing or changed: '+p);}console.log('PASS exact branded native owner and build identity in immutable ASAR');"
   $pin=Get-Content -Raw 'tools/windows/paired-native-source-pin.json'|ConvertFrom-Json
-  if($pin.schema -ne 1 -or $pin.repository -cne 'davidkane0526/DK-Data-Studio' -or $pin.commit -cne 'c584467bb6dc54cacb20d51c5a70481ab7f90366' -or $pin.tree -cne 'a044c331fe314f48fb5186a2640d72f1f0ee0791' -or $pin.features -cne 'electron-native-host' -or $pin.binary -cne 'dkds-paired-project-host'){throw 'Exact signed candidate native source pin required.'}
+  if($pin.schema -ne 1 -or $pin.repository -cne 'davidkane0526/DK-Data-Studio' -or $pin.commit -cnotmatch '^[a-f0-9]{40}$' -or $pin.tree -cnotmatch '^[a-f0-9]{40}$' -or $pin.coreCargoLockBlob -cnotmatch '^[a-f0-9]{40}$' -or $pin.standaloneCargoLockBlob -cnotmatch '^[a-f0-9]{40}$' -or $pin.features -cne 'electron-native-host' -or $pin.binary -cne 'dkds-paired-project-host'){throw 'Exact signed candidate native source pin required.'}
   $env:DKDS_ELECTRON_PRODUCT_FAMILY='dkts'
   $env:DKDS_ELECTRON_PACKAGE_VERSION=$seal.productVersion
   $env:DKDS_ELECTRON_PARENT_SHA256=$seal.parentSha256

@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a597` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.139`.
-- **Pinned read-only DKDS source:** 3.72.104 (source pin 7b4976e), see `tools/dkds-pin.json`.
+- **Development identity:** `a599` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.140`.
+- **Pinned read-only DKDS source:** 3.72.105 (signed a1321), see `tools/dkds-pin.json`.
 - **Bundled DKTS native plugin:** `0.8.273` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.138 a597`.
+- **Previous published full release:** `V0.3.139 a599`.
+
+## 2026-12-25 · Core 3.72.105 / shared package family and current-project availability
+
+- Follow exact signed Windows/Android Core 3.72.105 a1321. The existing generated product profile now selects the shared fixed native package family directly; DKTS no longer rewrites Core native launcher, seal or peer source identity.
+- The signed native assistant remains independently sealed to the exact DKTS parent and ASAR, with a distinct local pairing account. LAN availability retries only bounded read-only status after the user opens the LAN panel. Existing V/a update, native helper shutdown, current-project protection and signed instrument plugin 0.8.273 remain.
 
 ## 2026-12-25 · Core 3.72.104 / paired current-project parity
 
