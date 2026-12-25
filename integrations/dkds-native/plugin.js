@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.271","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.272","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -164,22 +164,22 @@
   const outputSafety=ctx.ui.settings.define('instrument-output-state',{defaults:{pending:null}});
   const shutdownWarning=()=>tr('关断未确认，请在 4200A 现场检查输出。','Shutdown unconfirmed. Check outputs at the 4200A.');
   // R-20261210-014: an SMU pulse returns its data only at the end; until then the status bar and
-  // plot 1 tell the planned segment and the time left, refreshed twice a second. No points are drawn.
+  // empty plots show the planned segment and time left, refreshed twice a second.
   const smuProgressLabel=timer=>{
    const at=model.smuPulseProgress(timer);
    if(!at)return '';
-   return at.reading?tr('SMU 脉冲 · 全部 ','SMU pulse · all ')+at.segments+tr(' 段已输出，正在读回数据',' segments output, reading data'):
+   return at.reading?tr('SMU 脉冲 · 已到预计时长，等待读回','SMU pulse · estimated duration elapsed, waiting for readback'):
     tr('SMU 脉冲 · 第 ','SMU pulse · segment ')+at.segment+'/'+at.segments+tr(' 段 · 约剩 ',' · about ')+at.leftS+tr(' s',' s left');
   };
   let stopModuleTicker=null;
   function followModuleTimer(run){
-   if(run?.moduleTimer&&run.running){
+   if(run?.moduleTimer&&run.running&&!run.stopRequestedAt){
     if(stopModuleTicker)return;
     stopModuleTicker=ctx.ui.dom?.interval?.(()=>{
      const current=measurementRuntime.status({summary:true}),now=current.run;
-     if(!now.moduleTimer||!now.running){stopModuleTicker?.();stopModuleTicker=null;return;}
+     if(!now.moduleTimer||!now.running||now.stopRequestedAt){stopModuleTicker?.();stopModuleTicker=null;app.refreshPlotProgress?.(current);return;}
      if(!current.shutdownUnknown)ctx.status.set(smuProgressLabel(now.moduleTimer));
-     ws.plots[0]?.requestRender?.('measurement-batch');
+     app.refreshPlotProgress?.(current);
     },500)||null;
    }else if(stopModuleTicker){stopModuleTicker();stopModuleTicker=null;}
   }
@@ -246,6 +246,7 @@
      const received=update.run.receivedRows??update.run.totalRows;
      if(update.run.state==='running'&&!update.shutdownUnknown)ctx.status.set(smuProgressLabel(update.run.moduleTimer)||'4200A 测量执行中：已接收 '+received+' / '+update.run.totalPoints+' 点');
      followModuleTimer(update.run);
+     app.refreshPlotProgress?.(update);
      if(update.run.state!=='running'||update.shutdownUnknown){
       syncInstrumentButtons();
       ctx.status.set(runStatusPresentation(update).label);
@@ -267,8 +268,9 @@
     }else if(update.event==='measurement-started'){fitRunPlots();
      ctx.status.set(update.run.stopCapability?tr('4200A 测量进行中；SMU 定时阶段会在模块结束后停止','4200A measurement running; an SMU timed stage stops when its module finishes'):
       tr('4200A 正在执行测量','4200A measurement running'));
-    }else if(update.event==='measurement-saving')ctx.status.set(runStatusPresentation(update).label);
+    }else if(update.event==='measurement-saving'){followModuleTimer(null);app.refreshPlotProgress?.(update);ctx.status.set(runStatusPresentation(update).label);}
     else if(update.event==='measurement-finished'){
+     followModuleTimer(null);app.refreshPlotProgress?.(update);
      try{aiWorkflow?.recordFinish(update);}catch(error){console.warn('DKTS AI journal',error);}
      app.clearLivePlotData();app.finishRunPlots(update);ws.runPageId=null;
      const run=update.run,snapshot=run.drainPreTriggerSnapshot;
@@ -309,7 +311,7 @@
      app.invalidatePlotCatalog();
      render(true);
      return;
-    }else if(update.event==='measurement-stopping')ctx.status.set(runStatusPresentation(update).label);
+    }else if(update.event==='measurement-stopping'){followModuleTimer(null);app.refreshPlotProgress?.(update);ctx.status.set(runStatusPresentation(update).label);}
     else if(update.event==='shutdown-acknowledged')ctx.status.set(tr('已记录现场关断确认。','Instrument-side shutdown confirmation recorded.'));
     else if(update.event==='connection-lost')ctx.status.set(update.connection.diagnostic);
     else if(update.event==='disconnected')ctx.status.set('4200A 已断开');
@@ -1473,6 +1475,7 @@
    // ordinary shutdown/dispose routines which can send hardware requests.
    const safe=await measurementRuntime.dispose().catch(()=>false); // runtime suppresses socket teardown when protected, still handles active stop
    if(!safe)ctx.status.set(shutdownWarning());
+   followModuleTimer(null);
    for(const stop of stopListening)stop?.();
    stopLanguage();
    ws.treeOrderBinding?.dispose();ws.stopDialogPad?.();ws.routineSettings?.close();closeTimeTimingTip();ws.treeMenu?.dispose?.();ws.projectSurface?.dispose();ws.disposeTimePreview?.();

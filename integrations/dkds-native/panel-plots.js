@@ -1,13 +1,64 @@
 (()=>{
  'use strict';
  // Plot windows: curves, axes, zoom and image export.
+ // This is an acquisition estimate, never a synthetic measurement or completion receipt.
+ function plotProgress(run,model,tr,now=Date.now()){
+  if(!run?.running||run.state!=='running'||run.stopRequestedAt)return null;
+  const total=run.totalPoints,received=run.receivedRows??run.totalRows;
+  if(Number.isSafeInteger(received)&&received>0&&Number.isSafeInteger(total)&&total>0){
+   return received<total?{label:tr('正在接收数据','Receiving data'),detail:received.toLocaleString()+' / '+total.toLocaleString()+tr(' 点',' points'),value:Math.min(99,Math.floor(received/total*100))}:
+    {label:tr('正在准备曲线','Preparing curves'),detail:tr('已接收数据，等待可绘制的读数','Data received; waiting for plottable readings'),value:null};
+  }
+  const timer=run.moduleTimer,at=model.smuPulseProgress(timer,now),duration=timer?.points*timer?.pointMs;
+  if(at&&Number.isFinite(duration)&&duration>0&&Number.isFinite(timer.startedAt)){
+   if(at.reading)return {label:tr('等待读回数据','Waiting for readback'),detail:tr('已到预计脉冲时长','Estimated pulse duration elapsed'),value:null};
+   const value=Math.min(99,Math.max(0,Math.floor((now-timer.startedAt)/duration*100)));
+   return {label:tr('SMU 脉冲 · 预计 ','SMU pulse · est. ')+value+'%',detail:tr('第 ','Segment ')+at.segment+'/'+at.segments+tr(' · 约剩 ',' · about ')+at.leftS+' s',value};
+  }
+  return {label:tr('正在采集数据','Acquiring data'),detail:tr('等待仪器返回读数','Waiting for instrument readings'),value:null};
+ }
  // Part of the 4200A workbench: see panel-context.js for "late", "app" and "ws".
  function attach({ctx,app,late,ws}){
   const {tr,t,xyName,xyTitle,isTargetPlot,state,active,artifactMetadata,acquisition,sources,selectedIds,
    followsRun,sourceWith,runInScope,historyRuns,frameSources,curves,saveGraphSetting,exportOriginalCsv}=late;
   const {popoverWithBody,model,units,targetPlotKeys,measurementRuntime,LATEST}=app;
   Object.assign(app,{scopedSource,targetPlotKey,createFramePlot,requestLivePlotFrames,frameCsv,copyFrameText,openAxisPicker,
-   exportFrameImage,frameDataMenu});
+   exportFrameImage,frameDataMenu,refreshPlotProgress});
+  const progressSurfaces=[];
+  function progressSurface(index,host){
+   if(progressSurfaces[index]?.host===host)return progressSurfaces[index];
+   // A single persistent HTML status in the PlotView travels with the plot
+   // to detached placements. Core Layout, Note and Meter own its appearance.
+   const overlay=units.layout.create(host,{variant:'identity',className:'dkts-plot-progress',geometry:{position:'absolute',inset:'0'}});
+   overlay.setAttribute('data-dkts-plot-progress',String(index+1));overlay.hidden=true;
+   const center=units.layout.create(overlay,{variant:'identity',geometry:{display:'grid',placeItems:'center',height:'100%',padding:'12px'}});
+   const content=units.layout.create(center,{variant:'identity',geometry:{display:'grid',width:'100%',maxWidth:'190px',gap:'6px'}});
+   const title=units.note.create(content,{variant:'normal',text:''});
+   const detail=units.note.create(content,{variant:'meta',text:''});
+   const meter=units.meter.create(content,{variant:'thin',min:0,max:100,value:0,valueText:()=>title.textContent+' · '+detail.textContent});
+   const obj={host,overlay,title,detail,meter,hasData:false,visible:false,lastKey:'',error:false};
+   progressSurfaces[index]=obj;return obj;
+  }
+  function renderProgress(index,status=measurementRuntime.status({summary:true})){
+   const surface=progressSurfaces[index];if(!surface)return;
+   const active=status.activeProjectRun&&status.runId&&status.runId===ws.foregroundRun?.id&&
+    !status.saving&&!status.shutdownUnknown&&ws.frameKinds[index]!=='raw'&&followsRun(index)&&runInScope();
+   const value=active&&!surface.hasData&&!surface.error?plotProgress(status.run,model,tr):null;
+   const key=value?JSON.stringify(value):'';
+   if(key===surface.lastKey)return;
+   surface.lastKey=key;surface.visible=!!value;overlayVisible(surface.overlay,surface.visible);
+   if(!value)return;
+   surface.title.textContent=value.label;surface.detail.textContent=value.detail;
+   surface.meter.setValue(value.value??0);
+   surface.meter.element.setAttribute('aria-label',value.label);
+   if(value.value===null)surface.meter.element.removeAttribute('aria-valuenow');
+   surface.meter.element.setAttribute('aria-valuetext',value.label+' · '+value.detail);
+  }
+  function overlayVisible(overlay,show){overlay.hidden=!show;}
+  // Clock-only refresh: never rebuild curves or scan the measurement plan.
+  function refreshPlotProgress(status=measurementRuntime.status({summary:true})){
+   progressSurfaces.forEach((_,index)=>renderProgress(index,status));
+  }
   // R-20261209-024: a plot window keeps the log / linear Y axis the user chose when it is redrawn
   // (another test type, page or plot kind).
   const axisPrefs=ctx.ui.settings.define('plot-axes',{defaults:{logY:''}});
@@ -83,6 +134,7 @@
    if(ws.lodSlots?.[index])app.lodEngine?.release(ws.lodSlots[index]);
    const slot=app.lodEngine?.slot();if(!ws.lodSlots)ws.lodSlots=[];ws.lodSlots[index]=slot;
    ws.plots[index]?.dispose?.();
+   const progress=progressSurface(index,host);progress.hasData=false;progress.error=false;
    const kind=ws.frameKinds[index]||'iv';
    let target=null;if(isTargetPlot(kind)){try{target=model.targetForAxis(model.dcTargetColumns(active()),kind);}catch{}}
    const xy=model.parseXyKind(kind);
@@ -108,6 +160,11 @@
     const plannedX=following&&xy&&/^plannedX/.test(xy.x)?model.dcXRange(active()):null;
     const viewport={width,xDomain:userView?.xDomain,plannedX,logY,slot,render:()=>{if(instance&&ws.plots[index]===instance)instance.requestRender?.('viewport-lod');}};
     const list=(frameCurves(index,viewport)||[]).map(curve=>onRight(curve)?{...curve,yAxis:'right',dash:curve.dash??'6 3',label:curve.label+tr('（右轴）',' (right axis)')}:curve);
+    // Use the exact curves about to be drawn, not received-row counts or a
+    // guessed readiness flag. Invalid/missing X/Y pairs do not hide progress.
+    progress.hasData=list.some(curve=>curve.visible!==false&&curve.points?.some(point=>Number.isFinite(point?.x)&&Number.isFinite(point?.y)&&(!logY||point.y!==0)));
+    progress.error=!!slot?.error;renderProgress(index);
+
     const xs=extent(),left=extent(),right=extent(),leftAbs=extent(),rightAbs=extent();
     let hasLeft=false,hasPoints=false;
     for(const curve of list){
@@ -141,7 +198,7 @@
     source:'dkts-native-frame-'+(index+1),xTickFormat:(app.spacedXTicks||(f=>f))(scaledTickFormat(scale,'x')),yTickFormat:scaledTickFormat(scale,'y'),y2TickFormat:scaledTickFormat(scale,'y2'),
     xTitle:title,yTitle:yTitleText,...(baseTitles.y2?{y2Title:baseTitles.y2}:{}),
     yScaleType:logFrames().has(String(index))?'log':'linear',onDisplayScaleChanged:({axis,type})=>{if(axis==='y')rememberScale(index,type);},
-    emptyText:()=>slot?.error?tr('曲线读取失败：','Plot read failed: ')+slot.error:slot?.pending?tr('正在准备曲线…','Preparing curves…'):index===0&&measurementRuntime.status({summary:true}).activeProjectRun&&measurementRuntime.status({summary:true}).run.running?late.smuProgressLabel?.(measurementRuntime.status({summary:true}).run.moduleTimer)||tr('等待本轮数据','Waiting for this run'):
+    emptyText:()=>progress.visible?'':slot?.error?tr('曲线读取失败：','Plot read failed: ')+slot.error:slot?.pending?tr('正在准备曲线…','Preparing curves…'):
      tr('暂无可显示的数据','No data to display'),
     getCurves:curvesWithAxes,getMarkers:()=>[],
     // R-20261210-010: hovering a point shows its number and its x and y with names and SI units.
@@ -168,6 +225,7 @@
      (instance?.requestRender||instance?.render)?.call(instance,'dkts-view');}
     });
    ws.plots[index]=instance;
+   renderProgress(index);
    targetPlotKeys[index]=isTargetPlot(kind)?JSON.stringify(target):null;
    return instance;
   }
@@ -316,5 +374,5 @@
    ctx.status.set(tr('已导出独立计算结果，原始数据未修改','Computed Target exported; raw data unchanged'));
   }
  }
- window.DKDSPluginModules.define('com.dkts.keithley-4200','plotsPanel',Object.freeze({attach}),{replace:true});
+ window.DKDSPluginModules.define('com.dkts.keithley-4200','plotsPanel',Object.freeze({attach,plotProgress}),{replace:true});
 })();
