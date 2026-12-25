@@ -1,7 +1,7 @@
 'use strict';
 // Full-app and UI hot updates: a configurable channel, and version + build number identity.
 // product: see "update" in tools/dkts-product.cjs; {{name}} below is filled from it.
-function hookUpdates(replace,product){
+function hookUpdates(replace,product,{pairedNative=false}={}){
  const fill=text=>text.replace(/\{\{(\w+)\}\}/g,(all,key)=>{
   if(typeof product[key]!=='string'||!product[key])throw Error('Update setting missing: '+key);
   return product[key];
@@ -52,7 +52,10 @@ function hookUpdates(replace,product){
  replaceExact('desktop/native-update.js',
   'if(!match||match[1]!==releaseVersion||match[2]!==releaseBuildId||!newer(releaseVersion,currentVersion))continue;',
   'if(!match||match[1]!==releaseVersion||match[2]!==releaseBuildId||(!newer(releaseVersion,currentVersion)&&!(releaseVersion===currentVersion&&compareBuildIds(releaseBuildId,currentBuildId)>0)))continue;');
- replaceExact('desktop/native-update.js',
+ if(pairedNative)replaceExact('desktop/native-update.js',
+  "function createPortableUpdater({app,userData,scriptPath,currentVersion,portablePath=process.env.PORTABLE_EXECUTABLE_FILE||'',prepareNativeReplacement=null,nativeReplacementFailed=()=>{}}){",
+  "function createPortableUpdater({app,userData,scriptPath,currentVersion,currentBuildId='a0',portablePath=process.env.PORTABLE_EXECUTABLE_FILE||'',prepareNativeReplacement=null,nativeReplacementFailed=()=>{}}){");
+ else replaceExact('desktop/native-update.js',
   "function createPortableUpdater({app,userData,scriptPath,currentVersion,portablePath=process.env.PORTABLE_EXECUTABLE_FILE||''}){",
   "function createPortableUpdater({app,userData,scriptPath,currentVersion,currentBuildId='a0',portablePath=process.env.PORTABLE_EXECUTABLE_FILE||''}){");
  replaceExact('desktop/native-update.js',
@@ -79,7 +82,10 @@ function hookUpdates(replace,product){
  replaceExact('desktop/main-modules/online-update-ipc.js',
   "const userData=app.getPath('userData'),currentVersion=app.getVersion();",
   "const userData=app.getPath('userData'),currentVersion=app.getVersion(),currentBuildId=require('../../package.json').{{buildIdField}}||'a0';");
- replaceExact('desktop/main-modules/online-update-ipc.js',
+ if(pairedNative)replaceExact('desktop/main-modules/online-update-ipc.js',
+  "scriptPath:path.join(__dirname,'../apply-portable-update.ps1'),currentVersion,prepareNativeReplacement,nativeReplacementFailed});",
+  "scriptPath:path.join(__dirname,'../apply-portable-update.ps1'),currentVersion,currentBuildId,prepareNativeReplacement,nativeReplacementFailed});");
+ else replaceExact('desktop/main-modules/online-update-ipc.js',
   "scriptPath:path.join(__dirname,'../apply-portable-update.ps1'),currentVersion});",
   "scriptPath:path.join(__dirname,'../apply-portable-update.ps1'),currentVersion,currentBuildId});");
  replaceExact('desktop/main-modules/online-update-ipc.js',

@@ -14,6 +14,7 @@ const {verify}=require('./dkds-host-profile.cjs');
 const {verifyUpdaterParity}=require('./verify-dkds-updater-parity.cjs');
 const {buildIdentity}=require('./core-build-identity.cjs');
 const {hookUpdates}=require('./dkts-update.cjs');
+const {applyPairedNative}=require('./dkts-paired-native.cjs');
 const product=require('./dkts-product.cjs');
 // A single-quoted JavaScript string, as DKDS writes its own source.
 const quote=value=>"'"+String(value).replace(/[\\']/g,'\\$&')+"'";
@@ -145,13 +146,14 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
  const upstreamBrand=path.join(tmp,'scripts/generate-brand-assets.js');
  fs.appendFileSync(upstreamBrand,
   "\nrequire('../tools/dkts-core-brand.cjs').applyBrand(require('node:path').resolve(__dirname,'..'));\n");
- if(patchUpdaters)hookUpdates(replaceExact,configured?.update||product.update);
+ const pairedNative=patchUpdaters&&applyPairedNative(replaceExact,product,pin);
+ if(patchUpdaters)hookUpdates(replaceExact,configured?.update||product.update,{pairedNative});
  const staging={...profile,updaterSafety,productProfileSchema:configured?.schema||null,
   upstream:{...profile.upstream,...provenance,packageSha256:sourceHash},
   dktsVersion:dktsPackage.version,buildId:identity.buildId,androidVersionCode:identity.versionCode,derivedDistribution:true,
   instrumentPlugin:'src/plugins/'+product.plugin.folder+' (DKTS build only; absent upstream)',
   appId,hostRenderer:'src/index.html',
-  singleApplicationIdentity:true,outputReady:false,
+  singleApplicationIdentity:true,outputReady:false,pairedNativeProductFamily:pairedNative?'dkts':null,
   updaterOrigin:product.update.repository+' (single V/a release; DKDS upstream read-only)',
   blockingGates:['End-to-end Core UI/native updater, cache verification and rollback tests on both platforms',
    'FS-Pro Edit Page visual acceptance on real Windows/Android hosts and production 4200A controller',
