@@ -129,6 +129,8 @@ jobs:
           node tools/verify-native-dkds-install.cjs upstream/dkds "dist/DKTS-4200A-native-v$(jq -r .version integrations/dkds-native/plugin.json).dkplugin"
       - name: Verify staged Windows/Android V+a update contracts
         run: node tests/test-staged-core-updater.cjs dist/dkts-framework-staging
+      - name: Verify exact staged DKTS native paired family and updater drain
+        run: node tests/test-dkts-paired-native-stage.cjs dist/dkts-framework-staging
       - name: Build the Core UI hot-update bundle as a validation artifact
         working-directory: dist/dkts-framework-staging
         run: |

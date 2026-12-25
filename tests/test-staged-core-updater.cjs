@@ -100,7 +100,14 @@ assert.match(androidHot,/dkts-v/);
 assert.match(androidHot,/DK-Test-Studio/);
 assert.match(updaterUi,/result\.buildId/);
 assert.match(ipc,/currentBuildId=require\('\.\.\/\.\.\/package\.json'\)\.dktsBuildId/);
-assert.match(ipc,/createPortableUpdater\(\{[^\n]*currentBuildId\}/);
+if(profile.pairedNativeProductFamily==='dkts'){
+ assert.match(ipc,/createPortableUpdater\(\{[^\n]*currentBuildId,prepareNativeReplacement,nativeReplacementFailed\}/);
+ assert.match(windowsSource,/prepareNativeReplacement=null,nativeReplacementFailed=\(\)=>\{\}/);
+ const drain=windowsSource.indexOf('drain=await prepareNativeReplacement()');
+ const afterDrain=windowsSource.indexOf('finalHash.digest(\'hex\')!==candidate.digest');
+ assert.ok(windowsSigner<drain&&drain<afterDrain&&afterDrain<windowsSetup,'native helper must exit and exact approved artifact must be rechecked before both installer paths');
+ assert.match(windowsSource,/nativeReplacementFailed\(drain\.token\)/);
+}else assert.match(ipc,/createPortableUpdater\(\{[^\n]*currentBuildId\}/);
 assert.doesNotMatch(android,/davidkane0526\/DK-Data-Studio/);
 assert.doesNotMatch(androidHot,/davidkane0526\/DK-Data-Studio/);
 console.log(JSON.stringify({result:'PASS',packageVersion:packageJson.version,buildId:packageJson.dktsBuildId,androidVersionCode:appJson.expo.android.versionCode},null,2));
