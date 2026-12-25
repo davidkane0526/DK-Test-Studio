@@ -10,6 +10,7 @@ const browserGlobals={CustomEvent,URLSearchParams,location:{pathname:'/',search:
 function load(){
  const seen=[],window=browserWindow();
  const context={...browserGlobals,window,document:{addEventListener(){},visibilityState:'hidden'},setTimeout,clearTimeout,console};
+ vm.runInNewContext(read('src/core/host/automation-data-policy.js'),context);
  vm.runInNewContext(read('src/core/host/studio-kernel-runtime.js'),context);
  vm.runInNewContext(source,context);
  const real=window.DKDSAiPresence;
