@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a596` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.138`.
-- **Pinned read-only DKDS source:** 3.72.103 (signed a1311), see `tools/dkds-pin.json`.
+- **Development identity:** `a597` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.139`.
+- **Pinned read-only DKDS source:** 3.72.104 (source pin 7b4976e), see `tools/dkds-pin.json`.
 - **Bundled DKTS native plugin:** `0.8.273` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.137 a596`.
+- **Previous published full release:** `V0.3.138 a597`.
+
+## 2026-12-25 · Core 3.72.104 / paired current-project parity
+
+- Follow exact Core 3.72.104 source and give DKTS its own sealed executable/ASAR and separate fixed native pairing account. The Windows helper uses the existing fixed publisher and only the selected private interface, peer, current project and typed read-only rows. No shared profile migration or general remote MCP is enabled.
+- The same signed instrument plugin 0.8.273 and exact KULT resources remain unchanged. The online updater preserves the V/a identity checks and releases native helper handles before replacing the app.
 
 ## 2026-12-25 · Core 3.72.103 / Windows update verification
 
