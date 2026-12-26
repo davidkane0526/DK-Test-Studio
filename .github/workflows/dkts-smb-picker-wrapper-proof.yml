@@ -1,0 +1,33 @@
+name: DKTS fixed independent SMB picker wrapper proof (no signing)
+on:
+  push:
+    branches: [feat/dkts-smb-picker-wrapper-proof]
+permissions:
+  contents: read
+jobs:
+  exact-wrapper:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run exact no-sign pin and wrapper fixtures, existing staging tests
+        run: node --test tests/dkts-paired-native-stage.test.cjs tests/dkts-smb-picker-wrapper.test.cjs tests/dkds-framework-contract.test.cjs
+      - name: Parse the exact Windows scripts without executing, signing, or repacking
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($file in 'tools/build-dkts-paired-native.ps1','tools/repack-dkts-paired-native.ps1'){
+            $tokens=$null;$errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path,[ref]$tokens,[ref]$errors)|Out-Null
+            if($errors.Count -ne 0){$errors|Format-List|Out-String|Write-Host;throw "Parse failed: $file"}
+            Write-Host "PASS exact syntax-only PowerShell parser: $file"
+          }
