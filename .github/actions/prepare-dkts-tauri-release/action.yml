@@ -61,3 +61,15 @@ runs:
         $record = Get-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Raw | ConvertFrom-Json
         $record.nativeAcceptance = $true
         $record | ConvertTo-Json | Set-Content dkts-shadow/DKTS_TAURI_SHADOW.json -Encoding utf8
+    - name: Stage the pinned offline Python authoring resources
+      working-directory: dkts-shadow
+      shell: pwsh
+      env:
+        DKTS_RELEASE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:DKTS_RELEASE_RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Hosted runner required for sealed compiler resources.' }
+        $dest = Join-Path $env:RUNNER_TEMP ('dkts-signed-python-' + [Guid]::NewGuid().ToString('N'))
+        ./scripts/fixtures/tauri-python-authoring/stage-official-python.ps1 -Destination $dest -EnvironmentFile $env:GITHUB_ENV
+        node --test tests/tauri-preview-python-resource.test.cjs
+        if ($LASTEXITCODE -ne 0) { throw 'Approved compiler resource packaging checks failed.' }

@@ -44,11 +44,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Dedicated DKTS updater overlay failed.' }
           Push-Location dkts-shadow
           try {
-            ./scripts/build-tauri-preview-release.ps1 -Overlay "$env:RUNNER_TEMP/dkts-preview-overlay.json" -UiBaselineSnapshot "$env:RUNNER_TEMP/dkts-staged-ui-baseline" @featureArgs
+            if (-not $env:DKDS_TOP_CI_PYTHON_RESOURCE_ROOT) { throw 'Pinned compiler resources not staged; refusing reduced-functionality DKTS installer.' }
+            ./scripts/build-tauri-preview-release.ps1 -Overlay "$env:RUNNER_TEMP/dkts-preview-overlay.json" -UiBaselineSnapshot "$env:RUNNER_TEMP/dkts-staged-ui-baseline" -PythonResourceRoot $env:DKDS_TOP_CI_PYTHON_RESOURCE_ROOT @featureArgs
             if ($LASTEXITCODE -ne 0) { throw 'DKTS release build failed.' }
             $installers = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
             if ($installers.Count -ne 1) { throw 'Expected one dedicated DKTS installer.' }
-            ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName -ExpectedUpdaterVersion $version -RequireDirectMain
+            ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName -ExpectedUpdaterVersion $version -RequireDirectMain -ExpectAuthoringResources
             if ($LASTEXITCODE -ne 0) { throw 'DKTS installed updater smoke failed.' }
             $out = Join-Path $env:RUNNER_TEMP 'dkts-signed-preview'
             New-Item -ItemType Directory -Path $out | Out-Null
@@ -149,17 +150,20 @@ jobs:
       - uses: ./dkts/.github/actions/prepare-dkts-tauri-release
       - name: Rehearse dedicated DKTS release with temporary key
         shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           $proof = Join-Path $env:RUNNER_TEMP 'dkts-disposable-preview-proof'
           $version = node dkts/tools/prove-dkts-tauri-release.cjs prepare $proof dkts-shadow
           if ($LASTEXITCODE -ne 0) { throw 'DKTS temporary signer overlay failed.' }
           Push-Location dkts-shadow
           try {
-            ./scripts/build-tauri-preview-release.ps1 -Overlay (Join-Path $proof 'overlay.json') -UiBaselineSnapshot (Join-Path $proof 'staged-ui-baseline')
+            if (-not $env:DKDS_TOP_CI_PYTHON_RESOURCE_ROOT) { throw 'Pinned compiler resources not staged; refusing reduced-functionality DKTS installer.' }
+            ./scripts/build-tauri-preview-release.ps1 -Overlay (Join-Path $proof 'overlay.json') -UiBaselineSnapshot (Join-Path $proof 'staged-ui-baseline') -PythonResourceRoot $env:DKDS_TOP_CI_PYTHON_RESOURCE_ROOT
             if ($LASTEXITCODE -ne 0) { throw 'DKTS temporary signed-config build failed.' }
             $installers = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
             if ($installers.Count -ne 1) { throw 'Expected one DKTS installer.' }
-            ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName -ExpectedUpdaterVersion $version -RequireDirectMain
+            ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName -ExpectedUpdaterVersion $version -RequireDirectMain -ExpectAuthoringResources
             if ($LASTEXITCODE -ne 0) { throw 'DKTS installed updater smoke failed.' }
             $installer = $installers[0].FullName
           } finally { Pop-Location }

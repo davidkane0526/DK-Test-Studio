@@ -51,3 +51,18 @@ test('official hot release is strictly explicit and seals only exact current bas
    assert.throws(()=>release.validateBaselineHistory(rows,current.version,digest));
  }
 });
+
+test('both DKTS release installers include the exact pinned upstream offline Python compiler before signing',()=>{
+ const flow=fs.readFileSync(path.join(root,'.github/workflows/dkts-tauri-preview-release.yml'),'utf8');
+ const prep=fs.readFileSync(path.join(root,'.github/actions/prepare-dkts-tauri-release/action.yml'),'utf8');
+ assert.match(prep,/Stage the pinned offline Python authoring resources\s+working-directory: dkts-shadow/);
+ assert.match(prep,/\.\/scripts\/fixtures\/tauri-python-authoring\/stage-official-python\.ps1 -Destination \$dest -EnvironmentFile \$env:GITHUB_ENV/);
+ assert.match(prep,/node --test tests\/tauri-preview-python-resource\.test\.cjs/);
+ assert.ok(prep.indexOf('tools/smoke-dkts-tauri-shadow.cjs')<prep.indexOf('stage-official-python.ps1'),'Existing synthetic native acceptance must not be replaced with compiler fixture state');
+ assert.doesNotMatch(prep,/TAURI_SIGNING_PRIVATE_KEY|secrets\./);
+ assert.equal((flow.match(/if \(-not \$env:DKDS_TOP_CI_PYTHON_RESOURCE_ROOT\)/g)||[]).length,2);
+ assert.equal((flow.match(/-PythonResourceRoot \$env:DKDS_TOP_CI_PYTHON_RESOURCE_ROOT/g)||[]).length,2);
+ assert.equal((flow.match(/-RequireDirectMain -ExpectAuthoringResources/g)||[]).length,2);
+ const release=flow.split('  disposable-release-rehearsal:')[0];
+ assert.ok(release.indexOf('-PythonResourceRoot')<release.indexOf('-ExpectAuthoringResources')&&release.indexOf('-ExpectAuthoringResources')<release.indexOf('Sign the exact tested DKTS installer'));
+});
