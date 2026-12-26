@@ -1,0 +1,136 @@
+name: DKTS 0.3.143 branded responsive manager, exact Data Center, signed Pulse and 4200 plug-in proof (unpublished)
+on:
+  push:
+    branches: [feat/dkts-143-shared-native-stage-proof]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  windows:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feat/dkts-143-shared-native-stage-proof' && contains(github.event.head_commit.message, '[dkts-143-shared-native-stage-proof]') }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DKTS_BUILD_NUMBER: '999'
+      DKTS_APP_VERSION: '0.3.143'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact source and release-lane parser
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          if($env:GITHUB_ACTIONS -ne 'true' -or (git rev-parse 'HEAD^').Trim() -cne '522b70776f2cf424b256407a60cab10cfcfab5e6' -or (git rev-parse 'HEAD^^{tree}').Trim() -cne 'ed7cb017d24b42ab53dc4fd1323eb35a50c3ec7f'){throw 'Exact held DKTS source required.'}
+          git checkout --detach 522b70776f2cf424b256407a60cab10cfcfab5e6
+          foreach($name in @('WINDOWS_SIGNING_PFX','WINDOWS_SIGNING_PASSWORD','CSC_LINK','CSC_KEY_PASSWORD','WIN_CSC_LINK','WIN_CSC_KEY_PASSWORD','CSC_KEY_LINK')){if([Environment]::GetEnvironmentVariable($name)){throw 'Signing credentials forbidden in proof.'}}
+          foreach($file in @('tools/build-dkts-paired-native.ps1','tools/repack-dkts-paired-native.ps1')){
+            $tokens=$null;$errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file),[ref]$tokens,[ref]$errors)|Out-Null
+            if($errors.Count){$errors|ForEach-Object{Write-Host $_.Message};throw 'Production PowerShell parse failed.'}
+          }
+          $yamlRoot=Join-Path $env:RUNNER_TEMP 'dkts-143-yaml-parser'
+          npm.cmd install --prefix $yamlRoot --no-save --no-audit --no-fund js-yaml@4.1.0
+          $env:DKTS_YAML_MODULE=Join-Path $yamlRoot 'node_modules/js-yaml'
+          node -e "const fs=require('node:fs'),a=require('node:assert/strict'),y=require(process.env.DKTS_YAML_MODULE),doc=y.load(fs.readFileSync('.github/workflows/dkts-framework-contract.yml','utf8')),jobs=doc.jobs,sign=jobs['windows-paired-native-sign'],repack=jobs['windows-paired-native-repack'],publish=jobs['publish-core-preview'];a(sign.needs.includes('framework-readonly-check'));a(sign.needs.includes('windows-core-preview'));a.equal(sign.permissions.contents,'read');a.equal(sign.permissions.actions,'read');a(!sign.steps.some(s=>s.uses?.includes('checkout')));a.equal(sign.steps.filter(s=>s.env?.WINDOWS_SIGNING_PFX).length,1);a(repack.needs.includes('windows-paired-native-sign'));a(!repack.steps.some(s=>s.env?.WINDOWS_SIGNING_PFX));a(publish.needs.includes('windows-paired-native-repack'));a(publish.if.includes('windows-paired-native-repack.result'));a.equal(publish.steps.filter(s=>s.env?.WINDOWS_SIGNING_PFX).length,1);console.log('PASS exact isolated DKTS inner signer, unsigned repack and existing outer signer topology.');"
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: dd259032353a4d731bf0739ed589db61b74616e3
+          path: upstream/dkds
+          persist-credentials: false
+      - name: Exact read-only Core source staging, existing SDK and update contracts
+        shell: pwsh
+        env:
+          DKTS_DKDS_SOURCE: upstream/dkds
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          node tools/dkds-host-profile.cjs upstream/dkds dist/dkds-profile.json
+          node tools/stage-dkds-host.cjs upstream/dkds dist/dkts-framework-staging
+          npm.cmd install --ignore-scripts --no-package-lock --no-audit --no-fund
+          npm.cmd test
+          node tests/test-staged-core-updater.cjs dist/dkts-framework-staging
+          node tests/test-dkts-paired-native-stage.cjs dist/dkts-framework-staging
+          node upstream/dkds/sdk/tools/dkds-plugin.js validate integrations/dkds-native
+          npm.cmd run plugin:native
+          node tests/verify-plugin-format2.cjs
+          if(git -C upstream/dkds status --porcelain){throw 'Read-only upstream source changed.'}
+      - name: Actual generated derived runtime and genuine Electron host boot
+        shell: pwsh
+        working-directory: dist/dkts-framework-staging
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          npm.cmd install --include=dev --no-audit --no-fund
+          if(!(Test-Path 'node_modules/electron/dist/electron.exe')){
+            Remove-Item Env:ELECTRON_SKIP_BINARY_DOWNLOAD -ErrorAction SilentlyContinue
+            node node_modules/electron/install.js
+          }
+          npm.cmd run runtime:build
+          npm.cmd run styles:build
+          node --test tests/plugin-manager-responsive-toolbar.test.cjs
+          npm.cmd run sdk:authoring
+          npm.cmd run plugin:index
+          npm.cmd run plugin:validate
+          npm.cmd run brand:assets
+          node scripts/prepare-build.js
+      - name: Actual nonblank DKTS workspace smoke and built-in ZIPs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          node tools/run-core-host-smoke.cjs dist/dkts-framework-staging dist/core-smoke-evidence
+          node tests/verify-builtin-zips.cjs dist/dkts-framework-staging
+          node -e "const f=require('node:fs'),a=require('node:assert/strict'),h='dist/dkts-framework-staging/',u='upstream/dkds/',paths=['src/styles/platform/native-client-shell.css','src/styles/presentation/plugin-chrome.css','src/styles/structure/schema-and-plugin-ui.css'],read=p=>f.readFileSync(p,'utf8').replace(/\r\n/g,'\n');for(const p of paths)a.equal(read(h+p),read(u+p));function toolbar(s){const k=s.indexOf('plugin-manager-toolbar-card'),i=s.lastIndexOf('<div',k);a(k>=0&&i>=0);let d=0;for(const m of s.slice(i).matchAll(/<\/?div(?:\s[^>]*)?>/g)){d+=m[0].startsWith('</')?-1:1;if(!d)return s.slice(i,i+m.index+m[0].length);}throw Error('Missing actual toolbar close');}a.equal(toolbar(read(h+'src/index.html')),toolbar(read(u+'src/index.html')));console.log('PASS derived DKTS exact responsive toolbar markup and all three Core CSS sources.');"
+          node -e "const f=require('node:fs'),a=require('node:assert/strict'),c=require('node:crypto'),h='dist/dkts-framework-staging/',p='src/generated/plugins/builtin.data-center.dkplugin',ui='src/core/plugins/manager-ui.js',r=require('./'+h+'desktop/plugin-package-reader.js'),b=f.readFileSync(h+p);a.equal(b.length,140438);a.equal(c.createHash('sha256').update(b).digest('hex'),'b4849144cc58a3f2a7aac1d0fdac6e66e35f986536b444754d67f43dc3bdd8a1');a.equal(r.readPluginPackageBytes(b).manifest.version,'1.15.41');const normalized=x=>f.readFileSync(x,'utf8').replace(/\r\n/g,'\n');a.equal(normalized(h+ui),normalized('upstream/dkds/'+ui));console.log('PASS actual exact generated Data Center 1.15.41 package and same Core resource-card manager code in the derived host.');"
+          node -e "const f=require('node:fs'),a=require('node:assert/strict'),c=require('node:crypto'),h='dist/dkts-framework-staging/',r=require('./'+h+'desktop/plugin-package-reader.js'),digest=b=>c.createHash('sha256').update(b).digest('hex'),expected='03d5db6c2134f7024e80d1fed6ffbc9a1a3740080fd1121f9dc7ef6a0fdd71b4',pulse='f9ff3f58cf96770e3d951d5ede9597a2c0d1dcb5906888927205d8a2393984bf',seal=JSON.parse(f.readFileSync(h+'config/dkts-official-plugin-seal.json')),source=f.readFileSync('dist/DKTS-4200A-native-v0.8.274.dkplugin'),installed=f.readFileSync(h+'src/generated/dkts-official-baseline.dkplugin'),p=f.readFileSync(h+'src/generated/plugins/com.dkds.tools.pulse-sampler.dkplugin'),g=r.readPluginPackageFile(h+'src/generated/plugins/com.dkts.keithley-4200.dkplugin'); a.equal(source.length,2070855);a.equal(digest(source),expected);a(source.equals(installed));a.equal(seal.baselineArchiveSha256,expected);a.equal(seal.baselineVersion,'0.8.274');a.equal(seal.appId,'studio.dk.test');a.equal(seal.coreVersion,'3.72.108');a(seal.historicalBaselines.some(x=>x.version==='0.8.273'));a.equal(g.manifest.version,'0.8.274');a.equal(g.manifest.id,'com.dkts.keithley-4200');a.deepEqual(g.files,r.readPluginPackageBytes(installed).files);a.equal(p.length,74369);a.equal(digest(p),pulse);a.equal(r.readPluginPackageBytes(p).manifest.version,'1.9.34');console.log('PASS exact branded generated Pulse 1.9.34 74369B, sealed official 4200 0.8.274 2070855B and matching staged owner files.');"
+      - name: Actual normal unsigned DKTS unpacked app and brand-native seal
+        shell: pwsh
+        working-directory: dist/dkts-framework-staging
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          npx.cmd --yes --package=electron-builder@26.15.7 electron-builder --win --dir --x64 --publish never
+          node tools/windows/prepare-paired-helper-package.js seal
+          $seal=Get-Content -Raw 'dist/paired-helper-seal.json'|ConvertFrom-Json
+          if($seal.schema -ne 2 -or $seal.productFamily -cne 'dkts' -or $seal.appId -cne 'studio.dk.test' -or $seal.parentExe -cne 'DK Test Studio.exe' -or $seal.productVersion -cne '0.3.143'){throw 'Exact staged production family missing.'}
+          $root=Join-Path $env:RUNNER_TEMP 'dkts-143-unsigned-native-proof'
+          if(Test-Path -LiteralPath $root){throw 'Fresh hosted proof required.'}
+          New-Item -ItemType Directory -Path $root|Out-Null
+          npm.cmd install --prefix (Join-Path $root 'asar') --no-save --no-audit --no-fund @electron/asar@3.4.1
+          $env:DKDS_PROOF_ASAR_MODULE=Join-Path $root 'asar/node_modules/@electron/asar'
+          node -e "const fs=require('node:fs'),path=require('node:path'),a=require(process.env.DKDS_PROOF_ASAR_MODULE),archive='dist/win-unpacked/resources/app.asar';const names=new Set(a.listPackage(archive).map(n=>String(n).split(path.sep).join('/').replace(/^[/]+/,'')));for(const p of ['desktop/main-modules/paired-native-signature.ps1','desktop/main-modules/paired-native-signature.js','desktop/main-modules/windows-publisher-pin.js','desktop/main-modules/paired-native-launcher.js','desktop/main-modules/paired-native-product.js','desktop/preload.js','src/core/host/product-profile.js','build-info.json']){if(!names.has(p)||!Buffer.from(a.extractFile(archive,path.join(...p.split('/')))).equals(fs.readFileSync(p)))throw Error('Branded package source mismatch: '+p);}console.log('PASS exact branded native owner sources in actual DKTS app.asar');"
+          node -e "const f=require('node:fs'),a=require('node:assert/strict'),s=require(process.env.DKDS_PROOF_ASAR_MODULE),c=require('node:crypto'),p='dist/win-unpacked/resources/app.asar',x='src/generated/plugins/com.dkds.tools.pulse-sampler.dkplugin',y='src/generated/dkts-official-baseline.dkplugin',sep=require('node:path'),key=n=>sep.join(...n.split('/')),names=new Set(s.listPackage(p).map(n=>n.split(sep.sep).join('/').replace(/^[/]+/,''))),get=n=>{a(names.has(n),'Actual packaged archive member is absent: '+n);return Buffer.from(s.extractFile(p,key(n)))},digest=b=>c.createHash('sha256').update(b).digest('hex');a(get(x).equals(f.readFileSync(x)));a(get(y).equals(f.readFileSync(y)));a.equal(digest(get(x)),'f9ff3f58cf96770e3d951d5ede9597a2c0d1dcb5906888927205d8a2393984bf');a.equal(digest(get(y)),'03d5db6c2134f7024e80d1fed6ffbc9a1a3740080fd1121f9dc7ef6a0fdd71b4');console.log('PASS actual branded app.asar embeds both exact signed archive bytes.');"
+          node -e "const f=require('node:fs'),a=require('node:assert/strict'),s=require(process.env.DKDS_PROOF_ASAR_MODULE),path=require('node:path'),c=require('node:crypto'),p='dist/win-unpacked/resources/app.asar',x='src/generated/plugins/builtin.data-center.dkplugin',m='src/core/plugins/manager-ui.js',get=n=>Buffer.from(s.extractFile(p,path.join(...n.split('/'))));a(get(x).equals(f.readFileSync(x)));a(get(m).equals(f.readFileSync(m)));a.equal(c.createHash('sha256').update(get(x)).digest('hex'),'b4849144cc58a3f2a7aac1d0fdac6e66e35f986536b444754d67f43dc3bdd8a1');console.log('PASS true branded app.asar embeds exact Data Center ZIP and actual shared manager.');"
+          node -e "const f=require('node:fs'),a=require('node:assert/strict'),s=require(process.env.DKDS_PROOF_ASAR_MODULE),p=require('node:path'),archive='dist/win-unpacked/resources/app.asar';for(const n of ['src/index.html','src/styles/platform/native-client-shell.css','src/styles/presentation/plugin-chrome.css','src/styles/structure/schema-and-plugin-ui.css'])a(Buffer.from(s.extractFile(archive,p.join(...n.split('/')))).equals(f.readFileSync(n)),n);console.log('PASS actual branded app.asar has exact responsive toolbar and all layout sources.');"
+          $pin=Get-Content -Raw 'tools/windows/paired-native-source-pin.json'|ConvertFrom-Json
+          if($pin.commit -cne 'c584467bb6dc54cacb20d51c5a70481ab7f90366' -or $pin.tree -cne 'a044c331fe314f48fb5186a2640d72f1f0ee0791'){throw 'Exact native family source pin required.'}
+          $env:DKDS_ELECTRON_PRODUCT_FAMILY='dkts'
+          $env:DKDS_ELECTRON_PACKAGE_VERSION=$seal.productVersion
+          $env:DKDS_ELECTRON_PARENT_SHA256=$seal.parentSha256
+          $env:DKDS_ELECTRON_ASAR_SHA256=$seal.asarSha256
+          $env:CARGO_TARGET_DIR=Join-Path $root 'target'
+          $upstream=Join-Path $env:GITHUB_WORKSPACE 'upstream/dkds'
+          $native=Join-Path $root 'native'
+          git -C $upstream fetch --no-tags origin $pin.commit
+          git -C $upstream worktree add --detach $native $pin.commit
+          Push-Location $native
+          try{
+            if((git rev-parse HEAD).Trim() -cne $pin.commit -or (git rev-parse 'HEAD^{tree}').Trim() -cne $pin.tree -or (git rev-parse HEAD:paired-project-core/Cargo.lock).Trim() -cne $pin.standaloneCargoLockBlob -or (git rev-parse HEAD:src-tauri/Cargo.lock).Trim() -cne $pin.coreCargoLockBlob){throw 'Exact native source drift.'}
+            cargo +stable build --locked --release --manifest-path paired-project-core/Cargo.toml --features electron-native-host --bin dkds-paired-project-host
+            git diff --exit-code -- paired-project-core/Cargo.lock src-tauri/Cargo.lock
+          }finally{Pop-Location}
+          $helperDir='dist/paired-helper-build'
+          New-Item -ItemType Directory -Path $helperDir|Out-Null
+          $helper=Join-Path $helperDir 'dkds-paired-project-host.exe'
+          Copy-Item -LiteralPath (Join-Path $root 'target/release/dkds-paired-project-host.exe') -Destination $helper
+          node -e "const fs=require('node:fs'),p=require('./tools/windows/prepare-paired-helper-package'),seal=JSON.parse(fs.readFileSync('dist/paired-helper-seal.json')),unpacked='dist/win-unpacked',src='dist/paired-helper-build/dkds-paired-project-host.exe',helperSha256=p.hashFile(src),record={schema:1,seal,helperSha256};p.copyHelperBytes(unpacked,seal,src,helperSha256);if(!p.verifyEmbeddedSeal(unpacked,record))throw Error('Exact shared native seal missing');console.log('PASS actual unsigned DKTS native seal via shared unmodified Core package API.');"
+          # The proof deliberately has no signature and may not activate a helper.
+          node -e "const path=require('node:path'),s=require('./desktop/main-modules/paired-native-signature');s.verifyPinnedSignature(path.resolve('dist/win-unpacked/resources/dkds-native/dkds-paired-project-host.exe')).then(()=>{throw Error('Unsigned helper unexpectedly accepted')},()=>console.log('PASS unsigned native helper refused by production verifier')).catch(e=>{console.error(e.message);process.exitCode=1;});"
+          if(git -C $upstream status --porcelain){throw 'Upstream tracked source changed.'}
