@@ -1,11 +1,11 @@
 {
-  "version": "0.3.173",
-  "pub_date": "2026-12-26T06:12:48Z",
-  "notes": "DKTS Tauri Preview 0.3.173",
+  "version": "0.3.174",
+  "pub_date": "2026-12-26T07:26:50Z",
+  "notes": "DKTS Tauri Preview 0.3.174",
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/davidkane0526/DK-Test-Studio/releases/download/dkts-tauri-preview-v0.3.173/DK-Test-Studio-Tauri-Preview-Setup-0.3.173-x64.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSeUdPa2lwbDBiUTlweUNOTGZ0VFFyOUdXWjlpeldReG04Rjk2NkpXcDVNeUI0S29PVXFqOWtqc0NSeDRNVGxOdE5SN1k1UUVPYlJmWUVyZUdpNmFHSnd4S2lvOHZyT2cwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY1NTQxCWZpbGU6REstVGVzdC1TdHVkaW8tVGF1cmktUHJldmlldy1TZXR1cC0wLjMuMTczLXg2NC5leGUJdmVyc2lvbjowLjMuMTczCk1XRUo5dHlMandCUndzWjViOHh5WnA4WGZrMXlVSVJaYWRYV0FpTDNmMHM4UnVaa2xVd01GMDJjd2NYUE5XcWgvak9WWXN5STZVc1MrUjlOeHloc0RnPT0K"
+      "url": "https://github.com/davidkane0526/DK-Test-Studio/releases/download/dkts-tauri-preview-v0.3.174/DK-Test-Studio-Tauri-Preview-Setup-0.3.174-x64.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSeUdPa2lwbDBiUTd2aG9zR2RxdWdWZWU4dE5sRVZjTXpjbXZEejQzSlk3OWhsQmsyNFdSbncvTHpHKzRtakdrbnAzQlUzSFZxUVJpUEo2eC9JeDBBMERUSmxZTjNqY1E0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY5OTcyCWZpbGU6REstVGVzdC1TdHVkaW8tVGF1cmktUHJldmlldy1TZXR1cC0wLjMuMTc0LXg2NC5leGUJdmVyc2lvbjowLjMuMTc0Cm5RSWpHaDJXa2ZpM1hZVURVejNjd3haNjhnbERCUHU4ZWJ2aHVVV096UFk2SUtKQStWbk4vZ293Z01oQmh2TDFIV1Q2cWZEZG5pRW5CbDVTaTI5YkF3PT0K"
     }
   }
 }
