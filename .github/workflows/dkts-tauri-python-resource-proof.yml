@@ -1,0 +1,60 @@
+name: Exact branded Tauri offline compiler resource no-sign proof
+on:
+  push:
+    branches: [feat/dkts-tauri-python-resource-proof]
+permissions:
+  contents: read
+env:
+  DKTS_TAURI_SHADOW: '1'
+  DKDS_TAURI_TOP_PREVIEW: '1'
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+jobs:
+  installed-authoring:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - name: Preserve exact Git source bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: dkts
+          persist-credentials: false
+      - uses: ./dkts/.github/actions/prepare-dkts-tauri-release
+      - name: Audit exact already signed public compiler resource installations (read only)
+        shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          $evidence=Join-Path $env:RUNNER_TEMP 'dkts-python-proof-evidence'
+          New-Item -ItemType Directory -Path $evidence|Out-Null
+          ./dkts/scripts/dkts-python-resource-proof/AuditSignedCompilerResources.ps1 -CoreRoot dkds-candidate -Evidence $evidence
+      - name: Build actual unsigned updater-capable DKTS installer from pinned public key and sealed resources
+        shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          if (-not $env:DKDS_TOP_CI_PYTHON_RESOURCE_ROOT) { throw 'Pinned compiler resources not staged.' }
+          $overlay=Join-Path $env:RUNNER_TEMP 'dkts-python-proof-overlay.json'
+          node dkts/scripts/dkts-python-resource-proof/create-public-key-overlay.cjs dkts-shadow $overlay
+          Push-Location dkts-shadow
+          try {
+            ./scripts/build-tauri-preview-release.ps1 -Overlay $overlay -UiBaselineSnapshot "$env:RUNNER_TEMP/dkts-python-proof-staged-ui" -PythonResourceRoot $env:DKDS_TOP_CI_PYTHON_RESOURCE_ROOT -OfficialHotMain
+            $installers=@(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
+            if($installers.Count -ne 1){throw 'Expected exact one unsigned DKTS installer'}
+            ./scripts/smoke-tauri-preview-installer.ps1 -Installer $installers[0].FullName -ExpectedUpdaterVersion '0.3.175' -RequireDirectMain -ExpectAuthoringResources
+            $installer=Join-Path $env:RUNNER_TEMP 'dkts-python-proof-candidate.exe'
+            Copy-Item -LiteralPath $installers[0].FullName -Destination $installer
+          }finally{Pop-Location}
+          $evidence=Join-Path $env:RUNNER_TEMP 'dkts-python-proof-evidence'
+          ./dkts/scripts/dkts-python-resource-proof/MeasureCandidateAuthoring.ps1 -Installer $installer -CoreRoot dkds-candidate -Evidence $evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-branded-native-python-availability-and-installed-resource-inventory
+          path: ${{ runner.temp }}/dkts-python-proof-evidence
+          if-no-files-found: warn

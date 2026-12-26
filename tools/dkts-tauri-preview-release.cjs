@@ -263,7 +263,7 @@ function verifiedBaselinePair(assets,version){
     throw Error('Published DKTS UI baseline pair is incomplete.');
  return pair;
 }
-module.exports={validateBaselineHistory,validateRequest,newer,validatePrior,verifiedBaselinePair,github,branchHead,fetchPublic};
+module.exports={validateBaselineHistory,validateRequest,newer,validatePrior,verifiedBaselinePair,github,branchHead,fetchPublic,stageOfficialHotBaseline}; // proof-only local file staging, publisher guards unchanged
 if(require.main===module){
  const [command,arg,stage]=process.argv.slice(2);
  if(command==='overlay'){
