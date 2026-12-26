@@ -8,7 +8,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const cwd=process.cwd(),{verify}=require(path.join(cwd,'tests/dkts-offline-replay.cjs'));
 const {isolate}=require(path.join(cwd,'tools/verify-4200-layout.cjs'));
 const {chromium}=require(require.resolve('playwright',{paths:[cwd]}));
-const id='com.dkts.keithley-4200', running='0.8.273', target='0.8.999', digest='a'.repeat(64);
+const id='com.dkts.keithley-4200', running=process.env.DKTS_PROOF_RUNNING, target='0.8.999', digest='a'.repeat(64);
 function gate(){let release;const wait=new Promise(r=>{release=r;});return {wait,release};}
 function until(p,label,ms=20000){
  let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('No '+label)),ms);})])
@@ -59,7 +59,7 @@ async function exercise(browser,host,mode,expected){
   const card=page.locator('.plugin-manager-card[data-plugin-id="com.dkts.keithley-4200"]');
   const button=card.locator('button[data-plugin-action$="check-update"]');
   await button.waitFor({state:'visible',timeout:12000});assert.equal(await button.count(),1);
-  assert.match(await card.locator('.plugin-card-id').innerText(),/0\.8\.273/);
+  assert.ok((await card.locator('.plugin-card-id').innerText()).endsWith('v'+running),'visible card version mismatch');
   await until(entered.wait,'actual timed background lookup');assert.equal(reads.length,1);
   assert.equal(decisions.length,0);
   if(mode!=='automatic'){await button.click();await button.click();assert.equal(reads.length,1);assert.equal(decisions.length,0);}

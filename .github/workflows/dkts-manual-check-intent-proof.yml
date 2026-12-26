@@ -39,6 +39,7 @@ jobs:
       - name: Validate canonical pinned SDK, ordinary generated ZIP and native parser (never publish)
         working-directory: product
         env:
+          EXPECTED: ${{ matrix.expected }}
           DKTS_DKDS_SOURCE: ${{ github.workspace }}/compat/dkds
         run: |
           set -euo pipefail
@@ -46,10 +47,38 @@ jobs:
           test "$(git -C "$DKTS_DKDS_SOURCE" rev-parse HEAD)" = "$(node -p 'require("./tools/dkds-pin.json").commit')"
           test "$(node -p 'require("./integrations/dkds-native/plugin.json").version')" = 0.8.273
           npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+          # Use a distinct new version in this disposable build. Never relabel
+          # the published .273, its bytes, signature, key, or its immutable row.
+          if [[ "$EXPECTED" == "promoted" ]]; then
+            node - <<'NODE'
+          const fs=require('node:fs'),a=require('node:assert/strict');
+          const f='integrations/dkds-native/plugin.json',m=JSON.parse(fs.readFileSync(f));
+          a.equal(m.version,'0.8.273');m.version='0.8.274';
+          fs.writeFileSync(f,JSON.stringify(m,null,2)+'\n');
+          NODE
+            node tools/build-dkds-native-plugin.cjs --sync-manifest
+          fi
+          VERSION="$(node -p 'require("./integrations/dkds-native/plugin.json").version')"
           node "$DKTS_DKDS_SOURCE/sdk/tools/dkds-plugin.js" validate integrations/dkds-native
           npm run plugin:native
+          if [[ "$EXPECTED" == "promoted" ]]; then
+            node - <<'NODE'
+          const fs=require('node:fs'),c=require('node:crypto'),a=require('node:assert/strict'),{execFileSync:git}=require('node:child_process');
+          const v='0.8.274',p='updates/plugin-recovery/baseline-history.json',prev='22658473655f982d992849fb65e6cfbd86a6c5c2889f7953e46dc91234d363f3';
+          const bytes=fs.readFileSync('dist/DKTS-4200A-native-v'+v+'.dkplugin'),sha256=c.createHash('sha256').update(bytes).digest('hex');
+          const old=JSON.parse(git('git',['show','HEAD:'+p])),next=JSON.parse(fs.readFileSync(p));
+          a.deepEqual(next,old);a.deepEqual(old.at(-1),{version:'0.8.273',sha256:prev});
+          a.equal(require('./updates/plugin-recovery/lock.json').releases.find(x=>x.version==='0.8.273').archiveSha256,prev);
+          a.ok(!old.some(x=>x.version===v||x.sha256===sha256));next.push({version:v,sha256});
+          fs.writeFileSync(p,JSON.stringify(next,null,2)+'\n');
+          a.deepEqual(JSON.parse(fs.readFileSync(p)).slice(0,-1),old);
+          console.log('UNSIGNED distinct canonical .274 SDK ZIP for isolated proof: '+JSON.stringify({bytes:bytes.length,sha256}));
+          NODE
+            git diff --exit-code -- updates/plugin-recovery/lock.json updates/plugin-recovery/signing-public-key.pub
+            test "$(git diff --name-only | LC_ALL=C sort)" = "$(printf '%s\n' integrations/dkds-native/plugin.js integrations/dkds-native/plugin.json updates/plugin-recovery/baseline-history.json | LC_ALL=C sort)"
+          fi
           node tests/verify-plugin-format2.cjs
-          node tools/verify-native-dkds-install.cjs "$DKTS_DKDS_SOURCE" dist/DKTS-4200A-native-v0.8.273.dkplugin
+          node tools/verify-native-dkds-install.cjs "$DKTS_DKDS_SOURCE" "dist/DKTS-4200A-native-v$VERSION.dkplugin"
           node --test tests/dkts-official-tauri-update.test.cjs tests/hot-update-official-ui.test.cjs tests/plugin-update-pending.test.cjs tests/dkts-manual-update-guard.test.cjs
       - name: Build and exercise same-source workbench, blocked background read and trusted card clicks
         working-directory: product
@@ -65,4 +94,5 @@ jobs:
           else
             npx --no-install playwright install --with-deps chromium
           fi
+          export DKTS_PROOF_RUNNING="$(node -p 'require("./integrations/dkds-native/plugin.json").version')"
           node "$GITHUB_WORKSPACE/proof/tests/proof-dkts-manual-check-browser.cjs" "$RUNNER_TEMP/preview" "$EXPECTED"
