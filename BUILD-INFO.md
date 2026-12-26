@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a604` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.143`.
-- **Pinned read-only DKDS source:** 3.72.108 (signed a1331), see `tools/dkds-pin.json`.
+- **Development identity:** `a605` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.144`.
+- **Pinned read-only DKDS source:** 3.72.109 (signed a1332), see `tools/dkds-pin.json`.
 - **Bundled DKTS native plugin:** `0.8.274` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.142 a604`.
+- **Previous published full release:** `V0.3.143 a605`.
+
+## 2026-12-26 · Core 3.72.109 / explicit SMB UNC
+
+- Follow exact signed Core 3.72.109 a1332. Ordinary UNC pasted into the SMB browser remains only a draft until the user explicitly opens its existing share and relative directory. No new native picker, mapped-drive grant or SMB authority; restored saved fields no longer cause an idle hot-update block. Historical data and existing connection/import behavior are preserved.
+- Existing signed 4200 plugin 0.8.274, KULT bytes, Pulse Sampler 1.9.34 and Data Center 1.15.41 stay unchanged.
 
 ## 2026-12-26 · Core 3.72.108 / responsive Plugin Manager
 
