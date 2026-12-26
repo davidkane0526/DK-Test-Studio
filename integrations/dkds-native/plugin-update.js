@@ -33,7 +33,7 @@
     throw Error(tr('当前主程序缺少安全恢复能力，请先更新 DKTS。','Update DKTS before using the signed recovery channel.'));
    return native;
   };
-  let pluginUpdateBusy=false;
+  let checking=null;
   // Only the signed native facade may advertise cooperative hot updates.
   // Staging is not activation; candidate registration is not native ACK.
   const hotStates=new Set(['staged','applying','deferred-active','deferred-unsupported','reconcile-required','applied','rollback']);
@@ -151,13 +151,25 @@
   const pendingVersion=()=>{const value=String(pluginUpdatePrefs.get('pending')||'');return value&&newerVersion(value,manifest.version)?value:'';};
   const rememberInstalled=version=>pluginUpdatePrefs.set({dismissed:'',pending:String(version||'')});
   const notNewerThanInstalled=error=>/PLUGIN_VERSION_NOT_NEWER|必须高于当前有效版本/.test(String(error?.message||'')+' '+String(error?.code||'')+' '+String(error?.dkdsDialog?.detail||''));
-  async function checkPluginUpdate({manual=false}={}){
-   if(pluginUpdateBusy)return;
-   pluginUpdateBusy=true;
+  // A click during the automatic read joins that same read. Intent belongs only
+  // to this mounted workbench and this check; it is not installation approval.
+  function checkPluginUpdate({manual=false}={}){
+   if(checking){
+    if(manual===true)checking.manual=true;
+    return checking.promise;
+   }
+   const request={manual:manual===true,promise:null};checking=request;
+   request.promise=Promise.resolve().then(()=>checkOnce(request)).finally(()=>{
+    if(checking===request)checking=null;
+   });
+   return request.promise;
+  }
+  async function checkOnce(request){
    try{
-    if(manual)ctx.status.set(tr('正在检查 DKTS 插件更新…','Checking for DKTS plugin updates…'));
+    if(request.manual)ctx.status.set(tr('正在检查 DKTS 插件更新…','Checking for DKTS plugin updates…'));
     const native=official();
     const info=native?await native.check():await readChannelInfo();
+    const manual=request.manual;
     if(native&&info.hotUpdate===true&&(!hotAuthority(info)||info.hotState!=null&&!hotStates.has(info.hotState))){
      ws.pluginUpdate=null;delete ws.pluginHotUpdate;ctx.status.set(tr('官方热更新状态尚未确认。','The official hot update status is unconfirmed.'));return;
     }
@@ -193,8 +205,7 @@
     // Tauri shows one exact locally parented native approval, only on an
     // explicit request. Normal startup merely reports that an update exists.
     if(manual||(!native&&pluginUpdatePrefs.get('dismissed')!==available.version))await promptPluginUpdate(available);
-   }catch(error){if(manual)ctx.status.set(tr('检查插件更新失败：','Plugin update check failed: ')+String(error.message||error));}
-   finally{pluginUpdateBusy=false;}
+   }catch(error){if(request.manual)ctx.status.set(tr('检查插件更新失败：','Plugin update check failed: ')+String(error.message||error));}
   }
   // An explicit Check Updates on the same signed pending identity is a
   // retry, not a new install prompt. Native still owns admission and the
