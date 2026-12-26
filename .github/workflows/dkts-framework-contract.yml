@@ -235,6 +235,8 @@ jobs:
     needs: [change-scope, resolve-build-identity]
     outputs:
       helper_sha: ${{ steps.paired.outputs.helper_sha }}
+      smb_picker_sha: ${{ steps.paired.outputs.smb_picker_sha }}
+      smb_seal_sha: ${{ steps.paired.outputs.smb_seal_sha }}
       parent_sha: ${{ steps.paired.outputs.parent_sha }}
       asar_sha: ${{ steps.paired.outputs.asar_sha }}
       app_archive_sha: ${{ steps.paired.outputs.app_archive_sha }}
@@ -302,20 +304,22 @@ jobs:
         run: |
           $status=git -C upstream/dkds status --porcelain
           if ($status) { throw "Upstream DKDS checkout was modified: $status" }
-      # Main release builds the exact sealed unsigned app and helper once.
-      # The separate trusted signer sees only the helper; final repack runs
+      # Main release builds the exact sealed unsigned app and two fixed native members once.
+      # The separate trusted signer sees only those members; final repack runs
       # without credentials before the existing outer-package signer.
-      - name: Build exact unsigned branded Windows helper and immutable app
+      - name: Build exact unsigned branded native pair and immutable app
         id: paired
         if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
         shell: pwsh
         run: ./tools/build-dkts-paired-native.ps1
-      - name: Upload exact unsigned native helper
+      - name: Upload only the two exact unsigned native members
         if: ${{ steps.paired.conclusion == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: DKTS-Paired-Unsigned-${{ github.sha }}
-          path: dist/paired-native-unsigned/dkds-paired-project-host.exe
+          path: |
+            dist/paired-native-unsigned/dkds-paired-project-host.exe
+            dist/paired-native-unsigned/dkds-smb-picker-host.exe
           if-no-files-found: error
           retention-days: 1
       - name: Upload exact sealed unsigned app and actual Core smoke report
@@ -603,31 +607,39 @@ jobs:
     timeout-minutes: 10
     outputs:
       signed_sha: ${{ steps.sign.outputs.signed_sha }}
+      smb_signed_sha: ${{ steps.sign.outputs.smb_signed_sha }}
     steps:
-      - name: Download exactly the unsigned helper from this run
+      - name: Download exactly the two fixed unsigned members from this run
         uses: actions/download-artifact@v4
         with:
           name: DKTS-Paired-Unsigned-${{ github.sha }}
           path: unsigned
-      - name: Sign only the one exact native helper with existing DKTS publisher
+      - name: Sign only the two fixed native members with existing DKTS publisher
         id: sign
         env:
           WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
           WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
           EXPECTED_UNSIGNED_SHA256: ${{ needs.windows-core-preview.outputs.helper_sha }}
+          EXPECTED_SMB_PICKER_UNSIGNED_SHA256: ${{ needs.windows-core-preview.outputs.smb_picker_sha }}
         shell: bash
         run: |
           set -euo pipefail
+          test -d unsigned && test ! -L unsigned
           helper=unsigned/dkds-paired-project-host.exe
           test -f "$helper" && test ! -L "$helper"
           [[ "$EXPECTED_UNSIGNED_SHA256" =~ ^[a-f0-9]{64}$ ]]
           test "$(sha256sum "$helper" | cut -d' ' -f1)" = "$EXPECTED_UNSIGNED_SHA256"
-          test "$(find unsigned -type f | wc -l)" -eq 1
+          picker=unsigned/dkds-smb-picker-host.exe
+          test -f "$picker" && test ! -L "$picker"
+          [[ "$EXPECTED_SMB_PICKER_UNSIGNED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          test "$(sha256sum "$picker" | cut -d' ' -f1)" = "$EXPECTED_SMB_PICKER_UNSIGNED_SHA256"
+          test "$(find unsigned -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)" = "$(printf '%s\n' dkds-paired-project-host.exe dkds-smb-picker-host.exe)"
           test -n "$WINDOWS_SIGNING_PFX"
           sudo apt-get install -y --no-install-recommends osslsigncode >/dev/null
           pfx="$RUNNER_TEMP/dkts-native-signing.pfx"
           sig="$RUNNER_TEMP/dkts-native-signature.der"
-          trap 'rm -f "$pfx" "$sig"' EXIT
+          picker_sig="$RUNNER_TEMP/dkts-smb-picker-signature.der"
+          trap 'rm -f "$pfx" "$sig" "$picker_sig"' EXIT
           umask 077
           printf '%s' "$WINDOWS_SIGNING_PFX" | base64 -d > "$pfx"
           mkdir signed
@@ -641,11 +653,23 @@ jobs:
           actual="$(openssl pkcs7 -inform DER -in "$sig" -print_certs | openssl x509 -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')"
           test "$actual" = '1A4C0243E07E5F26E19E2ACACD2589A855D683B6'
           echo "signed_sha=$(sha256sum "$out" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Upload the one signed native helper
+          picker_out=signed/dkds-smb-picker-host.exe
+          for tsa in http://timestamp.digicert.com http://timestamp.sectigo.com; do
+            if osslsigncode sign -pkcs12 "$pfx" -pass "$WINDOWS_SIGNING_PASSWORD" -n 'DK Test Studio' -h sha256 -ts "$tsa" -in "$picker" -out "$picker_out" >/dev/null; then break; fi
+            rm -f "$picker_out"
+          done
+          test -s "$picker_out"
+          osslsigncode extract-signature -in "$picker_out" -out "$picker_sig"
+          picker_actual="$(openssl pkcs7 -inform DER -in "$picker_sig" -print_certs | openssl x509 -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')"
+          test "$picker_actual" = '1A4C0243E07E5F26E19E2ACACD2589A855D683B6'
+          echo "smb_signed_sha=$(sha256sum "$picker_out" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Upload only the two signed native members
         uses: actions/upload-artifact@v4
         with:
           name: DKTS-Paired-Signed-${{ github.sha }}
-          path: signed/dkds-paired-project-host.exe
+          path: |
+            signed/dkds-paired-project-host.exe
+            signed/dkds-smb-picker-host.exe
           if-no-files-found: error
           retention-days: 1
 
@@ -690,15 +714,17 @@ jobs:
         with:
           name: DKTS-Paired-App-${{ github.sha }}
           path: dist/paired-release-input
-      - name: Download exact signed native helper
+      - name: Download exact two signed native members
         uses: actions/download-artifact@v4
         with:
           name: DKTS-Paired-Signed-${{ github.sha }}
           path: dist/paired-native-signed
-      - name: Exact signed helper stage, both actual installer payloads and real native owner
+      - name: Exact signed paired and SMB stage, both actual installer payloads and real native owner
         shell: pwsh
         env:
           EXPECTED_SIGNED_SHA256: ${{ needs.windows-paired-native-sign.outputs.signed_sha }}
+          EXPECTED_SMB_PICKER_SIGNED_SHA256: ${{ needs.windows-paired-native-sign.outputs.smb_signed_sha }}
+          EXPECTED_SMB_SEAL_SHA256: ${{ needs.windows-core-preview.outputs.smb_seal_sha }}
           EXPECTED_PARENT_SHA256: ${{ needs.windows-core-preview.outputs.parent_sha }}
           EXPECTED_ASAR_SHA256: ${{ needs.windows-core-preview.outputs.asar_sha }}
           EXPECTED_APP_ARCHIVE_SHA256: ${{ needs.windows-core-preview.outputs.app_archive_sha }}
