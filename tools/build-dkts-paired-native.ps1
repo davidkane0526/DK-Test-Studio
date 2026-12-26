@@ -1,7 +1,8 @@
 # Fixed hosted Windows unsigned DKTS branded paired host and independent SMB picker build. No credentials.
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
-if($env:GITHUB_ACTIONS -ne 'true' -or !$env:RUNNER_TEMP -or $env:GITHUB_REF -cne 'refs/heads/main'){throw 'Trusted hosted DKTS main build required.'}
+$proofRef=$env:GITHUB_REF -ceq 'refs/heads/feat/dkts-145-smb-picker-unsigned-proof' -and $env:GITHUB_REPOSITORY -ceq 'davidkane0526/DK-Test-Studio' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted'
+if($env:GITHUB_ACTIONS -ne 'true' -or !$env:RUNNER_TEMP -or ($env:GITHUB_REF -cne 'refs/heads/main' -and -not $proofRef)){throw 'Trusted hosted DKTS main build or exact isolated unsigned proof required.'}
 foreach($name in @('WINDOWS_SIGNING_PFX','WINDOWS_SIGNING_PASSWORD','CSC_LINK','CSC_KEY_PASSWORD','WIN_CSC_LINK','WIN_CSC_KEY_PASSWORD','CSC_KEY_LINK')){if([Environment]::GetEnvironmentVariable($name)){throw 'Signing credentials must not reach unsigned build.'}}
 $workspace=$PWD.Path
 $stage=Join-Path $workspace 'dist/dkts-framework-staging'
