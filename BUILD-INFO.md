@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a603` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.142`.
-- **Pinned read-only DKDS source:** 3.72.107 (signed a1330), see `tools/dkds-pin.json`.
+- **Development identity:** `a604` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.143`.
+- **Pinned read-only DKDS source:** 3.72.108 (signed a1331), see `tools/dkds-pin.json`.
 - **Bundled DKTS native plugin:** `0.8.274` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.141 a603`.
+- **Previous published full release:** `V0.3.142 a604`.
+
+## 2026-12-26 · Core 3.72.108 / responsive Plugin Manager
+
+- Follow exact signed Core 3.72.108 a1331. Plugin Manager search, filters and actual available toolbar controls adapt to the available width; preserve existing control identity, keyboard order and mobile projection.
+- Existing signed 4200 plugin 0.8.274, KULT bytes, Pulse Sampler 1.9.34 and Data Center 1.15.41 stay unchanged.
 
 ## 2026-12-26 · Core 3.72.107 / owner-card resource status and Data Center
 
