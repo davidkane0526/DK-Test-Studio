@@ -1,0 +1,68 @@
+name: DKTS scoped manual update click against its exact SDK and real browser card
+on:
+  push:
+    branches: [feat/dkts-manual-check-intent-proof]
+permissions:
+  contents: read
+jobs:
+  canonical:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && github.ref == 'refs/heads/feat/dkts-manual-check-intent-proof' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - expected: lost
+            source: f10db9fdc44ccd51f82b5f8ba3b7c4badf7c6e88
+          - expected: promoted
+            source: e1d79e8554f62898e304af031fc050b3e375d87b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: proof
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: product
+          ref: ${{ matrix.source }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: e7c049d4de0fe8b0ca54f66f58166b447857dea2
+          path: compat/dkds
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate canonical pinned SDK, ordinary generated ZIP and native parser (never publish)
+        working-directory: product
+        env:
+          DKTS_DKDS_SOURCE: ${{ github.workspace }}/compat/dkds
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ matrix.source }}"
+          test "$(git -C "$DKTS_DKDS_SOURCE" rev-parse HEAD)" = "$(node -p 'require("./tools/dkds-pin.json").commit')"
+          test "$(node -p 'require("./integrations/dkds-native/plugin.json").version')" = 0.8.273
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+          node "$DKTS_DKDS_SOURCE/sdk/tools/dkds-plugin.js" validate integrations/dkds-native
+          npm run plugin:native
+          node tests/verify-plugin-format2.cjs
+          node tools/verify-native-dkds-install.cjs "$DKTS_DKDS_SOURCE" dist/DKTS-4200A-native-v0.8.273.dkplugin
+          node --test tests/dkts-official-tauri-update.test.cjs tests/hot-update-official-ui.test.cjs tests/plugin-update-pending.test.cjs tests/dkts-manual-update-guard.test.cjs
+      - name: Build and exercise same-source workbench, blocked background read and trusted card clicks
+        working-directory: product
+        env:
+          DKTS_DKDS_SOURCE: ${{ github.workspace }}/compat/dkds
+          EXPECTED: ${{ matrix.expected }}
+        run: |
+          set -euo pipefail
+          npm install --no-save --ignore-scripts --no-package-lock --no-audit --no-fund playwright@1.55.0
+          node tools/build-same-source-preview.cjs "$DKTS_DKDS_SOURCE" "$RUNNER_TEMP/preview"
+          if command -v google-chrome >/dev/null; then
+            export DKTS_CHROMIUM="$(command -v google-chrome)"
+          else
+            npx --no-install playwright install --with-deps chromium
+          fi
+          node "$GITHUB_WORKSPACE/proof/tests/proof-dkts-manual-check-browser.cjs" "$RUNNER_TEMP/preview" "$EXPECTED"
