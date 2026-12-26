@@ -11,6 +11,22 @@ function validNativePin(pin){
   pin.schema===1&&pin.repository==='davidkane0526/DK-Data-Studio'&&pin.features==='electron-native-host'&&pin.binary==='dkds-paired-project-host'&&
   [pin.commit,pin.tree,pin.coreCargoLockBlob,pin.standaloneCargoLockBlob].every(v=>typeof v==='string'&&SHA.test(v)&&v!=='0'.repeat(40));
 }
+function validSmbPickerNativePin(pin){
+ const keys=['schema','repository','commit','tree','coreCargoLockBlob','standaloneCargoLockBlob','features','binary'];
+ return !!pin&&typeof pin==='object'&&!Array.isArray(pin)&&Object.keys(pin).sort().join('|')===keys.sort().join('|')&&
+  pin.schema===1&&pin.repository==='davidkane0526/DK-Data-Studio'&&Array.isArray(pin.features)&&pin.features.length===0&&
+  pin.binary==='dkds-smb-picker-host'&&
+  [pin.commit,pin.tree,pin.coreCargoLockBlob,pin.standaloneCargoLockBlob].every(v=>typeof v==='string'&&SHA.test(v)&&v!=='0'.repeat(40));
+}
+function verifySmbPickerNative(root,pkg,product){
+ const adapter=path.join(root,'tools/windows/prepare-smb-picker-package.js');
+ const source=path.join(root,'tools/windows/smb-picker-native-source-pin.json');
+ if(!fs.existsSync(adapter)&&!fs.existsSync(source))return false;
+ if(!fs.existsSync(adapter)||!fs.existsSync(source)||!verifyPairedNative(root,pkg,product))throw Error('Exact shared SMB picker requires the unchanged paired package family and independent source pin');
+ const pin=JSON.parse(fs.readFileSync(source,'utf8'));
+ if(!validSmbPickerNativePin(pin))throw Error('Exact independent SMB picker native source pin required');
+ return true;
+}
 function verifyPairedNative(root,pkg,product){
  const resolver=path.join(root,'desktop/main-modules/paired-native-product.js');
  if(!fs.existsSync(resolver))return false;
@@ -36,4 +52,4 @@ function applySmokeReadiness(replace){
   "  $named=[System.Windows.Automation.OrCondition]::new($names)",
   "  $named=if($names.Count -eq 1){$names[0]}else{[System.Windows.Automation.OrCondition]::new($names)}");
 }
-module.exports=Object.freeze({verifyPairedNative,validNativePin,applySmokeReadiness,FAMILY});
+module.exports=Object.freeze({verifyPairedNative,validNativePin,verifySmbPickerNative,validSmbPickerNativePin,applySmokeReadiness,FAMILY});

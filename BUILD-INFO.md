@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a605` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.144`.
-- **Pinned read-only DKDS source:** 3.72.109 (signed a1332), see `tools/dkds-pin.json`.
+- **Development identity:** `a606` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.145`.
+- **Pinned read-only DKDS source:** 3.72.110 (signed a1333), see `tools/dkds-pin.json`.
 - **Bundled DKTS native plugin:** `0.8.274` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.143 a605`.
+- **Previous published full release:** `V0.3.144 a606`.
+
+## 2026-12-26 · Core 3.72.110 / native SMB folder picker
+
+- Follow exact signed Core 3.72.110 a1333. The Windows SMB Browser opens the ordinary native folder picker for explicit mapped-drive or UNC selection. Only the selected network folder is exposed to the existing read/import broker; cancel, local folder, and unselected parent paths do not grant access.
+- The two fixed native helpers are independently pinned to reviewed immutable source and package seals; both retain the existing publisher identity. The separate SMB picker does not change paired current-project ownership or existing signed plugin bytes.
 
 ## 2026-12-26 · Core 3.72.109 / explicit SMB UNC
 
