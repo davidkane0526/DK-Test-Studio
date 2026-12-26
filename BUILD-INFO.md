@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a599` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.140`.
-- **Pinned read-only DKDS source:** 3.72.105 (signed a1321), see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.273` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.139 a599`.
+- **Development identity:** `a600` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.141`.
+- **Pinned read-only DKDS source:** 3.72.106 (a1329), see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.274` (same source and exact KULT resource bytes as the independent update).
+- **Previous published full release:** `V0.3.140 a600`.
+
+## 2026-12-26 · Core 3.72.106 / Pulse Sampler and 4200 update intent
+
+- Follow exact Core 3.72.106 and include Pulse Sampler 1.9.34. New multicycle sequences repeat the requested number of times; previously saved segments are not rewritten.
+- Bundle the signed 4200 plugin 0.8.274 source. A manual update check during a background check now shares its result instead of dropping the click. Repeated clicks do not start multiple decisions, and cancellation does not replay the request. The existing native update and project-data protections remain.
 
 ## 2026-12-25 · Core 3.72.105 / shared package family and current-project availability
 
