@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a600` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.141`.
-- **Pinned read-only DKDS source:** 3.72.106 (a1329), see `tools/dkds-pin.json`.
+- **Development identity:** `a603` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.142`.
+- **Pinned read-only DKDS source:** 3.72.107 (signed a1330), see `tools/dkds-pin.json`.
 - **Bundled DKTS native plugin:** `0.8.274` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.140 a600`.
+- **Previous published full release:** `V0.3.141 a603`.
+
+## 2026-12-26 · Core 3.72.107 / owner-card resource status and Data Center
+
+- Follow the exact signed Windows/Android Core 3.72.107 a1330. The existing host-owned resource install status now appears on its owning plugin card; no extra global resource text, no unrelated native authority or recipe changes.
+- Bundle the shared Data Center 1.15.41 Unit and semantic multi-selection presentation. The existing signed 4200 plugin 0.8.274, KULT bytes and Pulse Sampler 1.9.34 remain unchanged.
 
 ## 2026-12-26 · Core 3.72.106 / Pulse Sampler and 4200 update intent
 
