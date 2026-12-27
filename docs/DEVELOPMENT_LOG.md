@@ -3809,3 +3809,12 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - Follow exact DKDS Core 3.72.115 (eab5c879fa527343a177fae3b8773f8ae962ad52); retain the 4200 package (0.8.278, SHA-256 761f31b734699cfd76d6bd0d70466cbf065a3a8af338ddd96a0f3f5b65c1cdba). No shell/host copy or scientific raw-data format change.
 - Cloud branded renderer check: Cancel/Save As/Escape, five import actions over actual synthetic CSV selection and removal, and no page errors. Real 4200 acceptance is not claimed.
 - Verified real staged Pixel geometry at 1280, 860 and 390 px across all three densities: four inline source-setting Fields have at most 0.008 CSS px center error, and four stacked strategy Fields retain 7 px label-to-control separation. This is not a global all-controls proof.
+
+## 2026-12-27 / 逐点采集中的视口缓存压缩（0.8.280 合并候选；.279 未发布）
+- 已发行基线 0.8.278 / DKTS `d3a358f1085a7825ee0eec2071e7b7101d2643e7`。离线合成采集 262,144 行后放大旧区间，原有细节缓存完整可见；继续采集 256 行跨越实时投影的历史块压缩门槛。旧缓存仍指向被淘汰的块，预算被占满，SVG 中原区间的 1,803 个代表点退化为 35 个，视口不恢复。
+- 修复：合并历史块时转移可完整复用的有界精确投影缓存，保持间断与原始采集顺序；不完整的旧缓存或详情读取任务释放，允许按需重建。原始数据及保存 / CSV 路径未改。云端实际界面重复相同缩放、追加流程，视口 1,803→1,803，旧数据重复读取 0；262,400 行、含一处 NaN 的模拟序列导出 262,399 个有效绘图点。所有数据是隔离测试合成数据，未访问用户电脑或实机。
+
+### 续：更长的实时测量（600,000 行）
+- 即使缓存淘汰已经修正，多轮压缩后最早的投影块仍可大于 8,192 个详情点预算。旧逻辑直接跳过整个块；在合成 60 万行数据中，用户将横轴缩至 500～550 后只有 0/51 个可见真实点，原始光标未读取一次。
+- 后续候选按源行切片读取与当前视口相交的大块，仅保留有限的视口真实点，以及连续视口外区段的首尾。缺读值仍断开；若窗口实际过密，则停止此域的详情构建并保留明确的 extrema 摘要，不会每次刷新徒劳重读。全局轴范围仍采用完整原始块的精确边界。
+- 真实云端图窗中，最早大块被压缩后，缩放 245～275 取回 30 个有效点，缺点 255 处保持断开；移动到 500～550 取回 51/51 个实际点，只读相交的 16,384 行旧块。未改变原始数据和仪器指令。0.8.279 仅为离线候选，未签名或发布；两个修复合并为 0.8.280，保留此前已发行版本。

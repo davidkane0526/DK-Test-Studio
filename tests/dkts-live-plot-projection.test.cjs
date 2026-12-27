@@ -83,3 +83,48 @@ test('previous stages stay separate, a page sees only its own samples, and no mi
  const [gap]=g.steady({width:650});assert.ok(gap.points.find(p=>p.rowIndex===256)?.breakBefore);
  assert.ok(!gap.points.some(p=>p.rowIndex===255));
 });
+
+// The detail cache stays at a fixed budget while live blocks are compacted.
+// While observing a previously zoomed segment, incoming data must not discard
+// those exact points or silently bridge a NaN across the former tile boundary.
+test('compaction during a live close zoom preserves cached detail, gaps and acquisition order',()=>{
+ const f=fixture();f.set({mode:'gaps',commit:262144});const view={width:1024,xDomain:[0,8191]};
+ const inside=c=>c.points.filter(p=>p.x>=0&&p.x<=8191);
+ const before=inside(f.steady(view)[0]);assert.ok(before.length>1000);assert.ok(before.some(p=>p.rowIndex===256&&p.breakBefore));
+ const calls=f.readCalls.length;f.set({commit:262400});
+ const during=inside(f.steady(view)[0]);
+ assert.deepEqual(during,before,'old zoom degraded to extrema as unrelated points arrived');
+ assert.equal(f.readCalls.slice(calls).reduce((n,x)=>n+x.end-x.start,0),256,'compacting complete cached blocks reread old evidence');
+ // One half of a compacted pair may not have been cached. Its retained budget
+ // must be released, and exact points must become available inside the new zoom.
+ f.set({commit:327936});const y=f.steady({width:800,xDomain:[126,210]})[0];
+ assert.deepEqual(y.points.filter(p=>p.x>=126&&p.x<=210).map(p=>p.rowIndex),Array.from({length:85},(_,i)=>126+i));
+});
+test('an active one-block zoom reacquires its exact points after that block is replaced',()=>{
+ const f=fixture();f.set({commit:262144});
+ const view={width:650,xDomain:[50,100]},inside=c=>c.points.filter(p=>p.x>=50&&p.x<=100).map(p=>p.rowIndex);
+ const before=inside(f.steady(view)[0]),expected=Array.from({length:51},(_,i)=>50+i);
+ assert.deepEqual(before,expected);
+ f.set({commit:262400});
+ assert.deepEqual(inside(f.steady(view)[0]),expected);
+});
+
+test('a close zoom reads exact old points inside a compacted block larger than the detail budget',()=>{
+ const f=fixture();f.set({mode:'gaps',commit:600000});f.steady({width:650});
+ const count=f.readCalls.length,view={width:650,xDomain:[245,275]};
+ const zoom=f.steady(view)[0],inside=zoom.points.filter(p=>p.x>=245&&p.x<=275);
+ assert.deepEqual(inside.map(p=>p.rowIndex),Array.from({length:31},(_,i)=>245+i).filter(i=>i!==255));
+ assert.ok(inside.some(p=>p.rowIndex===256&&p.breakBefore));
+ assert.equal(zoom.bounds.yMax,43000,'clipping reduced the exact full-run extrema');
+ assert.ok(f.readCalls.slice(count).reduce((n,x)=>n+x.end-x.start,0)<=32768,'a narrow viewport reread too much history');
+});
+// The budget remains bounded even if a compacted interval contains more
+// visible samples than can be retained. A later paint does not retry endlessly.
+test('a dense old viewport remains a bounded summary, without repeated futile reads',()=>{
+ const f=fixture();f.set({commit:600000});f.steady({width:650});
+ const domain={width:650,xDomain:[0,12000]},first=f.steady(domain)[0],calls=f.readCalls.length;
+ assert.ok(first.points.length<12000);
+ f.steady(domain);assert.equal(f.readCalls.length,calls);
+ const narrow=f.steady({width:650,xDomain:[500,550]})[0];
+ assert.deepEqual(narrow.points.filter(p=>p.x>=500&&p.x<=550).map(p=>p.rowIndex),Array.from({length:51},(_,i)=>500+i));
+});

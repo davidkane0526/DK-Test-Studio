@@ -181,3 +181,23 @@ test('the timing test is checked on the terminals it runs; a wiring it cannot us
  const page=wired({G:'PMU1-1',B:'SMU2',D:'SMU1'}),found=panel(page).app.pageParameterIssue(page);
  assert.equal(found.path,'port.B');assert.match(found.message,/B 不能接 SMU/);
 });
+
+// The editor preflight contract must remain light for every PMU-based route,
+// not merely the interleaving template. Keep the complete command builder in Run.
+test('all PMU editor templates use structure-only preflight, never the execution compiler',()=>{
+ const pulseTemplates=['pulse','arb','pund','pe-loop','endurance','prog-erase','pmu-smu-hybrid','pmu-smu-interleave','pmu-smu-corun'];
+ const pages=pulseTemplates.map(template=>m.add(initial(),template).pages.at(-1));
+ const time=m.add(initial(),'time').pages.at(-1);
+ time.timing=m.switchTimeMode(time.timing,m.TIME_PMU_MODE);pages.push(time);
+ const retention=m.add(initial(),'retention').pages.at(-1);
+ retention.timing={...retention.timing,instrument:'pmu',readType:'scheduled'};pages.push(retention);
+ for(const page of pages){
+  const view=panel(page);
+  view.app.measurementRuntime.pulseRouting=()=>({resources:['PMU1-1','PMU1-2'],issues:[]});
+  const info=view.app.pulseEditorInfo(page);
+  assert.equal(info?.deferredCompilation,true,page.template);
+  assert.ok(info.parts.some(part=>part.includes('commands are built when the test starts')),page.template);
+  for(let i=0;i<3;i++)view.refresh();
+  assert.equal(view.prepares,0,page.template);assert.equal(view.starts,0,page.template);
+ }
+});
