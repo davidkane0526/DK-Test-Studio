@@ -49,7 +49,8 @@ test('where D is read decides how it is read',()=>{
  f.cell('steps.rows.0.durationUs').onCommit('100');f.reading('steps.rows.0.read').pick('Id');f.reading('steps.rows.1.read').pick('Id');
  assert.deepEqual([0,1].map(i=>steps(f).rows[i].read),['Ig, Ib, Id','']);
  assert.equal(model.resolveSteps(f.active()).template,'pmu-smu-corun');
- assert.ok(f.texts().some(text=>/第 1 步：脉冲加着时读 D/.test(text)));
+ assert.ok(f.texts().some(text=>/第 1 步：计划在脉冲中读 D/.test(text)));
+ assert.ok(f.texts().some(text=>/独立计时.*波形结束后返回数据/.test(text)));
  const wiring=f.selects().find(row=>row.key==='steps-wiring');assert.equal(wiring.value,'no');wiring.onChange('yes');
  assert.equal(f.selects().find(row=>row.key==='steps-wiring').value,'yes');
  f.reading('steps.rows.0.read').pick('Id');f.reading('steps.rows.1.read').pick('Id');

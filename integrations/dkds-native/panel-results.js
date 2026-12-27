@@ -27,6 +27,11 @@
   // remain preferences; switching tests or showing an older run must not overwrite them.
   const PE='xy|peFieldKVcm|pePolarizationUCcm2',PE_READ='xy|peWriteV|peReadConductanceS';
   function recipe(page){
+   if(page?.template==='pmu-smu-corun'){
+    const kinds=model.CORUN_PLOT_KINDS;
+    return {first:kinds[0],corun:true,kinds:new Set(kinds),cols:new Set(['corunPmuTimeS','corunHostBeginS','corunHostEndS',
+     'drainCurrentA','drainVoltageV','gateCurrentA','gateVoltageV','bodyCurrentA','bodyVoltageV'])};
+   }
    const t=page?.timing,pulse=page?.kind==='pulse'?t:page?.kind==='time'&&t?.mode===model.TIME_PMU_MODE?t.pmu:null;
    if(pulse){
     const {I,V}=model.pulseOutputQuantities(pulse),smu=pulse.testMode==='smu-sweep';
@@ -54,7 +59,7 @@
    const kinds=pagePlots[page?.kind]||[],first=model.dcOutputsKind(page)||kinds[0]||'raw';
    // For DC/retention, non-Outputs can still be acquired. Resolve those manual axes
    // against the actual table, not a guess based on editable port settings.
-   const cols=page?.kind==='dc'?new Set(Object.keys(model.XY_SIGNALS).filter(key=>!/^pulse|^pe[A-Z]|^retention/.test(key))):
+   const cols=page?.kind==='dc'?new Set(Object.keys(model.XY_SIGNALS).filter(key=>!/^pulse|^pe[A-Z]|^retention|^corun/.test(key))):
     page?.kind==='retention'?new Set(Object.keys(model.XY_SIGNALS).filter(key=>/^(timeS|drain|pulse|retention)/.test(key))):null;
    return {first,kinds:new Set([first,...kinds]),cols};
   }
@@ -99,7 +104,15 @@
     s.routines.find(routine=>routine.id===page?.routineId)?.deviceId===s.activeDeviceId;
   }
   // PMU channels and time events of one run are published separately.
-  const baseRunId=run=>String(run?.routineRunId||run?.runId||'').replace(/-(?:PMU\d+-[12]|e\d+)$/i,'');
+  const runKey=(run,meta)=>{
+   const id=String(run?.runId||'');
+   // D is the direct SMU table of a parallel run, not an arbitrary suffix
+   // of unrelated imported or historical acquisitions. Older co-run tables
+   // already record their separate clock origin even without the scope flag.
+   const corun=run?.corun?.independentTimebases===true||meta?.metadata?.timeOrigin==='smu-host-call-clock';
+   return id.replace(corun?/-(?:PMU\d+-[12]|e\d+|D)$/i:/-(?:PMU\d+-[12]|e\d+)$/i,'');
+  };
+  const baseRunId=(run,meta)=>run?.routineRunId||runKey(run,meta);
   // R-20261202-018: a record names only what its view cannot tell by itself. A device with
   // several routines names the routine; same-named tests of one routine get their tree position.
   function historyLabeler(s){
@@ -135,7 +148,7 @@
    for(const entry of entries){
     const test=entry.run.pageId||entry.run.pageName||'',key=(entry.run.routineId||'')+'\n'+test;
     if(!groups.has(key))groups.set(key,{name:test?null:entry.ref.name||entry.ref.artifactId,run:entry.run,count:0,runs:new Map()});
-    const group=groups.get(key),id=baseRunId(entry.run)||entry.ref.artifactId;group.count++;
+    const group=groups.get(key),id=baseRunId(entry.run,entry.meta)||entry.ref.artifactId;group.count++;
     if(!group.runs.has(id))group.runs.set(id,[]);
     group.runs.get(id).push(entry);
    }
@@ -161,10 +174,8 @@
    // A new round hides the previous one as soon as it starts.
    const focused=ws.foregroundRun&&status.activeProjectRun&&status.runId===ws.foregroundRun.id&&
     (scopeId(state())===ws.foregroundRun.scope||status.run.running&&runInScope());
-   const data=available.map(ref=>({ref,run:acquisition(ref.meta||artifactMetadata(ref.artifactId))}));
-   // PMU channels and P1-04 time events of one run are published separately.
-   const runKey=run=>String(run.runId||'').replace(/-(?:PMU\d+-[12]|e\d+)$/i,'');
-   const matching=focused?data.filter(({run})=>run.routineRunId===ws.foregroundRun.id||runKey(run)===ws.foregroundRun.id):data;
+   const data=available.map(ref=>{const meta=ref.meta||artifactMetadata(ref.artifactId);return {ref,meta,run:acquisition(meta)};});
+   const matching=focused?data.filter(({run,meta})=>run.routineRunId===ws.foregroundRun.id||runKey(run,meta)===ws.foregroundRun.id):data;
    // Publication registers PMU channels / routine steps serially. The terminal
    // event carries the full set of IDs; do not present just the first as a completed run.
    if(focused&&scopeId(state())===ws.foregroundRun.scope){
@@ -181,8 +192,8 @@
     (b.run.routineCycle||0)-(a.run.routineCycle||0)||(b.run.stageIndex||0)-(a.run.stageIndex||0))[0];
    if(!latest)return focused?[]:available.length===1?available:[];
    // R-20261201-015: all cycles of one multi-count run stay together.
-   const groupKey=run=>run.routineRunId||runKey(run);
-   return matching.filter(({run})=>groupKey(run)===groupKey(latest.run)).map(({ref})=>ref);
+   const groupKey=item=>baseRunId(item.run,item.meta);
+   return matching.filter(item=>groupKey(item)===groupKey(latest)).map(({ref})=>ref);
   }
   function openRunResults(page,runId,routine=false){
    ws.editorOpen=false;
@@ -213,7 +224,10 @@
   function inputs(axis,rows){
    let target=null;if(isTargetPlot(axis)){try{target=model.targetForAxis(model.dcTargetColumns(active()),axis);}catch{return null;}}
    const available=target?.needsVector?rows.filter(row=>{const st=acquisition(row.meta||artifactMetadata(row.artifactId)).runState;return !st||st==='completed';}):rows;
-   const refs=['it','vt'].includes(axis)?available.map(row=>({...row,timeSignals:acquisition(row.meta||artifactMetadata(row.artifactId)).timeSignals})):available;
+   const refs=available.map(row=>{
+    const meta=row.meta||artifactMetadata(row.artifactId);
+    return {...row,meta,...(['it','vt'].includes(axis)?{timeSignals:acquisition(meta).timeSignals}:{})};
+   });
    return {refs,axis:isTargetPlot(axis)?'target':axis,target};
   }
   app.plansFor=(axis,rows)=>{
@@ -359,7 +373,11 @@
    const f=ws.foregroundRun,status=measurementRuntime.status({summary:true}),scope=scopeId(s),r=recipe(page);
    const focused=f&&status.activeProjectRun&&status.runId===f.id&&scope===f.scope;
    const recipeMatches=!f?.recipes?.[page.id]||f.recipes[page.id]===r.first;
-   if(focused&&(!f.complete||!recipeMatches)){
+   // A failed/cancelled co-run may still return verified partial PMU or SMU
+   // records. Resolve the best explicit clock axis only after the retained
+   // artifact receipt, without re-labelling the run as complete.
+   const corunReturned=r.corun&&recipeMatches&&!f?.awaiting&&f?.expected?.length&&!status.run.running&&!status.saving;
+   if(focused&&(!f.complete||!recipeMatches)&&!corunReturned){
     // Never replace a deliberate manual axis, introduce a derived value
     // before its windows exist, or borrow another stage's source. Keep this
     // temporary raw axis while saving/awaiting and for any retained partial

@@ -167,3 +167,35 @@ test('empty, ordinary and historical records retain their established axis polic
  noDerived.add('raw-only','no-derived-PMU1-1',{timeS:[1,2],pulseCurrentA:[1,2],peFieldKVcm:[NaN,NaN],pePolarizationUCcm2:[NaN,NaN]});
  noDerived.finish(['raw-only']);assert.equal(noDerived.ws.frameKinds[0],'it');assert.deepEqual(noDerived.curves()[0].points.map(p=>p.y),[1,2]);
 });
+
+const CORUN_SMU='xy|corunHostBeginS|drainCurrentA,drainVoltageV',CORUN_PMU='xy|corunPmuTimeS|gateCurrentA,bodyCurrentA';
+const coRunCols={host:{timeS:[.05,.06,.10,.11],corunHostBeginS:[.05,.06,.10,.11],corunHostEndS:[.055,.065,.105,.115],drainCurrentA:[-2e-6,NaN,3e-6,NaN],drainVoltageV:[NaN,-.1,NaN,-.11]},
+ gate:{timeS:[.001,.002,.003],corunPmuTimeS:[.001,.002,.003],gateCurrentA:[-1e-9,-2e-9,3e-9],gateVoltageV:[.5,.4,.2]},
+ body:{timeS:[.0015,.0045],corunPmuTimeS:[.0015,.0045],bodyCurrentA:[4e-9,5e-9],bodyVoltageV:[-.5,-.4]}};
+function addCorun(h,id,run,channel,legacy=false){
+ const role=channel==='D'?'host':channel==='PMU1-1'?'gate':'body',host=role==='host';
+ const out=h.add(id,run+'-'+channel,coRunCols[role],h.page(),{...(legacy?{}:{corun:{independentTimebases:true}}),xColumn:host?'corunHostBeginS':'corunPmuTimeS',outputColumns:host?['drainCurrentA','drainVoltageV']:[role+'CurrentA',role+'VoltageV']});
+ out.meta.metadata.timeOrigin=host?'smu-host-call-clock':'pmu-card-clock';
+ return out;
+}
+test('co-run three-table receipt groups the independent D clock with both PMU channels without blending clocks',()=>{
+ const h=mount('pmu-smu-corun');assert.equal(h.ws.frameKinds[0],CORUN_SMU);h.start('co');
+ addCorun(h,'gate','co','PMU1-1');addCorun(h,'body','co','PMU1-2');h.finish(['gate','body','host']);assert.deepEqual(h.ids(),[]);
+ const host=addCorun(h,'host','co','D',true);h.app.refreshData();assert.deepEqual(h.ids().sort(),['body','gate','host']);
+ const pts=h.curves().map(c=>c.points);assert.deepEqual(pts,[[{x:.05,y:-2e-6},{x:.10,y:3e-6}],[{x:.06,y:-.1},{x:.11,y:-.11}]]);
+ const refs=h.app.frameSources(0);assert.deepEqual(h.app.curves(CORUN_PMU,refs).map(c=>c.points.map(p=>p.x)),[[.001,.002,.003],[.0015,.0045]]);
+ for(const kind of ['it','vt','iv','xy|timeS|drainCurrentA,gateCurrentA','xy|corunPmuTimeS|drainCurrentA','xy|corunHostBeginS|gateCurrentA'])assert.equal(h.app.plansFor(kind,refs).length,0,kind);
+ assert.deepEqual(h.app.historyRuns().map(g=>g.runs.map(r=>r.entries.length)),[[3]]);
+ assert.deepEqual([...host.columns.corunHostBeginS],coRunCols.host.corunHostBeginS);
+ h.app.saveGraphSetting(0,'kind',CORUN_PMU);h.start('manual');addCorun(h,'next-host','manual','D');addCorun(h,'next-gate','manual','PMU1-1');h.finish(['next-host','next-gate']);assert.equal(h.ws.frameKinds[0],CORUN_PMU);
+});
+test('co-run partial return with no valid SMU samples chooses an actually drawable PMU axis, not a fictitious complete result',()=>{
+ const h=mount('pmu-smu-corun');h.start('partial');addCorun(h,'gate','partial','PMU1-1');addCorun(h,'body','partial','PMU1-2');
+ h.finish(['gate','body'],{run:{state:'stopped',running:false,liveRows:[]}});
+ assert.equal(h.ws.foregroundRun.complete,false);assert.deepEqual(h.ids().sort(),['body','gate']);assert.match(h.ws.frameKinds[0],/^xy\|corunPmuTimeS\|/);assert.ok(h.curves().length>0);
+ const restored=mount('pmu-smu-corun');addCorun(restored,'g','old','PMU1-1',true);addCorun(restored,'b','old','PMU1-2',true);addCorun(restored,'d','old','D',true);restored.app.refreshData();assert.equal(restored.ids().length,3);
+});
+test('an unrelated identifier ending with D is not merged into an ordinary two-channel pulse record',()=>{
+ const h=mount('pulse');h.add('gate','ordinary-PMU1-1');h.add('body','ordinary-PMU1-2');h.add('unrelated','ordinary-D',pulseCols);
+ assert.deepEqual(h.app.historyRuns().map(g=>g.runs.map(r=>r.entries.length).sort()),[[1,2]]);
+});
