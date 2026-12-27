@@ -3847,3 +3847,9 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - Follow exact Core a4fef70270aaa235669a5349004dad7c0b26eee8. Alongside the shared header/metric spacing, mobile ContextMenu uses the platform 44px row target, while desktop density is retained.
 - .150-a626 did not publish: original Windows physical UIA proof matched the statusbar with the same localized LAN title. Exact prior app and signed native artifacts in GitHub hosted diagnostic 52135966267 identified class plugin-status-item quiet; 52136780085 proved the actual menu leaf AutomationId lanWebBtn under manageMenu, rejecting the statusbar and passing real LAN/cross-PC/SMB postconditions. V3 is the exact shared source, preserved byte-for-byte by downstream staging.
 - Bundle independently signed 4200 0.8.282 raw ZIP 2,085,686 B SHA256 0d58836d43d20f3cc01a210e7964bfd99c03cef790b84e91d123ca68885fff80; bounded mixed timing preflight preserves port mapping and measured raw data. No user computer or real instrument access.
+
+## 2026-12-28 / 长时间不采集保持的合法 TIME:ADD 自动定义（0.8.283 候选）
+- 基线：正式 4200 0.8.282，DKTS `c181010`。Keithley 官方 [KXCI Rev F](https://download.tek.com/manual/4200A-KXCI-907-01F_Sept2026.pdf)，印刷 7-55/7-56 页，规定 10 ns 计时、每次最多 128 个定义值，初始 TIME 可达 40 s，追加 TIME:ADD 每段最多 1 s。已有编译器按此切分 STARTV/STOPV/TIME/MEAS 数组，原保护和定义总量门禁保留。
+- 实际旧版中，前 127 个 1 ms 采集步骤之后不采集的恒压保持由 1 s 改为 5 s 会被拒绝；用户若手工录入五个 1 s 不采集保持则可执行。新高层混合时序表只拆分明确不采集 G/B/D 的恒压保持，把追加部分按最多 1 s 定义为等电平、不采集的子段；保留一条逻辑行。两路共同段边界、测量窗口、边沿、循环及时间总和不变。若末尾剩余不足原厂最短段，则从前一个恒压子段平移少量整数时钟刻度，保持总时长精确。
+- 保护边界：有任何采集标记的保持、线性边沿、会被补为隐式 PMU 采集窗的双通道块不拆。原有 2048 总段预算先算数量再展开，不能静默扩展过预算或发额外指令列表；直接编辑底层 SARB 段仍按原厂定义限值验证。
+- 严格离线对照：正式 .282 手工五段的 KXCI 完整 setup 数组 SHA256 `9a7d03433a156bbb8111351b2830f15b4d1d6d3eb3eab6e5cd86f1a44315601d`，新自动分段生成完全相同的命令数组、每路135段、1025602000总时钟刻度（含两循环结束归零）。混合段后 SMU 与 CoRun 实际编译 wire 对照一致。真实云端表保留129行，该行显示5 s，内部5个1 s无采集恒值定义，原逻辑单循环5128000µs。无用户数据或实机操作；未宣称已完成物理验证。

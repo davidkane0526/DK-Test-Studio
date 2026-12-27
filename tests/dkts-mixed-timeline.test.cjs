@@ -165,3 +165,44 @@ test('a later TIME:ADD duration is explained early without changing the document
  // No replacement with guessed/interpolated samples: the typed long hold stays.
  assert.equal(p.timing.steps.rows[127].durationUs,'40000000');
 });
+
+test('an unmeasured late constant hold compiles to byte-identical KXCI commands as equivalent manually entered 1 s holds',()=>{
+ const head=Array.from({length:127},()=>row(1000,.5,-.5,0,'GB')),tail=[row(1000,.5,-.5,0,'GB')];
+ const manual=table([...head,...Array.from({length:5},()=>row(1e6,.5,-.5,0)),...tail],{loops:'2'},{D:'None'});
+ const automatic=table([...head,row(5e6,.5,-.5,0),...tail],{loops:'2'},{D:'None'});
+ assert.equal(m.stepIssue(automatic),null);
+ const actual=m.resolveSteps(automatic),reference=m.resolveSteps(manual);
+ assert.equal(automatic.timing.steps.rows.length,129,'operator table keeps the one hold');
+ for(const key of ['arb','arbPartner'])assert.deepEqual(json(actual.timing[key]),json(reference.timing[key]));
+ assert.equal(actual.stepPlan.totalUs,5128000);assert.equal(actual.stepPlan.loops,2);
+ const compile=q=>{const v=q.timing;return k.compileSweep({executionMode:'pulse',settings:v,resource:'PMU1-1',wiringConfirmed:true,arbPartner:{settings:{...v,...v.arbPartner},resource:'PMU1-2',wiringConfirmed:true}},hw);};
+ const a=compile(actual),b=compile(reference);assert.equal(a.canExecute,true);
+ assert.equal(a.pulse.durationTicksExact,'1025602000');assert.deepEqual(json(a.pulse.setup),json(b.pulse.setup));
+ assert.equal(require('node:crypto').createHash('sha256').update(JSON.stringify(a.pulse.setup)).digest('hex'),'9a7d03433a156bbb8111351b2830f15b4d1d6d3eb3eab6e5cd86f1a44315601d','formal .282 manual reference wire');
+ for(const channel of ['1','2']){
+  const add=a.pulse.setup.find(c=>c.startsWith(':PMU:SARB:SEQ:TIME:ADD '+channel+',1,'));
+  assert.equal(add,':PMU:SARB:SEQ:TIME:ADD '+channel+',1,1,1,1,1,1,0.001,0.00001');
+ }
+ for(const channel of [actual.timing.arb,actual.timing.arbPartner.arb]){
+  const shape=channel.blocks[0].segments;assert.equal(shape.length,135);
+  for(const segment of shape.slice(128,133)){
+   assert.equal(segment.startV,segment.stopV);assert.equal(segment.durationUs,'1000000');
+   assert.equal(segment.measure,false);assert.equal(segment.measureStartUs,'0');assert.equal(segment.measureStopUs,'0');
+  }
+ }
+});
+test('an idle 10 ns tail is redistributed into legal constant segments, exact in ticks; measured and implicit fallback holds stay unsplit',()=>{
+ const head=Array.from({length:127},()=>row(1000,.5,-.5,0,'GB')),tail=[row(1000,.5,-.5,0,'GB')];
+ const p=table([...head,row(1000000.01,.5,-.5,0),...tail],{rateHz:'100000',acquire:'spot'},{D:'None'});
+ const q=m.resolveSteps(p),ab=q.timing.arb.blocks[0].segments.slice(128,130);
+ assert.deepEqual(json(ab.map(s=>Number(s.durationUs))),[999999.96,.05]);
+ assert.equal(ab.reduce((n,s)=>n+Math.round(Number(s.durationUs)*100),0),100000001);
+ assert.equal(m.stepIssue(p),null);
+ const measured=table([...head,row(5e6,.5,-.5,0,'G'),...tail],{rateHz:'1000',acquire:'spot'},{D:'None'});
+ assert.match(m.stepIssue(measured).message,/TIME:ADD 每段最多 1 s/);
+ const noBody=Array.from({length:127},()=>row(1000,.5,-.5,0,'G'));
+ const implicit=table([...noBody,row(5e6,.5,-.5,0),row(1000,.5,-.5,0,'G')],{rateHz:'1000',acquire:'spot'},{D:'None'});
+ assert.match(m.stepIssue(implicit).message,/TIME:ADD 每段最多 1 s/);
+ const tooLong=table([...head,row(3.6e9,.5,-.5,0),...tail],{rateHz:'1000',acquire:'spot'},{D:'None'});
+ assert.match(m.stepIssue(tooLong).message,/总定义段数最多 2048 段/);assert.equal(tooLong.timing.steps.rows[127].durationUs,'3600000000');
+});

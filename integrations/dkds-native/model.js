@@ -2965,7 +2965,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return Math.max(least,Math.min(10,Math.floor(Math.min(...rows.map(row=>row.us))*10)/100));
  }
  // Both channels as segments. `from` / `to` are 0 V: every burst starts and ends with the outputs at rest.
- function stepBlock(rows,edge,loops='1',budget=pulseCapabilities().getSegmentArbLimits('pmu',10).maxSegments){
+ function stepBlock(rows,edge,loops='1',budget=pulseCapabilities().getSegmentArbLimits('pmu',10).maxSegments,idleSplit=false){
   // Count the actual definitions before expanding long holds. The instrument
   // limits the total per-channel definitions, not the hardware repeat count.
   // This is the same 40 s segmentation and final zero transition used below.
@@ -2975,41 +2975,70 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    const moves=row.G!==gV||row.B!==bV;
    if(moves&&!(row.us>edge))stepError(row.index,'durationUs','时长 '+stepText(row.us)+' µs 放不下 '+stepText(edge)+' µs 的边沿，请加长。');
    count+=(moves?1:0)+Math.max(0,Math.ceil((row.us-(moves?edge:0)-1e-9)/4e7));
-   if(count>budget)stepError(row.index,'durationUs','PMU 每通道总定义段数最多 '+max+' 段，长保持每 40 s 占一段。请缩短时长或减少步骤。');
+   if(count>budget)stepError(row.index,'durationUs','PMU 每通道总定义段数最多 '+max+' 段，长保持每段最多 40 s。请缩短时长或减少步骤。');
    gV=row.G;bV=row.B;
   }
   count=Math.max(3,count+(gV!==0||bV!==0?1:0));
   if(count>budget)stepError(rows.at(-1)?.index,'durationUs','PMU 每通道总定义段数最多 '+max+' 段（含结束归零和最少段数）。请缩短时长或减少步骤。');
-  // The first TIME array and the subsequent TIME:ADD arrays intentionally
-  // have different documented time limits. Detect the existing limitation
-  // before creating any invalid sequence; do not silently split an averaged
-  // measurement window into additional readings.
-  const initial=limits.maxSegmentsPerCommand,addUs=limits.kxciMaxSegmentS*1e6;
-  let segment=0;gV=0;bV=0;
+  // Rev F 7-55/7-56: the original TIME array accepts 40 s per
+  // definition, but TIME:ADD accepts only 1 s. A constant interval with no
+  // requested measurement can use equally level shorter definitions without
+  // changing any observation window. Count these before expanding anything.
+  // Never split a transition, a measured hold, or a hold that could become
+  // an implicit fallback measurement on a companion channel.
+  const initial=limits.maxSegmentsPerCommand,addUs=limits.kxciMaxSegmentS*1e6,addTicks=Math.round(addUs*100);
+  // A short final remainder may be less than either selected range allows.
+  // Moving ticks from the preceding constant hold avoids a sub-minimum piece
+  // and changes no voltage, timestamp or total duration. 40 V is conservative.
+  const minTicks=Math.round(pulseCapabilities().getSegmentArbLimits('pmu',40).kxciMinSegmentS*1e8);
+  let segment=0;gV=0;bV=0;const shapes=[];
   const addLimit=row=>stepError(row?.index,'durationUs','PMU 前 '+initial+' 个定义段之外，KXCI TIME:ADD 每段最多 '+limits.kxciMaxSegmentS+' s。请缩短后续长保持或另建符合条件的时序组。');
+  const countLimit=row=>stepError(row?.index,'durationUs','PMU 每通道总定义段数最多 '+max+' 段（含结束归零和最少段数）。请缩短时长或减少步骤。');
   for(const row of rows){
    const moves=row.G!==gV||row.B!==bV;
    if(moves){if(segment>=initial&&edge>addUs)addLimit(row);segment++;}
    const hold=row.us-(moves?edge:0),parts=Math.max(0,Math.ceil((hold-1e-9)/4e7));
-   if(parts&&segment+parts>initial){
-    const firstLate=Math.max(0,initial-segment),lateMax=firstLate<parts-1?4e7:hold-(parts-1)*4e7;
-    if(lateMax>addUs)addLimit(row);
-   }
-   segment+=parts;gV=row.G;bV=row.B;
+   const first=Math.min(parts,Math.max(0,initial-segment));
+   const late=Math.max(0,hold-first*4e7);
+   let shape=null;
+   if(late>addUs){
+    if(!idleSplit||row.read.G||row.read.B||row.read.D)addLimit(row);
+    const ticks=Math.round(late*100);
+    if(!Number.isSafeInteger(ticks)||Math.abs(late*100-ticks)>Math.max(1e-7,Math.abs(late*100)*Number.EPSILON*4))
+     stepError(row.index,'durationUs','时长须符合 0.01 µs 时间分辨率。');
+    const added=Math.ceil(ticks/addTicks);
+    shape={first,ticks,added};
+    segment+=first+added;
+   }else segment+=parts;
+   if(segment>budget)countLimit(row);
+   shapes.push(shape);gV=row.G;bV=row.B;
   }
   if((gV!==0||bV!==0)&&segment>=initial&&edge>addUs)addLimit(rows.at(-1));
+  if(Math.max(3,segment+(gV!==0||bV!==0?1:0))>budget)countLimit(rows.at(-1));
   const g=[],b=[];let G=0,B=0,after=0;
   const add=(nextG,nextB,us,readG=false,readB=false)=>{
    const one=(list,start,stop,read)=>list.push({startV:stepText(start),stopV:stepText(stop),durationUs:stepText(us),
     measure:read,measureStartUs:'0',measureStopUs:read?stepText(us):'0'});
    one(g,G,nextG,readG);one(b,B,nextB,readB);G=nextG;B=nextB;
   };
-  for(const row of rows){
+  for(const [i,row] of rows.entries()){
    const moves=row.G!==G||row.B!==B;
    if(moves&&!(row.us>edge))stepError(row.index,'durationUs','时长 '+stepText(row.us)+' µs 放不下 '+stepText(edge)+' µs 的边沿，请加长。');
    if(moves)add(row.G,row.B,edge);
-   // One segment holds at most 40 s; a longer step is the same level written several times.
-   for(let left=row.us-(moves?edge:0);left>1e-9;left-=4e7)add(row.G,row.B,Math.min(left,4e7),row.read.G,row.read.B);
+   const hold=row.us-(moves?edge:0),shape=shapes[i];
+   if(!shape){
+    // Existing legal sequences retain their identical definition arrays.
+    for(let left=hold;left>1e-9;left-=4e7)add(row.G,row.B,Math.min(left,4e7),row.read.G,row.read.B);
+    continue;
+   }
+   for(let j=0;j<shape.first;j++)add(row.G,row.B,4e7);
+   const rem=shape.ticks%addTicks,short=rem>0&&rem<minTicks;
+   for(let j=0;j<shape.added;j++){
+    let ticks=j===shape.added-1&&rem?rem:addTicks;
+    if(short&&j===shape.added-2)ticks-=minTicks-rem;
+    if(short&&j===shape.added-1)ticks=minTicks;
+    add(row.G,row.B,ticks/100);
+   }
   }
   if(G!==0||B!==0){add(0,0,edge);after=edge;}
   while(g.length<3)add(0,0,1);
@@ -3063,7 +3092,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const single=!b,partner={...timing.arbPartner,...(b?{terminal:b,channel:stepChannel(page,b,timing.arbPartner.channel)}:{})};
   const edge=stepEdgeUs(steps,rows,{...timing,arbPartner:partner}),signals=stepSignals(page,steps.rows);
   const span=key=>Math.max(...rows.map(row=>Math.abs(row[key])))>10?'40':'10';
-  const block=stepBlock(rows,edge,loops),mode=steps.acquire==='spot'?'spot':'waveform',starts=[];
+  const block=stepBlock(rows,edge,loops,undefined,single||rows.some(r=>r.read.G)&&rows.some(r=>r.read.B)),mode=steps.acquire==='spot'?'spot':'waveform',starts=[];
   rows.reduce((sum,row,i)=>{starts[i]=sum;return sum+row.us;},0);
   const next={...timing,terminal:a,channel:stepChannel(page,a,timing.channel),arbEdgeMode:'manual',interleave:null,corun:null,sequenceDrainBias:null,
    outputs:readText(signals),mode,rateHz:steps.rateHz||timing.rateHz,rangeV:steps.rangeV==='auto'?span('G'):String(steps.rangeV),arb:{blocks:[block.gate]},
@@ -3136,7 +3165,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     if(!wanted)plan.extraReads++;
     plan.reads.push({index,atUs:ms*1000,gateOn:hot(rows[index]),wanted});
    }
-   const block=stepBlock(rows,edge,loops);
+   const block=stepBlock(rows,edge,loops,undefined,rows.some(r=>r.read.G)&&rows.some(r=>r.read.B));
    // The module returns both PMU channels, so each keeps at least one window.
    for(const channel of [block.gate,block.body])if(!channel.segments.some(segment=>segment.measure)){
     const longest=channel.segments.reduce((a,b)=>Number(b.durationUs)>Number(a.durationUs)?b:a);
@@ -3154,7 +3183,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const bursts=[],maxDefinitions=pulseCapabilities().getSegmentArbLimits('pmu',10).maxSegments;
   let part=[],defined=0;
   const nextBlock=(list,count='1')=>{
-   const block=stepBlock(list,edge,count,maxDefinitions-defined);defined+=block.gate.segments.length;return block;
+   const block=stepBlock(list,edge,count,maxDefinitions-defined,true);defined+=block.gate.segments.length;return block;
   };
   const close=(read=null)=>{
    // Rest steps after the last read or pulse need no instrument time.

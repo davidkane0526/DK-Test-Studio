@@ -114,3 +114,18 @@ test('each saved record holds only the signals its terminal was asked for',()=>{
  assert.deepEqual([has(0,'gateCurrentA')||has(0,'pulseCurrentA'),has(0,'gateVoltageV')||has(0,'pulseVoltageV')],[true,false],'G keeps Ig only');
  assert.deepEqual([has(1,'bodyCurrentA')||has(1,'pulseCurrentA'),has(1,'bodyVoltageV')||has(1,'pulseVoltageV')],[true,true],'B keeps Ib and Vb');
 });
+test('unmeasured long holds preserve the same actual mixed-route commands and co-run ABI as a manual subdivision',()=>{
+ const source=()=>Array.from({length:127},()=>row(1000,.5,-.5,.1,'GB'));
+ const hold=[row(5e6,.5,-.5,.1)],pieces=Array.from({length:5},()=>row(1e6,.5,-.5,.1));
+ // In the first case D is read after the pulse; in the second D is read in
+ // the final short plateau. The long hold itself requests no signal.
+ for(const tail of [[row(20000,0,0,.1,'D')],[row(200000,.5,-.5,.1,'GBD')]]){
+  const a=m.editSteps(wired(alias),{rows:[...source(),...hold,...tail],acquire:'spot',rateHz:'2000'});
+  const b=m.editSteps(wired(alias),{rows:[...source(),...pieces,...tail],acquire:'spot',rateHz:'2000'});
+  assert.equal(m.stepIssue(page(a)),null);assert.equal(m.stepIssue(page(b)),null);
+  const qa=m.resolveSteps(page(a)),qb=m.resolveSteps(page(b));
+  assert.deepEqual(JSON.parse(JSON.stringify(qa.timing.arb)),JSON.parse(JSON.stringify(qb.timing.arb)));
+  assert.deepEqual(JSON.parse(JSON.stringify(qa.timing.corun)),JSON.parse(JSON.stringify(qb.timing.corun)));
+  const x=compile(a),y=compile(b);assert.equal(signatures(x),signatures(y));
+ }
+});
