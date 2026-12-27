@@ -6,7 +6,7 @@ const {createHash} = require('node:crypto');
 const {channel, overlay, signedOverlay} = require('./dkts-tauri-installer.cjs');
 const config = {identifier: 'studio.dk.test.tauripreview', productName: 'DK Test Studio', version: '0.3.123'};
 const preview = {bundle: {targets: ['nsis'], windows: {nsis: {installMode: 'currentUser'}, allowDowngrades: false}, createUpdaterArtifacts: false}};
-const evidence = {identity: config.identifier, appVersion: config.version, nativeAcceptance: true, dkdsCandidate: 'e490f9c120c2315a1a464beb444de9188a5f29f1', dkdsTreeDigest: '70b0a344d0feb429ac412b456f90b576758176fad25b3ce1ecc0d0aabdb1686a', coreVersion: '3.72.87'};
+const evidence = {identity: config.identifier, appVersion: config.version, nativeAcceptance: true, dkdsCandidate: 'f47b0ed1e501b39e4db52d237acc12e72cc19c8f', dkdsTreeDigest: '1955a7f16f36fa8cefbd345f61cb9c56960d12ae979469303e6f7909b1f0c665', coreVersion: '3.72.87'};
 const publicKey = Buffer.from('untrusted comment: minisign public key: test fixture\nRWRmaXh0dXJl\n').toString('base64');
 const publicKeySha256 = createHash('sha256').update(publicKey).digest('hex');
 const spec = {version: '0.3.124', publicKey, publicKeySha256};
@@ -26,6 +26,8 @@ test('unsigned installer is isolated, current-user, and requires the native proo
   ]) assert.throws(() => overlay(cfg, prev, proof));
 });
 test('signed configuration is scoped to DKTS shadow; sign the exact tested NSIS separately', () => {
+  const pin = require('./dkds-tauri-candidate.json');
+  assert.deepEqual([pin.commit,pin.sourceTreeSha256,pin.version], [evidence.dkdsCandidate,evidence.dkdsTreeDigest,evidence.coreVersion], 'The stage pin must match the exact reviewed signed overlay tuple.');
   const result = signedOverlay(config, preview, evidence, spec, publicKeySha256);
   assert.equal(result.bundle.createUpdaterArtifacts, false);
   assert.deepEqual(result.build.features, ['preview-updater']);
@@ -36,6 +38,7 @@ test('signed configuration is scoped to DKTS shadow; sign the exact tested NSIS 
   assert.equal(channel.releaseTagPrefix, 'dkts-tauri-preview-v');
   for (const [proof, metadata, fingerprint] of [
     [{...evidence, dkdsCandidate: 'unreviewed'}, spec, publicKeySha256],
+    [{...evidence, dkdsCandidate: 'e490f9c120c2315a1a464beb444de9188a5f29f1', dkdsTreeDigest: '70b0a344d0feb429ac412b456f90b576758176fad25b3ce1ecc0d0aabdb1686a'}, spec, publicKeySha256],
     [{...evidence, dkdsCandidate: '2c0d573ba610a067dbb5c2252ea894836e8087da', dkdsTreeDigest: '4243abd579419296239414d05ebeef882ed3941f932b64163ecfd972083799e5'}, spec, publicKeySha256],
     [{...evidence, dkdsCandidate: '1da79f18591206d061674d6b6dd2150db6cb1acb', dkdsTreeDigest: 'd882b25845c84502b88a96058ce49da0cc0b26f30651d0363503ef87e323503b'}, spec, publicKeySha256],
     [{...evidence, dkdsCandidate: '9bc8e92a7930ea02aff65264bb6aa0f0050302d9', dkdsTreeDigest: 'b97ff7630c6172cd95d3619948262a09f5ca19a0d7762bd411a97c2424d7e537'}, spec, publicKeySha256],
