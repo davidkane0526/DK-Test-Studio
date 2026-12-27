@@ -148,7 +148,7 @@ function stage(source,target,{dktsRoot=path.resolve(__dirname,'..'),validateUpda
   "\nrequire('../tools/dkts-core-brand.cjs').applyBrand(require('node:path').resolve(__dirname,'..'));\n");
  const pairedNative=patchUpdaters&&verifyPairedNative(tmp,pkg,product);
  const smbPickerNative=patchUpdaters&&verifySmbPickerNative(tmp,pkg,product);
- if(pairedNative)applySmokeReadiness(replaceExact);
+ if(pairedNative)applySmokeReadiness(replaceExact,tmp);
  if(patchUpdaters)hookUpdates(replaceExact,configured?.update||product.update,{pairedNative});
  const staging={...profile,updaterSafety,productProfileSchema:configured?.schema||null,
   upstream:{...profile.upstream,...provenance,packageSha256:sourceHash},

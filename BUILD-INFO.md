@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a617` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.148`.
-- **Pinned read-only DKDS source:** 3.72.115 (a1339; eab5c879fa52), see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.278` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.147 a617`.
+- **Development identity:** `a620` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.149`.
+- **Pinned read-only DKDS source:** 3.72.117 (c073ac4766d5), see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.280` (same source and exact KULT resource bytes as the independent update).
+- **Previous published full release:** `V0.3.148 a620`.
+
+## 2026-12-27 · Core 3.72.117 / first title-bar menu activation and long-live LOD
+
+- Adopt the upstream menu dismissal fix and preserve trusted menu-open input while startup registry initialization finishes; cancel, outside click and second-toggle cancel the pending disclosure. Never replay leaf operations. Reuse the exact shared V2 UIA proof without weakening physical ownership or side-effect guards.
+- Include the same signed 4200 plugin 0.8.280. Long running traces retain the complete rows in original order and recover local peaks/gaps on close zoom, including oversized history blocks; the bounded viewport state is not the measurement export or raw store.
 
 ## 2026-12-27 · Core 3.72.115 / project dialog, import queue and P–E validity
 

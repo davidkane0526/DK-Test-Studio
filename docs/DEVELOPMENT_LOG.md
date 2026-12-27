@@ -3818,3 +3818,9 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - 即使缓存淘汰已经修正，多轮压缩后最早的投影块仍可大于 8,192 个详情点预算。旧逻辑直接跳过整个块；在合成 60 万行数据中，用户将横轴缩至 500～550 后只有 0/51 个可见真实点，原始光标未读取一次。
 - 后续候选按源行切片读取与当前视口相交的大块，仅保留有限的视口真实点，以及连续视口外区段的首尾。缺读值仍断开；若窗口实际过密，则停止此域的详情构建并保留明确的 extrema 摘要，不会每次刷新徒劳重读。全局轴范围仍采用完整原始块的精确边界。
 - 真实云端图窗中，最早大块被压缩后，缩放 245～275 取回 30 个有效点，缺点 255 处保持断开；移动到 500～550 取回 51/51 个实际点，只读相交的 16,384 行旧块。未改变原始数据和仪器指令。0.8.279 仅为离线候选，未签名或发布；两个修复合并为 0.8.280，保留此前已发行版本。
+
+
+### 2026-12-27 · DKTS Electron/Android 0.3.149 integration candidate
+- Follow the exact Core c073ac4766d54b19249349c1552b3f0b61a6d56b, incorporating the first menu-open intent on cold startup and earlier menu dismissal correction. The verified Core source now owns the full V2 paired UIA proof; stage the script byte-for-byte, not a downstream replacement.
+- Bundle 4200 0.8.280 with the signed release digest 4a37cea34c244987b77c01e8cfe1017af7b6d052f7b05ad5728150f4803fac8c; no unsigned 0.8.279 trust history.
+- Before official packaging, branded offline Chromium verified eight slow-start pointer/keyboard/cancellation/switch/synthetic/leaf cases, actual save-choice semantics and import queue action states at 860x640. No actual instrument or local user computer.
