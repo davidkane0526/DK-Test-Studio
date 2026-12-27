@@ -46,7 +46,13 @@ test('the complete 4200 inventory has no parallel Core UI writer',()=>{
  // Four old handle-only selectors (including two rail cases) are gone; the
  // existing list/button geometry is now the only row layout owner.
  assert.ok(!css.some(row=>row.selector.includes('dkts-tree-sort-grip')));
- assert.deepEqual(counts.css,{A:181,D:1228});assert.deepEqual(lint,[]);
+ // The 19 additional layout declarations belong only to the compact fixed
+ // DC ground summary and inline (home) SMU timing preview.
+ assert.deepEqual(counts.css,{A:181,D:1247});assert.deepEqual(lint,[]);
+ const compact=css.filter(row=>row.selector.includes('data-dkts-dc-ground-summary')||
+  row.selector.includes('dkts-dc-ground-detail')||
+  row.selector.includes('.dkts-time-workspace>.dkts-plan-plot-card[data-placement="home"]'));
+ assert.equal(compact.length,19);
  // Scientific tick formatting is active and may be local. It is not a fallback writer for retired Core.
  assert.ok(calls.some(c=>c.name==='panel-preview.js'&&c.candidate==='E'));
  for(const file of [...JSON.parse(read('plugin.json')).scripts,'ui-page.css','ui-shell.css'])

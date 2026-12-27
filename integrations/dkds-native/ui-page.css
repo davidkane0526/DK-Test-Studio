@@ -251,3 +251,9 @@
    when switching tests, without leaving wide empty space or crowding tablet Outputs. */
 
 #dktsKeithley4200Page .dkts-page-reference>.dkts-dc-preset{flex:0 0 auto}
+
+/* Core-owned portable minimums: the inline timing preview is deliberately
+   smaller than the generic analysis card; moved cards retain Core defaults. */
+#dktsKeithley4200Page .dkts-time-workspace>.dkts-plan-plot-card[data-placement="home"]{
+ --dkds-portable-base-min-height:244px;--dkds-portable-docked-min-height:244px
+}
