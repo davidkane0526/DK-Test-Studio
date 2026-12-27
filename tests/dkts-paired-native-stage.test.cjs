@@ -40,9 +40,11 @@ test('versioned shared Core UIA proof is preserved; legacy pin still receives it
   const script=path.join(dir,'test-paired-native-owner.ps1');
   fs.writeFileSync(script,'# old pinned script\n');
   assert.equal(collect(replace=>applySmokeReadiness(replace,root)).rows.length,3);
-  const modern='\uFEFF# DKDS_SHARED_PAIRED_UI_PROOF_V2: exact physical hit and disclosure postconditions.\r\n';
-  fs.writeFileSync(script,modern);
-  assert.equal(collect(replace=>applySmokeReadiness(replace,root)).rows.length,0);
-  assert.equal(fs.readFileSync(script,'utf8'),modern);
+  for(const version of [2,3]){
+   const modern=`\uFEFF# DKDS_SHARED_PAIRED_UI_PROOF_V${version}: exact physical hit and disclosure postconditions.\r\n`;
+   fs.writeFileSync(script,modern);
+   assert.equal(collect(replace=>applySmokeReadiness(replace,root)).rows.length,0);
+   assert.equal(fs.readFileSync(script,'utf8'),modern);
+  }
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });

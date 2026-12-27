@@ -45,7 +45,7 @@ function applySmokeReadiness(replace,root){
  // Modern Core owns the complete exact UIA proof. Do not overlay obsolete
  // source anchors onto an already versioned test script. The stage has
  // verified the full Core content before inspecting this marker.
- if(root&&fs.readFileSync(path.join(root,smoke),'utf8').includes('# DKDS_SHARED_PAIRED_UI_PROOF_V2:'))return false;
+ if(root&&/^# DKDS_SHARED_PAIRED_UI_PROOF_V[23]:/m.test(fs.readFileSync(path.join(root,smoke),'utf8').replace(/^\uFEFF/,'')))return false;
  replace(smoke,
   "function Click-Exact([System.Diagnostics.Process]$Process,[string[]]$Labels){\n  $match=Wait-Condition { Find-ExactButton $Process $Labels } 25 ('fixed Unit '+($Labels -join '/'))\n  $r=$match.Rect\n  [PairedProofMouse]::Click($match.Hwnd,[uint32]$Process.Id,[int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))\n}",
   "function Click-Exact([System.Diagnostics.Process]$Process,[string[]]$Labels){\n  $match=Wait-Condition {\n    $first=Find-ExactButton $Process $Labels\n    if(!$first){return $null}\n    Start-Sleep -Milliseconds 200\n    $second=Find-ExactButton $Process $Labels\n    if(!$second -or $first.Hwnd -ne $second.Hwnd){return $null}\n    $a=$first.Rect;$b=$second.Rect\n    if([Math]::Abs($a.X-$b.X) -gt 1 -or [Math]::Abs($a.Y-$b.Y) -gt 1 -or [Math]::Abs($a.Width-$b.Width) -gt 1 -or [Math]::Abs($a.Height-$b.Height) -gt 1){return $null}\n    return $second\n  } 25 ('stable fixed Unit '+($Labels -join '/'))\n  $r=$match.Rect\n  [PairedProofMouse]::Click($match.Hwnd,[uint32]$Process.Id,[int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))\n}");

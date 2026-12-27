@@ -3841,3 +3841,9 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - 改为先算完整请求数，再判断现有 ABI 的 888 对 SMU 读数上限。循环与只读取最后一轮的数学相同。无需生成超量读取时点或搜索其 cadence，给出真实请求数及触发超量的步骤。既有 2048 段每通道结构限制、前 128 定义段的 40 s 与后续 KXCI TIME:ADD 的 1 s 限制也在展开前按相同结构计算。未改变有效方案的边沿、时长、窗口、电压、指令顺序或保护。
 - 同时复用已检验的 UI 结构预览、去掉无意义的额外校验，批量计算时序表起始显示值一次。云端同一真实表输入事件 1244→48 ms，准确显示第 2 步请求100800次/最多888，126 行和编辑控件均保留，未连接仪器。888 对仍有效；889 拒绝；长保持和循环的 40 s 原先分段及返回零的边沿保持一致。端口直接交换、双通道采集选择、SMU signed/Auto 编译等原测试保持。
 - 后续可能扩展：根据 KXCI Rev F pp. 7-55/7-56，对前 128 定义段之后的 **不采集** 恒值保持，理论上可按 1 s 或更短的等电压子段保留原时间、原端点、配对通道同步及输出条件。需要独立验证准确段预算和连接时间。对于整段或单点平均的采集窗口，不能以新增均值采样记录替代原窗口；须先明确数据与窗口语义。本次不扩展硬件能力，不擅自改变现有有效命令或原始数据。
+
+
+### 2026-12-28 · Branded Electron/Android 0.3.151 integration candidate
+- Follow exact Core a4fef70270aaa235669a5349004dad7c0b26eee8. Alongside the shared header/metric spacing, mobile ContextMenu uses the platform 44px row target, while desktop density is retained.
+- .150-a626 did not publish: original Windows physical UIA proof matched the statusbar with the same localized LAN title. Exact prior app and signed native artifacts in GitHub hosted diagnostic 52135966267 identified class plugin-status-item quiet; 52136780085 proved the actual menu leaf AutomationId lanWebBtn under manageMenu, rejecting the statusbar and passing real LAN/cross-PC/SMB postconditions. V3 is the exact shared source, preserved byte-for-byte by downstream staging.
+- Bundle independently signed 4200 0.8.282 raw ZIP 2,085,686 B SHA256 0d58836d43d20f3cc01a210e7964bfd99c03cef790b84e91d123ca68885fff80; bounded mixed timing preflight preserves port mapping and measured raw data. No user computer or real instrument access.

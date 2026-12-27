@@ -1,10 +1,16 @@
 # DKTS Cloud Workspace snapshot
 
 - **Development identity:** `a623` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.150`.
-- **Pinned read-only DKDS source:** 3.72.118 (ef9233a21ecb), see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.281` (same source and exact KULT resource bytes as the independent update).
+- **Application source version:** `V0.3.151`.
+- **Pinned read-only DKDS source:** 3.72.119 (a4fef70270aa), see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.282` (same source and exact KULT resource bytes as the independent update).
 - **Previous published full release:** `V0.3.149 a623`.
+
+## 2026-12-28 · Core 3.72.119 / mobile menu targets and exact native menu proof
+
+- Retain the shared PageHeader and metric card geometry, including signed Core .118. Mobile ContextMenu select/list choices use their 44 px platform touch target; desktop context menus retain 32 px row density.
+- Preserve Core's versioned V3 proof byte-for-byte. On old .150 builds the native UIA proof selected a same-name statusbar control; first actually disclose Manage, identify its exact lanWebBtn under manageMenu and verify real hit and business postconditions. Unreleased .150 is superseded, not re-signed.
+- Include independently signed 4200 0.8.282. Validate mixed SMU/PMU timing counts before materializing commands; long plans do not block the editor with unnecessary expansion, and the real acquisition semantics and existing source rows remain unchanged.
 
 ## 2026-12-27 · Core 3.72.118 / shared PageHeader action and KPI rhythm
 
