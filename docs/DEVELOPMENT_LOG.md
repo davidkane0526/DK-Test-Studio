@@ -3835,3 +3835,9 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - Follow exact Core ef9233a21ecbfcdec12a9c4545e76e65b0678d65: shared PageHeader action heights and density gaps, symmetric header insets, platform coarse pointer target retained, and eight metric card number slots aligned across Plugin Manager rows.
 - Real branded Pixel renderer: 390/860/1280 × compact/default/spacious × two owning pages all green; summary card height/number top/number bottom 70/38/10 px on all eight cards at 860/default.
 - Bundle independently signed 4200 0.8.281 (exact raw ZIP SHA da315e612811e9a5e1d7bb7c30507486c628b09e78d1eb339b5802767a96fa3e). Synthetic live P-E renderer: raw I-t gets 2 then 4 points, invalid derived data withheld; on completion qualified P(E) axis shows 4 points. No original measurement, instrument command or local user computer accessed.
+
+## 2026-12-28 / 混合时序长表输入、ABI 预算与合法结构边界（0.8.282 候选）
+- 基线：4200 0.8.281 / DKTS `c6dce22`。正式界面内 126 个 40 s 时序步骤（初始合法、同卡双 PMU 与 SMU D）修改读取间隔为 50 ms，旧版响应约 1244 ms，实际请求 100800 次却只提示固定间隔不等。单步 1 小时/50 ms 需要 72000 次；128 步 × 1 小时时旧离线保存与预检分别 4391/2829 ms，256 步最终出现 JS 最大堆栈异常。
+- 改为先算完整请求数，再判断现有 ABI 的 888 对 SMU 读数上限。循环与只读取最后一轮的数学相同。无需生成超量读取时点或搜索其 cadence，给出真实请求数及触发超量的步骤。既有 2048 段每通道结构限制、前 128 定义段的 40 s 与后续 KXCI TIME:ADD 的 1 s 限制也在展开前按相同结构计算。未改变有效方案的边沿、时长、窗口、电压、指令顺序或保护。
+- 同时复用已检验的 UI 结构预览、去掉无意义的额外校验，批量计算时序表起始显示值一次。云端同一真实表输入事件 1244→48 ms，准确显示第 2 步请求100800次/最多888，126 行和编辑控件均保留，未连接仪器。888 对仍有效；889 拒绝；长保持和循环的 40 s 原先分段及返回零的边沿保持一致。端口直接交换、双通道采集选择、SMU signed/Auto 编译等原测试保持。
+- 后续可能扩展：根据 KXCI Rev F pp. 7-55/7-56，对前 128 定义段之后的 **不采集** 恒值保持，理论上可按 1 s 或更短的等电压子段保留原时间、原端点、配对通道同步及输出条件。需要独立验证准确段预算和连接时间。对于整段或单点平均的采集窗口，不能以新增均值采样记录替代原窗口；须先明确数据与窗口语义。本次不扩展硬件能力，不擅自改变现有有效命令或原始数据。

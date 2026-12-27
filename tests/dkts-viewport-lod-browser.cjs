@@ -11,7 +11,7 @@ const checkNarrowScientificNavigation=require('./helpers/scientific-navigation-t
  await new Promise((r,j)=>sv.once('error',j).listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+sv.address().port;
  let browser;try{
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--disable-background-networking','--disable-quic','--no-first-run','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
-  for(const mobile of (process.argv.includes('--compaction-only')||process.argv.includes('--oversized-only')||process.argv.includes('--pe-live-only'))?[false]:[false,true])for(const scenario of process.argv.includes('--pe-live-only')?['pe-live']:process.argv.includes('--oversized-only')?['oversized']:process.argv.includes('--compaction-only')?['compaction']:process.argv.includes('--progress-only')?['progress']:mobile?['archive','live']:['archive','live','grouped','progress']){
+  for(const mobile of (process.argv.includes('--compaction-only')||process.argv.includes('--oversized-only')||process.argv.includes('--pe-live-only')||process.argv.includes('--timing-budget-only'))?[false]:[false,true])for(const scenario of process.argv.includes('--timing-budget-only')?['timing-budget']:process.argv.includes('--pe-live-only')?['pe-live']:process.argv.includes('--oversized-only')?['oversized']:process.argv.includes('--compaction-only')?['compaction']:process.argv.includes('--progress-only')?['progress']:mobile?['archive','live']:['archive','live','grouped','progress']){
    const live=scenario==='live',grouped=scenario==='grouped',archive=scenario==='archive';
    const c=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1280,height:800},isMobile:mobile,hasTouch:mobile,serviceWorkers:'block'}),errors=[];
    try{
@@ -30,7 +30,7 @@ const checkNarrowScientificNavigation=require('./helpers/scientific-navigation-t
      if(!await template.isVisible()&&await fold.count())await fold.first().click();
      await template.click();
     }
-    const data=await p.evaluate(fixture(scenario==='pe-live'?'viewport-live-pe.js':scenario==='oversized'?'viewport-live-oversized.js':scenario==='compaction'?'viewport-live-compaction.js':scenario==='progress'?'viewport-plot-progress.js':live?'viewport-live-mount.js':grouped?'viewport-grouped-measurement.js':'viewport-lod-mount.js'));
+    const data=await p.evaluate(fixture(scenario==='timing-budget'?'mixed-timing-budget.js':scenario==='pe-live'?'viewport-live-pe.js':scenario==='oversized'?'viewport-live-oversized.js':scenario==='compaction'?'viewport-live-compaction.js':scenario==='progress'?'viewport-plot-progress.js':live?'viewport-live-mount.js':grouped?'viewport-grouped-measurement.js':'viewport-lod-mount.js'));
     if(archive){
      const prior=await p.evaluate(()=>{const x=window.plotFixture.ui.ws.plots[0].spec.getView().xDomain;return x[1]-x[0];});
      if(mobile){

@@ -118,7 +118,50 @@ test('every message of the timing table has an English text',()=>{
  const language=create();language.build([words]);
  for(const args of [[[row('',1,0,.1,'G')]],[[row(1000,'',0,.1,'G')]],[[row(-1,1,0,.1,'G')]],[[row(5,1,0,.1)]],[[row(100,1,0,.1,'D')]],[[row(200000,.5,0,.1,'D')],{},{B:'None'}],
   [[row(200000,.5,.5,.1,'D'),row(200000,.5,.5,.2,'D')]],[[row(1000,.5,0,.1,'G'),row(1000,.5,0,.2,'G')]],[[row(1000,.5,0,.1,'G'),row(20000,0,0,.1,'D')],{loops:'1000'}],
-  [[row(200000,.5,0,.1,'D')],{sampleMs:'10'}],[[row(200000,.5,0,.1,'D')],{sampleMs:'-1'}],[[row(5,1,0,.1,'G')],{edgeUs:'9'}],[[row(5,1,0,.1,'G')],{loops:'0'}],[[{...row(5,1,0,.1),read:'Ix'}]]]){
+  [[row(200000,.5,0,.1,'D')],{sampleMs:'10'}],[[row(200000,.5,0,.1,'D')],{sampleMs:'-1'}],[[row(5,1,0,.1,'G')],{edgeUs:'9'}],[[row(5,1,0,.1,'G')],{loops:'0'}],[[{...row(5,1,0,.1),read:'Ix'}]],[[row(3.6e9,.5,.5,.1,'D')],{sampleMs:'50'}],[[row(50000,.5,.5,.1,'D')],{sampleMs:'50',loops:'1000'}], [Array.from({length:23},()=>row(3.6e9,.5,-.5,0,'GB')),{acquire:'spot'},{D:'None'}],[Array.from({length:128},()=>row(4e7,.5,-.5,0,'GB')),{acquire:'auto'},{D:'None'}]]){
   const text=issue(...args)[1];assert.doesNotMatch(language.translate(text),/[㐀-鿿]/,text);
  }
+});
+
+test('long co-run table checks the whole requested SMU count before expanding any cadence windows',()=>{
+ const repeated=Array.from({length:128},()=>row(3.6e9,.5,.5,.1,'D')),p=table(repeated,{sampleMs:'50'});
+ const e=m.stepIssue(p);assert.equal(e.field,'steps.rows.0.read');
+ assert.match(e.message,/本次请求 9216000 次，最多 888 次/);
+ assert.equal(p.timing.steps.rows.length,128);assert.equal(p.timing.steps.rows[127].durationUs,'3600000000');
+ assert.throws(()=>m.resolveSteps(p),err=>err.field===e.field&&err.message===e.message);
+ const exact=table([row(888*50000,.5,.5,.1,'D')],{sampleMs:'50'});
+ assert.equal(m.stepIssue(exact),null);const resolved=m.resolveSteps(exact);
+ assert.equal(resolved.stepPlan.reads.length,888);assert.equal(resolved.timing.corun.pairs,'888');
+ const excess=table([row(889*50000,.5,.5,.1,'D')],{sampleMs:'50'});
+ assert.match(m.stepIssue(excess).message,/本次请求 889 次，最多 888 次/);
+ const cycles=table([row(50000,.5,.5,.1,'D')],{sampleMs:'50',loops:'1000'});
+ assert.equal(m.stepIssue(cycles).field,'steps.loops');assert.match(m.stepIssue(cycles).message,/本次请求 1000 次/);
+ const last=table([row(50000,.5,.5,.1,'D')],{sampleMs:'50',loops:'1000',readLoops:'last'});
+ assert.equal(m.resolveSteps(last).timing.corun.pairs,'1');
+});
+test('the original 2048 per-channel Segment ARB budget also bounds long holds and a sequence of many bursts',()=>{
+ const manyHolds=Array.from({length:23},()=>row(3.6e9,.5,.5,0,'GB'));
+ const p=table(manyHolds,{acquire:'spot'},{D:'None'}),e=m.stepIssue(p);
+ assert.match(e.message,/总定义段数最多 2048 段/);assert.match(e.field,/^steps\.rows\.\d+\.durationUs$/);
+ assert.throws(()=>m.resolveSteps(p),err=>err.message===e.message);
+ const manyBursts=Array.from({length:23},()=>[row(3.6e9,.5,.5,.1,'GB'),row(20000,0,0,.1,'D')]).flat();
+ const p2=table(manyBursts,{acquire:'spot'});assert.match(m.stepIssue(p2).message,/总定义段数最多 2048 段/);
+ // One shape with a long hold still uses exactly its existing 40 s split,
+ // two edge segments, and one hardware repeat; do not cut the physical hold.
+ const p3=table([row(80e6,.5,.5,0,'GB')],{acquire:'auto',edgeUs:'10',loops:'3'},{D:'None'});
+ const q=m.resolveSteps(p3);const b=q.timing.arb.blocks[0],peer=q.timing.arbPartner.arb.blocks[0];
+ assert.equal(b.loops,'3');assert.equal(q.stepPlan.totalUs,80e6);
+ assert.deepEqual(json(b.segments.map(x=>Number(x.durationUs))),[10,4e7,39999990,10]);
+ assert.deepEqual(json(peer.segments.map(x=>Number(x.durationUs))),[10,4e7,39999990,10]);
+});
+
+test('a later TIME:ADD duration is explained early without changing the documented 1 s subsegment rule or splitting spot means',()=>{
+ // The first 128 definitions can use 40 s (one beginning edge plus 127 holds).
+ const rows=Array.from({length:128},()=>row(4e7,.5,-.5,0,'GB'));
+ const p=table(rows,{acquire:'auto'},{D:'None'}),e=m.stepIssue(p);
+ assert.match(e.message,/前 128 个定义段之外，KXCI TIME:ADD 每段最多 1 s/);
+ assert.equal(e.field,'steps.rows.127.durationUs');
+ assert.throws(()=>m.resolveSteps(p),err=>err.message===e.message);
+ // No replacement with guessed/interpolated samples: the typed long hold stays.
+ assert.equal(p.timing.steps.rows[127].durationUs,'40000000');
 });

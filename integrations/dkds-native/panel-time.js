@@ -237,10 +237,11 @@
     const rows=settings.segments,pageIndex=Math.max(0,Math.min(Math.ceil(rows.length/32)-1,draft.timeSegmentPage||0));
     const shown=value=>Number.isFinite(value)?unit.show(Number(value.toPrecision(native?3:12))):'—',startText=()=>base.starts.map(value=>(native?'≈ ':'')+shown(value));
     const withEvents=segments=>({segments,events:eventsFor(segments)});
+    const starts=startText();
     const table=members.length?stepTable(pane,{id:'smu-list',label:tr('时序表','Timing table'),unit,page:pageIndex,maxRows:64,
      field:(parent,label,value,change,path)=>field(parent,label,value,change,path,true),
      signals:model.readChoices(members),columns:members.map(key=>({key,label:key+' · '+resource(key)+' ('+sourceUnit(key)+')'})),
-     rows:rows.map((row,i)=>({start:startText()[i],duration:native?'≈ '+shown(base.lengths[i]):unit.show(row.durationS),durationFixed:native,
+     rows:rows.map((row,i)=>({start:starts[i],duration:native?'≈ '+shown(base.lengths[i]):unit.show(row.durationS),durationFixed:native,
       durationPath:'segments.'+i+'.durationS',levels:Object.fromEntries(members.map(key=>[key,row[bank(key)][key]])),
       levelPaths:Object.fromEntries(members.map(key=>[key,'segments.'+i+'.'+bank(key)+'.'+key])),
       read:readOf(row).join(', '),readPath:'segments.'+i+'.read'})),

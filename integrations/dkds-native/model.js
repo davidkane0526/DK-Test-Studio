@@ -2930,7 +2930,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
  }
  const STEP_DEFAULTS=Object.freeze({loops:'1',readLoops:'all',edgeUs:'',sampleMs:'',acquire:'auto',rateHz:'',rangeV:'auto',bodyRangeV:'auto',drainRangeA:'auto',plc:'0.1'});
  // One SMU read stage waits at most 6.553 s; the rest of a longer step runs as 0 V on the PMU.
- const STEP_MAX_ROWS=256,STEP_MAX_BURSTS=128,STEP_MAX_WAIT_US=6.5e6;
+ const STEP_MAX_ROWS=256,STEP_MAX_BURSTS=128,STEP_MAX_WAIT_US=6.5e6,STEP_MAX_CORUN_PAIRS=888;
  const stepText=value=>String(Number(Number(value).toFixed(4)));
  const stepError=(index,key,message)=>invalidField(index===null?'steps.'+key:'steps.rows.'+index+'.'+key,index===null?message:'第 '+(index+1)+' 步：'+message);
  const STEP_TERMINALS=Object.freeze(['G','B','D']);
@@ -2965,7 +2965,39 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return Math.max(least,Math.min(10,Math.floor(Math.min(...rows.map(row=>row.us))*10)/100));
  }
  // Both channels as segments. `from` / `to` are 0 V: every burst starts and ends with the outputs at rest.
- function stepBlock(rows,edge,loops='1'){
+ function stepBlock(rows,edge,loops='1',budget=pulseCapabilities().getSegmentArbLimits('pmu',10).maxSegments){
+  // Count the actual definitions before expanding long holds. The instrument
+  // limits the total per-channel definitions, not the hardware repeat count.
+  // This is the same 40 s segmentation and final zero transition used below.
+  const limits=pulseCapabilities().getSegmentArbLimits('pmu',10),max=limits.maxSegments;
+  let count=0,gV=0,bV=0;
+  for(const row of rows){
+   const moves=row.G!==gV||row.B!==bV;
+   if(moves&&!(row.us>edge))stepError(row.index,'durationUs','时长 '+stepText(row.us)+' µs 放不下 '+stepText(edge)+' µs 的边沿，请加长。');
+   count+=(moves?1:0)+Math.max(0,Math.ceil((row.us-(moves?edge:0)-1e-9)/4e7));
+   if(count>budget)stepError(row.index,'durationUs','PMU 每通道总定义段数最多 '+max+' 段，长保持每 40 s 占一段。请缩短时长或减少步骤。');
+   gV=row.G;bV=row.B;
+  }
+  count=Math.max(3,count+(gV!==0||bV!==0?1:0));
+  if(count>budget)stepError(rows.at(-1)?.index,'durationUs','PMU 每通道总定义段数最多 '+max+' 段（含结束归零和最少段数）。请缩短时长或减少步骤。');
+  // The first TIME array and the subsequent TIME:ADD arrays intentionally
+  // have different documented time limits. Detect the existing limitation
+  // before creating any invalid sequence; do not silently split an averaged
+  // measurement window into additional readings.
+  const initial=limits.maxSegmentsPerCommand,addUs=limits.kxciMaxSegmentS*1e6;
+  let segment=0;gV=0;bV=0;
+  const addLimit=row=>stepError(row?.index,'durationUs','PMU 前 '+initial+' 个定义段之外，KXCI TIME:ADD 每段最多 '+limits.kxciMaxSegmentS+' s。请缩短后续长保持或另建符合条件的时序组。');
+  for(const row of rows){
+   const moves=row.G!==gV||row.B!==bV;
+   if(moves){if(segment>=initial&&edge>addUs)addLimit(row);segment++;}
+   const hold=row.us-(moves?edge:0),parts=Math.max(0,Math.ceil((hold-1e-9)/4e7));
+   if(parts&&segment+parts>initial){
+    const firstLate=Math.max(0,initial-segment),lateMax=firstLate<parts-1?4e7:hold-(parts-1)*4e7;
+    if(lateMax>addUs)addLimit(row);
+   }
+   segment+=parts;gV=row.G;bV=row.B;
+  }
+  if((gV!==0||bV!==0)&&segment>=initial&&edge>addUs)addLimit(rows.at(-1));
   const g=[],b=[];let G=0,B=0,after=0;
   const add=(nextG,nextB,us,readG=false,readB=false)=>{
    const one=(list,start,stop,read)=>list.push({startV:stepText(start),stopV:stepText(stop),durationUs:stepText(us),
@@ -2995,8 +3027,8 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   for(let interval=Math.floor(most);interval>=leastMs;interval-=down)intervals.push(interval);
   for(const interval of intervals)if(interval>=leastMs&&Number.isInteger(interval))for(let start=to;start>=from;start-=stride){
    let last=0;
-   const fits=windows.every(item=>{const k=Math.ceil((item.from-start)/interval-1e-9);last=Math.max(0,k);return start+last*interval<=item.to+1e-9&&k>=0;});
-   if(fits&&last<888)return {firstMs:start,intervalMs:interval,pairs:last+1};
+   const fits=windows.every(item=>{const k=Math.ceil((item.from-start)/interval-1e-9);last=Math.max(0,k);return last<STEP_MAX_CORUN_PAIRS&&start+last*interval<=item.to+1e-9&&k>=0;});
+   if(fits&&last<STEP_MAX_CORUN_PAIRS)return {firstMs:start,intervalMs:interval,pairs:last+1};
   }
   return null;
  }
@@ -3073,16 +3105,27 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    const other=rows.find(row=>row.D!==rows[0].D);
    if(other)stepError(other.index,'D','脉冲加着时读 D，D 的电压整张表要相同（第 1 步是 '+rows[0].D+' V）。');
    const readMs=corunReadMs(steps.plc),need=readMs+CORUN_MIN_GRACE_MS;
+   // The co-run ABI returns at most 888 pairs of SMU V/I readings. Work
+   // out the full requested count with arithmetic first, without clipping
+   // any step to a convenient preview size. Limits must explain the actual
+   // request, not fail later while searching a cadence over a giant array.
+   const reads=ticked.map(row=>{
+    const ms=row.us/1000,every=sample===''?ms:Math.min(ms,Number(sample)),lead=hot(row)||row.index?edge/1000:0;
+    if(every<need+lead)stepError(row.index,sample===''||ms<need+lead?'durationUs':'read','SMU 读一次 D 约要 '+Math.ceil(need+lead)+' ms，'+(ms<need+lead?'这一步只有 '+stepText(ms)+' ms。请加长这一步，或改在脉冲之后的 0 V 步读 D。':'采样间隔只有 '+stepText(every)+' ms。'));
+    return {row,every,lead,count:Math.max(1,Math.floor(ms/every+1e-9))};
+   });
+   const perLoop=reads.reduce((n,r)=>n+r.count,0),requested=perLoop*(lastOnly?1:loops);
+   if(requested>STEP_MAX_CORUN_PAIRS){
+    let soFar=0;
+    const excess=reads.find(r=>(soFar+=r.count)>STEP_MAX_CORUN_PAIRS);
+    const message='脉冲中读 D：本次请求 '+requested+' 次，最多 '+STEP_MAX_CORUN_PAIRS+' 次。请增大采样间隔、缩短读取时长，或减少循环。';
+    if(excess)stepError(excess.row.index,'read',message);
+    stepError(null,'loops',message);
+   }
    const windows=[];
-   for(let loop=lastOnly?loops-1:0;loop<loops;loop++){
-    if(windows.length>888)stepError(null,'loops','脉冲中读 D 一次测试最多 888 次，请减少循环，或改为只读最后一轮。');
-    for(const row of ticked){
-     const begin=(loop*totalUs+at[row.index])/1000,ms=row.us/1000,every=sample===''?ms:Math.min(ms,Number(sample));
-     const lead=hot(row)||row.index?edge/1000:0;
-     if(every<need+lead)stepError(row.index,sample===''||ms<need+lead?'durationUs':'read','SMU 读一次 D 约要 '+Math.ceil(need+lead)+' ms，'+(ms<need+lead?'这一步只有 '+stepText(ms)+' ms。请加长这一步，或改在脉冲之后的 0 V 步读 D。':'采样间隔只有 '+stepText(every)+' ms。'));
-     const count=Math.min(889,Math.max(1,Math.floor(ms/every+1e-9)));
-     for(let k=0;k<count;k++)windows.push({index:row.index,from:begin+k*every+lead,to:begin+(k+1)*every-need});
-    }
+   for(let loop=lastOnly?loops-1:0;loop<loops;loop++)for(const {row,every,lead,count} of reads){
+    const begin=(loop*totalUs+at[row.index])/1000;
+    for(let k=0;k<count;k++)windows.push({index:row.index,from:begin+k*every+lead,to:begin+(k+1)*every-need});
    }
    const cadence=stepCadence(windows,Math.max(CORUN_MIN_GRACE_MS+1,Math.ceil(readMs)+2),windows.length>1?Math.round(windows[1].to-windows[0].to):0);
    if(!cadence)stepError(windows.at(-1).index,'read','仪器在脉冲中只能按固定间隔读 D，现在这些步凑不成。请让要读 D 的步间隔相等。');
@@ -3108,8 +3151,11 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   }
   // Reads after the pulse: cut the table at every ticked 0 V step.
   const readCount=row=>sample===''?1:Math.max(1,Math.floor(row.us/1000/Number(sample)+1e-9));
-  const bursts=[];
-  let part=[];
+  const bursts=[],maxDefinitions=pulseCapabilities().getSegmentArbLimits('pmu',10).maxSegments;
+  let part=[],defined=0;
+  const nextBlock=(list,count='1')=>{
+   const block=stepBlock(list,edge,count,maxDefinitions-defined);defined+=block.gate.segments.length;return block;
+  };
   const close=(read=null)=>{
    // Rest steps after the last read or pulse need no instrument time.
    if(!read&&!part.some(row=>hot(row)||row.read.G||row.read.B)){part=[];return;}
@@ -3123,7 +3169,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
     delayUs=whole?0:read.us-(own||(moves?edge:0));
    }
    const drains=[...new Set(part.map(row=>row.D))];
-   const block=stepBlock(pulse,edge);
+   const block=nextBlock(pulse);
    const peak=[...part].reverse().find(hot);
    bursts.push({gateBlock:block.gate,bodyBlock:block.body,drainV:drains[0]??read.D,readV:read?read.D:null,read:Boolean(read),
     settleMs:Math.round(delayUs/1000),gateV:peak?.G??0,bodyV:peak?.B??0,index:read?.index??part.at(-1).index});
@@ -3156,10 +3202,10 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
    const still=rows.map(row=>({...row,read:{...row.read,D:false}})),tail=rows.at(-1);
    if(ticked.length===1&&tail.read.D&&sample===''){
     // Only the final step is read: all loops run as one burst and D is read right after it.
-    const block=stepBlock(still,edge,loops),peak=[...rows].reverse().find(hot);
+    const block=nextBlock(still,loops),peak=[...rows].reverse().find(hot);
     bursts.push({gateBlock:block.gate,bodyBlock:block.body,drainV:rows[0].D,readV:tail.D,read:true,settleMs:0,gateV:peak?.G??0,bodyV:peak?.B??0,index:tail.index});
    }else{
-   const lead=stepBlock(still,edge,loops-1);
+   const lead=nextBlock(still,loops-1);
    bursts.push({gateBlock:lead.gate,bodyBlock:lead.body,drainV:rows.find(row=>!row.read.D)?.D??rows[0].D,readV:null,read:false,settleMs:0,gateV:0,bodyV:0,index:rows.length-1});
    run(rows);
    }
@@ -3202,12 +3248,16 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   const next=compileSteps(page);
   return {...page,template:next.template,timing:{...next.timing,steps:page.timing.steps},stepPlan:next.plan};
  }
- function stepIssue(page){
+ function inspectSteps(page){
   const wiring=timelineIssue(page);
-  if(wiring)return wiring;
-  try{if(page?.timing?.steps){const next=resolveSteps(page);checkEditedMixedTimeline(next);}return null;}
-  catch(error){return {field:error.field||'steps.rows',message:String(error.message||error)};}
+  if(wiring)return {issue:wiring,resolved:null};
+  try{
+   if(!page?.timing?.steps)return {issue:null,resolved:null};
+   const next=resolveSteps(page);checkEditedMixedTimeline(next);
+   return {issue:null,resolved:next};
+  }catch(error){return {issue:{field:error.field||'steps.rows',message:String(error.message||error)},resolved:null};}
  }
+ const stepIssue=page=>inspectSteps(page).issue;
  const stepPulseRead=t=>{const keep=pulseOutputQuantities(t);return readText(['G','B'].flatMap(key=>[...(keep.I?['I'+key.toLowerCase()]:[]),...(keep.V?['V'+key.toLowerCase()]:[])]));};
  // Older pages of the three combined tests, as the same table. Null when the table cannot say exactly the same.
  function stepsOf(page){
@@ -4081,7 +4131,7 @@ function dcExpression(raw,variables,polarity,{generator=false,outer=false}={}){
   return {segment:at<0?timer.segmentEnds.length:at+1,segments:timer.segmentEnds.length,
    leftS:Math.max(0,Math.ceil((total-elapsed)/1000)),reading:elapsed>=total};
  }
- const api=Object.freeze({dcBodyIssue,gridLevel,interleavePlan,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,catalogTemplateOf,displayTemplateOf,MIXED_TIMELINE_KIND,isMixedTimelineTemplate,mixedSinglePmu,timelineRoute,timelineIssue,stepColumns,STEP_DEFAULTS,compileSteps,resolveSteps,stepIssue,stepsOf,stepsLike,editSteps,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,remapProjectPort,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuListPulseSelection,smuListMembers,readChoices,readSignals,readUnknown,readsTerminal,stepSignals,smuListRead,smuListSignals,smuListEvent,smuListTiming,smuTimedUsesBody,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
+ const api=Object.freeze({dcBodyIssue,gridLevel,interleavePlan,segmentAt,STRESS_TEMPLATES,STRESS_DEFAULTS,stressDefaults,normalizeStress,stressSchedule,stressStageTiming,stressCheck,editStress,WAVEFORM_TEMPLATES,templateOf,catalogTemplateOf,displayTemplateOf,MIXED_TIMELINE_KIND,isMixedTimelineTemplate,mixedSinglePmu,timelineRoute,timelineIssue,stepColumns,STEP_DEFAULTS,compileSteps,resolveSteps,stepIssue,inspectSteps,stepsOf,stepsLike,editSteps,templateLabel,parentOf,parentLabel,PE_PULSE_READ,arbPulseParts,resizeArbSegment,fitArbPulses,pmuPresetEdges,resolveTimeBias,resolveTimingVoltages,peWriteLevels,autoEdgeUs,arbLevelRows,arbFromLevelRows,removeRoutine,ivTypeSupport,PE_DEFAULTS,peParams,peProgram,peTiming,peMatches,ENDURANCE_DEFAULTS,enduranceParams,enduranceCheckpoints,enduranceProgram,enduranceTiming,enduranceMatches,TEST_CATEGORIES,testCategories,PUND_DEFAULTS,PUND_PULSES,pundParams,pundWindows,pundArb,pundRateHz,pundTiming,pundMatches,formatDataColumn,formatSignificant,smuPulseProgress,switchTimeMode,dcXRange,pulseOutputQuantities,dualSegmentRows,bipolarSegmentRows,SWEEP_DIRECTIONS,pulseDualSettings,KINDS,PLOT_KINDS,XY_SIGNALS,outputColumn,dcOutputsKind,parseXyKind,isPlotKind,DC_PRESETS,DC_METHODS,dcMethods,dcTerminals,dcOutputs,dcTargetColumns,evaluateTargetPoint,targetForAxis,targetExportRows,targetVectorRows,dcSummary,dcExpression,dcAffine,generatorEvaluator,setIvType,editDc,editDcBody,remapProjectPort,initial,validate,add,editSmuIntegration,addDevice,selectDevice,addRoutine,selectRoutine,renameTreeItem,setRoutineLoops,remove,select,editPage,editDevice,editTiming,timeEventSchedule,timedSummary,smuPulseSummary,pulseSweepSettings,pmuSweepRequirement,pulseSweepSegments,pulseCompanion,SMU_PULSE_DEFAULTS,TIME_PMU_MODE,defaultPmuTimeSettings,templateSnapshot,insertSetup,duplicateSetup,orderedBlock,reorderSiblings,reorderTests,moveRoutinePage,pulseSecondarySettings,timeGrid,timePreviewGrid,smuTimedPlan,smuTimedTerminals,smuListPulseSelection,smuListMembers,readChoices,readSignals,readUnknown,readsTerminal,stepSignals,smuListRead,smuListSignals,smuListEvent,smuListTiming,smuTimedUsesBody,smuTimedContext,smuTimedRange,migrateTimeMode,isLegacyNativeTime,legacyTimeShape,applyLegacyTime,legacyTimePlan,legacyPlanIssue,legacyTimeEditMessage,SMU_TIMED_MODE,SMU_TIMED_MAX_ROWS,timeGroundNodes,timeReference,SMU_INTEGRATION_PLC,editTarget,addTarget,removeTarget,addVariable,editVariable,removeVariable,edit,editSweep,editSegment,addSegment,removeSegment,summary,pointAt,visible:p=>p.terminals.filter(t=>!['None','GNDU'].includes(t.resource)),curvesFromArtifacts,plotPlans,timePlotSignals});
  if(typeof window==='undefined')globalThis.DKTSPlotWorkerModel=api;
  else window.DKDSPluginModules.define('com.dkts.keithley-4200','model',api,{replace:true});
 })();

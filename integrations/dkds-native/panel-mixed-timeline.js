@@ -27,7 +27,7 @@
    const edit=changes=>keepTablePlace(()=>commitTransaction(()=>edited(changes)));
    // A value typed into the table is saved at once. Only what follows from it is redrawn, so the cursor stays.
    const type=changes=>{
-    try{saveProject(model.validate(edited(changes)));}
+    try{saveProject(edited(changes));}
     catch(error){ctx.status.set(tr('参数无效：','Invalid value: ')+String(error?.message||error));}
     const saved=active();
     if(saved?.id!==page.id)return;
@@ -49,8 +49,7 @@
    let resolved=null,issue=null,refresh=null;
    function solve(){
     const own={...page,timing:{...page.timing,steps}};
-    resolved=null;issue=model.stepIssue(own);
-    if(!issue)try{resolved=model.resolveSteps(own);}catch{}
+    const checked=model.inspectSteps(own);issue=checked.issue;resolved=checked.resolved;
    }
    solve();
    const field=(parent,label,value,change,path)=>scalarField(parent,label,String(value??''),change,false,{'aria-label':label,'data-dkts-parameter-path':path},false,true);
@@ -81,8 +80,9 @@
     const columns=terminals.map(key=>({key,label:key+' · '+(page.timeline||key==='D'?portOf(key):pulsePort(page,key==='G'?t:{...t,...t.arbPartner}).resource||'—')+' (V)'}));
     const replaced=(index,patch)=>({rows:steps.rows.map((row,i)=>i===index?{...copy(row),...patch}:row)});
     const pageIndex=Math.max(0,Math.min(Math.ceil(steps.rows.length/32)-1,view.page||0)),startText=()=>time.starts.map(us=>unit.show(Number(us.toFixed(4))));
+    const starts=startText();
     const table=stepTable(pane,{id:'steps',label:tr('时序表','Timing table'),unit,columns,signals:model.readChoices(columns.map(({key})=>key)),page:pageIndex,field:cell,
-     rows:steps.rows.map((row,i)=>({start:startText()[i],duration:unit.show(row.durationUs),levels:row,read:row.read,
+     rows:steps.rows.map((row,i)=>({start:starts[i],duration:unit.show(row.durationUs),levels:row,read:row.read,
       durationPath:'steps.rows.'+i+'.durationUs',levelPaths:Object.fromEntries(columns.map(({key})=>[key,'steps.rows.'+i+'.'+key])),readPath:'steps.rows.'+i+'.read'})),
      onDuration:(i,value)=>type(replaced(i,{durationUs:unit.store(value)})),onLevel:(i,key,value)=>type(replaced(i,{[key]:value})),
      onRead:(i,read)=>type(replaced(i,{read})),
