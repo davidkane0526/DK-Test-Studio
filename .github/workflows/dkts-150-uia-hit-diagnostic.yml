@@ -1,0 +1,78 @@
+name: DKTS 0.3.150 hosted UIA hit diagnostic (not publishing)
+on:
+  push:
+    branches: [audit/dkts-150-uia-hit]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && github.ref == 'refs/heads/audit/dkts-150-uia-hit' && contains(github.event.head_commit.message, '[DKTS-UIA-DIAG]')
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      DKTS_BUILD_NUMBER: '626'
+      DKTS_APP_VERSION: '0.3.150'
+      EXPECTED_SIGNED_SHA256: '678fce799724c3497ef93c56e059b23ebe59bd309b5eddaed3a81f9f16c87017'
+      EXPECTED_SMB_PICKER_SIGNED_SHA256: '45187fc8b35bb68e30f7a5978ad9d4a8f561a84eb8a0ca0edeea72af5f434889'
+      EXPECTED_SMB_SEAL_SHA256: '48e0830a0dd8ba5d10923018d1fdebea4ce31020694008a450e79c8196182d20'
+      EXPECTED_PARENT_SHA256: '827a5d3000f29b080fc8837f0247e88c0462b54669e31b7b89350f4a3d80dc7e'
+      EXPECTED_ASAR_SHA256: 'a8566ac4d321e52042d953700455cbeb01647f295603e8dc2caee24788a68531'
+      EXPECTED_APP_ARCHIVE_SHA256: 'dd2cbf4416e12d77afc3bf8b0433bacdd2a56d34233ef844da8227f2b520928d'
+      EXPECTED_METADATA_SHA256: '907690ea756593784ca9e0ace207e545a35f9a19eecdc98eab8c4550a5cc032a'
+      EXPECTED_REPORT_SHA256: 'd39156f6a10904d9f2612bddf642b196acaccc9cbe788f76a2c393512e7fd8c1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact original product commit and diagnostic-only delta
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = c6dce22dd1fa0ff2a2f3f90bc25414acb97c8db4
+          git diff --name-only HEAD^ HEAD | sort > "$RUNNER_TEMP/diag-files.txt"
+          printf '%s\n' '.github/workflows/dkts-150-uia-hit-diagnostic.yml' 'tools/diagnostics/dkts-150-owner-hit.ps1' 'tools/diagnostics/dkts-150-repack-diagnostic.ps1' | sort | diff - "$RUNNER_TEMP/diag-files.txt"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: ef9233a21ecbfcdec12a9c4545e76e65b0678d65
+          path: upstream/dkds
+          persist-credentials: false
+      - name: Stage identical DKTS source and dependencies
+        shell: pwsh
+        run: node tools/stage-dkds-host.cjs upstream/dkds dist/dkts-framework-staging
+      - name: Prepare existing repack dependencies
+        shell: pwsh
+        working-directory: dist/dkts-framework-staging
+        run: npm install --include=dev --no-audit --no-fund
+      - name: Retrieve exact app artifact from original failed run
+        uses: actions/download-artifact@v4
+        with:
+          name: DKTS-Paired-App-c6dce22dd1fa0ff2a2f3f90bc25414acb97c8db4
+          path: dist/paired-release-input
+          run-id: 52133806784
+          github-token: ${{ github.token }}
+      - name: Retrieve original two exact signed native artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: DKTS-Paired-Signed-c6dce22dd1fa0ff2a2f3f90bc25414acb97c8db4
+          path: dist/paired-native-signed
+          run-id: 52133806784
+          github-token: ${{ github.token }}
+      - name: Observe exact unmodified app and native members through physical UIA gate
+        shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./tools/diagnostics/dkts-150-repack-diagnostic.ps1
+      - name: Retain only diagnostic screenshots from disposable app
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DKTS-ui-hit-evidence-150
+          path: ${{ runner.temp }}/dkts-150-uia-hit-evidence/*.png
+          if-no-files-found: warn
+          retention-days: 1
