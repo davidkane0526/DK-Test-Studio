@@ -25,3 +25,9 @@ node tools/pmu-status-reference.cjs --kxci 00065537 --lpt 0x00010001
 With KXCI alone omit `--lpt`: the raw token is kept and its meaning remains unverified. For LPT the decoder reports the published fields, distinguishes an inapplicable LLEC result from a failure, and leaves unlisted field patterns unlabeled. Integer comparison accepts unsigned decimal or 0x-prefixed hexadecimal only.
 
 **Physical validation still open:** preserve channel, actual 4225-PMU card firmware (if available in a SystemUtil `instrumentinfo` / `fwver` receipt), chassis software version, wiring/ranges, the exact field request, and simultaneous/condition-matched acquisition evidence from each interface. Chassis `*IDN?` is not card firmware. Software fixtures do not prove matching bit semantics, electrical accuracy, physical switch-off or real sampling speed.
+
+### Derived P–E and endurance results
+
+The P–E and endurance readers follow the same conservative rule as standalone PUND: retain original V/I/time/response/status unchanged. A finite current does not by itself establish that a sample is suitable for inference. A nonzero or malformed KXCI status is **unverified**, not a decoded hardware error. A partial read is likewise not evidence of a complete derived window.
+
+For DHM, P depends on its matching U reference; N depends on D. A deficient or unverified window removes only that branch. The intact branch can still be drawn, but full-loop Pr/Ps are not reported. In a single bipolar triangle, both halves determine the shared integration offset: do not draw a centred P curve from only one verified half. Check the saved `peLoop.incompleteWindows` names and the original CSV for the raw readings. In endurance analysis, the affected read is blank; the other read polarity and unrelated cycle counts stay available. This is a software inference rule, not a reinterpretation of the instrument's status word or a change to its commands.

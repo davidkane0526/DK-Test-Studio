@@ -3799,3 +3799,8 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - Built the canonical .275 SDK archive with pinned DKDS 3.72.110 (26f773861f5d60fcc98dc9d210f8a8a986cf6bcc), 2,072,642 bytes, SHA-256 d65c09fc988a935d539866c3007cee023145f8e964ab5795db44bb9463c5a301. Recorded only the new baseline-history entry; old .274 digest, public key and signed publication lock unchanged. No release/signing performed.
 - Targeted 71/71 pass: DC usability, Android layout, Unit inventory (19 exact layout declarations, no ownership lint), time compliance/current/list, port remapping, immutable DKTS seal. Actual same-source browser preview opened DC and Time using ordinary library UI at 1280, 1008, 860 and 390 widths, with 0 page errors/network calls and visible axes. Ground note in desktop sizes 65 px, 0 editor controls; the two real SMU rows retain 8 and 5 enabled controls. Explicit float/restore tested at 1008.
 - No real instrument, user project or user PC was used. Native Windows packaged host verification and physical measurement acceptance remain unperformed; held source only.
+
+## 2026-12-27 / P–E 回线与耐久读取窗口（0.8.278 候选）
+- 基线：DK-Test-Studio `753a6277f787997a3a05ff9740df76c84c3dfe80`，已发布插件 `0.8.277`。离线构造 49,996 行 DHM 数据；在 P 窗中加入一个有待确认状态的电流样本后，旧版仍称结果完整，Pr 从 4.975 变成 16.910 µC/cm²。连续耐久读取也会将此类点计入 R。**这是合成对照，不是用户仪器读数。**
+- 按现有 KXCI 证据规则逐窗处理：保留原始值/响应/状态，不为未经核实的状态字指定物理含义。DHM 保留正常的另一支，受影响的整环 Pr/Ps 留空；单三角的共同积分中点依赖整个回线；耐久按各次读取隔离。采样窗口缺口或截断不作为完整结果。三角回线不再对每个负半周索引逐项扫描正半周。
+- 离线核查：覆盖正常与异常 S、部分样本、截断/缺点、未受影响的窗口、Data Center 原始导出，及实际点击 P–E 模板后的浏览器状态行。数据仅在隔离测试宿主中生成，未访问真实设备/工程。未修改既有版本、发布签名或通道。

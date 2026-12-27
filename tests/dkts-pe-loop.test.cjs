@@ -100,3 +100,42 @@ test('a pulsed write–read loop compiles within the segment limit and plots G a
  assert.equal(published[0].metadata.peLoop.method,'pulse-read');assert.equal(published[0].metadata.peLoop.writeOf,undefined);
  assert.ok(model.parseXyKind('xy|peWriteV|peReadConductanceS'));
 });
+
+// Use the production KXCI text decoder and publication entry, but an isolated in-memory
+// host. These records are test fixtures, not instrument captures. KXCI's nonzero S is
+// not decoded as compliance or known bad hardware: only the dependent inference is held.
+test('unverified P-E windows cannot publish a complete loop or a false Pr; raw fields and the other branch survive',()=>{
+ const names=['P','U','N','D'],pe={method:'dhm',areaUm2:100,thicknessNm:50,rateHz:1e6,
+  windows:names.map((name,i)=>({name,startUs:2+6*i,stopUs:5+6*i}))};
+ const fields={resource:'PMU1-1',role:'gate',waveform:true,arb:true},p={data:{model:{createTable:s=>({kind:'data.table',rowCount:s.columns[0].values.length,...s})},artifacts:{publish:t=>{p.table=t;return {changed:true};}}},project:{capture(){}}};
+ const waveform=(n,status,amp)=>k.parsePulseBlock(Array.from({length:25},(_,i)=>{
+  const win=pe.windows.find(w=>i>=w.startUs&&i<=w.stopUs),sg=win?.name==='P'?1:win?.name==='N'?-1:0;
+  return [sg, i===n?amp:sg*1e-6, i*1e-6, i===n?status:'0'].join(',');
+ }).join(';'),fields,0);
+ const pub=rows=>{
+  data.publishRun(p,{runId:'pe-fixture',serial:'offline-fixture',startedAt:'2026-12-27T00:00:00Z',finishedAt:'2026-12-27T00:00:01Z',runState:'completed',rows,
+   scope:{pageKind:'pulse',peLoop:pe,savedColumns:['timeS','pulseVoltageV','pulseCurrentA','peFieldKVcm','pePolarizationUCcm2','pulseStatusRaw','rawKxciResponse']}});
+  return p.table;
+ };
+ const clean=pub(waveform(-1,'0',0)),raw=waveform(3,'00065537',.005),table=pub(raw),columns=data.originalRange(table),read=key=>columns.find(c=>c.key===key).values;
+ assert.equal(clean.metadata.peLoop.complete,true);assert.ok(clean.metadata.peLoop.prUcPerCm2>0);
+ assert.equal(table.rowCount,raw.length);assert.equal(read('rawKxciResponse')[3],raw[3].rawKxciResponse);
+ assert.equal(read('pulseStatusRaw')[3],'00065537');assert.equal(read('pulseCurrentA')[3],.005);
+ const e=table.metadata.peLoop;
+ assert.equal(e.complete,false);assert.deepEqual(Array.from(e.incompleteWindows),['P']);
+ assert.equal(e.prUcPerCm2,null);assert.equal(e.psUcPerCm2,null);assert.equal(e.ecPosKVcm,null);
+ assert.equal(e.ecNegKVcm,clean.metadata.peLoop.ecNegKVcm);assert.ok(!Number.isFinite(read('pePolarizationUCcm2')[2]));assert.ok(Number.isFinite(read('pePolarizationUCcm2')[15]));
+ for(const code of ['-','2']){const x=data.peLoopSummary(waveform(9,code,1e-5),pe);assert.deepEqual(Array.from(x.incompleteWindows),['U']);assert.equal(x.prUcPerCm2,null);}
+ assert.equal(data.peLoopSummary(waveform(7,'1',.005),pe).prUcPerCm2,clean.metadata.peLoop.prUcPerCm2,'a status outside all computation windows cannot taint the loop');
+ const partial=waveform(-1,'0',0);partial[16].measurementCompleteness='partial';assert.deepEqual(Array.from(data.peLoopSummary(partial,pe).incompleteWindows),['N']);
+ const gap=waveform(-1,'0',0);gap.splice(3,1);assert.deepEqual(Array.from(data.peLoopSummary(gap,pe).incompleteWindows),['P']);
+ const truncated=waveform(-1,'0',0).slice(0,22);assert.deepEqual(Array.from(data.peLoopSummary(truncated,pe).incompleteWindows),['D']);
+});
+test('triangle P must not be centred from only one verified half',()=>{
+ const pe={method:'triangle',areaUm2:100,thicknessNm:50,rateHz:1e6,windows:[{name:'+',startUs:0,stopUs:3},{name:'-',startUs:3,stopUs:6}]};
+ const rows=k.parsePulseBlock(Array.from({length:7},(_,i)=>[i<3?1:-1,i<3?.001:-.001,i*1e-6,'0'].join(',')).join(';'),{resource:'PMU1-1',role:'gate',waveform:true,arb:true},0);
+ assert.equal(data.peLoopSummary(rows,pe).complete,true);
+ rows[5].pulseStatusRaw='1';const x=data.peLoopSummary(rows,pe);
+ assert.deepEqual(Array.from(x.incompleteWindows),['-']);for(const r of rows)assert.equal(x.polarizationOf(r),null);
+ assert.equal(x.prUcPerCm2,null);assert.equal(x.ecPosKVcm,null);assert.equal(x.psUcPerCm2,null);
+});

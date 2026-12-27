@@ -235,8 +235,10 @@
  function enduranceSummary(rows,endurance){
   const reads=Array.isArray(endurance?.reads)?endurance.reads:[],rate=Number(endurance?.rateHz);
   if(!reads.length||!(rate>0))return null;
-  const usable=rows.filter(row=>Number.isFinite(row.timeS)&&Number.isFinite(row.pulseCurrentA)&&Number.isFinite(row.pulseVoltageV));
-  if(!usable.length)return null;
+  // Keep each sample in its time/count group, including rejected points. Removing one
+  // would move subsequent reads or silently integrate across the rejected sample.
+  const usable=rows;
+  if(!usable.length||usable.some(row=>!Number.isFinite(row?.timeS)))return null;
   let groups=[[usable[0]]],method='time-gap';
   for(let i=1;i<usable.length;i++){const dt=usable[i].timeS-usable[i-1].timeS;if(dt<0||dt>2.5/rate)groups.push([]);groups.at(-1).push(usable[i]);}
   if(groups.length!==reads.length){
@@ -250,7 +252,12 @@
   reads.forEach((read,i)=>{
    const g=groups[i]||[];for(const row of g)byRow.set(row,read.cycles);
    const point=points.get(read.cycles)||{cycles:read.cycles};points.set(read.cycles,point);
-   if(g.length<2){complete=false;return;}
+   if(g.length<2||g.some(r=>!usablePulse(r)||!Number.isFinite(r.pulseCurrentA)||!Number.isFinite(r.pulseVoltageV))){
+    complete=false;
+    if(read.kind==='after+'||read.kind==='after-')point[read.kind==='after+'?'rAfterPlusOhm':'rAfterMinusOhm']=null;
+    else{point.chargeC=Object.fromEntries(read.windows.map(w=>[w.name,null]));point.qswPosC=point.qswNegC=point.twoPrC=point.prUcPerCm2=null;}
+    return;
+   }
    if(read.kind==='after+'||read.kind==='after-'){
     const v=g.reduce((n,r)=>n+r.pulseVoltageV,0)/g.length,c=g.reduce((n,r)=>n+r.pulseCurrentA,0)/g.length;
     point[read.kind==='after+'?'rAfterPlusOhm':'rAfterMinusOhm']=c!==0?v/c:null;return;
@@ -300,27 +307,55 @@
   if(pe?.method==='pulse-read')return pulseReadSummary(rows,pe);
   const windows=Array.isArray(pe?.windows)?pe.windows:[],area=Number(pe?.areaUm2)*1e-8,thick=Number(pe?.thicknessNm)*1e-7;
   if(!windows.length||!(area>0)||!(thick>0))return null;
-  const usable=rows.filter(row=>Number.isFinite(row.timeS)&&Number.isFinite(row.pulseCurrentA)&&Number.isFinite(row.pulseVoltageV));
-  if(usable.length<4)return null;
-  const t0=usable[0].timeS,tau=usable.map(r=>(r.timeS-t0)*1e6);
-  const inside=w=>usable.map((r,i)=>i).filter(i=>tau[i]>=w.startUs-1e-6&&tau[i]<=w.stopUs+1e-6);
+  const names=pe.method==='triangle'?['+','-']:['P','U','N','D'];
+  if(!rows.length||windows.length!==names.length||!windows.every((w,i)=>w?.name===names[i]&&Number.isFinite(w.startUs)&&Number.isFinite(w.stopUs)&&w.stopUs>w.startUs&&w.startUs>=(i?windows[i-1].stopUs:0)))return null;
+  const usable=rows,t0=usable[0]?.timeS,tau=usable.map(r=>(r?.timeS-t0)*1e6);
+  let period=Number(pe.rateHz)>0?1e6/Number(pe.rateHz):null;
+  const deltas=[];let clockOK=Number.isFinite(tau[0]);
+  for(let i=1;i<tau.length;i++){
+   const dt=tau[i]-tau[i-1];
+   if(!(dt>0&&Number.isFinite(dt)))clockOK=false;
+   else if(!period)deltas.push(dt);
+  }
+  // Older journals did not freeze rateHz. Use their median sample period rather
+  // than inventing endpoint readings or integrating across a missing block.
+  if(!period&&deltas.length){deltas.sort((a,b)=>a-b);period=deltas[(deltas.length-1)>>1];}
+  const byName={},incompleteWindows=[],eps=1e-6,maxGap=1.5*(period||0)+eps;
+  for(const w of windows){
+   const idx=[];let ok=clockOK;
+   for(let i=0;i<tau.length;i++)if(tau[i]>=w.startUs-eps&&tau[i]<=w.stopUs+eps){
+    const r=usable[i];
+    if(!usablePulse(r)||!Number.isFinite(r.pulseCurrentA)||!Number.isFinite(r.pulseVoltageV)||idx.length&&tau[i]-tau[idx.at(-1)]>maxGap)ok=false;
+    idx.push(i);
+   }
+   // The command rate is rounded and each segment may stop between samples.
+   // Use the same 1.5-period gap tolerance for interior and endpoint support.
+   ok=ok&&idx.length>=2&&tau[idx[0]]-w.startUs<=maxGap&&w.stopUs-tau[idx.at(-1)]<=maxGap;
+   if(!ok)incompleteWindows.push(w.name);
+   byName[w.name]={w,idx,ok};
+  }
   const interp=(idx,t,key)=>{if(!idx.length)return null;
    let lo=0,hi=idx.length-1;const x=k=>tau[idx[k]]-0;if(t<=x(lo))return usable[idx[lo]][key];if(t>=x(hi))return usable[idx[hi]][key];
    while(hi-lo>1){const mid=(lo+hi)>>1;if(x(mid)<=t)lo=mid;else hi=mid;}
    const a=usable[idx[lo]][key],b=usable[idx[hi]][key],span=x(hi)-x(lo);return span>0?a+(b-a)*(t-x(lo))/span:a;};
   const field=v=>v/thick/1e3,polar=new Map(),branches=[];
   const integrate=(idx,current)=>{const out=[0];for(let k=1;k<idx.length;k++)out.push(out[k-1]+(current(k)+current(k-1))/2*(tau[idx[k]]-tau[idx[k-1]])*1e-6);return out;};
-  const byName=Object.fromEntries(windows.map(w=>[w.name,{w,idx:inside(w)}]));
-  let complete=windows.every(w=>byName[w.name].idx.length>=2);
+  const complete=incompleteWindows.length===0;
   if(pe.method==='triangle'){
-   const idx=[...byName['+'].idx,...byName['-'].idx.filter(i=>!byName['+'].idx.includes(i))];
-   if(idx.length<4)return null;
-   const q=integrate(idx,k=>usable[idx[k]].pulseCurrentA),mid=(Math.max(...q)+Math.min(...q))/2;
-   idx.forEach((i,k)=>polar.set(usable[i],(q[k]-mid)/area*1e6));
-   branches.push({name:'+',idx:byName['+'].idx},{name:'-',idx:byName['-'].idx});
+   // A single integral sets the centre for BOTH halves. No remaining branch
+   // is valid if one half was lost or has an unverified PMU status.
+   if(complete){
+    const pos=byName['+'].idx,neg=byName['-'].idx;
+    const idx=pos.concat(neg.slice(pos.at(-1)===neg[0]?1:0));
+    const q=integrate(idx,k=>usable[idx[k]].pulseCurrentA);
+    let min=q[0],max=min;for(const v of q){if(v<min)min=v;if(v>max)max=v;}
+    const mid=(max+min)/2;
+    idx.forEach((i,k)=>polar.set(usable[i],(q[k]-mid)/area*1e6));
+    branches.push({name:'+',idx:pos},{name:'-',idx:neg});
+   }
   }else{
    for(const [sw,ns] of [['P','U'],['N','D']]){
-    const a=byName[sw],b=byName[ns];if(a.idx.length<2||b.idx.length<2){complete=false;continue;}
+    const a=byName[sw],b=byName[ns];if(!a.ok||!b.ok)continue;
     const shift=b.w.startUs-a.w.startUs;
     const q=integrate(a.idx,k=>usable[a.idx[k]].pulseCurrentA-interp(b.idx,tau[a.idx[k]]+shift,'pulseCurrentA'));
     const total=q.at(-1);a.idx.forEach((i,k)=>polar.set(usable[i],(q[k]-total/2)/area*1e6));
@@ -338,9 +373,9 @@
      ec[br.name]=field(p1===p0?v0:v0+(v1-v0)*(0-p0)/(p1-p0));break;}}
   }
   const prUc=ends['+']!=null&&ends['-']!=null?(ends['+']-ends['-'])/2:null;
-  const values=[...polar.values()];
-  return Object.freeze({method:pe.method,areaUm2:area*1e8,thicknessNm:thick*1e7,complete,
-   prUcPerCm2:prUc,psUcPerCm2:values.length?Math.max(...values.map(Math.abs)):null,
+  let ps=null;if(complete)for(const v of polar.values())ps=Math.max(ps??0,Math.abs(v));
+  return Object.freeze({method:pe.method,areaUm2:area*1e8,thicknessNm:thick*1e7,complete,incompleteWindows,
+   prUcPerCm2:prUc,psUcPerCm2:ps,
    ecPosKVcm:ec['+']??null,ecNegKVcm:ec['-']??null,
    polarizationOf:row=>polar.get(row)??null,fieldOf:row=>polar.has(row)?field(row.pulseVoltageV):null});
  }
