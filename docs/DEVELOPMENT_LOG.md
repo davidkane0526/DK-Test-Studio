@@ -3706,3 +3706,8 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - Follow exact Core 9d1e4d650b01f1e31d16e607a9ccc3f0e1619cd1, including the same shared PageHeader and metric card geometry as Electron. Preserve dedicated signed updater identity and reviewed source/digest overlay guard.
 - Real branded Pixel renderer passed three widths and three densities on both manager and automation header (18 observations); all eight metrics at 860/default align 70/38/10 px.
 - Bundle independently signed 4200 0.8.281, exact raw archive SHA da315e612811e9a5e1d7bb7c30507486c628b09e78d1eb339b5802767a96fa3e. Real synthetic live P-E projection 2→4 raw I-t rows, no invalid derived plot; final qualified P(E) 4 points. No user computer or instrument.
+
+
+### 2026-12-28 · Branded Tauri candidate for 0.3.181
+- Follow exact Core 5e7dc679d317b8fba69ae109082e9d888c1d9166. Shared PageHeader/KPI geometry and mobile ContextMenu touch target 44px are consistent with Electron; desktop context menu density is unchanged. Native recorder awaits actual MF byte stream release before normal Stop commit and selects 15fps frames before GPU readback. Retain dedicated updater identity and exact reviewed Core source/digest overlay guard.
+- Bundle independently signed .282 exact archive SHA256 0d58836d43d20f3cc01a210e7964bfd99c03cef790b84e91d123ca68885fff80 and existing baseline history. Mixed timing preflight validates large request counts without expanding all commands during editing. No user computer or instrument.
