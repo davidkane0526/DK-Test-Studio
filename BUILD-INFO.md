@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a607` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.146`.
-- **Pinned read-only DKDS source:** 3.72.112 (a1335), see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.275` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.145 a607`.
+- **Development identity:** `a611` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.147`.
+- **Pinned read-only DKDS source:** 3.72.114 (a1338), see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.277` (same source and exact KULT resource bytes as the independent update).
+- **Previous published full release:** `V0.3.146 a611`.
+
+## 2026-12-27 · Core 3.72.114 / Pixel and project tree
+
+- New optional Pixel theme comes from the exact reviewed Core release. It does not replace the current theme or install the independent diagnostic theme.
+- Bundle the signed 4200 plugin 0.8.277: project-tree actions keep their original behavior, template disclosure icons center without font dependence, and the space between folders and child rows matches. Inline field labels now center with their controls without affecting stacked fields. No instrument operation or measurement data changes.
 
 ## 2026-12-27 · Core 3.72.112 / theme ownership, compact surfaces and small desktop windows
 

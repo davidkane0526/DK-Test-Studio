@@ -92,6 +92,8 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
      keptDataCenter:ids.includes('builtin.data-center'),
      keptConnectivity:ids.includes('builtin.connectivity-center'),
      keptTheme:ids.some(x=>x.startsWith('com.dkds.theme.')),
+     keptPixel:ids.filter(id=>id==='com.dkds.theme.pixel').length===1&&
+      window.DKDSTheme?.listProfiles?.().some(row=>row.id==='com.dkds.theme.pixel:default'&&row.owner==='com.dkds.theme.pixel'),
      removedAnalysis:!ids.includes('builtin.pulse-analysis')&&
       !ids.includes('builtin.ter-analysis'),
      pluginCount:ids.length
@@ -109,7 +111,7 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
     throw Error('4200A runtime activation rejected: '+state.manager4200.error);
    if(state.readyState!=='complete'||!state.hasCoreShell||
        !state.has4200Workspace||!state.keptDataCenter||
-       !state.keptConnectivity||!state.keptTheme||!state.removedAnalysis||
+       !state.keptConnectivity||!state.keptTheme||!state.keptPixel||!state.removedAnalysis||
        state.brand!=='DK Test Studio'||
        state.selectedSuper!=='com.dkts.keithley-4200'||!state.superAvailable||
        state.activeActivity!=='dkts-keithley-4200'||state.neutralMainVisible||
@@ -245,7 +247,11 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
     });
     const xPanel=[...document.querySelectorAll('#dktsKeithley4200Page [data-dkds-unit-template="panel-v2"]')]
      .find(el=>el.textContent.includes('Xsweep'));
-    return {visible,tabCount:tabButtons.length,backButton:back?.textContent.trim()==='▥',
+    const backPaint=back&&getComputedStyle(back,'::after');
+    const backButton=!!back&&!back.disabled&&back.getBoundingClientRect().width>0&&
+     back.getAttribute('data-dkts-tree-glyph')==='plots'&&backPaint?.maskImage?.startsWith('url(')&&
+     backPaint.width==='14px'&&backPaint.height==='14px'&&backPaint.backgroundColor!=='rgba(0, 0, 0, 0)';
+    return {visible,tabCount:tabButtons.length,backButton,
      graphVisible:!!graph&&graph.getBoundingClientRect().height>0,
      dcEditorVisible:!!document.querySelector('#dktsKeithley4200Page [data-dkts-dc-editor="sweep"]'),
      dcTerminalCount:terminalRows.length,dcTerminalIds:terminalRows.map(el=>el.getAttribute('data-dkts-dc-terminal')).sort(),
