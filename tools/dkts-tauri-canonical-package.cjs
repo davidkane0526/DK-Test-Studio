@@ -6,11 +6,12 @@ const id='com.dkts.keithley-4200',resource='resources/kult-v1.json';
 const lockedResource='e6f0496f02083b563d78eabdf1c52d95f5ad22b8a61b42bf05bb33eecadaa0dd';
 const canonicalFile='src-tauri/dkts-tauri-canonical.dkplugin';
 const digest=b=>createHash('sha256').update(b).digest('hex');
-const pins=Object.freeze({'0.8.259':'46f2cd90db930a256ad081e0df5fa6080040864cff3841592eb49f572e2c64b5','0.8.271':'353aa554f579005dc12af67d85f5ca989c19fb3e73c0e503eda490d5835e157c','0.8.272':'23e62ffe79ec6d5282fb6b1ee91689ca98f288565f0db92d127a7fd5a5963add'});
+const pins=Object.freeze({'0.8.259':'46f2cd90db930a256ad081e0df5fa6080040864cff3841592eb49f572e2c64b5','0.8.271':'353aa554f579005dc12af67d85f5ca989c19fb3e73c0e503eda490d5835e157c','0.8.272':'23e62ffe79ec6d5282fb6b1ee91689ca98f288565f0db92d127a7fd5a5963add','0.8.275':'d65c09fc988a935d539866c3007cee023145f8e964ab5795db44bb9463c5a301'});
 function moduleFor(root){return require(path.join(root,'desktop/plugin-package-reader.js'));}
 function verifySdk(root,bytes,version){
  const sha256=digest(bytes);
  if(pins[version])assert.equal(sha256,pins[version],'Branded bundle differs from published DKTS package bytes');
+ if(version==='0.8.275')assert.equal(bytes.length,2072642,'Signed recovery 0.8.275 archive length changed');
  const codec=moduleFor(root);
  const pkg=codec.readPinnedPluginPackage(bytes,{id,version,apiVersion:'1.19.0',packageFormat:2,bytes:bytes.length,sha256});
  assert.ok(typeof pkg.files[resource]==='string','Sanctioned bundled KULT resource is absent');
