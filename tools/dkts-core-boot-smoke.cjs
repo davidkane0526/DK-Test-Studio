@@ -231,13 +231,30 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
      required.every(names=>tabButtons.some(button=>names.includes(button.textContent.trim())));
     const graph=document.querySelector('#dktsKeithley4200Page [data-dkts-view="graph"]');
     const back=document.querySelector('#dktsKeithley4200Page .dkds-tree-view[aria-label^="数据图"], #dktsKeithley4200Page .dkds-tree-view[aria-label^="Data plots"]');
-    const row=document.querySelector('#dktsKeithley4200Page [data-dkts-terminal-setting="D"]');
+    const terminalRows=[...document.querySelectorAll('#dktsKeithley4200Page [data-dkts-dc-terminal]')];
+    const ground=terminalRows.find(el=>el.getAttribute('data-dkts-dc-terminal')==='S');
+    const groundDetail=ground?.querySelector('.dkts-dc-ground-detail');
+    const editableTerminalRows=['D','G'].map(key=>{
+     const el=terminalRows.find(node=>node.getAttribute('data-dkts-dc-terminal')===key);
+     const ref=el?.querySelector('select[data-dkts-dc-field="ref"]');
+     const mode=el?.querySelector('select[data-dkts-dc-field="mode"]');
+     const method=el?.querySelector('select[data-dkts-dc-field="method"]');
+     const primary=el?.querySelectorAll('[data-dkts-dc-primary]').length||0;
+     const editable=node=>!!node&&!node.disabled&&node.getAttribute('aria-disabled')!=='true';
+     return {key,primary,referenceEditable:editable(ref),modeEditable:editable(mode),methodEditable:editable(method)};
+    });
     const xPanel=[...document.querySelectorAll('#dktsKeithley4200Page [data-dkds-unit-template="panel-v2"]')]
      .find(el=>el.textContent.includes('Xsweep'));
     return {visible,tabCount:tabButtons.length,backButton:back?.textContent.trim()==='▥',
      graphVisible:!!graph&&graph.getBoundingClientRect().height>0,
      dcEditorVisible:!!document.querySelector('#dktsKeithley4200Page [data-dkts-dc-editor="sweep"]'),
-     dcTerminalCount:document.querySelectorAll('#dktsKeithley4200Page [data-dkts-dc-terminal]').length,
+     dcTerminalCount:terminalRows.length,dcTerminalIds:terminalRows.map(el=>el.getAttribute('data-dkts-dc-terminal')).sort(),
+     groundSummary:!!ground&&ground.getAttribute('data-dkts-dc-ground-summary')==='true',
+     groundSummaryVisible:!!groundDetail&&groundDetail.getBoundingClientRect().width>0&&groundDetail.getBoundingClientRect().height>0,
+     groundSummaryText:groundDetail?.textContent.trim()||'',
+     groundIdentity:ground?.textContent.includes('GNDU')===true,
+     groundEditors:ground?.querySelectorAll('input[data-dkts-dc-field],select[data-dkts-dc-field],textarea[data-dkts-dc-field]').length??-1,
+     editableTerminalRows,
      dcPrimaryRows:document.querySelectorAll('#dktsKeithley4200Page [data-dkts-dc-primary]').length,
      dcSelectCount:document.querySelectorAll('#dktsKeithley4200Page select[data-dkts-dc-field]').length,
      xSweepVisible:!!xPanel,
@@ -245,7 +262,10 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
      plotHeaders:document.querySelectorAll('#dktsKeithley4200Page [data-dkts-plot-header]').length};
    })()`,true);
    if(!pageEditor.visible||pageEditor.tabCount!==3||!pageEditor.backButton||pageEditor.graphVisible||
-      !pageEditor.dcEditorVisible||pageEditor.dcTerminalCount!==3||pageEditor.dcPrimaryRows<3||
+      !pageEditor.dcEditorVisible||pageEditor.dcTerminalCount!==3||pageEditor.dcTerminalIds.join(',')!=='D,G,S'||
+      !pageEditor.groundSummary||!pageEditor.groundSummaryVisible||!pageEditor.groundIdentity||pageEditor.groundEditors!==0||
+      !['Common · Condition · Constant · 参考 GND · 0 V','Common · Condition · Constant · Ref GND · 0 V'].includes(pageEditor.groundSummaryText)||
+      pageEditor.dcPrimaryRows!==2||!pageEditor.editableTerminalRows.every(row=>row.primary===1&&row.referenceEditable&&row.modeEditable&&row.methodEditable)||
       pageEditor.dcSelectCount<3||!pageEditor.xSweepVisible||!pageEditor.desktopPortToolbarVisible||
       pageEditor.plotHeaders!==4)
     throw Error('FS-Pro Page editor hierarchy invalid: '+JSON.stringify(pageEditor));
