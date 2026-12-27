@@ -3694,3 +3694,9 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - Update the reviewed Core source and digest together (93588cb1ba9d1adc5bddd35a4319b800164943b4), preserving dedicated updater identity. The upstream native capture finalizes its elapsed-time limit and excludes paused time from the final video timeline; the signed host still uses its existing release route.
 - Include the exact 4200 0.8.278 P–E and Segment ARB endurance quality fix and retain valid branches/raw rows. No physical instrument or user PC was accessed.
 - Verified real staged Pixel geometry at 1280, 860 and 390 px across all three densities: four inline source-setting Fields have at most 0.008 CSS px center error, and four stacked strategy Fields retain 7 px label-to-control separation. This is not a global all-controls proof.
+
+
+### 2026-12-27 · Branded Tauri candidate for 0.3.179
+- Pin Core source 5f91ecb05237275b5dfc49ebc47c14bf855a331b, including menu dismissal, cold-start first menu activation and native capture resize frame preservation. Retain the dedicated signing key and independent existing update route.
+- Bundle the same signed 4200 0.8.280 archive, SHA256 4a37cea34c244987b77c01e8cfe1017af7b6d052f7b05ad5728150f4803fac8c, without trusting the nonreleased 0.8.279.
+- Branded offline Chromium passed eight slow-start menu input/cancel/synthetic cases and 860x640 keyboard/save/import states; Windows native packaging remains the official release workflow. No user PC or real instrument.

@@ -55,6 +55,28 @@
   }else both.segments.push(...b.segments);
   return both;
  }
+ function mergeExactGroups(a,b){
+  if(!a||!b)return a||b;
+  const row=mergeGroup(a,b),points=a.points.concat(b.points);
+  if(a.count&&b.count&&(a.tailGap||b.headGap))points[a.points.length]={...points[a.points.length],breakBefore:true};
+  return {...row,points};
+ }
+ // A magnified interval can already have its exact detail cached when incoming
+ // data compacts its parent blocks. Transfer both complete caches to the new
+ // identity; otherwise evict the retired caches/jobs and let the viewport ask
+ // again. The point budget must describe *reachable* detail, not retired keys.
+ function rebaseDetail(st,a,b,merged){
+  const left=st.details.get(a),right=st.details.get(b);
+  st.detailSkipped.delete(a);st.detailSkipped.delete(b);
+  if(st.detailJob?.b===a||st.detailJob?.b===b)st.detailJob=null;
+  if(left)st.details.delete(a);
+  if(right)st.details.delete(b);
+  if(left&&right){
+   const by=new Map();
+   for(const key of new Set([...left.by.keys(),...right.by.keys()]))by.set(key,mergeExactGroups(left.by.get(key),right.by.get(key)));
+   st.details.set(merged,{by,count:left.count+right.count});
+  }else st.detailPoints-=(left?.count||0)+(right?.count||0);
+ }
  function mergeBlocks(a,b){
   const by=new Map();
   for(const key of new Set([...a.by.keys(),...b.by.keys()])){
@@ -64,7 +86,7 @@
   return {from:a.from,to:b.to,previewId:a.previewId,by,count:a.count+b.count};
  }
  const partition=(cursor=0)=>({cursor,tail:null,blocks:[],hot:new Map(),hotPoints:0});
- function commitTail(stream){
+ function commitTail(stream,st){
   const tail=stream.tail;if(!tail)return;
   const exact=tail.by,by=new Map();
   for(const [key,value] of exact){const {points,...summary}=value;for(const seg of summary.segments)seal(seg);by.set(key,summary);}
@@ -79,13 +101,13 @@
   stream.tail=null;
   if(stream.blocks.length>MAX_BLOCKS){
    // Compact the older half pairwise, keeping recent spatial resolution.
-   // No raw rows or retired detail blocks are copied during compaction.
-   // Each series/invalid gap is still separate; zoom can reread these ranges.
+   // Raw evidence is never copied here. Transfer bounded projected detail only
+   // for complete cached pairs; uncached zoom ranges can be read again.
    const compact=[];
    for(let i=0;i<MAX_BLOCKS/2;i+=2){
     const a=stream.blocks[i],b=stream.blocks[i+1];
     for(const x of [a,b])if(stream.hot.delete(x))stream.hotPoints-=x.count;
-    compact.push(mergeBlocks(a,b));
+    const merged=mergeBlocks(a,b);rebaseDetail(st,a,b,merged);compact.push(merged);
    }
    stream.blocks=compact.concat(stream.blocks.slice(MAX_BLOCKS/2));
   }
@@ -159,7 +181,7 @@
    return measurementRuntime.readLivePlotRows(sel.snapshot.runId,{jobId:sel.snapshot.jobId,start:from,
     limit:Math.min(READ,to-from),previewId,fields:sel.projection.fields});
   }
-  function addRows(sel,stream,end,previewId,budget){
+  function addRows(sel,st,stream,end,previewId,budget){
    while(stream.cursor<end&&budget.rows>0&&clock()<budget.until){
     const page=read(sel,stream.cursor,Math.min(end,stream.cursor+budget.rows),previewId);
     if(!page||page.start!==stream.cursor||page.nextCursor<=stream.cursor)break;
@@ -167,7 +189,7 @@
      const tail=stream.tail??={from:stream.cursor,to:stream.cursor,previewId,by:new Map(),count:0};
      sel.projection.project(row,page,(meta,p)=>{addGroup(tail.by,meta,p,true);if(p)tail.count++;});
      tail.to=++stream.cursor;budget.rows--;
-     if(tail.to-tail.from>=BLOCK)commitTail(stream);
+     if(tail.to-tail.from>=BLOCK)commitTail(stream,st);
     }
    }
   }
@@ -205,31 +227,62 @@
    for(const group of by.values())if(group.bounds.xMin<=hi&&group.bounds.xMax>=lo)return true;
    return false;
   }
+  function detailAppend(job,meta,p){
+   if(job.overflow)return;
+   if(p&&job.count===job.limit){job.overflow=true;return;}
+   if(p)job.count++;
+   addGroup(job.by,meta,p,true);
+  }
+  // A formerly compacted block may contain many more rows than the detail
+  // budget, even if a close zoom only intersects a few of them. Read the raw
+  // cursor in bounded slices and retain the visible points plus the endpoints
+  // of continuous off-screen runs. Never manufacture a point at the viewport
+  // edge. Missing readings break a run before any compression.
+  function detailOutsideFlush(job,out){
+   if(out?.last){detailAppend(job,out.meta,out.last);out.last=null;}
+  }
+  function detailPoint(job,meta,p,domain){
+   if(job.overflow)return;
+   if(!job.partial){detailAppend(job,meta,p);return;}
+   const out=job.outside.get(meta.id),side=!p?0:p.x<domain[0]?-1:p.x>domain[1]?1:0;
+   if(out&&side===out.side){out.last=p;return;}
+   if(out){detailOutsideFlush(job,out);job.outside.delete(meta.id);}
+   detailAppend(job,meta,p);
+   if(side&&!job.overflow)job.outside.set(meta.id,{meta,side,last:null});
+  }
   function buildDetail(st,sel,series,domain,budget){
    if(!domain)return false;
-   let more=false,reserved=st.detailPoints;
    for(const stream of series){
     for(const b of stream.blocks){
-     if(stream.hot.has(b)||st.details.has(b)||!intersects(b.by,domain))continue;
+     if(stream.hot.has(b)||st.details.has(b)||st.detailSkipped.has(b)||!intersects(b.by,domain))continue;
      let job=st.detailJob;
      if(!job){
-      // Close zooms resolve original points on demand. When the selected
-      // interval is still dense, keep its view an explicit extrema summary.
-      if(reserved+b.count>DETAIL_POINTS)continue;
-      if(!budget.rows||clock()>=budget.until){more=true;return more;}
-      job=st.detailJob={b,cursor:b.from,by:new Map()};reserved+=b.count;
+      const available=DETAIL_POINTS-st.detailPoints;
+      if(available<=0)continue;
+      if(!budget.rows||clock()>=budget.until)return true;
+      job=st.detailJob={b,cursor:b.from,by:new Map(),count:0,limit:available,
+       partial:b.count>available,outside:new Map(),overflow:false};
      }else if(job.b!==b)continue;
-     while(job.cursor<b.to&&budget.rows>0&&clock()<budget.until){
+     while(job.cursor<b.to&&budget.rows>0&&clock()<budget.until&&!job.overflow){
       const pg=read(sel,job.cursor,Math.min(b.to,job.cursor+budget.rows),b.previewId);
       if(!pg||pg.start!==job.cursor||pg.nextCursor<=job.cursor){st.detailJob=null;return false;}
-      for(const row of pg.rows)sel.projection.project(row,pg,(meta,p)=>addGroup(job.by,meta,p,true));
+      for(const row of pg.rows){
+       sel.projection.project(row,pg,(meta,p)=>detailPoint(job,meta,p,domain));
+       if(job.overflow)break;
+      }
       budget.rows-=pg.nextCursor-job.cursor;job.cursor=pg.nextCursor;
      }
-     if(job.cursor<b.to)return true;
-     st.details.set(b,job.by);st.detailJob=null;st.detailPoints+=b.count;reserved=st.detailPoints;
+     if(!job.overflow&&job.cursor<b.to)return true;
+     for(const out of job.outside.values())detailOutsideFlush(job,out);
+     st.detailJob=null;
+     if(job.overflow){st.detailSkipped.add(b);continue;}
+     // Exact extrema for the home view and Y range still come from the full
+     // original block; a temporarily clipped detail cache cannot narrow them.
+     for(const [key,group] of job.by){const original=b.by.get(key);if(original)group.bounds=original.bounds;}
+     st.details.set(b,{by:job.by,count:job.count});st.detailPoints+=job.count;
     }
    }
-   return more;
+   return false;
   }
   function update(index,viewport={}){
    const sel=selection(index);
@@ -238,29 +291,25 @@
    const {snapshot}=sel,p=snapshot.preview;
    let st=states.get(index);
    if(st?.key!==sel.key||st.committed.cursor>snapshot.committed){
-    st={key:sel.key,committed:partition(),pending:partition(),previewKey:'',details:new Map(),detailPoints:0,domainKey:'',revision:0,result:null};
+    st={key:sel.key,committed:partition(),pending:partition(),previewKey:'',details:new Map(),detailSkipped:new Set(),detailPoints:0,domainKey:'',revision:0,result:null};
     states.set(index,st);
    }
    const previewKey=p?p.id+':'+p.start:'';
    const canMergePreview=st.committed.cursor===snapshot.committed;
    if(st.previewKey!==previewKey||!canMergePreview&&st.pending.cursor){
     st.pending=partition(p?.start||0);st.previewKey=previewKey;
-    st.details.clear();st.detailJob=null;st.detailPoints=0;st.revision++;
+    st.details.clear();st.detailSkipped.clear();st.detailJob=null;st.detailPoints=0;st.revision++;
    }
    const rawDomain=viewport.xDomain;
    const domain=Array.isArray(rawDomain)&&rawDomain.slice(0,2).length===2&&rawDomain.slice(0,2).every(finite)&&rawDomain[0]!==rawDomain[1]?
     [Math.min(rawDomain[0],rawDomain[1]),Math.max(rawDomain[0],rawDomain[1])]:null;
    const domainKey=JSON.stringify([domain,Math.round(Number(viewport.width)||0),!!viewport.logY]);
-   if(st.domainKey!==domainKey){st.domainKey=domainKey;st.details.clear();st.detailJob=null;st.detailPoints=0;st.revision++;}
+   if(st.domainKey!==domainKey){st.domainKey=domainKey;st.details.clear();st.detailSkipped.clear();st.detailJob=null;st.detailPoints=0;st.revision++;}
    const begin=clock(),budget={rows:SLICE_ROWS,until:begin+SLICE_MS};
    const before=st.committed.cursor+st.pending.cursor,detail=st.details.size;
-   addRows(sel,st.committed,snapshot.committed,null,budget);
-   if(p&&st.committed.cursor===snapshot.committed)addRows(sel,st.pending,p.end,p.id,budget);
+   addRows(sel,st,st.committed,snapshot.committed,null,budget);
+   if(p&&st.committed.cursor===snapshot.committed)addRows(sel,st,st.pending,p.end,p.id,budget);
    const streams=p&&st.committed.cursor===snapshot.committed?[st.committed,st.pending]:[st.committed];
-   if(streams.some(x=>x.compacted)){
-    for(const x of streams)x.compacted=false;
-    st.details.clear();st.detailJob=null;st.detailPoints=0;st.revision++;
-   }
    const moreDetail=buildDetail(st,sel,streams,domain,budget);
    if(st.committed.cursor<snapshot.committed||p&&st.pending.cursor<p.end||moreDetail)
     ws.plots[index]?.requestRender?.('live-plot-catch-up');
@@ -269,7 +318,7 @@
    const by=new Map();
    for(const stream of streams){
     for(const b of stream.blocks){
-     const exact=stream.hot.get(b)||st.details.get(b);
+     const exact=stream.hot.get(b)||st.details.get(b)?.by;
      combine(by,exact||b.by,!!exact);
     }
     if(stream.tail)combine(by,stream.tail.by,true);
