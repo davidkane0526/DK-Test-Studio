@@ -3829,3 +3829,9 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - 基线：正式 4200 插件 0.8.280（DKTS `5c8ce30`，Core 3.72.117）。真实云端界面点击 P–E 回线模板并接入两条离线合成的原始 V/I/time，实时投影游标确实读取两行，但图窗仍选择仅由完成后的窗口分析生成的 P(E) 字段，SVG 中没有可绘制点。
 - 修复：仅随测量的自动图窗在正在采集、等待保存或已保留的未完成结果时呈现真实原始 I–t（若仅选择电压则 V–t），完整发布当前测量组后重选 P–E / G–V 写入等真实派生轴。保留手动轴/历史选择与普通测试的对应关系。没有有效点不假画，没有可靠派生值时从实际保存的数据决定备用轴。原始采样、仪器命令、派生计算均未修改。
 - 云端实际挂载：第一条缺失电流的合成记录继续显示进度，两个有效点到达即绘制且进度消失，新增到四个有效点立即刷新；完整结果发布后自动恢复 P–E，四个派生点可见。均为隔离测试数据，未连接仪器。
+
+
+### 2026-12-27 · DKTS Electron/Android 0.3.150 integration candidate
+- Follow exact Core ef9233a21ecbfcdec12a9c4545e76e65b0678d65: shared PageHeader action heights and density gaps, symmetric header insets, platform coarse pointer target retained, and eight metric card number slots aligned across Plugin Manager rows.
+- Real branded Pixel renderer: 390/860/1280 × compact/default/spacious × two owning pages all green; summary card height/number top/number bottom 70/38/10 px on all eight cards at 860/default.
+- Bundle independently signed 4200 0.8.281 (exact raw ZIP SHA da315e612811e9a5e1d7bb7c30507486c628b09e78d1eb339b5802767a96fa3e). Synthetic live P-E renderer: raw I-t gets 2 then 4 points, invalid derived data withheld; on completion qualified P(E) axis shows 4 points. No original measurement, instrument command or local user computer accessed.

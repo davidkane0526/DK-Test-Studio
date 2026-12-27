@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a620` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.149`.
-- **Pinned read-only DKDS source:** 3.72.117 (c073ac4766d5), see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.280` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.148 a620`.
+- **Development identity:** `a623` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.150`.
+- **Pinned read-only DKDS source:** 3.72.118 (ef9233a21ecb), see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.281` (same source and exact KULT resource bytes as the independent update).
+- **Previous published full release:** `V0.3.149 a623`.
+
+## 2026-12-27 · Core 3.72.118 / shared PageHeader action and KPI rhythm
+
+- Adopt exact shared framework geometry for toolbar-action hit targets, per-density peer spacing and symmetric parent insets on both Plugin Manager and Automation Test pages. Preserve coarse-pointer target sizing.
+- Align the eight Plugin Manager metric heights and number vertical insets even when one metric owns a refresh action. Existing Pixel theme remains unchanged. Bundle 4200 0.8.281: display raw current/time during live P–E waveforms, and select qualified derived P(E) only when the finalized data exists.
 
 ## 2026-12-27 · Core 3.72.117 / first title-bar menu activation and long-live LOD
 
