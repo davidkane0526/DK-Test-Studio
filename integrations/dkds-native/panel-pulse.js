@@ -53,7 +53,7 @@
    if(!timingDrafts.has(p.id)||p.timing.steps)timingDrafts.set(p.id,{settings:JSON.parse(JSON.stringify(p.timing))});
    return timingDrafts.get(p.id);
   }
-  function terminalInputRow(host,logical,resource){
+  function terminalInputRow(host,logical,resource,{compact=false}={}){
    const band=dcLayout(host,'dkts-dc-terminal');
    const identity=dcLayout(band,'dkts-dc-terminal-id');
    const resourceText=resource==='None'?t('None'):resource.replace(/^SMU(\d)$/,'SMU $1');
@@ -71,6 +71,7 @@
     units.note.create(field.control,{variant:'meta',className:'dkts-terminal-badge dkts-dc-terminal-symbol',text:logical})
      ?.setAttribute?.('data-dkts-terminal-tone',logical);
     units.note.create(field.control,{variant:'meta',className:'dkts-dc-terminal-name',text:spacedName(t(logicalNames[logical]))});
+    if(compact)return {band,identity};
     const settings=dcLayout(band,'dkts-dc-terminal-modes');
     const modeFields=dcLayout(settings,'dkts-dc-mode-fields');
     const segments=dcLayout(band,'dkts-dc-segments');
@@ -87,6 +88,7 @@
    units.note.create(caption,{variant:'meta',className:'dkts-terminal-badge dkts-dc-terminal-symbol',text:logical})
     ?.setAttribute?.('data-dkts-terminal-tone',logical);
    units.note.create(caption,{variant:'meta',className:'dkts-dc-terminal-name',text:spacedName(t(logicalNames[logical]))});
+   if(compact)return {band,identity};
    const settings=dcLayout(band,'dkts-dc-terminal-modes');
    const modeFields=dcLayout(settings,'dkts-dc-mode-fields');
    const segments=dcLayout(band,'dkts-dc-segments');

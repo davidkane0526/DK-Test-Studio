@@ -3218,3 +3218,8 @@ SMU 多段脉冲逐段显示需要把一次 Smupulselist 拆成多次，会改�
 - 签名发布插件 0.8.270，更新通道可取到同一份文件。
 - 发布 DKDS 正式版 3.72.96；DKTS 正式版自动跟进编译并发布。
 - 发布 DKDS Tauri 0.1.25 和 DKTS Tauri 0.3.149，更新索引指向新版本；云端检查没有通过前不发布。
+
+### 2026-12-27 · UI audit follow-up (continued development)
+- Continue the reviewed visual fixes: keep the SMU timing table and preview at independent intrinsic heights while reducing the excessive default inline preview height; do not alter detached/docked user geometry.
+- Compact DC GNDU (fixed common reference) into a read-only summary while retaining its identity, Common, Condition, Constant, Ref GND and 0 V; keep all editable SMU controls, analysis, measurement instructions and data unchanged.
+- This follows the ongoing UI-quality work; it is a visual-only candidate, not an instrument acceptance or release.

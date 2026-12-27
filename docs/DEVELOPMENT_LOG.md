@@ -3792,3 +3792,10 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - 已发布并核对：DKDS 正式版 `v3.72.96`；DKTS 正式版 `dkts-v0.3.132-a583`（Core 3.72.96，内置插件 0.8.270）；插件 0.8.270（源码 `ae8fad8`，更新通道文件与签名发布一致）；`dkds-tauri-preview-v0.1.25`、`dkts-tauri-preview-v0.3.149`，两边更新索引已指向新版本，安装包可下载。
 - DKDS Tauri 分支云端检查第一次在「数据中心独立窗口」一步 115 秒超时，没有错误信息；同一份代码重跑全部通过后才发布。原因未查明，再出现时需专门排查。
 - 未验证：没有在安装版里走完真实的更新、共享、配对流程；没有接 4200A。按标记触发的 Tauri 界面验收脚本仍按旧系统弹窗编写。
+
+## 2026-12-27 · 4200A visual audit follow-up (held plugin 0.8.275)
+- Fixed the audited default SMU time preview only when in its normal home position: actual card 340 → 244 px, plot 305 → 209 px, via existing portable sizing tokens and local plot height. The timing table retains its intrinsic height; complete scientific axes and relocation actions remain available. Actual float (340 px) → home (244 px) restored correctly.
+- DC GNDU now has the existing terminal identity and a compact Core Unit note: Common · Condition · Constant · Ref GND · 0 V. No disabled editor imitation; SMU input controls and underlying DC test model/program untouched.
+- Built the canonical .275 SDK archive with pinned DKDS 3.72.110 (26f773861f5d60fcc98dc9d210f8a8a986cf6bcc), 2,072,642 bytes, SHA-256 d65c09fc988a935d539866c3007cee023145f8e964ab5795db44bb9463c5a301. Recorded only the new baseline-history entry; old .274 digest, public key and signed publication lock unchanged. No release/signing performed.
+- Targeted 71/71 pass: DC usability, Android layout, Unit inventory (19 exact layout declarations, no ownership lint), time compliance/current/list, port remapping, immutable DKTS seal. Actual same-source browser preview opened DC and Time using ordinary library UI at 1280, 1008, 860 and 390 widths, with 0 page errors/network calls and visible axes. Ground note in desktop sizes 65 px, 0 editor controls; the two real SMU rows retain 8 and 5 enabled controls. Explicit float/restore tested at 1008.
+- No real instrument, user project or user PC was used. Native Windows packaged host verification and physical measurement acceptance remain unperformed; held source only.

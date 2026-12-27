@@ -404,8 +404,16 @@
     const key=term.logical,row=dc.terminals[key],ground=term.resource==='GNDU',root=dc.reference===key;
     const mode=ground?'common':root?'voltage':row.mode;
     const role=root||ground?'CONDITION':row.role;
-    const {band,identity,settings,modeFields,segments}=terminalInputRow(panel,key,term.resource);
+    const {band,identity,settings,modeFields,segments}=terminalInputRow(panel,key,term.resource,{compact:ground});
     band?.setAttribute?.('data-dkts-dc-terminal',key);
+    // GNDU is a common fixed, read-only reference. Its identity and actual
+    // displayed values remain visible without presenting disabled editors.
+    if(ground){
+     band?.setAttribute?.('data-dkts-dc-ground-summary','true');
+     units.note.create(band,{variant:'meta',className:'dkts-dc-ground-detail',
+      text:'Common · Condition · Constant · '+tr('参考','Ref')+' GND · 0 V'});
+     continue;
+    }
     const segmentList=root||ground?[{method:'constant',value:ground?'0':dc.referenceV}]:row.segments;
     const unit=mode==='current'?'A':'V';
     const methods=model.dcMethods(role).map(value=>({value,label:model.DC_METHODS[value]}));

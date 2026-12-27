@@ -1336,3 +1336,22 @@
 #dktsKeithley4200Page [data-dkts-native-clock] .dkts-time-settings .dkts-time-terminal{
  flex-basis:205px
 }
+
+
+/* Compact read-only DC ground and SMU time preview. This is presentation
+   only; normal SMU rows and the user's relocated plot sizes are untouched. */
+#dktsKeithley4200Page [data-dkts-editor-kind="dc"] .dkts-dc-terminal[data-dkts-dc-ground-summary]{
+ grid-template-rows:auto;align-items:center
+}
+#dktsKeithley4200Page .dkts-dc-terminal[data-dkts-dc-ground-summary]>.dkts-dc-terminal-id{
+ grid-area:1/1/2/2;grid-template-rows:none;align-items:center;align-self:stretch;padding-block:6px
+}
+#dktsKeithley4200Page .dkts-dc-ground-detail{
+ grid-column:2/-1;grid-row:1;align-self:center;min-width:0;padding:6px var(--dkts-dc-column-padding);white-space:normal;overflow-wrap:anywhere
+}
+@container dkts-dc-page (max-width:440px){
+ #dktsKeithley4200Page .dkts-dc-ground-detail{grid-area:2/1/3/-1}
+}
+#dktsKeithley4200Page .dkts-time-workspace>.dkts-plan-plot-card[data-placement="home"] .dkts-plan-plot{
+ height:204px;min-height:204px
+}
