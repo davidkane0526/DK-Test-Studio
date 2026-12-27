@@ -48,7 +48,14 @@ test('the complete 4200 inventory has no parallel Core UI writer',()=>{
  assert.ok(!css.some(row=>row.selector.includes('dkts-tree-sort-grip')));
  // The 19 additional layout declarations belong only to the compact fixed
  // DC ground summary and inline (home) SMU timing preview.
- assert.deepEqual(counts.css,{A:181,D:1247});assert.deepEqual(lint,[]);
+ // In .276 six domain glyph masks use Core's registered unit-icon token and
+ // one icon-current look. They add no local paint writer or live instrument code.
+ const glyphProps=css.filter(row=>(row.selector.includes('data-dkts-tree-glyph')||
+  row.selector.includes('.dkts-template-toggle,.dkts-template-fold'))&&row.prop.startsWith('--'));
+ assert.deepEqual(glyphProps.map(row=>[row.candidate,row.prop]).sort(),[
+  ['A','--dkds-look'],...Array.from({length:6},()=>['A','--dkds-unit-icon'])
+ ]);
+ assert.deepEqual(counts.css,{A:188,D:1247});assert.deepEqual(lint,[]);
  const compact=css.filter(row=>row.selector.includes('data-dkts-dc-ground-summary')||
   row.selector.includes('dkts-dc-ground-detail')||
   row.selector.includes('.dkts-time-workspace>.dkts-plan-plot-card[data-placement="home"]'));
