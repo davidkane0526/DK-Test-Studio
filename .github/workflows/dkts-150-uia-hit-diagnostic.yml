@@ -24,14 +24,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Verify exact original product commit and diagnostic-only delta
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = c6dce22dd1fa0ff2a2f3f90bc25414acb97c8db4
-          git diff --name-only HEAD^ HEAD | sort > "$RUNNER_TEMP/diag-files.txt"
+          test "$(git rev-parse HEAD^^)" = c6dce22dd1fa0ff2a2f3f90bc25414acb97c8db4
+          git diff --name-only HEAD^^ HEAD | sort > "$RUNNER_TEMP/diag-files.txt"
           printf '%s\n' '.github/workflows/dkts-150-uia-hit-diagnostic.yml' 'tools/diagnostics/dkts-150-owner-hit.ps1' 'tools/diagnostics/dkts-150-repack-diagnostic.ps1' | sort | diff - "$RUNNER_TEMP/diag-files.txt"
       - uses: actions/setup-node@v4
         with:

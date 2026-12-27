@@ -57,7 +57,28 @@ function Wait-Condition([scriptblock]$Predicate,[int]$Seconds,[string]$Phase){
   do { $result=& $Predicate; if($result){return $result}; Start-Sleep -Milliseconds 250 } while([DateTime]::UtcNow -lt $end)
   throw "Timed out waiting for $Phase."
 }
-function Find-ExactButton([System.Diagnostics.Process]$Process,[string[]]$Labels){
+function Test-ManageLanLeaf($Element){
+  $own=$Element.Current
+  # Statusbar owner is never a menu, even if its title matches the menu label.
+  if((($own.ClassName -split '\s+') -ccontains 'plugin-status-item')){return $false}
+  if($own.AutomationId -ceq 'lanWebBtn'){return $true}
+  $node=[System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($Element)
+  for($i=0;$node -and $i -lt 16;$i++){
+    $c=$node.Current
+    if($c.AutomationId -ceq 'manageMenu' -or (($c.ClassName -split '\s+') -ccontains 'command-menu')){return $true}
+    $node=[System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($node)
+  }
+  return $false
+}
+function Write-MenuCandidate($Element,[string]$Phase){
+  $chain=@();$n=$Element
+  for($i=0;$n -and $i -lt 16;$i++){
+    $c=$n.Current;$r=$c.BoundingRectangle;$chain+=,[ordered]@{name=$c.Name;id=$c.AutomationId;class=$c.ClassName;type=$c.ControlType.ProgrammaticName;rect=@($r.X,$r.Y,$r.Width,$r.Height);pid=$c.ProcessId}
+    $n=[System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($n)
+  }
+  Write-Host ('DKTS_UIA_MENU_CANDIDATE '+([ordered]@{phase=$Phase;scoped=(Test-ManageLanLeaf $Element);chain=$chain}|ConvertTo-Json -Compress -Depth 7))
+}
+function Find-ExactButton([System.Diagnostics.Process]$Process,[string[]]$Labels,[bool]$MenuLeaf=$false){
   $Process.Refresh()
   if ($Process.HasExited -or [IO.Path]::GetFullPath($Process.Path) -ine $exe) { throw 'Exact main process ended.' }
   $hwnd=$Process.MainWindowHandle
@@ -73,6 +94,11 @@ function Find-ExactButton([System.Diagnostics.Process]$Process,[string[]]$Labels
   if(($Labels -contains '局域网网页版') -and !$script:DiagFirstLANSighting -and $visible.Count){
     $script:DiagFirstLANSighting=$true
     foreach($candidate in $visible){ $c=$candidate.Current;Write-Host ('DKTS_UIA_FIRST_CANDIDATE '+([ordered]@{name=$c.Name;automationId=$c.AutomationId;class=$c.ClassName;pid=$c.ProcessId;rect=@($c.BoundingRectangle.X,$c.BoundingRectangle.Y,$c.BoundingRectangle.Width,$c.BoundingRectangle.Height);runtime=($candidate.GetRuntimeId() -join ',')}|ConvertTo-Json -Compress)) }
+  }
+  if($MenuLeaf){
+    if(!$script:MenuCandidateLogged -and $visible.Count){foreach($candidate in $visible){Write-MenuCandidate $candidate 'before-or-during-disclosure'}}
+    $all=$visible;$visible=@($visible|Where-Object{Test-ManageLanLeaf $_})
+    if(!$script:MenuCandidateLogged -and $visible.Count){foreach($candidate in $all){Write-MenuCandidate $candidate 'scoped-after-disclosure'};$script:MenuCandidateLogged=$true}
   }
   if ($visible.Count -gt 1){throw 'Ambiguous exact Unit button.'}
   if ($visible.Count -eq 1){return @{Hwnd=$hwnd;Rect=$visible[0].Current.BoundingRectangle;Element=$visible[0]}}
@@ -99,6 +125,7 @@ $script:DiagDir=Join-Path $env:RUNNER_TEMP 'dkts-150-uia-hit-evidence'
 $script:DiagSeen=@{}
 $script:DiagCounter=0
 $script:DiagFirstLANSighting=$false
+$script:MenuCandidateLogged=$false
 function Get-RectArray($Rect){return @($Rect.X,$Rect.Y,$Rect.Width,$Rect.Height)}
 function Record-HitDiagnostic([System.Diagnostics.Process]$Process,[string[]]$Labels,[string]$Phase,$Match=$null,[bool]$Force=$false){
  if($Labels -notcontains '局域网网页版'){return}
@@ -144,13 +171,13 @@ function Test-ExactCenterHit($Match){
   } catch [System.Windows.Automation.ElementNotAvailableException] { return $false }
   return $false
 }
-function Click-Exact([System.Diagnostics.Process]$Process,[string[]]$Labels){
+function Click-Exact([System.Diagnostics.Process]$Process,[string[]]$Labels,[bool]$MenuLeaf=$false){
   $match=Wait-Condition {
-    $a=Find-ExactButton $Process $Labels
+    $a=Find-ExactButton $Process $Labels $MenuLeaf
     if(!$a){Record-HitDiagnostic $Process $Labels "not-visible";return $null}
     [PairedProofMouse]::FocusTarget($a.Hwnd,[uint32]$Process.Id)
     Start-Sleep -Milliseconds 180
-    $b=Find-ExactButton $Process $Labels
+    $b=Find-ExactButton $Process $Labels $MenuLeaf
     if(!$b -or $a.Hwnd -ne $b.Hwnd){Record-HitDiagnostic $Process $Labels "lost-after-focus" $b;return $null}
     if([Math]::Abs($a.Rect.X-$b.Rect.X) -gt 1 -or [Math]::Abs($a.Rect.Y-$b.Rect.Y) -gt 1 -or [Math]::Abs($a.Rect.Width-$b.Rect.Width) -gt 1 -or [Math]::Abs($a.Rect.Height-$b.Rect.Height) -gt 1){Record-HitDiagnostic $Process $Labels "moving-rect" $b;return $null}
     if(!(Test-ExactCenterHit $b)){Record-HitDiagnostic $Process $Labels "hit-mismatch" $b;return $null}
@@ -164,18 +191,22 @@ function Open-ExactLanPanel([System.Diagnostics.Process]$Process){
   $lan=@('局域网网页版','LAN web version','LAN Web','LAN web')
   # Repeat the pure menu disclosure only if the requested item never appeared.
   # Never replay the LAN action, helper startup, card generation, or copy.
+  # Fresh profile: the known same-name statusbar may be visible; it must never qualify.
+  if(Find-ExactButton $Process $lan $true){throw 'Unexpected already-open exact Manage menu in fresh profile.'}
+  Write-Host 'PASS same-name statusbar excluded before physical Manage disclosure.'
   $menuShown=$false
   for($attempt=1;$attempt -le 3 -and !$menuShown;$attempt++){
-    if(Find-ExactButton $Process $lan){$menuShown=$true;break}
     Click-Exact $Process $manage
     $deadline=[DateTime]::UtcNow.AddSeconds(4)
     do{
-      if(Find-ExactButton $Process $lan){$menuShown=$true;break}
+      if(Find-ExactButton $Process $lan $true){$menuShown=$true;break}
       Start-Sleep -Milliseconds 175
     }while([DateTime]::UtcNow -lt $deadline)
   }
-  if(!$menuShown){throw 'Physical Manage disclosure did not reveal the exact LAN item.'}
-  try{Click-Exact $Process $lan}catch{Record-HitDiagnostic $Process $lan "lan-terminal-timeout" (Find-ExactButton $Process $lan) $true;throw}
+  if(!$menuShown){Record-HitDiagnostic $Process $lan 'missing-scoped-menu-leaf' $null $true;throw 'Actual Manage disclosure did not reveal a structurally scoped LAN item.'}
+  $leaf=Find-ExactButton $Process $lan $true
+  Record-HitDiagnostic $Process $lan 'scoped-menu-disclosed' $leaf
+  try{Click-Exact $Process $lan $true}catch{Record-HitDiagnostic $Process $lan 'scoped-terminal-hit-timeout' (Find-ExactButton $Process $lan $true) $true;throw}
   $witness=@('隐藏面板，网页版服务继续运行','Hide the panel; the web service keeps running','应用设置','应用并启动','应用并刷新','Apply settings','Apply and start','Apply and refresh')
   $null=Wait-Condition {
     foreach($label in $witness){if(Find-ExactButton $Process @($label)){return $true}}
