@@ -31,6 +31,7 @@ test('the app checks the CORS-enabled Pages channel and confirms before installi
 test('Pages stages against the pinned Core, checks exact plugin head, and keeps the app feed',()=>{
  const build=workflow.split('uses: actions/upload-pages-artifact@')[0];
  assert.ok(build.includes('"$PLUGIN_ONLY_SHA" == "$GITHUB_SHA"'));
+ assert.ok(build.includes("startsWith(github.event.head_commit.message, '[DKTS-PLUGIN-ONLY]') && github.sha"));
  assert.ok(build.includes('node tools/stage-plugin-recovery-pages.cjs dist/web-ui-demo/plugin-2 compat/dkds'));
  assert.ok(build.includes('node tools/stage-plugin-recovery-pages.cjs --recheck dist/previous-recovery-checkpoint.json'));
  assert.ok(build.includes('node tools/publish-app-channel.cjs dist/web-ui-demo/app'));
