@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a606` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.145`.
-- **Pinned read-only DKDS source:** 3.72.110 (signed a1333), see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.274` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.144 a606`.
+- **Development identity:** `a607` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.146`.
+- **Pinned read-only DKDS source:** 3.72.112 (a1335), see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.275` (same source and exact KULT resource bytes as the independent update).
+- **Previous published full release:** `V0.3.145 a607`.
+
+## 2026-12-27 · Core 3.72.112 / theme ownership, compact surfaces and small desktop windows
+
+- Follow exact Core 3.72.112 source, retaining the reviewed 3.72.111 UI changes and corrected historical regressions. Component appearance consumes scoped semantic state/variant tokens, Gallery modes remain isolated, independent surfaces no longer mask their Material owner, and the main desktop window fits the actual work area. Plugin Manager uses only measured cached coverage and exposes the existing bounded JavaScript draft authoring entry.
+- Bundle the exact independently released 4200 plugin 0.8.275, Pulse Sampler 1.9.34 and Data Center 1.15.42; preserve existing signed plugin identity, KULT resources and historical data. Do not re-sign or replace the independent plugin asset.
 
 ## 2026-12-26 · Core 3.72.110 / native SMB folder picker
 
