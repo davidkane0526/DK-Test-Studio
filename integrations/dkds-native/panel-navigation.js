@@ -122,6 +122,12 @@
    item?.setAttribute?.('aria-selected',String(selected));
   }
   const viewGlyph=showingSettings=>showingSettings?'▥':'⚙︎';
+  // Keep Core action identities, localized accessible names and paint; draw the existing marks in centered boxes.
+  function paintTreeGlyph(button,icon){
+   if(!button)return;
+   button.textContent='';
+   button.setAttribute?.('data-dkts-tree-glyph',icon);
+  }
   async function renameDevice(device){
    const label=tr('器件名称','Device name');
    const name=await ctx.ui.dialogs.prompt({title:tr('重命名器件','Rename device'),input:{label,value:device.name},
@@ -371,6 +377,7 @@
    const menuLabel=tr('流程设置','Routine settings')+' · '+routine.name;
    const more=tree.action(routineRow,'more',{id:'dkts-routine-menu-'+routine.id,label:'⚙',title:menuLabel,
     onInvoke:()=>openRoutineSettings(routine,more?.element)});
+   paintTreeGlyph(more?.element,'settings');
    more?.element?.setAttribute?.('aria-label',menuLabel);
    more?.element?.setAttribute?.('aria-haspopup','dialog');
    const pagesHost=tree.leaves(routineHost);
@@ -396,6 +403,7 @@
       else if(destination==='plots'&&(ws.editorOpen||!same||ws.plotScope!=='page'))showPageGraphs(page.id);
       return {pageId:active()?.id||'',view:ws.editorOpen?'settings':'plots'};
      }});
+    paintTreeGlyph(view?.element,settingsOpen?'plots':'settings');
     view?.element?.setAttribute?.('aria-label',viewLabel+' · '+page.name);
     const stopping=measurementRuntime.status().run.running&&ws.runPageId===page.id&&measurementRuntime.status().activeProjectRun;
     const issue=pageParameterIssue(page);
@@ -404,6 +412,7 @@
      title:executionLabel,
      enabled:stopping||(!measurementRuntime.status().run.running&&!issue),
      onInvoke:()=>openExecution(page)});
+    paintTreeGlyph(run?.element,stopping?'stop':'run');
     run?.element?.setAttribute?.('data-dkds-ai-target','run:'+page.id);
     runButtons.set(page.id,run?.element);
     syncRunButton(page,issue);
@@ -447,7 +456,7 @@
    action('rail-run',stopping?'■':'▶',runLabel,()=>openExecution(page),
     Boolean(stopping||(!running&&!issue)),issue||runLabel);
   }
-  Object.assign(app,{viewGlyph,alignTemplateEntry,savedTemplates});
+  Object.assign(app,{paintTreeGlyph,alignTemplateEntry,savedTemplates});
  }
  window.DKDSPluginModules.define('com.dkts.keithley-4200','navigationPanel',Object.freeze({attach}),{replace:true});
 })();

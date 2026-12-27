@@ -30,8 +30,8 @@ function overlay(config, preview, evidence) {
 function signedOverlay(config, preview, evidence, spec, fingerprint) {
   const base = overlay(config, preview, evidence);
   const reviewedCore = Object.freeze({
-    commit: 'f47b0ed1e501b39e4db52d237acc12e72cc19c8f',
-    sourceTreeSha256: '1955a7f16f36fa8cefbd345f61cb9c56960d12ae979469303e6f7909b1f0c665',
+    commit: '713b7c7bc978ba00b53051e550d4343fad33e7cb',
+    sourceTreeSha256: 'd588c550eeced01becdbcd21b895dbde164405c39f4b187ce0df8f3c4c48f315',
     version: '3.72.87'
   });
   const key = typeof spec?.publicKey === 'string' ? spec.publicKey.trim() : '';

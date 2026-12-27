@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.275","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.277","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -386,7 +386,7 @@
   function fieldShellLayout(field,spec){
    if(field?.element)units.field.shellLayout(field.element,spec);
   }
-  function fieldPresentation(host,field,{leadingDisplay=false}={}){
+  function fieldPresentation(host,field,{leadingDisplay=false,inlineLabel=false}={}){
    if(!field?.element||!field.control)return;
    const has=key=>host?.classList?.contains?.(key);
    const inside=selector=>host?.closest?.(selector);
@@ -394,7 +394,9 @@
    const overlay=has('dkts-dc-terminal-id')&&Boolean(inside('.dkts-dc-terminal'))&&Boolean(field.labelRow);
    if(field.labelRow){
     // Per-label policies keep the original row, label association and options.
-    if(inside('.dkts-page-editor')&&!overlay)label.marginBottomPx=3;
+    // A stacked label may add breathing room before its control. A label
+    // alongside the control shares its centerline; block-end margin would lift it.
+    if(inside('.dkts-page-editor')&&!overlay&&!inlineLabel)label.marginBottomPx=3;
     if(inside('.dkts-sweep-segment'))label.visibility='container-below-621';
     if(inside('.dkts-fspro-target-row'))label.visibility='viewport-below-621';
     // Repeated Time signal labels are actually visible in the standard Field.
@@ -417,9 +419,11 @@
    if(Object.keys(spec).length)units.field.presentation(field,spec);
   }
   function editorField(host,field){
-   fieldPresentation(host,field);
-   if(field?.element&&host?.closest?.('.dkts-page-editor'))units.layout.apply(field.element,{variant:'identity',geometry:{alignContent:'start'}});
    const control=field?.control;
+   const timingInline=host?.classList?.contains?.('dkts-timing-fields')&&host.closest?.('.dkts-smu-pulse-options');
+   const referenceInline=control?.matches?.('input,select')&&host?.closest?.('.dkts-dc-reference');
+   fieldPresentation(host,field,{inlineLabel:Boolean(timingInline||referenceInline)});
+   if(field?.element&&host?.closest?.('.dkts-page-editor'))units.layout.apply(field.element,{variant:'identity',geometry:{alignContent:'start'}});
    if(host?.classList?.contains?.('dkts-dc-segment-fields')){
     const select=control?.tagName==='SELECT',track={basisPx:select?82:58};
     if(host.closest?.('[data-dkts-editor-kind="dc"]')){
@@ -430,9 +434,9 @@
     }
     fieldShellLayout(field,{track});
    }
-   if(host?.classList?.contains?.('dkts-timing-fields')&&host.closest?.('.dkts-smu-pulse-options'))
+   if(timingInline)
     fieldShellLayout(field,{inlineLabel:{controlMinPx:48,singleRow:true},track:{basisPx:180,atOrAbovePx:560,expanded:{basisPx:0}}});
-   if(control?.matches?.('input,select')&&host?.closest?.('.dkts-dc-reference')){
+   if(referenceInline){
     fieldShellLayout(field,{inlineLabel:{}});
     return fieldInlineSize(field,control.tagName==='SELECT'&&host.closest('.dkts-page-reference .dkts-dc-preset')?'preset':'unbounded');
    }

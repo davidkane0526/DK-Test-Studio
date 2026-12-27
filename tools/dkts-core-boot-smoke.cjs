@@ -219,7 +219,11 @@ module.exports=function start({app,BrowserWindow,APP_ROOT}){
     const row=document.querySelector('#dktsKeithley4200Page [data-dkts-terminal-setting="D"]');
     const xPanel=[...document.querySelectorAll('#dktsKeithley4200Page [data-dkds-unit-template="panel-v2"]')]
      .find(el=>el.textContent.includes('Xsweep'));
-    return {visible,tabCount:tabButtons.length,backButton:back?.textContent.trim()==='▥',
+    const backPaint=back&&getComputedStyle(back,'::after');
+    const backButton=!!back&&!back.disabled&&back.getBoundingClientRect().width>0&&
+     back.getAttribute('data-dkts-tree-glyph')==='plots'&&backPaint?.maskImage?.startsWith('url(')&&
+     backPaint.width==='14px'&&backPaint.height==='14px'&&backPaint.backgroundColor!=='rgba(0, 0, 0, 0)';
+    return {visible,tabCount:tabButtons.length,backButton,
      graphVisible:!!graph&&graph.getBoundingClientRect().height>0,
      dcEditorVisible:!!document.querySelector('#dktsKeithley4200Page [data-dkts-dc-editor="sweep"]'),
      dcTerminalCount:document.querySelectorAll('#dktsKeithley4200Page [data-dkts-dc-terminal]').length,

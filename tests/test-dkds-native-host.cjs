@@ -276,6 +276,18 @@ const ctx={
  assert.equal(record.toolbar.find(row=>row.spec.id==='dkts-workspace-scan').button.disabled,false);
  assert.ok(!record.actions.some(row=>row.id==='dkts-return-data-plots'));
  assert.ok(record.actions.some(row=>row.id==='dkts-page-view-page-1'&&row.label==='⚙︎'));
+ const paintOf=id=>record.actions.findLast(row=>row.id===id)?.element;
+ for(const [id,icon] of [['dkts-routine-menu-routine-1','settings'],['dkts-page-view-page-1','settings'],['dkts-run-page-1','run']]){
+  const button=paintOf(id);
+  assert.equal(button?.getAttribute('data-dkts-tree-glyph'),icon,id+' uses a font-independent centered mark');
+  assert.ok(button?.getAttribute('aria-label'),id+' keeps the localized accessible label');
+ }
+ const groupToggle=paintOf('dkts-template-toggle-builtIn'), before=groupToggle.getAttribute('aria-expanded');
+ record.actions.findLast(row=>row.id==='dkts-template-toggle-builtIn').onInvoke();
+ assert.notEqual(groupToggle.getAttribute('aria-expanded'),before);
+ record.actions.findLast(row=>row.id==='dkts-template-toggle-builtIn').onInvoke();
+ assert.equal(groupToggle.getAttribute('aria-expanded'),before);
+
  assert.deepEqual(Array.from(record.fields.find(row=>row.spec.label==='漏极 · D').spec.options,row=>row.value),
   ['None','GNDU','SMU1','SMU2','SMU3','SMU4','PMU1-1','PMU1-2','PMU2-1','PMU2-2','PMU3-1','PMU3-2','PMU4-1','PMU4-2']);
  assert.ok(record.actions.some(row=>row.id.startsWith('dkts-run-')));

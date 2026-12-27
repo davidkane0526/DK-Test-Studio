@@ -9,7 +9,8 @@ function check(root){
   assert.equal(proof.identity,'studio.dk.test.tauripreview');
   assert.equal(proof.plugin,'com.dkts.keithley-4200');
   const archive=read('dist/tauri-builtin-plugin-export.bin');
-  let offset=0,match=null;
+  const themeId='com.dkds.theme.pixel';
+  let offset=0,match=null,theme=null;
   for(const row of read('dist/tauri-builtin-plugin-export.tsv').toString('utf8').trimEnd().split(/\r?\n/)){
     const [id,count,seal]=row.split('\t'),end=offset+Number(count);
     assert(Number.isSafeInteger(end)&&end>offset&&end<=archive.length,'Invalid native ZIP index range');
@@ -18,9 +19,18 @@ function check(root){
       match=archive.subarray(offset,end);
       assert.equal(createHash('sha256').update(match).digest('hex'),seal);
     }
+    if(id===themeId){
+      assert.equal(theme,null,'Duplicate built-in Pixel in native export index');
+      theme=archive.subarray(offset,end);
+      assert.equal(createHash('sha256').update(theme).digest('hex'),seal);
+    }
     offset=end;
   }
   assert.equal(offset,archive.length);
+  assert(theme,'Missing built-in Pixel theme from native export');
+  const themeManifest=readPluginPackageBytes(theme).manifest;
+  assert.equal(themeManifest.id,themeId);
+  assert.equal(themeManifest.pluginType,'theme');
   assert(match,'Missing lab plugin from native export index');
   const {manifest}=readPluginPackageBytes(match);
   assert.deepEqual([manifest.id,manifest.version,manifest.apiVersion],[proof.plugin,proof.pluginVersion,proof.pluginApiVersion]);

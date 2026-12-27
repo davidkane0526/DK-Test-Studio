@@ -5,7 +5,7 @@
  function attach({ctx,app,late,ws}){
   const {tr,t,testIconKey,isTargetPlot,state,persist,syncGraphSettings,refreshRawTables,dcLayout,syncRunButton,
    targetPlotKey,createFramePlot,renderHistory,applyFrameLayout,updateEditorLayout,openTestType,
-   updateTreeSelection,viewGlyph,renameDevice,addTreeMenu,alignTemplateEntry,savedTemplates,useSetupTemplate,
+   updateTreeSelection,paintTreeGlyph,renameDevice,addTreeMenu,alignTemplateEntry,savedTemplates,useSetupTemplate,
    renderRoutine,renderSharedPorts,renderEditor,syncInstrumentButtons,patchStore}=late;
   const {model,units,navigationPreferences,templateGroups,testIcons,ICON_SPACER,newTestKinds,testCategories,planOnlyKinds,
    targetPlotKeys,runButtons,compactTestLabel}=app;
@@ -33,7 +33,7 @@
      const button=row.querySelector?.(ctx.ui.parts.part('tree-view'));
      const label=tr('设置','Settings');
      if(button){
-      button.textContent=viewGlyph(false);
+      paintTreeGlyph(button,'settings');
       button.title=label;
       button.setAttribute('aria-label',label+' · '+s.pages.find(page=>page.id===row.getAttribute('data-dkts-page-select'))?.name);
      }
