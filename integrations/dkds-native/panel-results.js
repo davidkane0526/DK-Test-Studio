@@ -37,7 +37,11 @@
      ...(wave||pulse.spotWindows==='both'?['timeS']:[]),...(pe?[model.parseXyKind(pe).x,...model.parseXyKind(pe).y]:[]),
      ...(pulse.sequenceDrainBias?['gate',...(model.mixedSinglePmu?.(page)?[]:['body'])].flatMap(role=>[...(V?[role+'VoltageV']:[]),...(I?[role+'CurrentA']:[])]):[])]);
     const first=pe||(timeFirst?(I&&(!V||page.kind==='time'||pulse.pund||pulse.endurance)?'it':'vt'):I?'iv':smu?'xy|plannedDrainVoltageV|drainVoltageV':'xy|plannedXVoltageV|pulseVoltageV');
-    return {first,cols,kinds:new Set([first,...(I?['iv']:[]),...(wave||pulse.spotWindows==='both'?[...(I?['it']:[]),...(V?['vt']:[])]:[])])};
+    // P/E and write/read conductance are derived only from measured windows
+    // at publication. While the cursor is still receiving raw samples, the
+    // automatic frame can draw the actual current/time (or voltage/time) pairs.
+    const liveFirst=pe?(I?'it':V?'vt':null):null;
+    return {first,liveFirst,cols,kinds:new Set([first,...(I?['iv']:[]),...(wave||pulse.spotWindows==='both'?[...(I?['it']:[]),...(V?['vt']:[])]:[])])};
    }
    if(page?.kind==='time'){
     const signals=((page.template==='smu-list-pulse'?model.smuListTiming(page):t)?.events||[]).map(e=>(e.quantity==='Current'?'I':'V')+String(e.terminal).toLowerCase()),ys=signals.map(model.outputColumn).filter(Boolean);
@@ -68,9 +72,12 @@
   const autoSource=source=>!source||String(source).split('\n').includes(LATEST);
   let binding=null,catalogVersion=0,ivVoltage=null;
   const ivVoltageTitle=()=>ivVoltage;
+  function manualPrimary(s,settings,r){
+   return !!s.ui.scopedGraphs[scopeId(s)]&&settings.primaryAxis!=='auto'&&compatible(settings.kinds[0],r);
+  }
   function primary(s,settings,page){
-   const scoped=s.ui.scopedGraphs[scopeId(s)],r=recipe(page),kind=settings.kinds[0];
-   return scoped&&settings.primaryAxis!=='auto'&&compatible(kind,r)?kind:r.first;
+   const r=recipe(page);
+   return manualPrimary(s,settings,r)?settings.kinds[0]:r.first;
   }
   // R-20261209-045: secondary frames retain their established opt-in behavior.
   function fitRunPlots(){
@@ -351,7 +358,16 @@
    if(base==='raw'||ws.historyLoading&&!ws.foregroundRun)return base;
    const f=ws.foregroundRun,status=measurementRuntime.status({summary:true}),scope=scopeId(s),r=recipe(page);
    const focused=f&&status.activeProjectRun&&status.runId===f.id&&scope===f.scope;
-   if(focused&&(!f.complete||f.recipes?.[page.id]&&f.recipes[page.id]!==r.first))return base;
+   const recipeMatches=!f?.recipes?.[page.id]||f.recipes[page.id]===r.first;
+   if(focused&&(!f.complete||!recipeMatches)){
+    // Never replace a deliberate manual axis, introduce a derived value
+    // before its windows exist, or borrow another stage's source. Keep this
+    // temporary raw axis while saving/awaiting and for any retained partial
+    // acquisition; the complete current group's receipt restores its preset.
+    if(recipeMatches&&r.liveFirst&&!manualPrimary(s,graphSettings(s),r)&&
+       (status.run.running||status.saving||f.awaiting||f.expected?.length))return r.liveFirst;
+    return base;
+   }
    if(!focused&&ws.plotScope!=='page')return base;
    const project=ctx.project?.current?.(),owner=project?.history??project?.id??project?.projectId;
    if(binding&&binding.owner===owner&&binding.focus===(focused?f:null)&&binding.base===base&&binding.scope===scope&&

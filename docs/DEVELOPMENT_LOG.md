@@ -3700,3 +3700,9 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - Pin Core source 5f91ecb05237275b5dfc49ebc47c14bf855a331b, including menu dismissal, cold-start first menu activation and native capture resize frame preservation. Retain the dedicated signing key and independent existing update route.
 - Bundle the same signed 4200 0.8.280 archive, SHA256 4a37cea34c244987b77c01e8cfe1017af7b6d052f7b05ad5728150f4803fac8c, without trusting the nonreleased 0.8.279.
 - Branded offline Chromium passed eight slow-start menu input/cancel/synthetic cases and 860x640 keyboard/save/import states; Windows native packaging remains the official release workflow. No user PC or real instrument.
+
+
+### 2026-12-27 · Branded Tauri candidate for 0.3.180
+- Follow exact Core 9d1e4d650b01f1e31d16e607a9ccc3f0e1619cd1, including the same shared PageHeader and metric card geometry as Electron. Preserve dedicated signed updater identity and reviewed source/digest overlay guard.
+- Real branded Pixel renderer passed three widths and three densities on both manager and automation header (18 observations); all eight metrics at 860/default align 70/38/10 px.
+- Bundle independently signed 4200 0.8.281, exact raw archive SHA da315e612811e9a5e1d7bb7c30507486c628b09e78d1eb339b5802767a96fa3e. Real synthetic live P-E projection 2→4 raw I-t rows, no invalid derived plot; final qualified P(E) 4 points. No user computer or instrument.
