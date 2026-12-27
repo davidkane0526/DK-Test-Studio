@@ -3689,3 +3689,8 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 
 ### 2026-12-22 · R-20261222-001
 0.8.252 新增「时间扫描 → 多 SMU 主从列表脉冲」。默认原生系统模式按脉冲／返回行编译一个主列表及一至两个从列表（KXCI VL/IL），全部重复压成一次 ME1；共同稳定等待 DT 不定义绝对脉宽，不承诺 ADC 或物理边沿同步。显式切换「定时时序」时才用现有 Smutimed，保留逐段时长，依序驱动及读出；切换不自动降级。已在模拟执行器验证跨零、非零返回、固定从通道、两次重复仍一次启动、无漏极时使用真实主通道时间列、不把规划电平写作实测、取消和失败后不回退且发关断；已核验已安装模块限制、重复/错配和清理逻辑。现阶段没有 4200A 实机边沿标定。保留整包 0.3.123、Core 3.72.82、SDK 1.19，未改变双 PMU/SMU 并行工作与 Tauri。
+
+### 2026-12-27 · Branded Tauri candidate for 0.3.178
+- Update the reviewed Core source and digest together (93588cb1ba9d1adc5bddd35a4319b800164943b4), preserving dedicated updater identity. The upstream native capture finalizes its elapsed-time limit and excludes paused time from the final video timeline; the signed host still uses its existing release route.
+- Include the exact 4200 0.8.278 P–E and Segment ARB endurance quality fix and retain valid branches/raw rows. No physical instrument or user PC was accessed.
+- Verified real staged Pixel geometry at 1280, 860 and 390 px across all three densities: four inline source-setting Fields have at most 0.008 CSS px center error, and four stacked strategy Fields retain 7 px label-to-control separation. This is not a global all-controls proof.

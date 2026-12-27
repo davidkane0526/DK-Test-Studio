@@ -777,7 +777,7 @@ function stressStages(page,model,{prepare,scope,token}){
    ...(page.kind==='pulse'&&model.enduranceMatches?.(page.timing)?{endurance:{...page.timing.endurance,rateHz:String(page.timing.rateHz),
     reads:JSON.parse(JSON.stringify(model.enduranceProgram(page.timing.endurance).reads))}}:{}),
    // R-20261211-016: the P-E windows; the record opens on P against E.
-   ...(page.kind==='pulse'&&model.peMatches?.(page.timing)?{peLoop:{...page.timing.peLoop,windows:JSON.parse(JSON.stringify(model.peProgram(page.timing.peLoop).windows))},
+   ...(page.kind==='pulse'&&model.peMatches?.(page.timing)?{peLoop:{...page.timing.peLoop,rateHz:Number(page.timing.rateHz),windows:JSON.parse(JSON.stringify(model.peProgram(page.timing.peLoop).windows))},
     ...(page.timing.peLoop.method==='pulse-read'?{xColumn:'peWriteV',outputColumns:['peReadConductanceS']}:{xColumn:'peFieldKVcm',outputColumns:['pePolarizationUCcm2']})}:{}),
    // R-20261209-014: the columns a record shows and saves follow the test's Outputs.
    ...(()=>{const keys=savedColumns(page,prepared);return keys?{savedColumns:keys}:{};})(),

@@ -108,6 +108,39 @@ async function run(){
   const lines=await traces.evaluateAll(rows=>rows.map(r=>r.getAttribute('d')));
   assert.equal(lines.length,2);assert.match(await frame.innerText(),/脉冲电压|Pulse voltage/);
   assert.ok(lines.every(d=>d.includes('L')));assert.equal(new Set(lines).size,2);
+  // A real template click and production finish notifier; simulation only. Publish
+  // the table as an explicitly imported fixture, never as acquired instrument data.
+  const tpl=panel.locator('[data-action-id="library-pe-loop"]');
+  // Phones start on a compact rail: open the navigation exactly as a user does.
+  const compactRail=panel.locator('[data-dkts-nav-open="false"] [data-dkts-nav-toggle]');
+  if(!await tpl.isVisible()&&await compactRail.count())await compactRail.first().click();
+  const folded=tpl.locator('xpath=ancestor::*[@data-dkts-template-category][1]').locator('button[aria-expanded="false"]');
+  if(!await tpl.isVisible()&&await folded.count())await folded.first().click();
+  await tpl.click();
+  const quality=await p.evaluate(({appId})=>{
+   const f=window.plotFixture,{app,ws}=f.ui,ctx=f.ctx,model=app.model,page=app.state().pages.find(x=>x.id===app.state().activeId);
+   const data=window.DKDSPluginModules.require(appId,'measurementData'),kxci=window.DKDSPluginModules.require(appId,'dkts-kxci-measurement');
+   const pe={...page.timing.peLoop,rateHz:1e5,windows:model.peProgram(page.timing.peLoop).windows};
+   const rows=kxci.parsePulseBlock(Array.from({length:601},(_,i)=>{
+    const us=10*i,w=pe.windows.find(w=>us>=w.startUs&&us<=w.stopUs),sg=w?.name==='P'?1:w?.name==='N'?-1:0;
+    return [sg, i===125?.005:sg*1e-6,i/1e5,i===125?'00065537':'0'].join(',');
+   }).join(';'),{resource:'PMU1-1',role:'gate',waveform:true,arb:true},0);
+   const out=data.peLoopSummary(rows,pe),metadata=data.peLoopMetadata(out),run='offline-unverified-pe';
+   const table=ctx.data.model.createTable({id:'offline:pe-quality',name:'Synthetic P-E window quality',source:{name:'Offline test fixture; not instrument data'},
+    semanticType:'science.transport.iv',metadata:{synthetic:true,importedSource:true,rawInstrumentResponse:false,dataAssignments:[appId],peLoop:metadata,
+     acquisition:{runId:run,timestamp:'2026-12-27T00:00:00Z'},dktsScope:{pageId:page.id,pageKind:'pulse',routineId:page.routineId,pageName:page.name},dktsRun:{runState:'completed'}},
+    columns:[{key:'peFieldKVcm',name:'E',unit:'kV/cm',role:'x',values:rows.map(r=>out.fieldOf(r)??NaN)},
+     {key:'pePolarizationUCcm2',name:'P',unit:'µC/cm²',role:'y',values:rows.map(r=>out.polarizationOf(r)??NaN)},
+     {key:'pulseCurrentA',name:'Fixture current',unit:'A',values:rows.map(r=>r.pulseCurrentA)}]});
+   ctx.data.artifacts.publish(table);
+   f.status={...f.status,runId:run,run:{...f.status.run,state:'completed',running:false}};
+   ws.runPageId=page.id;f.send('measurement-finished',{rows:rows.length,published:{artifacts:[{artifactId:table.id}]},peLoop:metadata,pointStatus:null});
+   return {selected:model.templateOf(page),rows:table.rowCount,windows:metadata.incompleteWindows,pr:metadata.prUcPerCm2,
+    negativeBranchAvailable:Number.isFinite(out.polarizationOf(rows[425])),status:document.getElementById('statusBarMessage')?.textContent};
+  },{appId});
+  assert.equal(quality.selected,'pe-loop');assert.equal(quality.rows,601);assert.deepEqual(quality.windows,['P']);assert.equal(quality.pr,null);
+  assert.ok(quality.negativeBranchAvailable);assert.match(quality.status,/未计算完整回线.*窗口：P|full loop unavailable.*in P/);
+  console.log('P-E quality fixture:',JSON.stringify(quality));
   assert.deepEqual(errors,[]);assert.ok(!blocked.some(([method])=>method==='WebSocket'||method==='POST'));
   console.log(JSON.stringify({mobile,before,finished,svgPaths:lines.length,distinctTraces:new Set(lines).size,historyClicks:0,deviceUsed:false}));
  }finally{await c.close();await b.close();server?.close();}

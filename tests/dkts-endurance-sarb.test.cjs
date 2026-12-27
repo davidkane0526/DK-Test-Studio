@@ -122,3 +122,16 @@ test('optional endurance phases are programmed after the generated readouts and 
  assert.deepEqual(model.enduranceProgram(timing.endurance).reads,model.enduranceProgram(baseline.endurance).reads);
  assert.equal(model.enduranceMatches(timing),true);
 });
+
+test('an unverified endurance read retains its cycle and raw value, without invalidating other reads',()=>{
+ for(const type of ['resistance','pund']){
+  const timing=model.enduranceTiming({readMode:'pulse',readType:type,areaUm2:'2500'}),e={...timing.endurance,rateHz:timing.rateHz,reads:model.enduranceProgram(timing.endurance).reads};
+  const rows=simulate(timing),clean=data.enduranceSummary(rows,e),suspect={...rows[1],pulseStatusRaw:'00065537',pulseCurrentA:.005};
+  rows[1]=suspect;const result=data.enduranceSummary(rows,e);
+  assert.equal(clean.complete,true);assert.equal(result.complete,false);
+  assert.equal(result.cycleOf(suspect),result.points[0].cycles);assert.equal(suspect.pulseCurrentA,.005);assert.equal(suspect.pulseStatusRaw,'00065537');
+  assert.deepEqual(JSON.parse(JSON.stringify(result.points.slice(1))),JSON.parse(JSON.stringify(clean.points.slice(1))));
+  if(type==='resistance'){assert.equal(result.points[0].rAfterPlusOhm,null);assert.equal(result.points[0].rAfterMinusOhm,clean.points[0].rAfterMinusOhm);}
+  else{assert.equal(result.points[0].prUcPerCm2,null);assert.equal(result.points[0].twoPrC,null);assert.ok(Object.values(result.points[0].chargeC).every(x=>x===null));}
+ }
+});
