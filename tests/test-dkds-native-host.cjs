@@ -21,7 +21,7 @@ for(const file of ['ui/language-translate.js','ui/language-runtime.js','ui/look.
  vm.runInNewContext(fs.readFileSync(require('../tools/dkds-source.cjs').file('src/core/'+file),'utf8'),sandbox,{filename:file});
 assert.equal(definitions.length,1);
 const record={actions:[],fields:[],panels:[],plots:[],plotViews:[],headers:[],layoutSpecs:[],dividers:[],summaries:[],metrics:[],
- listItems:[],notes:[],popovers:[],plotGroups:[],tables:[],closedPads:0,top:null,activity:null,composed:null,disposals:0,captures:0,status:[],pageHeaders:0,fullReads:0,exports:[]};
+ listItems:[],notes:[],noteRows:[],popovers:[],plotGroups:[],tables:[],closedPads:0,top:null,activity:null,composed:null,disposals:0,captures:0,status:[],pageHeaders:0,fullReads:0,exports:[]};
 const el=()=>({children:[],textContent:'',dataset:{},attributes:{},hidden:false,classList:{add(){},remove(){},toggle(){}},setAttribute(k,v){this.attributes[k]=String(v);},getAttribute(k){return this.attributes[k]??null;},removeAttribute(k){delete this.attributes[k];},appendChild(node){this.children.push(node);return node;},prepend(node){this.children.unshift(node);},querySelector(){return null;},querySelectorAll(){return[];},replaceChildren(...nodes){this.children=nodes;}});
 // Only these exact ownership transfers. The 3/5 px responsive gaps must remain in domain CSS.
 const segmentLayouts=new Map([
@@ -157,7 +157,7 @@ const units={
   assert.equal(spec.variant,'thin');assert.equal(spec.min,0);assert.equal(spec.max,100);
   const element=el();host.children.push(element);return {element,setValue(value){element.setAttribute('aria-valuenow',value);}};
  }},
- note:{create:(host,spec)=>{const n=el();n.textContent=spec.text;record.notes.push(spec.text);host?.children?.push(n);return n}},
+ note:{create:(host,spec)=>{const n=el();n.textContent=spec.text;record.notes.push(spec.text);record.noteRows.push({host,spec,node:n});host?.children?.push(n);return n}},
  divider:{create:(host,spec)=>{record.dividers.push(spec);const n=el();host.children.push(n);return n}},
  emptyState:{create:(host,spec)=>{host.children.push(spec);return{element:el()}}},
  summary:{create:(host,spec)=>{record.summaries.push(spec);const element=el();host.children.push(element);return{element}}},
@@ -497,12 +497,23 @@ const ctx={
  setPort('D','SMU1');
  // Adding a DC test exposes its own controls and retains the existing I–V test.
  const oldIv=JSON.stringify(state.pages[0]);
- const beforeDc=record.fields.length;
+ const beforeDc=record.fields.length,beforeDcNotes=record.noteRows.length;
  record.listItems.findLast(row=>row.attributes?.['data-action-id']==='library-dc').onInvoke();
  const dcFields=record.fields.slice(beforeDc);
  const dcRefs=dcFields.filter(row=>row.spec.attributes?.['data-dkts-dc-field']==='ref');
- assert.equal(dcRefs.length,3);
- assert.ok(dcRefs.some(row=>row.spec.attributes?.['aria-label']==='S 参考'&&row.spec.disabled));
+ assert.deepEqual(dcRefs.map(row=>row.spec.attributes?.['aria-label']).sort(),['D 参考','G 参考'],
+  'The two SMUs retain their editable reference controls.');
+ assert.ok(dcRefs.every(row=>!row.spec.disabled),'Neither SMU reference is replaced by a read-only summary.');
+ const groundDetails=record.noteRows.slice(beforeDcNotes).filter(row=>row.spec.className==='dkts-dc-ground-detail');
+ assert.equal(groundDetails.length,1,'Exactly one GNDU summary for this configured terminal.');
+ const ground=groundDetails[0];
+ assert.equal(ground.host.getAttribute('data-dkts-dc-terminal'),'S');
+ assert.equal(ground.host.getAttribute('data-dkts-dc-ground-summary'),'true');
+ assert.equal(ground.spec.variant,'meta');
+ assert.equal(ground.node.textContent,'Common · Condition · Constant · 参考 GND · 0 V');
+ assert.equal(state.pages.find(row=>row.id===state.activeId).terminals.find(row=>row.logical==='S').resource,'GNDU');
+ assert.ok(!dcFields.some(row=>row.spec.attributes?.['aria-label']?.startsWith('S ')&&['ref','mode','role','method','value'].includes(row.spec.attributes?.['data-dkts-dc-field'])),
+  'The fixed ground must stay visible as a real summary rather than manufacture disabled editors.');
  const methodFor=terminal=>dcFields.find(row=>row.spec.attributes?.['data-dkts-dc-field']==='method'&&
   row.spec.attributes?.['aria-label'].startsWith(terminal+' '));
  assert.equal(methodFor('G').control.value,'constant');
