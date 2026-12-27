@@ -3804,3 +3804,8 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - 基线：DK-Test-Studio `753a6277f787997a3a05ff9740df76c84c3dfe80`，已发布插件 `0.8.277`。离线构造 49,996 行 DHM 数据；在 P 窗中加入一个有待确认状态的电流样本后，旧版仍称结果完整，Pr 从 4.975 变成 16.910 µC/cm²。连续耐久读取也会将此类点计入 R。**这是合成对照，不是用户仪器读数。**
 - 按现有 KXCI 证据规则逐窗处理：保留原始值/响应/状态，不为未经核实的状态字指定物理含义。DHM 保留正常的另一支，受影响的整环 Pr/Ps 留空；单三角的共同积分中点依赖整个回线；耐久按各次读取隔离。采样窗口缺口或截断不作为完整结果。三角回线不再对每个负半周索引逐项扫描正半周。
 - 离线核查：覆盖正常与异常 S、部分样本、截断/缺点、未受影响的窗口、Data Center 原始导出，及实际点击 P–E 模板后的浏览器状态行。数据仅在隔离测试宿主中生成，未访问真实设备/工程。未修改既有版本、发布签名或通道。
+
+### 2026-12-27 · Branded application 0.3.148
+- Follow exact DKDS Core 3.72.115 (eab5c879fa527343a177fae3b8773f8ae962ad52); retain the 4200 package (0.8.278, SHA-256 761f31b734699cfd76d6bd0d70466cbf065a3a8af338ddd96a0f3f5b65c1cdba). No shell/host copy or scientific raw-data format change.
+- Cloud branded renderer check: Cancel/Save As/Escape, five import actions over actual synthetic CSV selection and removal, and no page errors. Real 4200 acceptance is not claimed.
+- Verified real staged Pixel geometry at 1280, 860 and 390 px across all three densities: four inline source-setting Fields have at most 0.008 CSS px center error, and four stacked strategy Fields retain 7 px label-to-control separation. This is not a global all-controls proof.

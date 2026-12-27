@@ -1,10 +1,15 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a611` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.147`.
-- **Pinned read-only DKDS source:** 3.72.114 (a1338), see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.277` (same source and exact KULT resource bytes as the independent update).
-- **Previous published full release:** `V0.3.146 a611`.
+- **Development identity:** `a617` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.148`.
+- **Pinned read-only DKDS source:** 3.72.115 (a1339; eab5c879fa52), see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.278` (same source and exact KULT resource bytes as the independent update).
+- **Previous published full release:** `V0.3.147 a617`.
+
+## 2026-12-27 · Core 3.72.115 / project dialog, import queue and P–E validity
+
+- Keyboard Cancel and Escape do not write a project; Save As stays Save As. Import actions now reflect the actual queue/selection, and the open import view tracks workbenches registered during startup.
+- Bundle the official 4200 plugin 0.8.278. Unconfirmed P–E or endurance sampling windows cannot produce apparently complete derived quantities; raw rows and valid branches remain. Existing measurements and instrument commands are unchanged.
 
 ## 2026-12-27 · Core 3.72.114 / Pixel and project tree
 
