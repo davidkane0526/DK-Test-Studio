@@ -3824,3 +3824,8 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - Follow the exact Core c073ac4766d54b19249349c1552b3f0b61a6d56b, incorporating the first menu-open intent on cold startup and earlier menu dismissal correction. The verified Core source now owns the full V2 paired UIA proof; stage the script byte-for-byte, not a downstream replacement.
 - Bundle 4200 0.8.280 with the signed release digest 4a37cea34c244987b77c01e8cfe1017af7b6d052f7b05ad5728150f4803fac8c; no unsigned 0.8.279 trust history.
 - Before official packaging, branded offline Chromium verified eight slow-start pointer/keyboard/cancellation/switch/synthetic/leaf cases, actual save-choice semantics and import queue action states at 860x640. No actual instrument or local user computer.
+
+## 2026-12-27 / P–E 和脉冲写读的自动实时原始数据轴（0.8.281 候选）
+- 基线：正式 4200 插件 0.8.280（DKTS `5c8ce30`，Core 3.72.117）。真实云端界面点击 P–E 回线模板并接入两条离线合成的原始 V/I/time，实时投影游标确实读取两行，但图窗仍选择仅由完成后的窗口分析生成的 P(E) 字段，SVG 中没有可绘制点。
+- 修复：仅随测量的自动图窗在正在采集、等待保存或已保留的未完成结果时呈现真实原始 I–t（若仅选择电压则 V–t），完整发布当前测量组后重选 P–E / G–V 写入等真实派生轴。保留手动轴/历史选择与普通测试的对应关系。没有有效点不假画，没有可靠派生值时从实际保存的数据决定备用轴。原始采样、仪器命令、派生计算均未修改。
+- 云端实际挂载：第一条缺失电流的合成记录继续显示进度，两个有效点到达即绘制且进度消失，新增到四个有效点立即刷新；完整结果发布后自动恢复 P–E，四个派生点可见。均为隔离测试数据，未连接仪器。

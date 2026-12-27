@@ -132,3 +132,38 @@ test('an I–t choice with only invalid current is repaired from actual finished
  h.finish(['volt']);assert.equal(h.ws.frameKinds[0],'vt');
  assert.deepEqual(h.curves()[0].points,[{x:0,y:.1},{x:.2,y:.15},{x:.4,y:.2}]);assert.equal(h.prefs().kinds[0],'it');
 });
+
+test('derived P-E and write–read templates use raw timing axes during live acquisition, then restore their physical result axes',()=>{
+ for(const [method,resultAxis,derived] of [['dhm','xy|peFieldKVcm|pePolarizationUCcm2',{peFieldKVcm:[-2,0,2],pePolarizationUCcm2:[-3,1,4]}],
+  ['pulse-read','xy|peWriteV|peReadConductanceS',{peWriteV:[-2,0,2],peReadConductanceS:[1e-6,2e-6,3e-6]}]]){
+  const h=mount('pe-loop',(_s,p)=>{p.timing=model.peTiming({method});});assert.equal(h.ws.frameKinds[0],resultAxis);
+  h.start('pe-live');assert.equal(h.ws.frameKinds[0],'it');assert.equal(h.prefs().primaryAxis,'auto');
+  h.setStatus({saving:true,run:{state:'completed',running:false,liveRows:[]}});h.render();assert.equal(h.ws.frameKinds[0],'it');
+  h.add('result','pe-live-PMU1-1',derived);h.finish(['result']);assert.equal(h.ws.frameKinds[0],resultAxis);
+  assert.equal(h.curves()[0].points.length,3);assert.equal(h.prefs().primaryAxis,'auto','temporary live axis must not rewrite a preference');
+ }
+});
+test('deliberate manual axes and retained incomplete derived runs are never represented as complete P-E',()=>{
+ const PE='xy|peFieldKVcm|pePolarizationUCcm2',manual=mount('pe-loop',(s,p)=>saved(s,p,PE));
+ manual.start('manual-pe');assert.equal(manual.ws.frameKinds[0],PE);
+ const h=mount('pe-loop');h.start('partial-pe');assert.equal(h.ws.frameKinds[0],'it');
+ h.add('partial','partial-pe-PMU1-1',{timeS:[.1,.2],pulseCurrentA:[1,2]});
+ h.finish(['partial'],{run:{state:'stopped',running:false,liveRows:[]}});
+ assert.equal(h.ws.frameKinds[0],'it');assert.deepEqual(h.curves()[0].points.map(p=>p.y),[1,2]);
+});
+
+test('empty, ordinary and historical records retain their established axis policy during a derived-template run',()=>{
+ const PE='xy|peFieldKVcm|pePolarizationUCcm2';
+ for(const [template,kind] of [['dc','xy|plannedXVoltageV|drainCurrentA'],['pulse','iv'],['time','it'],['pund','it'],['arb','vt'],['retention','rt']]){
+  const h=mount(template);h.start('ordinary');assert.equal(h.ws.frameKinds[0],kind,template);
+ }
+ const empty=mount('pe-loop');empty.start('empty-pe');assert.equal(empty.ws.frameKinds[0],'it');
+ empty.finish([]);assert.equal(empty.ws.frameKinds[0],PE);assert.deepEqual(empty.curves(),[]);
+ const old=mount('pe-loop',(s,p)=>saved(s,p,PE,'original'));
+ old.add('original','history',{peFieldKVcm:[-1,1],pePolarizationUCcm2:[-2,2]});
+ old.app.refreshData();assert.equal(old.ws.frameKinds[0],PE);assert.deepEqual(old.ids(),['original']);
+ assert.deepEqual(old.curves()[0].points.map(p=>p.y),[-2,2]);
+ const noDerived=mount('pe-loop');noDerived.start('no-derived');
+ noDerived.add('raw-only','no-derived-PMU1-1',{timeS:[1,2],pulseCurrentA:[1,2],peFieldKVcm:[NaN,NaN],pePolarizationUCcm2:[NaN,NaN]});
+ noDerived.finish(['raw-only']);assert.equal(noDerived.ws.frameKinds[0],'it');assert.deepEqual(noDerived.curves()[0].points.map(p=>p.y),[1,2]);
+});
