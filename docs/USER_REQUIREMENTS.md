@@ -3223,3 +3223,7 @@ SMU 多段脉冲逐段显示需要把一次 Smupulselist 拆成多次，会改�
 - Continue the reviewed visual fixes: keep the SMU timing table and preview at independent intrinsic heights while reducing the excessive default inline preview height; do not alter detached/docked user geometry.
 - Compact DC GNDU (fixed common reference) into a read-only summary while retaining its identity, Common, Condition, Constant, Ref GND and 0 V; keep all editable SMU controls, analysis, measurement instructions and data unchanged.
 - This follows the ongoing UI-quality work; it is a visual-only candidate, not an instrument acceptance or release.
+
+
+### R-20261227-002 · Pixel 与项目导航
+将带粉色主按钮的浅色主题以短英文名 Pixel 内置，使用像素掌机风格及配色；不替换当前主题，不影响独立诊断主题。4200 项目树原有的设置、绘图、运行、停止与模板折叠图标在按钮内居中；内置和保存的模板组使用与子项一致的行间距。只调整界面，不改变接线、测试流程或数据。
