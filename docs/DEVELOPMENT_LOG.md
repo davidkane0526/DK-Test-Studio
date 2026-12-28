@@ -3721,3 +3721,6 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 
 ### 2026-12-28 · DKTS Tauri 0.3.184 release source
 - Pin Core 0.1.63 `122f8a0c8aa7d8cd208105e0884a7575d073fcad` for native signed hot updates with real idle ownership and common framework gates; keep the busy owner protection. Bundle independently signed 4200A 0.8.286 ZIP (2,092,941 bytes; SHA-256 `3a9ce06bf105ed711813c250887501b5990757c08f29ea02f8cbe21fd5f4ad98`). Preserve separate brand, key and measurement-data protection.
+
+### 2026-12-28 · DKTS Tauri 0.3.185 release source
+- Pin Core .64, actual SDK Core 3.72.126 `7baebc5e7eea3f40ad08748eaec6c93cc5fd9db9`; adopt independent, validated KULT v2 resource compatibility while retaining already-published 4200A .286 raw bytes and dedicated update signature. Do not deploy .287 until host compatibility is published. The previous host identity and historical data remain unchanged.
