@@ -3,7 +3,7 @@
 // Explicit, SHA-verified preview lane. No path from this lane to release.
 const fs=require('node:fs'), path=require('node:path'), cp=require('node:child_process');
 const {committedDigest}=require('./core-source-integrity.cjs');
-const expectedBranch='refs/heads/feat/tauri-windows-shadow';
+const expectedBranch='refs/heads/proof/dkts-paired-archive-recovery-290';
 const expectedRepo='davidkane0526/DK-Test-Studio';
 const invariant=(ok,message)=>{if(!ok)throw Error(message);};
 const read=(root,name)=>JSON.parse(fs.readFileSync(path.join(root,name),'utf8'));
@@ -65,7 +65,7 @@ function derive(core,output){
     config.productName=product.name;
     config.identifier='studio.dk.test.tauripreview';
     config.version=pkg.version;
-    config.app.security.csp=withPluginUpdateCsp(config.app.security.csp);
+    invariant(config.app.security.csp.includes("connect-src 'self' ipc: http://ipc.localhost")&&!config.app.security.csp.includes(pluginChannelSource),'Proof must not enable a production update endpoint');
     config.bundle.active=false;
     config.bundle.createUpdaterArtifacts=false;
     invariant(!config.plugins?.updater,'Shadow cannot carry updater configuration.');
