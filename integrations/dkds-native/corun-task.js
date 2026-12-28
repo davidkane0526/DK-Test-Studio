@@ -8,6 +8,13 @@ const signature=['cfg','wa','wb','opts'].flatMap(n=>[n+':double array:input','n'
  'smurows:double array:output','nsmu:int:input','pa:double array:output','npa:int:input',
  'pb:double array:output','npb:int:input','meta:double array:output','nmeta:int:input','receipt:long *:output').join(';');
 const normalizeSignature=raw=>String(raw).trim().replace(/;\s*$/,'').split(';').map(x=>x.split(',').slice(0,3).map(y=>y.trim().toLowerCase().replace(/\s+/g,' ')).join(':')).join(';');
+// Shared GD diagnostics for the SMU and CoRun executors. This is a message only:
+// never retry a measurement, start an installer or infer a missing module from a transport failure.
+const kultResourceHelp='请在 4200A 本机打开桌面版「插件管理器 → Keithley 4200A」查看资源状态。桌面版会后台安装，远程电脑不会把资源安装到仪器。若显示「资源等待空闲」，请在测试结束后关闭 KXCI/Clarius；待「资源已就绪」再打开 KXCI。';
+function kultInterfaceError(command,mismatch,cause){
+ const detail=String(cause?.message??cause??'').replace(/[\r\n\t]+/g,' ').slice(0,180);
+ return Error((mismatch?'KULT 模块接口不匹配，未发送 EX。':'未能读取 KULT 模块接口，未发送 EX。')+' '+command+(detail?' ('+detail+')':'')+'。'+kultResourceHelp);
+}
 function status(raw){const s=String(raw).trim().replace(/,\s*$/,'');if(!/^\d{1,3}$/.test(s)||Number(s)>255||Number(s)&2)throw Error('invalid KXCI SP');return {busy:Boolean(Number(s)&16)}}
 function cleanupEvidence(meta){return [14,15,16,17,30].every(i=>Number.isInteger(meta[i])&&meta[i]>=0&&meta[i]<2147483648)&&meta[25]===0&&meta[31]===0;}
 async function executeCorun(input,io){
@@ -27,7 +34,8 @@ async function executeCorun(input,io){
   if(String(await command(':PMU:TEST:STATUS?',true)).trim().replace(/,\s*$/,'')!=='0')throw Error('PMU not confirmed idle; no EX sent');
   entered=true;await command('UL');
   if(status(await command('SP',true)).busy)throw Error('KXCI busy after entering user library');
-  if(normalizeSignature(await command(plan.description,true))!==signature)throw Error('installed PmusmuCorun ABI differs; no EX sent');
+  let description;try{description=await command(plan.description,true)}catch(e){throw kultInterfaceError(plan.description,false,e)}
+  if(normalizeSignature(description)!==signature)throw kultInterfaceError(plan.description,true);
   if(!cancelled()){
    attempted=true;shutdown='unconfirmed';try{onPhase('waiting-for-module')}catch{};
    // One EX; cancellation is deferred until the native module returns and cleans up.
@@ -60,7 +68,7 @@ async function executeCorun(input,io){
  }
  return {state,shutdown,error,result,physicalOverlapVerified:false};
 }
-const api=Object.freeze({signature,normalizeSignature,executeCorun});
+const api=Object.freeze({signature,normalizeSignature,executeCorun,kultInterfaceError});
 if(typeof window!=='undefined'&&window.DKDSPluginModules)window.DKDSPluginModules.define('com.dkts.keithley-4200','dkts-corun-task',api,{replace:true});
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })();
