@@ -17,9 +17,23 @@ function checkHosted(env=process.env){
 }
 function fixtureSource(source,core,temp){
  const src=path.join(temp,'source');fs.mkdirSync(src);
- for(const f of ['product.json','tools/native-plugin-source.cjs','tools/dkts-product.cjs','integrations/dkds-native']){
-  fs.mkdirSync(path.dirname(path.join(src,f)),{recursive:true});fs.cpSync(path.join(source,f),path.join(src,f),{recursive:true,errorOnExist:true,force:false});
+ const allowed=['product.json','tools/native-plugin-source.cjs','tools/dkts-product.cjs','integrations/dkds-native'];
+ // Read committed bytes, not platform-translated checkout text. In particular,
+ // the tooling outside the locked plugin directory may be CRLF on Windows.
+ const rows=cp.execFileSync('git',['ls-tree','-r','-z','HEAD','--',...allowed],{cwd:source,encoding:'utf8'}).split('\0').filter(Boolean);
+ const seen=new Set();
+ for(const row of rows){
+  const m=/^(100644|100755) blob ([a-f0-9]{40})\t([^\r\n\t]+)$/.exec(row);
+  assert.ok(m,'Expected ordinary committed fixture file');
+  const [,mode,oid,f]=m;
+  assert.ok(allowed.includes(f)||f.startsWith('integrations/dkds-native/'));
+  assert.ok(!seen.has(f)&&inside(path.resolve(src,f),src));seen.add(f);
+  const dest=path.join(src,f);fs.mkdirSync(path.dirname(dest),{recursive:true});
+  const bytes=cp.execFileSync('git',['cat-file','blob',oid],{cwd:source,maxBuffer:10*1024*1024});
+  fs.writeFileSync(dest,bytes,{flag:'wx'});
  }
+ for(const required of allowed.slice(0,3))assert.ok(seen.has(required));
+ assert.ok(seen.has('integrations/dkds-native/plugin.json'));
  const held=path.join(source,'tests/fixtures/paired-run-product/plugin-original-archive-from-290.patch.b64');
  const raw=Buffer.from(fs.readFileSync(held,'ascii').trim(),'base64');
  assert.equal(sha(raw),heldPatchSha);
