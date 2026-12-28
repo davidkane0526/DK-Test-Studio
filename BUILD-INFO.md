@@ -1,10 +1,14 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a637` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.154`.
-- **Pinned read-only DKDS source:** 3.72.125 (95845f29f2be), see `tools/dkds-pin.json`.
+- **Development identity:** `a640` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.155`.
+- **Pinned read-only DKDS source:** 3.72.126 (0cd738d1ba1e), see `tools/dkds-pin.json`.
 - **Bundled DKTS native plugin:** `0.8.286` (same source and exact archive bytes as the independent update).
-- **Previous published full release:** `V0.3.153 a637`.
+- **Previous published full release:** `V0.3.154 a640`.
+
+## 2026-12-28 · Core 3.72.126 / verified resource v2 compatibility
+- Adopt the real Core 3.72.126 compatible SDK identity; keep existing independently signed .286 bundled until the separate v2 plugin is approved and officially published.
+- Maintain separate DKTS product packaging, pinned signer and existing scientific data protection.
 
 ## 2026-12-28 · Core 3.72.125 / shared framework and resource-card renderer
 - Adopt common framework checks and real resource-card rendering; preserve product-specific plugin set.
