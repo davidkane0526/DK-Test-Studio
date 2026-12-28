@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.290","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","paired-test-context.js","paired-routine-bridge.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
+ const manifest={"id":"com.dkts.keithley-4200","name":"DK Test Studio - Keithley 4200A","version":"0.8.291","apiVersion":"1.19.0","entry":"plugin.js","scripts":["hardware-capabilities.js","kxci-protocol.js","corun-wire.js","corun-task.js","identity-core.js","measurement-plan.js","kxci-measurement.js","model.js","plot-lod.js","measurement-data.js","bench-evidence.js","measurement-runtime.js","offline-parameters.js","offline-routine.js","ai-workflow.js","workspace-recovery.js","acquisition-chunks.js","language-en.js","ui-shell.js","panel-context.js","panel-results.js","panel-edit.js","panel-connection.js","panel-run.js","panel-numeric-pad.js","panel-fields.js","panel-controls.js","panel-pulse.js","panel-preview.js","panel-waveform.js","panel-mixed-timeline.js","panel-plan-check.js","panel-dc.js","panel-time.js","panel-settings.js","plot-live.js","panel-plots.js","panel-history.js","panel-ordering.js","panel-navigation.js","panel-render.js","panel-editor.js","plugin-update.js","paired-test-context.js","paired-routine-bridge.js","paired-archive-recovery.js","plugin.js"],"enabled":true,"order":82,"description":"Native DKDS TOP workbench: FS-Pro scan editor, verified KXCI connection and guarded SMU execution; raw TI data is published to the DKDS Data Center.","pluginType":"workbench","requiresCore":["runtime","runtime.automation-data-protection","status","events","workspace","project","state","modules","io","data.model","data.sources","data.artifacts","ui.workspace","ui.dom","ui.interaction","ui.sortable","ui.sortable.row-surface","ui.unit-templates","ui.unit-templates.presentation","ui.scientific-plot","ui.scientific-plot.break-before","ui.table","ui.activities","ui.toolbar","ui.context-menus","ui.top-workspace","ui.pages","capabilities","execution.commands","ui.settings","ui.dialogs","ui.parts","ui.edit","recovery","packages","execution.tasks"],"capabilities":["ui.page","ui.top-workspace","ui.plugin-workspace","ui.scientific-plot","data.scoped-sources","project.slice"],"platformPresentation":{"desktop":{"mode":"shared"},"mobile":{"mode":"adaptive"}},"workspace":{"role":"top","activity":"dkts-keithley-4200","icon":"▦","title":"4200A 测试","defaultSuper":true},"window":{"activity":"dkts-keithley-4200","title":"DK Test Studio 4200A","width":1380,"height":860,"minWidth":820,"minHeight":560,"dependencies":["scientific-renderer"],"prewarm":false,"reuse":true,"persistence":"project","artifactHydration":"live"},"data":{"accepts":["science.transport.iv","data.table"],"assignment":"explicit"},"styles":["ui-shell.css","ui-page.css"],"pluginDependencies":[{"id":"builtin.connectivity-center"}],"tasks":[{"id":"project-plot-rows","entry":"plot-lod-task.js","imports":["model.js","plot-lod.js"]}]};
  DKDSPlugins.define(manifest,async ctx=>{
   const {app,late,ws}=ctx.modules.require('panelContext').create();
   const {syncGraphSettings,saveGraphSetting,refreshRawTables,refreshData,renderHistory,fitRunPlots,sameHost,updateInstrument,
@@ -205,7 +205,7 @@
    return journalOpening;
   }
   if(!stagedActivation)openJournal();
-  const journal=journalAvailable&&Object.freeze(Object.fromEntries(['begin','append','finalize','recover','listPending','markArchived','markEmptyTerminal','pruneArchived']
+  const journal=journalAvailable&&Object.freeze(Object.fromEntries(['begin','append','finalize','recover','listPending','markArchived','markEmptyTerminal','markPairedArchiveAcknowledged','pruneArchived']
    .map(name=>[name,async(...args)=>{
     if(stagedActivation&&ctx.runtime?.hotUpdateStaged===true)throw Error('DKTS_PLUGIN_UPDATE_PENDING');
     return (await openJournal())[name](...args);
@@ -493,6 +493,11 @@
    get pairedControlEnabled(){return typeof pairedSdk?.bind==='function';},
    get requireDurablePublication(){return typeof pairedSdk?.bind==='function';},
    durablePublicationReady:()=>!!journal&&!!recovery&&recoveryReady&&!recoveryFailed&&!recoveryPendingOtherProject,
+   recoveryJournalChanged:()=>scheduleRecoverySave(),
+   persistPairedHistory:proof=>persistPairedHistory(proof),
+   // Only the private paired actor supplies this callback after its actual
+   // native durable ACK. No renderer command/export or current tab fallback.
+   markPairedArchiveAcknowledged:proof=>journal?journal.markPairedArchiveAcknowledged(JOURNAL_SCOPE,proof.runId,proof).catch(recoveryLog):false,
    editRevision:()=>typeof store.subscribe==='function'?editRevision:null,
    workspaceEditBlocker,
    installPlugin:(args,source)=>installPluginForAutomation(args,source),
@@ -1019,6 +1024,28 @@
   // memory, so keep the DKTS state and the raw input of each publication in
   // IndexedDB and restore them when the app starts on a fresh project.
   const recoveryModule=ctx.modules.require('workspaceRecovery').attach(ctx.recovery);
+  // Optional private native challenge registry. Binding itself is a local
+  // registration only: no journal scan, request, measurement or data write.
+  let pairedArchiveMount=null,pairedArchiveBinding=null,pairedArchiveDisposing=false;
+  async function bindPairedArchiveMount(){
+   if(pairedArchiveDisposing||pairedArchiveMount||pairedArchiveBinding||!journal)return;
+   try{
+    if(ctx.runtime?.hotUpdateStaged===true)return;
+    const sdk=ctx.runtime?.pairedArchiveRecovery;if(typeof sdk?.bind!=='function')return;
+    const module=ctx.modules.require('pairedArchiveRecovery');
+    const verify=module.createOriginalArchiveVerifier({ctx,journal,bucket:JOURNAL_SCOPE,data:measurementData,recovery:recoveryModule});
+    const pending=module.bindOriginalArchiveRecovery({ctx,verify,recovery:recoveryModule,sdk});
+    pairedArchiveBinding=pending;
+    const mounted=await pending;
+    if(typeof mounted?.dispose==='function'){
+     if(pairedArchiveDisposing){try{void Promise.resolve(mounted.dispose()).catch(()=>{});}catch{}}
+     else pairedArchiveMount=mounted;
+    }
+   }catch{/* Absent/closed private registry is not an instrument or startup failure. */}
+   finally{pairedArchiveBinding=null;}
+  }
+  const stopPairedArchiveReady=ctx.ui.dom?.on?.(window,'dkds:paired-routine-mount-ready',()=>{void bindPairedArchiveMount();});
+  void bindPairedArchiveMount();
   let recoveryStorage=null;
   function initializeRecovery(){
    recoveryStorage=recoveryModule?.indexedDbStorage?.(globalThis.indexedDB);
@@ -1029,14 +1056,15 @@
   else app.recoveryCapabilities=Object.freeze({deferred:false});
   const recoveryLog=error=>console.warn('DKTS recovery',error);
   const dktsArtifactIds=()=>(ctx.data.artifacts.listMetadata?.()||[]).map(row=>String(row?.id||'')).filter(id=>id.startsWith('dkts:kxci:'));
-  const freshWorkspace=()=>JSON.stringify(state())===JSON.stringify(model.validate(model.initial()))&&!dktsArtifactIds().length&&!benchEvidence.reports(ctx.data.artifacts).length;
+  const freshWorkspace=()=>JSON.stringify(state())===JSON.stringify(model.validate(model.initial()))&&!dktsArtifactIds().length&&!benchEvidence.reports(ctx.data.artifacts).length&&aiWorkflow.recoveryJournalEmpty();
   function saveRecoverySnapshot(){
    if(!recovery||!recoveryReady||measurementRuntime.hotUpdateHeld())return;
    // An empty new project (fresh launch, "+" tab) must not replace the last
    // unsaved work in the snapshot.
    if(freshWorkspace())return;
    hotRecoveryWrites++;
-   recovery.saveSnapshot(recoverySnapshot()).then(()=>recovery.prune()).catch(recoveryLog).finally(()=>{hotRecoveryWrites--;});
+   try{recovery.saveSnapshot(recoverySnapshot()).then(()=>recovery.prune()).catch(recoveryLog).finally(()=>{hotRecoveryWrites--;});}
+   catch(error){hotRecoveryWrites--;recoveryLog(error);}
   }
   function scheduleRecoverySave(){
    // Defer snapshot scheduling until a synchronous create either commits or rolls back.
@@ -1048,7 +1076,27 @@
   const owner=()=>recoveryModule.owner(ctx.project);
   const isCurrent=origin=>recoveryModule.current(ctx.project,origin);
   Object.assign(app,{owner,isCurrent});
-  const recoverySnapshot=()=>({state:state(),artifactIds:dktsArtifactIds(),projectId:owner().projectId});
+  const recoverySnapshot=()=>recoveryModule.snapshotWithWorkflow({state:state(),artifactIds:dktsArtifactIds(),projectId:owner().projectId},
+   aiWorkflow.recoveryJournalEmpty()?null:aiWorkflow.recoveryJournal());
+  // The paired controller has the exact captured original owner and detailed
+  // terminal row. A different mounted project cannot stand in for it; the
+  // Core recovery queue copies this snapshot at invocation and uses strict
+  // serialized IDB writes, so older snapshots cannot overtake this commit.
+  async function persistPairedHistory({projectId,owner:originalOwner,row}){
+   if(!recovery||!recoveryReady||!originalOwner||ctx.project.current?.()!==originalOwner||owner().projectId!==projectId||
+      row?.source!=='paired-selected-routine'||row.publicationDeferred)return false;
+   const snapshot=recoverySnapshot(),workflow=recoveryModule.splitWorkflowSnapshot(snapshot).workflow;
+   const exact=workflow?.runs?.find(run=>run.id===row.id);
+   if(!exact||!Object.keys(row).every(key=>JSON.stringify(exact[key])===JSON.stringify(row[key]))||
+      !(row.artifactIds||[]).every(id=>snapshot.artifactIds.includes(id)))return false;
+   hotRecoveryWrites++;
+   try{
+    const saved=await recovery.saveSnapshot(snapshot);
+    return saved?.projectId===projectId&&JSON.stringify(saved.artifactIds)===JSON.stringify(snapshot.artifactIds);
+   }catch(error){recoveryLog(error);return false;}
+   finally{hotRecoveryWrites--;}
+  }
+
   function pairedPublication(runId){
    const tracked=pairedRunOrigins.get(runId);
    return tracked&&tracked.control===pairedRunControl&&tracked.control.ownsRun(runId)===true?tracked:null;
@@ -1167,7 +1215,8 @@
     recoveryPendingOtherProject=false;recoveryPendingOwner=null;
     if(saved){
      if(!freshWorkspace())throw Error('Project changed while loading recovery');
-     const restored=model.validate(saved.state);
+     const {settings,workflow}=recoveryModule.splitWorkflowSnapshot(saved);
+     const restored=model.validate(settings),restoredWorkflow=workflow===null?null:aiWorkflow.validateRecoveryJournal(workflow);
      // Only the preview uses restored settings. The Core document stays
      // completely unchanged and any ordinary Save or close-save sees it.
      showWorkspace();
@@ -1213,7 +1262,7 @@
      }finally{ws.historyLoading=null;}
      current();
      if(!freshWorkspace())throw Error('Project changed during recovery preview; original data kept');
-     const before=state();
+     const before=state(),beforeWorkflow=restoredWorkflow===null?null:aiWorkflow.recoveryJournal();
      // Commit only after the full candidate and its annotations have passed.
      // Scope identity changes once and never leaks into the preview document.
      const rebind=fn=>{
@@ -1230,7 +1279,8 @@
       return true;
      };
      try{
-      staged.commit({check:current,withIdentity:rebind,applyState:()=>store.patch(restored),rollbackState:()=>store.patch(before)});
+      staged.commit({check:current,withIdentity:rebind,applyState:()=>{store.patch(restored);if(restoredWorkflow!==null)aiWorkflow.restoreRecoveryJournal(restoredWorkflow);},
+       rollbackState:()=>{store.patch(before);if(beforeWorkflow!==null)aiWorkflow.restoreRecoveryJournal(beforeWorkflow);}});
      }catch(error){job.scope=original;throw error;}
      dropDrafts();
      job.preview?.remove?.();job.preview=null;
@@ -1605,6 +1655,10 @@
    aiWorkflow.disposeSimulation?.();
    // Retire only the exact old paired owner before ordinary runtime teardown.
    // Native must retain uncertainty if durable old receipts cannot drain.
+   pairedArchiveDisposing=true;stopPairedArchiveReady?.();
+   // Do not delay actual instrument stop/close for a read-only registration
+   // or challenge. SDK owner retirement cancels it; late bind results are disposed.
+   try{void Promise.resolve(pairedArchiveMount?.dispose()).catch(()=>{});}catch{}
    pairedMountDisposing=true;stopPairedMountReady?.();
    try{await pairedMountBinding;await pairedMount?.dispose();}finally{aiWorkflow.revoke();}
    // A rolled-back candidate never had instrument rights and must not use

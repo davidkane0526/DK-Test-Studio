@@ -202,6 +202,9 @@
   const update=patch=>{
    try{store.patch(patch);ctx.project.capture?.();}
    catch(error){journalFault=true;throw error;}
+   // Ordinary detail/ledger changes share the same owner-bound recovery
+   // snapshot. A terminal paired archive separately awaits its strict save.
+   try{options.recoveryJournalChanged?.();}catch(error){console.warn('DKTS workflow recovery',error);}
   };
   // The MCP settings window shows the grant: tell it whenever the grant changes.
   const changed=()=>{try{options.refresh?.();}catch(error){console.warn('DKTS grant view',error);}
@@ -239,6 +242,36 @@
    }
    return rows;
   }
+  // Recovery restores the exact persisted project slice, not new history
+  // fabricated from raw acquisition rows. Grants, live sessions, pending
+  // execution tickets and in-memory authorizations are never in this slice.
+  function validateRecoveryJournal(value){
+   const defaults=empty(),keys=Object.keys(defaults);
+   if(!value||typeof value!=='object'||Array.isArray(value)||keys.some(k=>!Object.hasOwn(value,k))||
+      Object.keys(value).some(k=>!keys.includes(k)&&k!=='startReceipts')||
+      keys.some(k=>k==='checkpoint'?typeof value[k]!=='string':!Array.isArray(value[k]))||!savedReceipts(value))
+    throw Error('Invalid workflow recovery journal');
+   // Exact replay identities must remain consistent with their detailed rows.
+   const indexed=savedReceipts(value);
+   for(const row of value.runs){
+    if(!row||typeof row.id!=='string'||!row.id||!Array.isArray(row.artifactIds))throw Error('Invalid workflow recovery run record');
+    if(!row.requestId)continue;
+    const receipt=runReceiptValue(row),old=indexed.get(row.requestId);
+    if(!receiptValid(receipt)||old&&receiptIdentity(old)!==receiptIdentity(receipt))throw Error('Conflicting workflow recovery request receipt');
+   }
+   return clone(value);
+  }
+  const recoveryJournal=()=>validateRecoveryJournal(snapshot());
+  const recoveryJournalEmpty=()=>{
+   const value=snapshot(),keys=Object.keys(empty());return Object.keys(value).every(k=>keys.includes(k)||k==='startReceipts')&&
+    keys.every(k=>k==='checkpoint'?value[k]==='':Array.isArray(value[k])&&!value[k].length)&&
+    (value.startReceipts===undefined||Array.isArray(value.startReceipts)&&!value.startReceipts.length);
+  };
+  function restoreRecoveryJournal(value){
+   // Called only by the existing synchronous original-project recovery
+   // transaction (including rollback). No live tickets or commands revived.
+   store.restore(validateRecoveryJournal(value),{reason:'crash-recovery'});
+  }
   function requireReceipts(){
    const slice=snapshot(),indexed=savedReceipts(slice);
    if(!indexed)reject('START_UNCERTAIN','requestId','运行请求收据不一致','核对工程运行记录，不要重试');
@@ -268,9 +301,10 @@
     journalFault=true;fail('运行请求收据保存不一致');
    }
   }
+  const runReceiptValue=row=>({requestId:row.requestId,key:row.key,source:row.source,id:row.id,planId:row.planId??null,
+    state:row.state,publicationDeferred:row.publicationDeferred,rows:row.rows,artifactCount:row.artifactIds.length});
   function terminalRunReceipt(row){
-   const value={requestId:row.requestId,key:row.key,source:row.source,id:row.id,planId:row.planId??null,
-    state:row.state,publicationDeferred:row.publicationDeferred,rows:row.rows,artifactCount:row.artifactIds.length};
+   const value=runReceiptValue(row);
    if(!receiptValid(value)){journalFault=true;fail('运行请求终态不明确');}
    return value;
   }
@@ -858,7 +892,7 @@
     const archivedIdentity=r=>r&&JSON.stringify([r.id,r.source,r.state,r.shutdown,r.rows,r.artifactIds||[],r.publicationDeferred]);
     const expected=archivedIdentity(row),readCaptured=()=>archivedIdentity(capturedSlice(owner)?.runs?.find(r=>r.id===row.id));
     if(projectKey()!==t.originalProject||readCaptured()!==expected){markUncertain(t);return;}
-    t.captureProof={row:Object.freeze({...row,artifactIds:Object.freeze([...(row.artifactIds||[])])}),readCaptured,expected};
+    t.captureProof={row:Object.freeze({...row,artifactIds:Object.freeze([...(row.artifactIds||[])])}),owner,readCaptured,expected};
     maybeArchive(t);
    }
    function publicationSettled(proof){
@@ -878,7 +912,7 @@
    function maybeArchive(t){
     if(owned!==t||t.archiveAck||t.recordFault||t.state!=='terminal'||!t.captureProof||
       requireDurablePublication&&!t.publicationProof)return;
-    const {row,readCaptured,expected}=t.captureProof;
+    const {row,owner,readCaptured,expected}=t.captureProof;
     if(requireDurablePublication&&(t.publicationProof.rows!==row.rows||JSON.stringify(t.publicationProof.artifactIds)!==JSON.stringify(row.artifactIds))){
      markUncertain(t);return;
     }
@@ -887,6 +921,15 @@
     t.archiveAck=track((async()=>{
      if(!t.terminalAck||!await t.terminalAck||t.recordFault||t.state!=='terminal')return false;
      if(readCaptured()!==expected){markUncertain(t);return false;}
+     // The original raw publication and its acquisition receipt are already
+     // durable, but Core capture alone snapshots only the in-memory tab. Do
+     // not advertise native archive success until the detailed AI slice and
+     // compact history are persisted in the same original recovery snapshot.
+     if(requireDurablePublication){
+      let saved=false;
+      try{saved=await options.persistPairedHistory?.({projectId:t.originalProjectId,owner,row})===true;}catch{}
+      if(!saved||readCaptured()!==expected){markUncertain(t);return false;}
+     }
      t.archiveReceipt=JSON.stringify([t.actualRunId,row.id,row.source,row.state,row.shutdown,row.rows,row.artifactIds||[]]);
      if(!await record(t,{archive:'archived'})){markUncertain(t);return false;}
      t.archive='archived';
@@ -895,6 +938,22 @@
       if(!await record(r,{archive:'archived'})){markUncertain(t);return false;}r.archive='archived';
      }
      if(t.shutdown==='unknown'||t.shutdown==='failed'){scope&&(scope.active=false);return false;}
+     // Native terminal + archive and each owned stop ACK just succeeded.
+     // Mark the exact original acquisition as eligible for its pre-existing
+     // age-based pruning. Local IDB failure is conservative extra retention,
+     // never an uncertainty in a successful native receipt or a new gate.
+     try{
+      if(requireDurablePublication&&t.publicationProof&&owned===t&&!t.recordFault&&t.state==='terminal'&&
+         readCaptured()===expected&&t.actualRunId==='dkts-routine-paired-'+t.runToken&&token(t.runToken)&&
+         ['commands-sent','not-started'].includes(row.shutdown)&&t.shutdown===row.shutdown){
+       const proof=Object.freeze({runId:t.actualRunId,projectId:t.originalProjectId,rows:row.rows,
+        artifactIds:Object.freeze([...row.artifactIds]),state:row.state,shutdown:row.shutdown});
+       // Deliberately NOT tracked by pendingWrites/continuations. The actual
+       // native ACK is already durable; losing this optional local flag leaves
+       // old evidence intact and does not block the next run or hot update.
+       void Promise.resolve(options.markPairedArchiveAcknowledged?.(proof)).catch(()=>{});
+      }
+     }catch{/* No local marker means retained evidence. */}
      if(owned===t)owned=null;return true;
     })());
    }
@@ -2136,7 +2195,7 @@
   return Object.freeze({authorize,revoke,grantStatus,invalidateAuthorization,connectionChanged,recordStart,recordFinish,recordRestore,readRunRecord,flush,history,journal,projectKey,exportPatch,
    createPairedRoutineControl,observePairedOwner:()=>pairedControl?.observeOwner(),publicationSettled:proof=>pairedControl?.publicationSettled(proof)===true,
    hotUpdateIdle,retireHotUpdateHistory,
-   hotUpdateSnapshot:()=>store.snapshot?.(),
+   hotUpdateSnapshot:()=>store.snapshot?.(),recoveryJournal,recoveryJournalEmpty,validateRecoveryJournal,restoreRecoveryJournal,
    invalidateSimulation(){simulation.invalidate();study?.invalidate();},
    disposeSimulation(){simulation.dispose();study?.dispose();},
    inherit,lastPatch:()=>snapshot().patches.at(-1),countPatches:()=>snapshot().patches.length});
