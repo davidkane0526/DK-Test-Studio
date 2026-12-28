@@ -1,10 +1,14 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a629` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.152`.
-- **Pinned read-only DKDS source:** 3.72.121 (9698e47042a7), see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.284` (same source and exact archive bytes as the independent update).
-- **Previous published full release:** `V0.3.151 a629`.
+- **Development identity:** `a634` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.153`.
+- **Pinned read-only DKDS source:** 3.72.123 (2d92be75b76a), see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.285` (same source and exact archive bytes as the independent update).
+- **Previous published full release:** `V0.3.152 a634`.
+
+## 2026-12-28 · Core 3.72.123 / KULT resource management
+- Use the same desktop plugin-management state and retry workflow for the local instrument; inactive resource polling is timer-free. The host remains product-isolated.
+- Retain the exact independently signed .285 ZIP and unchanged KULT module bytes, measurement protocol and histories.
 
 ## 2026-12-28 · Core 3.72.121 / scoped menus and deferred registration
 - Keep the shared ContextMenu alignment and Escape handling and avoid redundant menu scans and navigation rebuilds during startup. The Electron .121 pin preserves these .120 changes and the corrected regression contracts.
