@@ -6,6 +6,10 @@
 - **Bundled DKTS native plugin:** `0.8.286` (same source and exact archive bytes as the independent update).
 - **Previous published full release:** `V0.3.154 a640`.
 
+## 2026-12-28 · Independent 4200A plugin 0.8.288 candidate / closed local test context
+- Add a strictly bounded local-only current-test snapshot for the separate paired-resource Core witness. It does not enable a remote connection, change measurement commands, acquire data or read any other project's runtime metadata.
+- Preserve both published KULT v1/v2 resource bodies, existing protected data, signed .287 history and Core 3.72.126 compatibility. Independent candidate only; the installed full application release and signing channels remain unchanged until separately approved.
+
 ## 2026-12-28 · Core 3.72.126 / verified resource v2 compatibility
 - Adopt the real Core 3.72.126 compatible SDK identity; keep existing independently signed .286 bundled until the separate v2 plugin is approved and officially published.
 - Maintain separate DKTS product packaging, pinned signer and existing scientific data protection.

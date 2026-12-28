@@ -4,7 +4,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const dir=path.resolve(__dirname,'../integrations/dkds-native');
-const registry=new Map(),definitions=[];
+const registry=new Map(),definitions=[],capabilityRegistrations=new Map();
 const sandbox={
  window:{matchMedia:()=>({matches:false}),DKDSPluginModules:{define:(id,name,value)=>registry.set(id+':'+name,value),
   require:(id,name)=>registry.get(id+':'+name)}},
@@ -14,7 +14,7 @@ const sandbox={
 };
 for(const file of ['hardware-capabilities.js','kxci-protocol.js','identity-core.js',
  'measurement-plan.js','kxci-measurement.js','model.js','plot-lod.js','plot-live.js','measurement-data.js',
- 'measurement-runtime.js','offline-parameters.js','offline-routine.js','ai-workflow.js','workspace-recovery.js','acquisition-chunks.js','language-en.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-controls.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-mixed-timeline.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-ordering.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','plugin.js'])
+ 'measurement-runtime.js','offline-parameters.js','offline-routine.js','ai-workflow.js','workspace-recovery.js','acquisition-chunks.js','language-en.js','ui-shell.js','panel-context.js','panel-results.js','panel-edit.js','panel-connection.js','panel-run.js','panel-numeric-pad.js','panel-fields.js','panel-controls.js','panel-pulse.js','panel-preview.js','panel-waveform.js','panel-mixed-timeline.js','panel-plan-check.js','panel-dc.js','panel-time.js','panel-settings.js','panel-plots.js','panel-history.js','panel-ordering.js','panel-navigation.js','panel-render.js','panel-editor.js','plugin-update.js','paired-test-context.js','plugin.js'])
  vm.runInNewContext(fs.readFileSync(dir+'/'+file,'utf8'),sandbox,{filename:file});
 // The real framework parts, not a mock of them.
 for(const file of ['ui/language-translate.js','ui/language-runtime.js','ui/look.js','ui/parts-runtime.js','project/recovery-runtime.js','plugins/package-check-runtime.js'])
@@ -240,12 +240,18 @@ const ctx={
   pages:{add:()=>el()},
   edit:{register:spec=>{record.edit=spec},changed:()=>{}},
   topWorkspace:{register:spec=>{record.top=spec}}},
- capabilities:{register:()=>{},invoke:async()=>{throw Error('Mock TCP not connected');},
+ capabilities:{register:(id,spec)=>{capabilityRegistrations.set(id,spec);},invoke:async()=>{throw Error('Mock TCP not connected');},
   get:id=>id==='network.tcp'?{id,methods:['open','exchange','close']}:null}
  };
 (async()=>{
  const autoPlot=require('./helpers/plot-autobind-host.cjs'),tap=autoPlot.observe(ctx);
  const instance=await definitions[0].activate(ctx);
+ const readOnlyContext=capabilityRegistrations.get('dkts.paired-test-context');
+ assert.equal(readOnlyContext.remote,false);
+ assert.equal(readOnlyContext.version,definitions[0].manifest.version);
+ assert.deepEqual(Object.keys(readOnlyContext.methods),['snapshot']);
+ assert.deepEqual(JSON.parse(JSON.stringify(readOnlyContext.methods.snapshot())),
+  {schema:1,connection:'disconnected',selectedTestKind:'iv',activeRun:null,shutdownUnknown:false});
  if(process.env.DKTS_ACTIVATE_ONLY){console.log('activated');return;}
  assert.equal(record.top.activity,'dkts-keithley-4200');
  assert.ok(record.layoutSpecs.some(row=>row.className==='dkts-main-grid'&&row.variant==='identity'));
