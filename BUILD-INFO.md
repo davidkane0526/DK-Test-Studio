@@ -6,6 +6,10 @@
 - **Bundled DKTS native plugin:** `0.8.286` (same source and exact archive bytes as the independent update).
 - **Previous published full release:** `V0.3.154 a640`.
 
+## 2026-12-28 · Independent 4200A plugin 0.8.290 candidate / explicit selected routine
+- Add a private optional native paired-routine bridge for a locally selected, saved ordinary DC system or point-by-point routine. It requires the separately scoped native mount, local purpose confirmation, verified current owner/recipe/connection, and the existing exact runtime preflight. Hosts without that optional bridge retain the existing local workflow; no remote execution provider is registered by this package.
+- Preserve paired run ownership and raw append-only publication, exact native claim/replay and stop receipts, and verified durable raw archive. Retain all earlier local AI ledger, standing consent, KULT payload and official historical channel bytes.
+
 ## 2026-12-28 · Independent 4200A plugin 0.8.289 candidate / completed AI history and hot update
 - Distinguish active measurement/approval/AI turns and incomplete archive from captured terminal request receipts and saved plans. The explicitly held update lease alone may retire inert in-memory signatures; retained runs, project data, and saved standing consent remain unchanged.
 - Preserve exact request replay across restored project checkpoints beyond the existing 100-detail-run display bound, with a compact optional per-project receipt. Unknown accepted requests and incomplete capture/publication stay fail-closed. No measurement protocol, KULT resource or official history modifications.

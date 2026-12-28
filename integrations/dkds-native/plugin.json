@@ -1,7 +1,7 @@
 {
   "id": "com.dkts.keithley-4200",
   "name": "DK Test Studio - Keithley 4200A",
-  "version": "0.8.289",
+  "version": "0.8.290",
   "apiVersion": "1.19.0",
   "entry": "plugin.js",
   "scripts": [
@@ -49,6 +49,7 @@
     "panel-editor.js",
     "plugin-update.js",
     "paired-test-context.js",
+    "paired-routine-bridge.js",
     "plugin.js"
   ],
   "enabled": true,

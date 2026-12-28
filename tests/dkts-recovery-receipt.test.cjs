@@ -146,3 +146,31 @@ test('closing the last tab uses Core’s queued snapshot deletion when present',
  await api.forgetProject({forgetSnapshot:async()=>calls.push('queued')},{delete:async()=>calls.push('direct')},null);
  assert.deepEqual(calls,['queued']);
 });
+
+test('paired recovery same ID exact byte evidence is idempotent, different prior raw/metadata rejected without overwrite',async()=>{
+ const run=dual();run.runId='dkts-routine-paired-'+'a'.repeat(32);
+ const f=fixture(run),first=f.replay(),[one,two]=first.published.artifacts;
+ assert.equal(first.inserted,2);
+ const original=f.artifacts.get(one.artifactId),old=JSON.stringify(original),rev=f.artifacts.artifactRevision(one.artifactId);
+ assert.equal(f.replay().inserted,0);assert.equal(JSON.stringify(f.artifacts.get(one.artifactId)),old);assert.equal(f.artifacts.artifactRevision(one.artifactId),rev);
+ f.artifacts.remove(two.artifactId);
+ const changed=f.artifacts.get(one.artifactId);changed.metadata.userNote='user original metadata';f.artifacts.upsert(changed);
+ const before=JSON.stringify(f.artifacts.get(one.artifactId));assert.throws(()=>f.replay(),/Conflicting existing/);
+ assert.equal(JSON.stringify(f.artifacts.get(one.artifactId)),before);assert.equal(f.artifacts.get(two.artifactId),null);
+});
+test('paired append-only result context stops on actual mid-publication owner switch or same-ID conflict',()=>{
+ const run=dual();run.runId='dkts-routine-paired-'+'b'.repeat(32);const f=fixture(run);
+ const target=data.appendOnlyContext(f.ctx,()=>api.current(f.ctx.project,f.origin));
+ const a=model.createTable({id:'preserved-paired-collision',name:'old original',columns:[{key:'raw',dtype:'float64',values:[1,-0,NaN]}]});
+ f.artifacts.publish(a);const before=JSON.stringify(f.artifacts.get(a.id)),rev=f.artifacts.artifactRevision(a.id);
+ assert.equal(target.data.artifacts.publish(a).changed,false);
+ const modified=f.artifacts.get(a.id);modified.columns[0].values[1]=0;
+ assert.throws(()=>target.data.artifacts.publish(modified),/Conflicting existing paired/);
+ assert.equal(JSON.stringify(f.artifacts.get(a.id)),before);assert.equal(f.artifacts.artifactRevision(a.id),rev);assert(Object.is(f.artifacts.get(a.id).columns[0].values[1],-0));
+ const own=f.artifacts.publish.bind(f.artifacts);f.artifacts.publish=(table,opts)=>{const out=own(table,opts);f.change();return out;};
+ assert.throws(()=>data.publishRun(target,f.result),/Original paired measurement project changed/);
+ const children=f.artifacts.list().filter(a=>a.id.startsWith('dkts:kxci:'+run.runId));
+ assert.equal(children.length,1);assert.equal(JSON.stringify(f.artifacts.get(a.id)),before);
+ assert.throws(()=>target.data.artifacts.publish(model.createTable({id:'forbidden-new-project',columns:[{key:'x',values:[9]}]})),/Original paired/);
+ assert.equal(f.artifacts.get('forbidden-new-project'),null);
+});

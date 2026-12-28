@@ -7,7 +7,8 @@ function fixture(){
  const flush=section('  function flush(){','  function status(){');
  const readiness=section('  function hotUpdateIdle(){','  function retireHotUpdateHistory(){');
  const create=new Function(`
-  let project={id:'A'},serial=0,held=false,grant=null,live=null,approvalPending=null,journalFault=false,grantDialogs=0;
+  let project={id:'A'},serial=0,held=false,grant=null,live=null,approvalPending=null,journalFault=false,grantDialogs=0,pairedControl=null;
+  const PAIRED_SOURCE='paired-selected-routine';
   const pending=new Map(),pendingTurns=new Map(),projectTokens=new Map(),activeJournalTurns=new Map(),settledJournalTurns=new Set();
   const plans=new Map(),requests=new Map(),manual=new Map();
   const simulation={hotUpdateIdle:()=>true},study={hotUpdateIdle:()=>true};
@@ -23,7 +24,7 @@ function fixture(){
   ${flush}
   ${readiness}
   return {conversation,scopeMatches,appendTurn,settleTurn,flush,hotUpdateIdle,projectKey,setProject:p=>project=p,
-   history,hold:v=>held=v,grant:v=>grant=v};
+   history,hold:v=>held=v,grant:v=>grant=v,paired:v=>pairedControl=v};
  `);
  return create();
 }
@@ -73,4 +74,14 @@ test('cross-project reply remains pending until original project flush; legacy r
  f.setProject(a);f.flush();assert.equal(f.hotUpdateIdle(),true);assert.deepEqual(f.history(),[user,assistant]);
  assert.equal(f.appendTurn({token,row:user}),true);assert.equal(f.hotUpdateIdle(),false);
  assert.equal(f.appendTurn({token,row:assistant}),true);assert.equal(f.hotUpdateIdle(),true);
+});
+
+test('paired native callback readiness is a separate additional gate, not a historical AI turn blocker',()=>{
+ const f=fixture(),token=f.conversation().token;
+ f.paired({hotUpdateIdle:()=>false});assert.equal(f.hotUpdateIdle(),false);
+ f.paired({hotUpdateIdle:()=>true});assert.equal(f.hotUpdateIdle(),true);
+ assert.equal(f.appendTurn({token,turnId:'actual',row:user}),true);
+ assert.equal(f.hotUpdateIdle(),false);
+ f.appendTurn({token,turnId:'actual',row:assistant});
+ assert.equal(f.hotUpdateIdle(),true);
 });

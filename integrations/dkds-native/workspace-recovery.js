@@ -99,7 +99,8 @@
  // stage error, same-ID conflict, partial table or cancellation cannot replace
  // an existing measurement. A retry writes only missing child tables.
  function restoreTables(ctx,data,result,{write=false,kind,expectedArtifactIds,checkCurrent=()=>{}}={}){
-  const tables=new Map(),missing=[];
+  const tables=new Map(),missing=[],paired=data.pairedRunId?.(result.runId)===true;
+  const target=paired?data.appendOnlyContext(ctx,()=>{checkCurrent();return true;}):ctx;
   const stage={data:{model:ctx.data.model,artifacts:{publish(table){
    if(tables.has(table.id))throw Error('Duplicate recovery table: '+table.id);
    tables.set(table.id,table);return {changed:false};
@@ -114,7 +115,7 @@
   for(const [id,table] of tables){
    const existing=ctx.data.artifacts.get(id);
    if(!existing){missing.push(table);continue;}
-   const same=existing.rowCount===table.rowCount&&existing.metadata?.instrumentSerial===result.serial&&
+   const same=paired?data.sameAppendArtifact(existing,table):existing.rowCount===table.rowCount&&existing.metadata?.instrumentSerial===result.serial&&
     existing.metadata?.acquisition?.timestamp===result.startedAt&&existing.metadata?.acquisition?.runId===table.metadata?.acquisition?.runId&&
     existing.metadata?.dktsPmuRaw===table.metadata?.dktsPmuRaw&&
     JSON.stringify(existing.metadata?.dktsOmittedColumns)===JSON.stringify(table.metadata?.dktsOmittedColumns)&&
@@ -126,7 +127,7 @@
    if(!same)throw Error('Conflicting existing measurement; kept journal: '+id);
   }
   if(missing.length&&!write)return null;
-  for(const table of missing){checkCurrent();ctx.data.artifacts.publish(table);}
+  for(const table of missing){checkCurrent();target.data.artifacts.publish(table);}
   checkCurrent();receipt(ctx,result,published);
   return {published,inserted:missing.length};
  }
@@ -219,6 +220,21 @@
   return proof;
  }
 
+ // For a truly empty paired run, the existing strict acquisition journal
+ // is the durable terminal evidence: no new table or raw row is invented.
+ // Original project must be current at receipt initiation; exact durable
+ // owner cannot be swapped across awaiting the transaction.
+ async function persistEmptyTerminal({ctx,journal,bucket,origin,runId,state,shutdown}){
+  if(!origin?.projectId||!current(ctx.project,origin)||typeof journal?.markEmptyTerminal!=='function')
+   throw Error('Original project or terminal journal unavailable');
+  const proof={projectId:origin.projectId,runId,totalRows:0,state,shutdown};
+  const archived=await journal.markEmptyTerminal(bucket,runId,proof);
+  if(!archived?.archived||archived.ownerProjectId!==origin.projectId||
+    archived.cursor!==0||JSON.stringify(archived.emptyTerminalReceipt)!==JSON.stringify(proof))
+   throw Error('Empty terminal receipt unconfirmed');
+  return {artifactIds:[],tables:[]};
+ }
+
  // Undo history lives only in memory. A hot update replaces the page, so the old
  // page leaves its history in this window's session storage and the new page
  // takes it back. It is used only for the exact same project, tab and content.
@@ -246,7 +262,7 @@
  }
  const dropCarriedEdits=storage=>{try{storage.removeItem(EDITS_KEY);}catch{}};
 
- const attach=host=>Object.freeze({SCHEMA,carryEdits,carriedEdits,dropCarriedEdits,forgetProject,owner,current,pendingHere,recoveredResult,restoreTables,stageWorkspace,persist,
+ const attach=host=>Object.freeze({SCHEMA,carryEdits,carriedEdits,dropCarriedEdits,forgetProject,owner,current,pendingHere,recoveredResult,restoreTables,stageWorkspace,persist,persistEmptyTerminal,
   create:(storage,options={})=>host.create(storage,{...options,schema:SCHEMA,validResult}),
   memoryStorage:()=>host.memoryStorage(),
   indexedDbStorage:(factory,name='dkts-workspace-recovery-v1')=>host.indexedDbStorage(factory,name)});
