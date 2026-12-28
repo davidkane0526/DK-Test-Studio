@@ -6,7 +6,7 @@ const {createHash} = require('node:crypto');
 const {channel, overlay, signedOverlay} = require('./dkts-tauri-installer.cjs');
 const config = {identifier: 'studio.dk.test.tauripreview', productName: 'DK Test Studio', version: '0.3.123'};
 const preview = {bundle: {targets: ['nsis'], windows: {nsis: {installMode: 'currentUser'}, allowDowngrades: false}, createUpdaterArtifacts: false}};
-const evidence = {identity: config.identifier, appVersion: config.version, nativeAcceptance: true, dkdsCandidate: '5e7dc679d317b8fba69ae109082e9d888c1d9166', dkdsTreeDigest: '305593d65de4aee601a1f2805d72fe9038a62328f4e4aae19f3a059caac44dd0', coreVersion: '3.72.87'};
+const evidence = {identity: config.identifier, appVersion: config.version, nativeAcceptance: true, dkdsCandidate: '0b122f547b70ca25a43062f118d7e59d72b60b98', dkdsTreeDigest: '073e2efafa29fbd6f6b0474b515741b757085e4176f6d883104ae21c3b0657da', coreVersion: '3.72.87'};
 const publicKey = Buffer.from('untrusted comment: minisign public key: test fixture\nRWRmaXh0dXJl\n').toString('base64');
 const publicKeySha256 = createHash('sha256').update(publicKey).digest('hex');
 const spec = {version: '0.3.124', publicKey, publicKeySha256};
@@ -38,6 +38,7 @@ test('signed configuration is scoped to DKTS shadow; sign the exact tested NSIS 
   assert.equal(channel.releaseTagPrefix, 'dkts-tauri-preview-v');
   for (const [proof, metadata, fingerprint] of [
     [{...evidence, dkdsCandidate: 'unreviewed'}, spec, publicKeySha256],
+    [{...evidence, dkdsCandidate: '5e7dc679d317b8fba69ae109082e9d888c1d9166', dkdsTreeDigest: '305593d65de4aee601a1f2805d72fe9038a62328f4e4aae19f3a059caac44dd0', coreVersion: '3.72.87'}, spec, publicKeySha256],
     [{...evidence, dkdsCandidate: '713b7c7bc978ba00b53051e550d4343fad33e7cb', dkdsTreeDigest: 'd588c550eeced01becdbcd21b895dbde164405c39f4b187ce0df8f3c4c48f315', coreVersion: '3.72.87'}, spec, publicKeySha256],
     [{...evidence, dkdsCandidate: 'f47b0ed1e501b39e4db52d237acc12e72cc19c8f', dkdsTreeDigest: '1955a7f16f36fa8cefbd345f61cb9c56960d12ae979469303e6f7909b1f0c665', coreVersion: '3.72.87'}, spec, publicKeySha256],
     [{...evidence, dkdsCandidate: 'e490f9c120c2315a1a464beb444de9188a5f29f1', dkdsTreeDigest: '70b0a344d0feb429ac412b456f90b576758176fad25b3ce1ecc0d0aabdb1686a'}, spec, publicKeySha256],

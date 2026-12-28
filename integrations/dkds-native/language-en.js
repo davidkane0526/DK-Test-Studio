@@ -765,7 +765,7 @@
   "采样间隔须大于 0，留空表示每步读一次。":"The sample interval must be above 0; leave it empty to read once a step.",
   "脉冲中读 D：本次请求 § 次，最多 § 次。请增大采样间隔、缩短读取时长，或减少循环。":"Reads during pulses: § D readings requested, but only § are available. Increase the sample interval, shorten the read duration, or use fewer cycles.",
   "第 § 步：脉冲中读 D：本次请求 § 次，最多 § 次。请增大采样间隔、缩短读取时长，或减少循环。":"Step §: § D readings requested during pulses, but only § are available. Increase the sample interval, shorten the read duration, or use fewer cycles.",
-  "第 § 步：PMU 每通道总定义段数最多 § 段，长保持每 40 s 占一段。请缩短时长或减少步骤。":"Step §: the PMU allows at most § defined segments per channel. A long hold uses one segment per 40 s. Shorten the hold or use fewer steps.",
+  "第 § 步：PMU 每通道总定义段数最多 § 段，长保持每段最多 40 s。请缩短时长或减少步骤。":"Step §: the PMU allows at most § defined segments per channel. A long hold has at most 40 s per segment. Shorten the hold or use fewer steps.",
   "第 § 步：PMU 每通道总定义段数最多 § 段（含结束归零和最少段数）。请缩短时长或减少步骤。":"Step §: the PMU allows at most § defined segments per channel, including the final return to zero and minimum segment count. Shorten the hold or use fewer steps.",
   "第 § 步：PMU 前 § 个定义段之外，KXCI TIME:ADD 每段最多 § s。请缩短后续长保持或另建符合条件的时序组。":"Step §: after the first § PMU segment definitions, KXCI TIME:ADD allows at most § s per segment. Shorten the later hold or create a separate valid timing group.",
   "脉冲中读 D 一次测试最多 888 次，请减少循环，或改为只读最后一轮。":"A test reads D during pulses at most 888 times. Use fewer cycles or read the last cycle only.",

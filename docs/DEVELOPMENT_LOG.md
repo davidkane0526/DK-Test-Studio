@@ -3711,3 +3711,7 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 ### 2026-12-28 · Branded Tauri candidate for 0.3.181
 - Follow exact Core 5e7dc679d317b8fba69ae109082e9d888c1d9166. Shared PageHeader/KPI geometry and mobile ContextMenu touch target 44px are consistent with Electron; desktop context menu density is unchanged. Native recorder awaits actual MF byte stream release before normal Stop commit and selects 15fps frames before GPU readback. Retain dedicated updater identity and exact reviewed Core source/digest overlay guard.
 - Bundle independently signed .282 exact archive SHA256 0d58836d43d20f3cc01a210e7964bfd99c03cef790b84e91d123ca68885fff80 and existing baseline history. Mixed timing preflight validates large request counts without expanding all commands during editing. No user computer or instrument.
+
+### 2026-12-28 · DKTS Tauri 0.3.182
+- Follow reviewed DKDS Tauri 0.1.61 source `0b122f547b70ca25a43062f118d7e59d72b60b98`. Shared menus align labels, dismiss with Escape and avoid redundant startup registration. Preserve the existing DKTS product profile and independent updater identity.
+- Bundle the exact independently signed 4200A 0.8.284 archive (2,089,695 bytes; SHA-256 `4bed4cbfa580fd66e8d07e967a185bda3115616840caa626fd960f12e2f5794e`). CoRun displays the three result tables together after the instrument returns data, retaining independent PMU/SMU time axes; no change to instrument commands or stored measurements.

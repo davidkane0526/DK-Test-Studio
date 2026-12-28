@@ -116,9 +116,10 @@
     if(plan.route==='pmu')return pairLines(plan);
     const list=reads=>[...new Set(reads.map(read=>read.index+1))].join('、');
     const on=plan.reads.filter(read=>read.wanted&&read.gateOn),off=plan.reads.filter(read=>read.wanted&&!read.gateOn),lines=[];
-    if(on.length)lines.push(tr('第 '+list(on)+' 步：脉冲加着时读 D，读到的是这时的电流。','Step '+list(on)+': D is read while the pulse is on, so it is the current at that moment.'));
+    if(on.length)lines.push(tr('第 '+list(on)+' 步：计划在脉冲中读 D。','Step '+list(on)+': D readings scheduled during the pulse.'));
     if(off.length)lines.push(plan.during?tr('第 '+list(off)+' 步：G、B 为 0 V 时读 D。','Step '+list(off)+': D is read with G and B at 0 V.'):
      tr('第 '+list(off)+' 步：'+(plan.single?'G':'G、B')+' 的输出已关再读 D，读到的是脉冲留下的状态。','Step '+list(off)+': D is read after the '+(plan.single?'G output is':'G and B outputs are')+' off, so it is the state the pulse left.'));
+    if(plan.during)lines.push(tr('PMU 与 SMU 独立计时，SMU 依序读取 I/V，波形结束后返回数据。','PMU and SMU use separate clocks. SMU reads I/V in sequence; data return after the waveform ends.'));
     if(plan.extraReads)lines.push(tr('仪器按固定间隔读，会在没选 D 的步里多读 '+plan.extraReads+' 次 D，也会存下来。','The instrument reads at a fixed interval, so '+plan.extraReads+' extra D reads fall in steps without D and are saved too.'));
     const parts=plan.bursts?.length||0;
     if(parts>1||parts&&plan.reads.length)lines.push(tr('软件会分 '+(parts+plan.bursts.filter(burst=>burst.read).length)+' 段依次执行，段与段之间有切换时间，表中的起始时间是计划值。',
