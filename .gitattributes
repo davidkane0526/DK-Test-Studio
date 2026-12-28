@@ -10,3 +10,8 @@ integrations/dkds-native/resources/kult-v1.json -text
 integrations/dkds-native/*.js -text
 integrations/dkds-native/*.css -text
 integrations/dkds-native/plugin.json -text
+
+# Independent v2 resource and both original C fixtures are byte-verified.
+integrations/dkds-native/resources/kult-v2.json -text
+integrations/4200a-kult/Smutimed.c -text
+integrations/4200a-kult/range-v2/Smutimed.c -text

@@ -39,3 +39,10 @@ test('SMU and CoRun GD diagnostics translate the real local action while keeping
   assert.doesNotMatch(english,/[㐀-鿿]/);assert.ok(english.includes(cmd));assert.match(english,/Plugin Manager → Keithley 4200A/);assert.match(english,/A remote computer/);assert.match(english,/EX was not sent/);if(!mismatch)assert.match(english,/GD fixture: peer reset/);
  }
 });
+test('old-host v2 missing-module guidance keeps the exact GD and explains the local desktop update in English',()=>{
+ const {kultInterfaceError}=require('../integrations/dkds-native/corun-task.js'),language=create();language.build(Object.values(tables()));
+ for(const mismatch of [false,true]){
+  const cmd='GD DKTSsmuRangeV2 Smutimed',en=language.translate(kultInterfaceError(cmd,mismatch,mismatch?undefined:Error('fixture module absent')).message);
+  assert.ok(en.includes(cmd));assert.match(en,/EX was not sent/);assert.match(en,/Update that desktop app through its normal update channel/);assert.match(en,/the old resource cannot substitute for it/i);assert.doesNotMatch(en,/[㐀-鿿]/);
+ }
+});

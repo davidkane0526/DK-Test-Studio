@@ -15,7 +15,7 @@ const allowed=new Set([
  'panel-time.js','panel-waveform.js','panel-mixed-timeline.js','plugin-update.js','plugin.js','ui-shell.js',
  'ui-page.css','ui-shell.css','workspace-recovery.js'
 ]);
-const resources=Object.freeze(['resources/kult-v1.json']);
+const resources=Object.freeze(['resources/kult-v1.json','resources/kult-v2.json']);
 const dependencies=[
  ['hardware-capabilities.js','kxci-protocol.js','identity-core.js'],
  ['corun-wire.js','corun-task.js','identity-core.js','kxci-measurement.js'],

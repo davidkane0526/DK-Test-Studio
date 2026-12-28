@@ -13,7 +13,8 @@ const normalizeSignature=raw=>String(raw).trim().replace(/;\s*$/,'').split(';').
 const kultResourceHelp='请在 4200A 本机打开桌面版「插件管理器 → Keithley 4200A」查看资源状态。桌面版会后台安装，远程电脑不会把资源安装到仪器。若显示「资源等待空闲」，请在测试结束后关闭 KXCI/Clarius；待「资源已就绪」再打开 KXCI。';
 function kultInterfaceError(command,mismatch,cause){
  const detail=String(cause?.message??cause??'').replace(/[\r\n\t]+/g,' ').slice(0,180);
- return Error((mismatch?'KULT 模块接口不匹配，未发送 EX。':'未能读取 KULT 模块接口，未发送 EX。')+' '+command+(detail?' ('+detail+')':'')+'。'+kultResourceHelp);
+ const rangeHelp=command==='GD DKTSsmuRangeV2 Smutimed'?' 该量程扩展需要支持 v2 资源的 4200A 本机桌面版。请先通过正常更新通道升级本机桌面端，再在同一卡片查看新资源，不能用旧资源代替。':'';
+ return Error((mismatch?'KULT 模块接口不匹配，未发送 EX。':'未能读取 KULT 模块接口，未发送 EX。')+' '+command+(detail?' ('+detail+')':'')+'。'+kultResourceHelp+rangeHelp);
 }
 function status(raw){const s=String(raw).trim().replace(/,\s*$/,'');if(!/^\d{1,3}$/.test(s)||Number(s)>255||Number(s)&2)throw Error('invalid KXCI SP');return {busy:Boolean(Number(s)&16)}}
 function cleanupEvidence(meta){return [14,15,16,17,30].every(i=>Number.isInteger(meta[i])&&meta[i]>=0&&meta[i]<2147483648)&&meta[25]===0&&meta[31]===0;}

@@ -32,7 +32,7 @@ test('a manifest bump alone blocks stale runtime metadata; explicit sync updates
  assert.equal(fs.readFileSync(artifact).readUInt32LE(),0x04034b50);
  assert.equal(path.basename(artifact),'DKTS-4200A-native-v9.11.6.dkplugin');
  assert.deepEqual(pkg.manifest,manifest);
- assert.deepEqual(Object.keys(pkg.files).sort(),[...new Set([...manifest.scripts,...manifest.styles,...manifest.tasks.flatMap(t=>[t.entry,...t.imports]),'resources/kult-v1.json'])].sort());
+ assert.deepEqual(Object.keys(pkg.files).sort(),[...new Set([...manifest.scripts,...manifest.styles,...manifest.tasks.flatMap(t=>[t.entry,...t.imports]),'resources/kult-v1.json','resources/kult-v2.json'])].sort());
  const output=path.join(root,'host');
  stagePlugin(root,output);
  const fileList=(dir,prefix='')=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?fileList(path.join(dir,entry.name),prefix+entry.name+'/'):[prefix+entry.name]);
