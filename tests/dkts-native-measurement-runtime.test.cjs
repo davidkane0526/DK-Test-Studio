@@ -1881,6 +1881,7 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
  const commands=new Map(),caps=new Map();
  let project={id:'a',title:'设备 A'},journalState;
  mock.ctx.project.current=()=>project;
+ mock.ctx.project.capture=()=>{project.pluginState={'com.dkts.keithley-4200':{'ai-workflow':JSON.parse(JSON.stringify(journalState))}};};
  mock.ctx.state={create(value){journalState=value;return {get:()=>journalState,patch:patch=>Object.assign(journalState,patch)};}};
  mock.ctx.commands={register:(id,handler)=>commands.set(id,handler)};
  mock.ctx.capabilities.register=(id,spec)=>caps.set(id,spec.methods);
@@ -2030,7 +2031,8 @@ test('R-20261207-005: an unlimited grant has no run count or expiry and still en
  Object.assign(page.timing,{readType:'legacy',firstS:'0',lastS:'0.002',points:'2',spacing:'linear'});
  const commands=new Map(),caps=new Map(),timers=[];
  let journalState;
- mock.ctx.project.current=()=>({id:'a',title:'设备 A'});
+ const project={id:'a',title:'设备 A'};mock.ctx.project.current=()=>project;
+ mock.ctx.project.capture=()=>{project.pluginState={'com.dkts.keithley-4200':{'ai-workflow':JSON.parse(JSON.stringify(journalState))}};};
  mock.ctx.state={create(value){journalState=value;return {get:()=>journalState,patch:patch=>Object.assign(journalState,patch)};}};
  mock.ctx.commands={register:(id,handler)=>commands.set(id,handler)};
  mock.ctx.capabilities.register=(id,spec)=>caps.set(id,spec.methods);
@@ -2265,7 +2267,8 @@ test('MCP submits a saved 30-cycle routine once; the host archives it or stops a
   const commands=new Map(),project={id:'long',title:'synthetic routine'};
   let journal,flow;
   mock.ctx.project.current=()=>project;
-  mock.ctx.state={create(value){journal=value;return {get:()=>journal,patch:x=>Object.assign(journal,x)};}};
+  mock.ctx.project.capture=()=>{project.pluginState={'com.dkts.keithley-4200':{'ai-workflow':JSON.parse(JSON.stringify(journal))}};};
+ mock.ctx.state={create(value){journal=value;return {get:()=>journal,patch:x=>Object.assign(journal,x)};}};
   mock.ctx.commands={register:(id,fn)=>commands.set(id,fn)};
   mock.ctx.events={emit(){}};
   mock.ctx.capabilities.register=()=>{};
@@ -2274,7 +2277,7 @@ test('MCP submits a saved 30-cycle routine once; the host archives it or stops a
    if(update.event==='measurement-started')flow.recordStart(update);
    if(update.event==='measurement-finished')flow.recordFinish(update);
   }});
-  flow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>p,confirmGrant:()=>true});
+  flow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>p,confirmGrant:()=>true,canRetireHotHistory:()=>true});
   try{
    await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
    assert.equal(await flow.authorize(null,null),true);
@@ -2296,6 +2299,11 @@ test('MCP submits a saved 30-cycle routine once; the host archives it or stops a
    assert.equal(readCount(),fail?9:90);
    assert.equal(call('status').authorization.active,!fail);
    if(fail)assert.throws(()=>call('start',{...req,requestId:'new'}));
+   else{
+    assert.equal(flow.hotUpdateIdle(),false,'explicit nonstanding grant remains active');
+    flow.revoke();assert.equal(flow.hotUpdateIdle(),true,'actual 30-cycle runner completed with exact captured receipt');
+    assert.equal(project.pluginState['com.dkts.keithley-4200']['ai-workflow'].startReceipts[0].rows,90);
+   }
   }finally{flow.revoke();await runtime.dispose();}
  }
 });

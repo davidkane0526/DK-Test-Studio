@@ -5,14 +5,14 @@ function section(from,to){const a=source.indexOf(from),b=source.indexOf(to,a);as
 function fixture(){
  const methods=section('  function conversation(){','  function continueConversation(');
  const flush=section('  function flush(){','  function status(){');
- const readiness=source.match(/hotUpdateIdle:\(\)=>!grant&&!live[\s\S]*?simulation\.hotUpdateIdle\(\)&&\(!study\|\|study\.hotUpdateIdle\?\.\(\)===true\)/)?.[0];
- assert.ok(readiness,'actual workflow readiness predicate');
+ const readiness=section('  function hotUpdateIdle(){','  function retireHotUpdateHistory(){');
  const create=new Function(`
-  let project={id:'A'},serial=0,held=false,grant=null,live=null,approvalPending=null,issuedRequestReceipt=false;
+  let project={id:'A'},serial=0,held=false,grant=null,live=null,approvalPending=null,journalFault=false,grantDialogs=0;
   const pending=new Map(),pendingTurns=new Map(),projectTokens=new Map(),activeJournalTurns=new Map(),settledJournalTurns=new Set();
-  const plans=new Map(),legacyRequests=new Map(),manual=new Map();
+  const plans=new Map(),requests=new Map(),manual=new Map();
   const simulation={hotUpdateIdle:()=>true},study={hotUpdateIdle:()=>true};
-  const runtime={hotUpdateHeld:()=>held},stored=new Map();
+  const runtime={hotUpdateHeld:()=>held,status:()=>({run:{running:false}})},stored=new Map(),options={};
+  const savedReceipts=()=>new Map(),terminalReceipt=()=>false;
   const projectKey=()=>project,ensureProject=()=>projectKey(),unique=kind=>kind+'-'+(++serial);
   const snapshot=()=>stored.get(project)||{turns:[],runs:[]};
   const history=()=>snapshot().turns,journal=()=>({}),summaryTurn=row=>({role:row.role,content:String(row.content||'')});
@@ -21,7 +21,8 @@ function fixture(){
   const continueConversation=()=>{};
   ${methods}
   ${flush}
-  return {conversation,scopeMatches,appendTurn,settleTurn,flush,${readiness},projectKey,setProject:p=>project=p,
+  ${readiness}
+  return {conversation,scopeMatches,appendTurn,settleTurn,flush,hotUpdateIdle,projectKey,setProject:p=>project=p,
    history,hold:v=>held=v,grant:v=>grant=v};
  `);
  return create();

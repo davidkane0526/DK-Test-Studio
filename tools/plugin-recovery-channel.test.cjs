@@ -16,7 +16,7 @@ test('immutable historical floors are preserved and .287 requires two compatible
   assert.deepEqual(validDescriptor(raw(historical)),historical);
   assert.throws(()=>validDescriptor(raw(descriptor(version,'3.72.126'))));
  }
- for(const version of ['0.8.287','0.8.288']){
+ for(const version of ['0.8.287','0.8.288','0.8.289']){
   const next=descriptor(version,'3.72.126');
   assert.equal(minimumCoreVersionFor(version),'3.72.126');
   assert.deepEqual(validDescriptor(raw(next)),next);

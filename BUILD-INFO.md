@@ -6,6 +6,10 @@
 - **Bundled DKTS native plugin:** `0.8.286` (same source and exact archive bytes as the independent update).
 - **Previous published full release:** `V0.3.154 a640`.
 
+## 2026-12-28 · Independent 4200A plugin 0.8.289 candidate / completed AI history and hot update
+- Distinguish active measurement/approval/AI turns and incomplete archive from captured terminal request receipts and saved plans. The explicitly held update lease alone may retire inert in-memory signatures; retained runs, project data, and saved standing consent remain unchanged.
+- Preserve exact request replay across restored project checkpoints beyond the existing 100-detail-run display bound, with a compact optional per-project receipt. Unknown accepted requests and incomplete capture/publication stay fail-closed. No measurement protocol, KULT resource or official history modifications.
+
 ## 2026-12-28 · Independent 4200A plugin 0.8.288 candidate / closed local test context
 - Add a strictly bounded local-only current-test snapshot for the separate paired-resource Core witness. It does not enable a remote connection, change measurement commands, acquire data or read any other project's runtime metadata.
 - Preserve both published KULT v1/v2 resource bodies, existing protected data, signed .287 history and Core 3.72.126 compatibility. Independent candidate only; the installed full application release and signing channels remain unchanged until separately approved.

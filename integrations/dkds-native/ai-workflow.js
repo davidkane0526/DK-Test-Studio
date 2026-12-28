@@ -197,7 +197,11 @@
   };
   const ensureProject=()=>projectKey()??fail('请先打开 DKTS 工程');
   const projectName=()=>ctx.project.current()?.title||'DKTS';
-  const update=patch=>{store.patch(patch);ctx.project.capture?.();};
+  let journalFault=false;
+  const update=patch=>{
+   try{store.patch(patch);ctx.project.capture?.();}
+   catch(error){journalFault=true;throw error;}
+  };
   // The MCP settings window shows the grant: tell it whenever the grant changes.
   const changed=()=>{try{options.refresh?.();}catch(error){console.warn('DKTS grant view',error);}
    try{ctx.events.emit('studio:workflow-authorization',{});}catch(error){console.warn('DKTS AI grant event',error);}};
@@ -207,8 +211,89 @@
   // A passive history view issues a project token even on hidden chat
   // restore. Only a genuinely posted, unsettled turn owns active AI work.
   const activeJournalTurns=new Map(),settledJournalTurns=new Set();
-  const plans=new Map(),requests=new WeakMap(),legacyRequests=new Map(),manual=new Map(),completed=new Set();
-  let grantRevision=0,issuedRequestReceipt=false;
+  const plans=new Map(),requests=new Map(),manual=new Map(),completed=new Set();
+  let grantRevision=0,grantDialogs=0;
+  // Optional backward-compatible project slice: the existing 100 detailed
+  // run records are a display/history bound, not an RPC idempotency bound.
+  // A small receipt contains identity/terminal status, never raw samples or
+  // a grant. Keep old slices byte-identical until a new request is recorded.
+  const receiptIdentity=row=>JSON.stringify([row.requestId,row.key,row.source,row.id??null,row.planId??null]);
+  const receiptValid=row=>row&&typeof row.requestId==='string'&&row.requestId.length>0&&row.requestId.length<=96&&
+   typeof row.key==='string'&&['studio-ai-agent','studio-mcp'].includes(row.source)&&
+   (row.planId===null||typeof row.planId==='string')&&
+   (row.state==='accepted'?row.id===null:
+    row.state==='declined'?row.id===null&&row.approvalState==='declined':
+    ['completed','stopped','failed'].includes(row.state)&&typeof row.id==='string'&&!!row.id&&
+     typeof row.publicationDeferred==='boolean'&&Number.isSafeInteger(row.rows)&&row.rows>=0&&
+     Number.isSafeInteger(row.artifactCount)&&row.artifactCount>=0);
+  const terminalReceipt=row=>receiptValid(row)&&
+   (row.state==='declined'||row.state!=='accepted'&&!row.publicationDeferred&&(row.rows===0||row.artifactCount>0));
+  function savedReceipts(slice=snapshot()){
+   if(slice.startReceipts===undefined)return new Map();
+   if(!Array.isArray(slice.startReceipts))return null;
+   const rows=new Map();
+   for(const row of slice.startReceipts){
+    if(!receiptValid(row)||rows.has(row.requestId))return null;
+    rows.set(row.requestId,row);
+   }
+   return rows;
+  }
+  function requireReceipts(){
+   const slice=snapshot(),indexed=savedReceipts(slice);
+   if(!indexed)reject('START_UNCERTAIN','requestId','运行请求收据不一致','核对工程运行记录，不要重试');
+   // Lazy migration is only published with an actual new receipt or run
+   // write. This preserves the old checkpoint, including its retained
+   // historical identities when subsequent runs exceed the display cap.
+   for(const row of slice.runs){
+    if(!row.requestId)continue;
+    const value=terminalRunReceipt(row),old=indexed.get(row.requestId);
+    if(old&&receiptIdentity(old)!==receiptIdentity(value))
+     reject('START_UNCERTAIN','requestId','运行历史与请求收据不一致','核对工程运行记录，不要重试');
+    if(!old)indexed.set(value.requestId,value);
+   }
+   return indexed;
+  }
+  const capturedSlice=owner=>owner?.pluginState?.[OWN]?.['ai-workflow'];
+  function persistReceipts(rows,patch={}){
+   const owner=ctx.project.current?.();
+   update({...patch,startReceipts:[...rows.values()]});
+   // Core captures the active project, and its transfer checkpoint must
+   // independently match the candidate's complete slice. A failed capture
+   // or a mismatched read-back is never treated as durable completion.
+   const actual=savedReceipts(),captured=capturedSlice(owner);
+   const expected=JSON.stringify([...rows.values()]);
+   if(!actual||ctx.project.current?.()!==owner||JSON.stringify([...actual.values()])!==expected||
+      JSON.stringify(captured?.startReceipts)!==expected){
+    journalFault=true;fail('运行请求收据保存不一致');
+   }
+  }
+  function terminalRunReceipt(row){
+   const value={requestId:row.requestId,key:row.key,source:row.source,id:row.id,planId:row.planId??null,
+    state:row.state,publicationDeferred:row.publicationDeferred,rows:row.rows,artifactCount:row.artifactIds.length};
+   if(!receiptValid(value)){journalFault=true;fail('运行请求终态不明确');}
+   return value;
+  }
+  function persistRunRows(rows,runs){
+   const indexed=requireReceipts(),changed=[];
+   for(const row of rows){
+    if(!row.requestId)continue;
+    const value=terminalRunReceipt(row),old=indexed.get(row.requestId);
+    if(old&&(old.key!==value.key||old.source!==value.source||old.planId!==value.planId||
+       old.state==='declined'||old.id!==null&&old.id!==value.id)){
+     journalFault=true;fail('运行请求收据冲突');
+    }
+    indexed.set(value.requestId,value);changed.push(value);
+   }
+   if(indexed.size)persistReceipts(indexed,{runs});
+   else update({runs});
+   const local=requests.get(projectKey());
+   for(const value of changed){
+    const ticket=local?.get(value.requestId);
+    if(ticket&&receiptIdentity(ticket)===receiptIdentity(value)){
+     ticket.persisted=value;ticket.captureOwner=ctx.project.current?.();
+    }
+   }
+  }
   // Nothing here is an instrument limit. The approved protocol is an
   // independent device-specific envelope: the selected saved routine (or
   // an individual step of it), its exact parameters, wiring and loop count.
@@ -347,7 +432,11 @@
    }
    // The real plugin supplies a native, user-only confirmation. This is not
    // a Domain Command; requests and journal entries are not consent.
-   return options.confirmGrant?Promise.resolve(options.confirmGrant({...current,runCount,minutes,unlimited,serial:connection.identity.serial})).then(install):install(true);
+   if(!options.confirmGrant)return install(true);
+   grantDialogs++;
+   try{return Promise.resolve(options.confirmGrant({...current,runCount,minutes,unlimited,serial:connection.identity.serial}))
+    .then(install).finally(()=>{grantDialogs--;});}
+   catch(error){grantDialogs--;throw error;}
   }
   function plan(request){
    ensureProject();
@@ -357,9 +446,11 @@
    const row={id:unique('plan'),pageId:request.pageId,routineId:request.routineId,
     adjustments:request.adjustments||{},reason:text(request.reason,1500),evidence:refs,continueOnFinish:request.continueOnFinish===true,
     preview:{ready:prepared.ready,canExecute:prepared.canExecute,points:prepared.points,reason:prepared.reason,...(prepared.stopCapability?{stopCapability:prepared.stopCapability}:{})}};
-   plans.set(row.id,{project:projectKey(),signature:describePlan(spec)});
-   if(plans.size>60)plans.delete(plans.keys().next().value);
+   const signature=describePlan(spec),project=projectKey();
    append('plans',row,60);
+   const captured=capturedSlice(ctx.project.current?.())?.plans?.find(plan=>plan.id===row.id);
+   plans.set(row.id,{project,signature,captured:!!captured&&JSON.stringify(captured)===JSON.stringify(snapshot().plans.find(plan=>plan.id===row.id))});
+   if(plans.size>60)plans.delete(plans.keys().next().value);
    return row;
   }
   function start(args,source='automation',afterApproval=false){
@@ -371,9 +462,12 @@
    if(requestId!==undefined&&(typeof requestId!=='string'||!requestId.trim()||requestId.length>96))
     reject('INVALID_REQUEST','requestId','requestId 应为 1–96 个字符','使用每次操作独立的请求号');
    const key=JSON.stringify([args.planId,args.pageId,args.routineId,args.continueOnFinish===true]);
-   const index=typeof project==='object'?requests:legacyRequests,receipts=index.get(project)??new Map();
+   const receipts=requests.get(project)??new Map();
    if(requestId){
-    const previous=receipts.get(requestId)??snapshot().runs.find(r=>r.requestId===requestId);
+    const journal=snapshot().runs.find(r=>r.requestId===requestId),saved=requireReceipts().get(requestId);
+    if(journal&&saved&&receiptIdentity(journal)!==receiptIdentity(saved))
+     reject('START_UNCERTAIN','requestId','运行历史与请求收据不一致','核对工程运行记录，不要重试');
+    const previous=receipts.get(requestId)??journal??saved;
     if(previous){
      if(previous.key!==key||previous.source!==source)
       reject('REQUEST_CONFLICT','requestId','该请求号已被另一项操作使用','不要自动重试，请核对运行记录');
@@ -412,7 +506,7 @@
     const receipt={key,source,approvalState:'pending'};
     // Set the single-slot receipt before opening UI. The first RPC returns
     // immediately; only a local affirmative press can launch the same request.
-    receipts.set(requestId,receipt);index.set(project,receipts);issuedRequestReceipt=true;approvalPending=receipt;
+    receipts.set(requestId,receipt);requests.set(project,receipts);approvalPending=receipt;
     const onError=error=>{
      if(!receipts.has(requestId))receipts.set(requestId,receipt);
      receipt.approvalState='blocked';
@@ -420,7 +514,15 @@
     };
     try{
      Promise.resolve(authorize(null,null,routineId)).then(accepted=>{
-      if(!accepted){receipt.approvalState='declined';return;}
+      if(!accepted){
+       receipt.approvalState='declined';
+       if(projectKey()===project){
+        const indexed=requireReceipts(),value={requestId,key,source,id:null,planId:plan.id??null,state:'declined',approvalState:'declined'};
+        if(indexed.has(requestId))fail('运行请求收据冲突');
+        indexed.set(requestId,value);persistReceipts(indexed);receipt.persisted=value;receipt.captureOwner=ctx.project.current?.();
+       }
+       return;
+      }
       if(projectKey()!==project||describePlan(target(plan))!==signature)
        fail('请求的测试已变化，没有启动');
       receipts.delete(requestId);
@@ -438,7 +540,14 @@
     deviceId:spec.page?.deviceId??spec.routine?.deviceId??state().routines.find(r=>r.id===spec.page?.routineId)?.deviceId??grant.deviceId,continueOnFinish:plan.continueOnFinish};
    const owner=grant;
    owner.used.add(key);
-   if(requestId){receipts.set(requestId,ticket);index.set(project,receipts);issuedRequestReceipt=true;}
+   if(requestId){
+    // Reserve the exact request before starting. A crash/checkpoint between
+    // acceptance and completion is uncertain, never permission to replay.
+    const indexed=requireReceipts();
+    if(indexed.has(requestId))reject('START_UNCERTAIN','requestId','已有启动请求收据','核对工程运行记录，不要重试');
+    indexed.set(requestId,{requestId,key,source,id:null,planId:plan.id??null,state:'accepted'});
+    receipts.set(requestId,ticket);requests.set(project,receipts);persistReceipts(indexed);
+   }
    let run;
    try{
     run=spec.routine?runtime.startRoutine(spec.sourcePages,spec.routine.loops,true,spec.routine.name):runtime.start(spec.page,true);
@@ -554,7 +663,7 @@
    // emitting an automatic Studio follow-on without confirmed readback.
    if(grant&&(!normalCompletion||grant.remaining<=0||(active.grantId===grant.id&&!sameGrant)))revoke(false);
    if(active.project===projectKey()){
-    append('runs',row,100);continueConversation(row);
+    persistRunRows([row],[...snapshot().runs,stamped(row)].slice(-100));continueConversation(row);
    }else pending.set(active.project,[...(pending.get(active.project)||[]),row]);
   }
   function flush(){
@@ -564,8 +673,9 @@
     update({turns:[...snapshot().turns,...turns].slice(-240)});
    }
    if(rows?.length){
+    const current=snapshot().runs;
+    persistRunRows(rows,[...current,...rows.filter(row=>!current.some(run=>run.id===row.id)).map(stamped)].slice(-100));
     pending.delete(key);
-    update({runs:[...snapshot().runs,...rows.map(stamped)].slice(-100)});
     rows.forEach(continueConversation);
    }
   }
@@ -760,7 +870,7 @@
    const output=updateResult.published;
    const artifactIds=(output?.artifacts||[output]).map(item=>item?.artifactId).filter(Boolean);
    const value={...row,publicationDeferred:!!updateResult.publishError,artifactIds,error:row.instrumentError||updateResult.publishError||'',continuation:false};
-   update({runs:snapshot().runs.map(run=>run.id===row.id?value:run)});
+   persistRunRows([value],snapshot().runs.map(run=>run.id===row.id?value:run));
    continueConversation(value);
   }
   function inherit({summary,source}){
@@ -1642,12 +1752,48 @@
     '\n合成回放：dkts_offline_simulate 用相同游标和 pageId 重编译，最多 33 点。scenario 选 full、short-read 或 cancel；仅 cancel 指定 cancelAfter（0 至计划点数减 1）。数值按序号生成，不代表器件或仪器，不写实测表；模拟取消不能停止真实测试。'+
     '\n异步合成：dkts_offline_simulation_begin 只收 tabId、revision、pageId。用同一通道、tabId、revision、simulationId 调 dkts_offline_simulation_status 查进度或 dkts_offline_simulation_cancel 取消。仅会话内有效，编辑或换工程后失效；不自动续跑，不代表仪器状态或关断。',history,context:()=>journal(),conversation,appendTurn,settleTurn,scopeMatches,
     authorization,authorize:authorizeSelected,revokeAuthorization:()=>{if(runtime.hotUpdateHeld?.())return false;clearStandingAndRevoke();return true;},presenceTarget,presenceStep,presenceArrived}});
+  // A passive blocker query never changes session state. Only the explicit,
+  // owner-authenticated hot-preparation lease may discard derived caches.
+  function hotUpdateIdle(){
+   if(journalFault||live||approvalPending||grantDialogs||pending.size||pendingTurns.size||
+      activeJournalTurns.size||manual.size||!simulation.hotUpdateIdle()||study&&study.hotUpdateIdle?.()!==true)return false;
+   const status=runtime.status({summary:true});
+   if(status.run.running!==false||status.saving||status.closing||status.shutdownUnknown)return false;
+   if(grant&&!(grant.standing===true&&grant.unlimited===true&&grant.project===projectKey()&&
+      grant.remaining===Infinity&&grant.expiresAt===Infinity&&!expiryCancel&&standingMatches(status.connection)))return false;
+   const current=savedReceipts();
+   if(!current||[...current.values()].some(row=>!terminalReceipt(row)))return false;
+   if([...plans.values()].some(plan=>!plan.captured))return false;
+   if(requests.size&&options.canRetireHotHistory?.()!==true)return false;
+   const capturedIndexes=new Map();
+   for(const [project,receipts] of requests){
+    for(const [id,ticket] of receipts){
+     const owner=ticket.captureOwner;
+     if(!terminalReceipt(ticket.persisted)||!owner||(owner.history??owner.id??null)!==project)return false;
+     if(!capturedIndexes.has(owner)){
+      const slice=capturedSlice(owner),index=slice&&savedReceipts(slice);
+      if(!index)return false;
+      capturedIndexes.set(owner,index);
+     }
+     if(JSON.stringify(capturedIndexes.get(owner).get(id))!==JSON.stringify(ticket.persisted))return false;
+     // A captured original project retains its slice when switching tabs.
+     // Check the current exact slice again (e.g. after restore); foreign
+     // receipts must have an actual successful originating-project capture.
+     if(project===projectKey()&&JSON.stringify(current.get(id))!==JSON.stringify(ticket.persisted))return false;
+    }
+   }
+   return true;
+  }
+  function retireHotUpdateHistory(){
+   if(runtime.hotUpdateHeld?.()!==true||!hotUpdateIdle())return false;
+   // These are local derived signatures only. Plan/run records, compact
+   // replay identities, and the user's stored standing consent stay intact.
+   plans.clear();requests.clear();
+   if(grant?.standing){grant=null;grantRevision++;}
+   return true;
+  }
   return Object.freeze({authorize,revoke,grantStatus,invalidateAuthorization,connectionChanged,recordStart,recordFinish,recordRestore,readRunRecord,flush,history,journal,projectKey,exportPatch,
-   // Session-scoped grants, approvals, unarchived results and plan receipts are
-   // not implicitly transferred to another plugin instance.
-   hotUpdateIdle:()=>!grant&&!live&&!approvalPending&&!pending.size&&!pendingTurns.size&&
-    !plans.size&&!activeJournalTurns.size&&!legacyRequests.size&&!issuedRequestReceipt&&!manual.size&&
-    simulation.hotUpdateIdle()&&(!study||study.hotUpdateIdle?.()===true),
+   hotUpdateIdle,retireHotUpdateHistory,
    hotUpdateSnapshot:()=>store.snapshot?.(),
    invalidateSimulation(){simulation.invalidate();study?.invalidate();},
    disposeSimulation(){simulation.dispose();study?.dispose();},
