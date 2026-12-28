@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 478ee7e950eb292d7f291f952d979fd9b3d69bfc
+          ref: 7f583e907999dc4a12975d41972f091519807a86
           path: core
           persist-credentials: false
       - uses: actions/setup-node@v4
