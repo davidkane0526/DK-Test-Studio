@@ -66,3 +66,26 @@ test('both DKTS release installers include the exact pinned upstream offline Pyt
  const release=flow.split('  disposable-release-rehearsal:')[0];
  assert.ok(release.indexOf('-PythonResourceRoot')<release.indexOf('-ExpectAuthoringResources')&&release.indexOf('-ExpectAuthoringResources')<release.indexOf('Sign the exact tested DKTS installer'));
 });
+
+test('DKTS read-only paired MCP uses the shared explicit release feature without changing the ordinary lane',()=>{
+ const key=Buffer.from('fixture public key'),fp=crypto.createHash('sha256').update(key).digest('hex'),request={version:'0.3.146',publicKeySha256:fp};
+ assert.equal(release.pairedStatusFeature(request),'ordinary');
+ assert.equal(release.pairedStatusFeature({...request,pairedStatusMcp:false}),'ordinary');
+ assert.equal(release.pairedStatusFeature({...request,pairedStatusMcp:true}),'paired-status-mcp-candidate');
+ for(const flag of ['true',1,null,{},[]])assert.throws(()=>release.validateRequest({...request,pairedStatusMcp:flag},key,'0.3.145'),/boolean/);
+ for(const flag of [false,true])assert.equal(release.validateRequest({...request,pairedStatusMcp:flag},key,'0.3.145'),'0.3.146');
+ const flow=fs.readFileSync(path.join(root,'.github/workflows/dkts-tauri-preview-release.yml'),'utf8');
+ assert.match(flow,/if \(\$pairedStatus -ceq 'paired-status-mcp-candidate'\) \{ \$featureArgs\.PairedStatusMcp = \$true \}/);
+});
+
+test('current-test scope requires both explicit booleans and never changes the ordinary or status-only lane',()=>{
+ const request={version:'1.0.1'};
+ assert.equal(release.pairedStatusFeature({...request,pairedStatusMcp:true,pairedTestContextMcp:true}),'paired-test-context-candidate');
+ assert.equal(release.pairedStatusFeature({...request,pairedStatusMcp:true,pairedTestContextMcp:false}),'paired-status-mcp-candidate');
+ assert.equal(release.pairedStatusFeature({...request,pairedTestContextMcp:false}),'ordinary');
+ for(const flag of ['true',1,null,{},[]])assert.throws(()=>release.pairedStatusFeature({...request,pairedStatusMcp:true,pairedTestContextMcp:flag}),/boolean/);
+ assert.throws(()=>release.pairedStatusFeature({...request,pairedTestContextMcp:true}),/explicit paired-status/);
+ assert.throws(()=>release.pairedStatusFeature({...request,pairedStatusMcp:false,pairedTestContextMcp:true}),/explicit paired-status/);
+ const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'..','.github/workflows/dkts-tauri-preview-release.yml'),'utf8');
+ assert.match(source,/paired-test-context-candidate'\) \{ \$featureArgs\.PairedStatusMcp = \$true; \$featureArgs\.PairedTestContextMcp = \$true \}/);
+});

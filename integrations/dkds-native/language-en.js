@@ -331,6 +331,8 @@
   "未能读取 KULT 模块接口，未发送 EX。":"Could not read the KULT module interface; EX was not sent.",
   "KULT 模块接口不匹配，未发送 EX。":"The KULT module interface does not match; EX was not sent.",
   "请在 4200A 本机打开桌面版「插件管理器 → Keithley 4200A」查看资源状态。桌面版会后台安装，远程电脑不会把资源安装到仪器。若显示「资源等待空闲」，请在测试结束后关闭 KXCI/Clarius；待「资源已就绪」再打开 KXCI。":"On the 4200A itself, open the desktop app and go to Plugin Manager → Keithley 4200A to see the resource status. The desktop app installs resources in the background. A remote computer cannot install them on the instrument. If resources are waiting for idle, close KXCI/Clarius after the test ends. Reopen KXCI once resources are ready.",
+  " 电压超出已选源档范围":" voltage exceeds the selected source range",
+  "该量程扩展需要支持 v2 资源的 4200A 本机桌面版。请先通过正常更新通道升级本机桌面端，再在同一卡片查看新资源，不能用旧资源代替。":"Extended voltage ranges need a v2-capable desktop host on the 4200A itself. Update that desktop app through its normal update channel, then check the new resource on the same plugin card; the old resource cannot substitute for it.",
   "未读到仪器模块。":"No instrument module found.",
   "仪器模块版本或接口未核验。":"The version or interface of the instrument module is not verified.",
   "时间偏置单次最多 24 小时（包含全部循环）；请减少时长或循环次数。":"One timed SMU run can last up to 24 hours, including all cycles. Reduce the duration or cycle count.",

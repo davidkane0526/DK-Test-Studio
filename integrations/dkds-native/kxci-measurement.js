@@ -1223,7 +1223,10 @@ function compileSmuTimed(input,hardware){
   check(limits.known&&!limits.requiresInterlock,c.resource+' 额定值未知或需要高压互锁');
   // Fixed current range: the smallest that covers the compliance (or the current bias).
   const need=current?peak:c.limit;
-  if(!current)check(c.limit>=limits.minComplianceA&&c.limit<=limits.maxComplianceA,c.resource+' 限流超出该 SMU 范围');
+  if(!current){
+   check(c.limit>=limits.minComplianceA&&c.limit<=limits.maxComplianceA,c.resource+' 限流超出该 SMU 范围');
+   check(peak<=limits.maxAbsVoltageV&&c.levels.every(v=>Math.abs(Number(systemNumber(v)))<=limits.maxAbsVoltageV),c.resource+' 电压超出已选源档范围');
+  }
   const irange=limits.availableCurrentRangesA?.find(range=>range>=need-1e-15&&(current||need>=range*electrical.complianceMinFractionOfRange-1e-15));
   check(irange,c.resource+' 没有能覆盖'+(current?'电流偏置':'限流')+'的固定电流量程');
   // The plan's reading times assume this range (and preamplifier when known); a plan made for a
@@ -1252,12 +1255,18 @@ function compileSmuTimed(input,hardware){
  const segs=plan.segments.flatMap((row,i)=>[row.durationMs,row.firstReadMs,row.readings,...chans.map(c=>c.levels[i])]);
  const opts=[chans.length,t.cycles,plan.plc,plan.delayFactor??1,plan.readMs,plan.stepMs];
  const sizes={rv:reads*signals.length,rt:reads,rd:reads,et:edges,ed:edges};
- const moduleExecute='EX DKTSsmu Smutimed('+[list(chcfg),chcfg.length,list(segs),segs.length,list(signals.map(s=>s.code)),signals.length,
+ // The original Smutimed ABI rejected even the manufacturer-documented
+ // 105% voltage-source levels. Use the independently installed range-v2
+ // module only for such values; never increase the selected nominal range,
+ // change a user limit, or relax the already checked hardware envelope.
+ const needsRangeV2=chans.some(c=>c.mode!=='current'&&[.2,2,20].includes(c.vrange)&&c.levels.some(v=>Math.abs(Number(systemNumber(v)))>c.vrange));
+ const library=needsRangeV2?'DKTSsmuRangeV2':'DKTSsmu',description='GD '+library+' Smutimed';
+ const moduleExecute='EX '+library+' Smutimed('+[list(chcfg),chcfg.length,list(segs),segs.length,list(signals.map(s=>s.code)),signals.length,
   list(opts),opts.length,token,...Object.values(sizes).flatMap(n=>['',n]),'',''].join(',')+')';
  const columns=Object.entries(sizes).map(([name,count])=>({query:'GN '+name+' '+count,count}));
- const smuPulse={setup:[...routes.map(r=>':PMU:OUTPUT:STATE '+r.pulseChannel+',0'),'UL',moduleExecute],reads:['GD DKTSsmu Smutimed','GN receipt','GN skipped','GN et 1','GN ed 1',...columns.map(c=>c.query)],
+ const smuPulse={setup:[...routes.map(r=>':PMU:OUTPUT:STATE '+r.pulseChannel+',0'),'UL',moduleExecute],reads:[description,'GN receipt','GN skipped','GN et 1','GN ed 1',...columns.map(c=>c.query)],
   cleanup:['AB','DE','SS','ZE',...routes.map(r=>'RP '+r.pmu+', 0')],rdNames:[],count:reads,
-  module:'Smutimed',description:'GD DKTSsmu Smutimed',signature:SMU_TIMED_SIGNATURE,moduleExecute,receipt:'GN receipt',
+  module:'Smutimed',description,signature:SMU_TIMED_SIGNATURE,moduleExecute,receipt:'GN receipt',
   columns:columns.map(c=>c.query),columnCounts:columns.map(c=>c.count),token,timed:Object.freeze({plan,cycles:t.cycles,signals,
    channels:chans.map(({role,mode,levels})=>({role,mode,levels}))}),
   rpmRoutes:Object.freeze(routes.slice()),resources:chans.map(c=>c.resource),

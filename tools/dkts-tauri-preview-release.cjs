@@ -40,8 +40,15 @@ function stageOfficialHotBaseline(stage){
   validateBaselineHistory(JSON.parse(tracked.toString('utf8')),manifest.version,sha256(canonical));
   fs.writeFileSync(path.join(stageRoot,'src-tauri/dkts-official-baseline-history.json'),tracked,{flag:'wx'});
 }
+function pairedStatusFeature(request){
+  if(!request||(Object.hasOwn(request,'pairedStatusMcp')&&typeof request.pairedStatusMcp!=='boolean'))throw Error('Expected an explicit boolean pairedStatusMcp release feature.');
+  if(Object.hasOwn(request,'pairedTestContextMcp')&&typeof request.pairedTestContextMcp!=='boolean')throw Error('Expected an explicit boolean pairedTestContextMcp release feature.');
+  if(request.pairedTestContextMcp===true&&request.pairedStatusMcp!==true)throw Error('Current-test MCP requires an explicit paired-status opt-in.');
+  return request.pairedTestContextMcp===true?'paired-test-context-candidate':request.pairedStatusMcp===true?'paired-status-mcp-candidate':'ordinary';
+}
 function validateRequest(request,pubkey,currentVersion){
   channel.validateChannel();
+  pairedStatusFeature(request);
   if(!request||(Object.hasOwn(request,'officialHotMain')&&typeof request.officialHotMain!=='boolean')||typeof request.version!=='string'||!semver.test(request.version)||!newer(request.version,currentVersion)||
      !/^[a-f0-9]{64}$/.test(request.publicKeySha256||'')||sha256(Buffer.from(pubkey.toString("utf8").trim(),"utf8"))!==request.publicKeySha256)
     throw Error('Expected dedicated pinned signing public key and a newer numeric preview version');
@@ -55,7 +62,7 @@ function request(){
   const protectedFingerprint=process.env.DKTS_TAURI_UPDATER_PUBLIC_KEY_SHA256;
   if(!/^[a-f0-9]{64}$/.test(protectedFingerprint||'')||protectedFingerprint!==spec.publicKeySha256)
     throw Error('Dedicated protected environment public key fingerprint missing or mismatched.');
-  return {releaseVersion:version,publicKeyFile:pubPath,publicKeySha256:protectedFingerprint,resumeCommit:spec.resumeCommit??null,officialHotMain:spec.officialHotMain===true};
+  return {releaseVersion:version,publicKeyFile:pubPath,publicKeySha256:protectedFingerprint,resumeCommit:spec.resumeCommit??null,officialHotMain:spec.officialHotMain===true,pairedStatusFeature:pairedStatusFeature(spec)};
 }
 function exactRuntime(){
   if(process.env.DKTS_TAURI_SHADOW!=='1'||process.env.DKTS_FINAL_BUILD||process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||
@@ -263,7 +270,7 @@ function verifiedBaselinePair(assets,version){
     throw Error('Published DKTS UI baseline pair is incomplete.');
  return pair;
 }
-module.exports={validateBaselineHistory,validateRequest,newer,validatePrior,verifiedBaselinePair,github,branchHead,fetchPublic};
+module.exports={validateBaselineHistory,validateRequest,pairedStatusFeature,newer,validatePrior,verifiedBaselinePair,github,branchHead,fetchPublic};
 if(require.main===module){
  const [command,arg,stage]=process.argv.slice(2);
  if(command==='overlay'){
@@ -273,7 +280,8 @@ if(require.main===module){
    // exact bytes in a separate job step without exposing key material to builds.
    fs.writeFileSync(arg,JSON.stringify(cfg,null,2)+'\n',{flag:'wx'});
    console.log(base.releaseVersion);
- }else if(command==='hot-feature'){exactRuntime();console.log(request().officialHotMain?'official-hot-main':'ordinary');}
+ }else if(command==='paired-status-feature'){exactRuntime();console.log(request().pairedStatusFeature);}
+ else if(command==='hot-feature'){exactRuntime();console.log(request().officialHotMain?'official-hot-main':'ordinary');}
  else if(command==='version'){exactRuntime();console.log(request().releaseVersion);}
  else if(command==='baseline'){generateBaseline(arg,stage).catch(e=>{console.error(e.message);process.exitCode=1;});}
  else if(command==='publish'){publish(arg).catch(e=>{console.error(e.message);process.exitCode=1;});}
