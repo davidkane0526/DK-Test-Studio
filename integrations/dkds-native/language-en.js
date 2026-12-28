@@ -333,6 +333,7 @@
   "请在 4200A 本机打开桌面版「插件管理器 → Keithley 4200A」查看资源状态。桌面版会后台安装，远程电脑不会把资源安装到仪器。若显示「资源等待空闲」，请在测试结束后关闭 KXCI/Clarius；待「资源已就绪」再打开 KXCI。":"On the 4200A itself, open the desktop app and go to Plugin Manager → Keithley 4200A to see the resource status. The desktop app installs resources in the background. A remote computer cannot install them on the instrument. If resources are waiting for idle, close KXCI/Clarius after the test ends. Reopen KXCI once resources are ready.",
   "未读到仪器模块。":"No instrument module found.",
   "仪器模块版本或接口未核验。":"The version or interface of the instrument module is not verified.",
+  "时间偏置单次最多 24 小时（包含全部循环）；请减少时长或循环次数。":"One timed SMU run can last up to 24 hours, including all cycles. Reduce the duration or cycle count.",
   "SMU 脉冲没有返回本次运行的关断回执":"The SMU pulse returned no off receipt for this run",
   "SMU 脉冲仪器时间无效":"The SMU pulse time is not valid",
   "关闭 SMU 时仪器仍忙":"The instrument is busy while switching off the SMU",

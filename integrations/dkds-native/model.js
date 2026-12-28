@@ -872,8 +872,13 @@
   const terminals=smuTimedTerminals(page.timing,page),v=resolveTimeBias(smuListTiming(page),terminals),ranges={};
   for(const key of terminals){
    const term=page.terminals.find(row=>row.logical===key);
-   const need=v.sourceModes?.[key]==='current'?Math.max(0,...v.segments.map(segment=>Math.abs(Number(segment.currentBias?.[key])||0))):Number(term?.compliance);
-   const range=smuTimedRange(need,preampFor(term?.resource));
+   const current=v.sourceModes?.[key]==='current',preamp=preampFor(term?.resource);
+   const need=current?Math.max(0,...v.segments.map(segment=>Math.abs(Number(segment.currentBias?.[key])||0))):Number(term?.compliance);
+   // A zero-current source is a valid bias, not missing compliance. Its fixed
+   // range is the minimum supported by the identified SMU just as in the compiler.
+   // With no identified preamp, use a provisional plain-SMU floor for editing;
+   // the live compiler still requires the range to match actual inventory.
+   const range=smuTimedRange(current&&need===0?(preamp===true?1e-12:1e-7):need,preamp);
    if(range)ranges[key]=range;
   }
   return {terminals,ranges};
@@ -909,8 +914,11 @@
   const level=(i,key)=>Number(timeBias(v,v.segments[i],key));
   const edgeMs=key=>v.sourceModes?.[key]==='current'?smuTimedCurrentEdgeMs(ranges[key]):SMU_TIMED_EDGE_MS;
   const edges=durations.map((_,i)=>Math.max(SMU_TIMED_EDGE_MS,(i?keys.filter(key=>level(i,key)!==level(i-1,key)):keys).reduce((sum,key)=>sum+edgeMs(key),0)));
-  // Each signal reads on the fixed range of its own SMU.
-  const span=({plc,delayFactor})=>v.events.reduce((sum,event)=>sum+smuTimedReadMs(plc,delayFactor,ranges[event.terminal]),0);
+  // Each signal reads on the fixed range of its own SMU. Smutimed accepts
+  // one whole-ms estimate per signal and schedules using readest * nsense;
+  // use that same padded span throughout so its deadline check and the
+  // planner agree, even when SMUs have different range-dependent delays.
+  const span=({plc,delayFactor})=>Math.ceil(v.events.reduce((sum,event)=>sum+smuTimedReadMs(plc,delayFactor,ranges[event.terminal]),0)/signals)*signals;
   const silent=v.segments.map(segmentSilent);
   if(silent.every(Boolean))invalidField('segments','请至少在一步里选择要采集的信号。');
   const fits=setting=>durations.every((duration,i)=>silent[i]||edges[i]+span(setting)+SMU_TIMED_MARGIN_MS<=duration);
@@ -1192,6 +1200,7 @@
     if(signals.has(key))invalidField('events.'+i+'.quantity','Select each measurement signal only once');signals.add(key);
    }
    const points=grid.samplePoints*cycles;
+   if(grid.smuTimed.cycleMs*cycles>86400000)invalidField('cycles','时间偏置单次最多 24 小时（包含全部循环）；请减少时长或循环次数。');
    if(points>SMU_TIMED_MAX_ROWS)invalidField('cycles','At most '+SMU_TIMED_MAX_ROWS+' readings per run');
    return {...grid,cycles,points,signalCount:signals.size};
   }

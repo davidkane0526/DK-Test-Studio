@@ -3718,3 +3718,6 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 
 ### 2026-12-28 · DKTS Tauri 0.3.183 candidate
 - Core 0.1.62 pin `38c3614f41b60a27fccbd72910cc5d207e45bb24` includes actual KULT badge/retry, native resource-state improvements and active-only timers. Include exact 0.8.285 ZIP (2,091,295 bytes; SHA-256 `6e78f7dfbb90be96c485058600c9c922698c96136f6b51726a645c594d848f83`). No hardware command, measurement-data or product identity change.
+
+### 2026-12-28 · DKTS Tauri 0.3.184 release source
+- Pin Core 0.1.63 `122f8a0c8aa7d8cd208105e0884a7575d073fcad` for native signed hot updates with real idle ownership and common framework gates; keep the busy owner protection. Bundle independently signed 4200A 0.8.286 ZIP (2,092,941 bytes; SHA-256 `3a9ce06bf105ed711813c250887501b5990757c08f29ea02f8cbe21fd5f4ad98`). Preserve separate brand, key and measurement-data protection.
