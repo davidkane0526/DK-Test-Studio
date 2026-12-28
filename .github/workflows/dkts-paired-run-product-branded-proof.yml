@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: 61e6b7c709a645edbcfe24b422618b0604c92fdd
+          ref: 51da2d055370c90d2c7cd45e349aaaad6f44bf05
           path: core
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -34,7 +34,9 @@ jobs:
           $ErrorActionPreference='Stop'
           $PSNativeCommandUseErrorActionPreference=$true
           $root=Join-Path $env:RUNNER_TEMP 'dkts-branded-paired-signed-fixture'
-          ./dkts/tools/paired-run-branded-build.ps1 -Core ./core -Stage ./dkts-shadow -SignedFixtureRoot $root
+          $target=Join-Path $env:RUNNER_TEMP 'dkts-branded-paired-cargo-target'
+          $provider=Join-Path $env:RUNNER_TEMP 'dkts-brand-provider-proof/dkds-tauri-desktop.exe'
+          ./dkts/tools/paired-run-branded-build.ps1 -Core ./core -Stage ./dkts-shadow -SignedFixtureRoot $root -SharedTargetDir $target -ProviderExe $provider
       - name: Build separate Core receiver with the exact same declared proof feature, not an updater or installer
         shell: pwsh
         working-directory: core
@@ -44,11 +46,27 @@ jobs:
           $ErrorActionPreference='Stop'
           $PSNativeCommandUseErrorActionPreference=$true
           $c=Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
-          if($c.bundle.active -ne $false -or $c.plugins.updater){throw 'Expected unpublished Core receiver'}
+          if($c.identifier -cne 'com.dk.datastudio.tauripreview' -or $c.bundle.active -ne $false -or $c.plugins.updater){throw 'Expected unpublished independent Core receiver'}
           Remove-Item Env:DKDS_TAURI_OFFICIAL_HOT_MAIN -ErrorAction SilentlyContinue
           npm install --ignore-scripts --no-package-lock --no-audit --no-fund
           node scripts/prepare-tauri-desktop.cjs
-          cargo +stable build --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol,paired-run-product-branded-proof
+          $target=Join-Path $env:RUNNER_TEMP 'dkts-branded-paired-cargo-target'
+          $provider=Join-Path $env:RUNNER_TEMP 'dkts-brand-provider-proof/dkds-tauri-desktop.exe'
+          $providerHash=(Get-Content (Join-Path (Split-Path -Parent $provider) 'sha256.txt') -Raw).Trim()
+          if((Get-FileHash $provider -Algorithm SHA256).Hash.ToLowerInvariant() -cne $providerHash){throw 'Provider copy changed before receiver build'}
+          # Keep shared *dependencies* only. The exact receiver root crate, build.rs
+          # and resources must recompile from its independent configuration.
+          cargo +stable clean --release -p dkds-tauri-desktop --manifest-path src-tauri/Cargo.toml --target-dir $target
+          $compiled=Join-Path $target 'release/dkds-tauri-desktop.exe'
+          if(Test-Path -LiteralPath $compiled){Remove-Item -LiteralPath $compiled}
+          cargo +stable build --locked --release --target-dir $target --manifest-path src-tauri/Cargo.toml --features custom-protocol,paired-run-product-branded-proof
+          $receiver=Join-Path $env:RUNNER_TEMP 'dkts-core-receiver-proof/dkds-tauri-desktop.exe'
+          if(Test-Path -LiteralPath (Split-Path -Parent $receiver)){throw 'Fresh receiver copy required'}
+          New-Item -ItemType Directory -Path (Split-Path -Parent $receiver) | Out-Null
+          Copy-Item -LiteralPath $compiled -Destination $receiver
+          $receiverHash=(Get-FileHash $receiver -Algorithm SHA256).Hash.ToLowerInvariant()
+          if($receiverHash -ceq $providerHash -or (Get-FileHash $provider -Algorithm SHA256).Hash.ToLowerInvariant() -cne $providerHash -or (Get-FileHash $compiled -Algorithm SHA256).Hash.ToLowerInvariant() -cne $receiverHash){throw 'Independent native product copies not proven'}
+          Write-Host ('BRANDED_SEPARATE_EXECUTABLES '+(@{provider=$providerHash;receiver=$receiverHash;distinct=$true}|ConvertTo-Json -Compress))
       - name: Actual two native applications, freshly scoped authorization, synthetic loopback and preserved original archive
         shell: pwsh
         env:
@@ -57,4 +75,4 @@ jobs:
           $ErrorActionPreference='Stop'
           $PSNativeCommandUseErrorActionPreference=$true
           $root=Join-Path $env:RUNNER_TEMP 'dkts-branded-paired-signed-fixture'
-          ./core/scripts/prove-tauri-native-scoped-run-branded.ps1 -ProviderExe ./dkts-shadow/src-tauri/target/release/dkds-tauri-desktop.exe -ReceiverExe ./core/src-tauri/target/release/dkds-tauri-desktop.exe -SignedFixtureRoot $root
+          ./core/scripts/prove-tauri-native-scoped-run-branded.ps1 -ProviderExe (Join-Path $env:RUNNER_TEMP 'dkts-brand-provider-proof/dkds-tauri-desktop.exe') -ReceiverExe (Join-Path $env:RUNNER_TEMP 'dkts-core-receiver-proof/dkds-tauri-desktop.exe') -SignedFixtureRoot $root
