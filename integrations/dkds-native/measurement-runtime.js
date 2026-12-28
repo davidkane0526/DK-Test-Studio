@@ -982,18 +982,22 @@ function stressStages(page,model,{prepare,scope,token}){
    }
    return rows;
   }
-  function publishResult(result){
+  function publishResult(result,projectId){
    const {scope}=result;
    const sequence=Boolean(scope?.routineSequence);
    let published=null,publishError='',benchError='';
+   const paired=measurementData.pairedRunId?.(result.runId)===true;
+   // Paired authority persists in the stable native run identity even
+   // during deferred publication after switching back to the old project.
+   const target=paired?measurementData.appendOnlyContext(ctx,()=>currentProject()===projectId):ctx;
    // A broken receipt must not suppress already-acquired rows or attempt more I/O.
    if(result.rows.length)try{
-    published=(sequence?measurementData.publishSequence:measurementData.publishRun)(ctx,result);
+    published=(sequence?measurementData.publishSequence:measurementData.publishRun)(target,result);
     publishError=published?.errors?.join('；')||'';
    }catch(error){publishError=String(error?.message||error);}
-   if(result.benchEvidence&&bench)try{
+   if(result.benchEvidence&&bench&&(!paired||!publishError))try{
     const ids=(published?.artifacts||[published]).map(t=>t?.artifactId).filter(Boolean);
-    bench.publish(ctx,result.benchEvidence,ids,{archiveError:publishError||null});
+    bench.publish(target,result.benchEvidence,ids,{archiveError:publishError||null});
    }catch(error){benchError=String(error?.message||error);}
    if(published)try{options.onPublished?.({result,published,kind:sequence?'sequence':'run'});}catch(error){console.warn('DKTS recovery',error);}
    return {published,publishError,benchError};
@@ -1015,7 +1019,7 @@ function stressStages(page,model,{prepare,scope,token}){
     pendingResults.delete(id);
     for(const result of results){
      if(currentProject()!==id){deferResult(id,result);continue;}
-     const outcome=publishResult(result);
+     const outcome=publishResult(result,id);
      if(outcome.publishError||outcome.benchError||result.rows.length&&!outcome.published)deferResult(id,result);
      notify('measurement-data-restored',{runId:result.runId,rows:result.rows.length,benchRunId:result.benchEvidence?.runId??null,...outcome});
     }
@@ -1050,7 +1054,7 @@ function stressStages(page,model,{prepare,scope,token}){
       deferResult(projectId,result);
       publicationDeferred=true;
      }else{
-      const outcome=publishResult(result);published=outcome.published;publishError=outcome.publishError;benchError||=outcome.benchError;
+      const outcome=publishResult(result,projectId);published=outcome.published;publishError=outcome.publishError;benchError||=outcome.benchError;
       if(publishError||benchError||rows.length&&!published)deferResult(projectId,result);
      }
     }
@@ -1204,11 +1208,15 @@ function stressStages(page,model,{prepare,scope,token}){
    const initial=startOwned(input,connection,runId,scope,{kind:'test',name:page.name,pageId:page.id,routineId:page.routineId});
    return Object.freeze({...initial,runId,prepared:{pointCount:prepared.pointCount,channels:prepared.channels,active:prepared.active}});
   }
-  function startRoutine(pages,repeat,confirmed,routineName=''){
+  function startRoutine(pages,repeat,confirmed,routineName='',privateIdentity=null){
    if(disposed||confirmed!==true)throw Error('必须确认流程接线及实际输出');
+   if(privateIdentity!==null&&(!privateIdentity||Object.keys(privateIdentity).length!==1||!Object.hasOwn(privateIdentity,'pairedRunToken')||
+     typeof privateIdentity.pairedRunToken!=='string'||!/^[a-f0-9]{32}$/.test(privateIdentity.pairedRunToken)||/^0+$/.test(privateIdentity.pairedRunToken)))
+    throw Error('Invalid paired run identity');
    const p=prepareRoutine(pages,repeat);
    if(!p.canExecute)throw Error(p.reason||'流程校验失败');
-   const connection=controller.status(),runId='dkts-routine-'+Date.now()+'-'+(++runSequence);
+   const connection=controller.status();runSequence++;
+   const runId=privateIdentity?'dkts-routine-paired-'+privateIdentity.pairedRunToken:'dkts-routine-'+Date.now()+'-'+runSequence;
    const initial=startOwned(p.input,connection,runId,{routineSequence:true,routineId:pages[0].routineId},
     {kind:'routine',name:routineName,routineId:pages[0].routineId});
    return {...initial,runId};

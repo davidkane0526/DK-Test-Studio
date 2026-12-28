@@ -119,7 +119,15 @@ function createBridge({enabled,session,native,createControl,cryptoImpl=globalThi
   delivered.add(p.ticket);
  }
  async function deliver(p){
-  admit(p);let value;
+  // A real native mailbox ticket can arrive just after local revoke.
+  // The native broker alone authenticates it. Return a bounded failure
+  // completion so an actual queued, never-claimed callback can retire;
+  // do not re-ack an already admitted/replayed ticket.
+  try{admit(p);}catch{
+   if(tok(p?.ticket)&&!delivered.has(p.ticket))await completed(p.ticket,false,null).catch(()=>{});
+   throw err();
+  }
+  let value;
   try{
    switch(p.kind){
     case 'open':

@@ -1,0 +1,37 @@
+name: Held DKTS selected routine private renderer and strict IndexedDB proof
+on:
+  push:
+    branches: [proof/paired-run-product-source-289]
+permissions:
+  contents: read
+jobs:
+  windows-private-renderer:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && github.ref == 'refs/heads/proof/paired-run-product-source-289' && contains(github.event.head_commit.message, '[paired-run-product-plugin-proof]')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Targeted private runtime and existing SDK proof (not an official archive)
+        run: node --test tests/dkts-paired-routine-control.test.cjs tests/dkts-acquisition-chunks-store.test.cjs tests/dkts-recovery-receipt.test.cjs tests/dkts-native-measurement-runtime.test.cjs tests/plugin-sdk-contract.test.cjs
+      - name: Real Chromium IndexedDB empty terminal, original rows and restart
+        shell: pwsh
+        run: |
+          python -m pip install playwright==1.62.0
+          if($LASTEXITCODE -ne 0){throw 'Playwright fixture dependency unavailable'}
+          $chrome='C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if(!(Test-Path -LiteralPath $chrome)){
+            python -m playwright install chromium
+            if($LASTEXITCODE -ne 0){throw 'Chromium fixture unavailable'}
+            $chrome=python -c "from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()"
+          }
+          $env:CHROMIUM=$chrome
+          python tests/dkts-acquisition-chunks-browser.py
+          if($LASTEXITCODE -ne 0){throw 'Actual isolated IndexedDB proof failed'}

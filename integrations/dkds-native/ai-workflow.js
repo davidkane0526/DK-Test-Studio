@@ -574,15 +574,17 @@
   // bridge must supply an independently attested, durable one-use commit.
   // Tests use an isolated fake authority and the actual local runtime API.
   function createPairedRoutineControl(authority){
-   if(pairedControl||options.pairedControlEnabled!==true||!authority||
+   if(options.pairedControlEnabled!==true||!authority||
       ['approve','current','claimStart','claimStop','record'].some(k=>typeof authority[k]!=='function'))fail('Paired routine control unavailable.');
+   if(pairedControl&&!pairedControl.retireForReplacement())fail('Paired routine control unavailable.');
    const token=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v)&&!/^0+$/.test(v);
    const exact=(v,keys)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
    const integer=v=>Number.isSafeInteger(v)&&v>=0;
    const unavailable=()=>Error('Paired routine control unavailable.');
-   let scope=null,busy=false,owned=null,revocation=0,pendingWrites=0,writeTail=Promise.resolve();
-   const continuations=new Set();
+   let scope=null,busy=false,owned=null,revocation=0,pendingWrites=0,writeTail=Promise.resolve(),revokeFaultLease=null,permanentlyClosed=false;
+   const continuations=new Set(),localRetireIssued=new Set(),nativeRevokedAcks=new Set();
    const receipts=new Map(); // one scope; native journal is the durable authority
+   const requireDurablePublication=authority.requireDurablePublication===true||options.requireDurablePublication===true;
    function localUnlimited(){
     const g=grantStatus();
     return g.active===true&&g.scope==='instrument'&&g.remaining===null&&g.expiresAt===null;
@@ -590,20 +592,24 @@
    function basis(){
     const project=ensureProject(),tab=editBasis().tabId,st=state(),routineId=st.activeRoutineId;
     const r=recipe(routineId),c=runtime.status({summary:true}).connection;
+    const ownerProjectId=ctx.project.current?.()?.projectId;
+    if(requireDurablePublication&&(typeof ownerProjectId!=='string'||!ownerProjectId))throw unavailable();
     if(!routineId||!r.pages.length||r.pages.length>256||r.pages.some(p=>p.kind!=='dc'||p.stress||p.routineId!==routineId)||c?.phase!=='connected'||
        !c.identity?.serial||!c.sessionId||!localUnlimited())throw unavailable();
     const loops=Number(r.routine.loops);
     if(!Number.isSafeInteger(loops)||loops<1||loops>10000)throw unavailable();
-    return {project,tab,routineId,recipe:r,signature:JSON.stringify(r),binding:binding(c),serial:c.identity.serial,session:c.sessionId,loops};
+    return {project,tab,ownerProjectId,routineId,recipe:r,signature:JSON.stringify(r),binding:binding(c),serial:c.identity.serial,session:c.sessionId,loops};
    }
-   function same(a,b){return a.project===b.project&&a.tab===b.tab&&a.routineId===b.routineId&&a.signature===b.signature&&
+   function same(a,b){return a.project===b.project&&a.ownerProjectId===b.ownerProjectId&&a.tab===b.tab&&a.routineId===b.routineId&&a.signature===b.signature&&
      a.binding===b.binding&&a.serial===b.serial&&a.session===b.session;}
+   function durableReady(){try{return !requireDurablePublication||options.durablePublicationReady?.()===true;}catch{return false;}}
    function blocked(){
     const s=runtime.status({summary:true});
+    if(!durableReady())return 'busy';
     if(s.shutdownUnknown)return 'shutdown-unknown';
     if(s.connection?.phase!=='connected')return 'disconnected';
     if(!localUnlimited())return 'authorization-required';
-    if(runtime.hotUpdateHeld?.()||s.run?.running||s.saving||s.closing||live||approvalPending||options.busy?.()||owned||pendingWrites||continuations.size)return 'busy';
+    if(runtime.hotUpdateHeld?.()||s.run?.running||s.saving||s.closing||live||approvalPending||options.busy?.()||owned||pendingWrites||continuations.size||revokeFaultLease)return 'busy';
     return null;
    }
    // No compile in periodically refreshed metadata/discovery. The user clicks
@@ -663,7 +669,28 @@
     if(previous.operation!==operation||previous.key!==key)throw unavailable();
     return response(previous);
    }
-   function markUncertain(row){row.recordFault=true;row.state='uncertain';row.stopLatch=true;row.shutdown='unknown';row.archive='pending';scope&&(scope.active=false);track(record(row));}
+   function notifyNativeRevoke(leaseToken){
+    // Same native main-document can retain a different edited recipe or
+    // local standing grant. The local revoke is a fixed, exact lease
+    // notification, not a new remote method or permission.
+    if(!token(leaseToken)||typeof authority.revokeLocal!=='function'||localRetireIssued.has(leaseToken)||nativeRevokedAcks.has(leaseToken))return;
+    localRetireIssued.add(leaseToken);
+    track((async()=>{
+     let accepted=false;try{accepted=await authority.revokeLocal(leaseToken)===true;}catch{}
+     if(!accepted&&!nativeRevokedAcks.has(leaseToken))revokeFaultLease=leaseToken;
+     else if(revokeFaultLease===leaseToken)revokeFaultLease=null;
+     return accepted;
+    })());
+   }
+   function ackNativeRevoked(leaseToken){
+    // Called only by fixed local host's exact old native revoke packet.
+    // It clears notice uncertainty, not actual running/archive ownership.
+    if(!scope||scope.leaseToken!==leaseToken)return false;
+    nativeRevokedAcks.add(leaseToken);
+    if(revokeFaultLease===leaseToken)revokeFaultLease=null;
+    return true;
+   }
+   function markUncertain(row){row.recordFault=true;row.state='uncertain';row.stopLatch=true;row.shutdown='unknown';row.archive='pending';scope&&(scope.active=false);track(record(row));notifyNativeRevoke(row.leaseToken);}
    async function rejectNoLaunch(row){
     if(row.actualRunId){markUncertain(row);requestStopExact(row);return response(row);}
     row.state='rejected';row.outcome=null;
@@ -691,6 +718,7 @@
     return true;
    }
    function retire(){
+    const retiringLease=scope?.active?scope.leaseToken:null;
     revocation++;
     if(scope)scope.active=false;
     if(owned){
@@ -700,13 +728,15 @@
      before.stopLatch=true;
      if(['committed','running','stopping','uncertain'].includes(before.state))requestStopExact(before);
     }
+    // Exact local stop is not delayed by a native acknowledgement.
+    if(retiringLease)notifyNativeRevoke(retiringLease);
     // Uncommitted queued work is never dispatched simply because old modal
     // completion arrives. Already committed work stays owned and monitored.
    }
    function observeOwner(){if(scope?.active&&!ownerCurrent())retire();}
-   function requireScope(){observeOwner();if(!scope?.active||!nativeCurrent())throw unavailable();}
+   function requireScope(){observeOwner();if(permanentlyClosed||!scope?.active||!nativeCurrent())throw unavailable();}
    async function open(){
-    if(busy||pendingWrites||continuations.size||scope?.active||owned||blocked())throw unavailable();
+    if(permanentlyClosed||busy||pendingWrites||continuations.size||revokeFaultLease||scope?.active||owned||blocked())throw unavailable();
     busy=true;const epoch=++revocation;
     try{
      const frozen=basis(),prepared=checkPrepared(frozen);
@@ -732,7 +762,7 @@
     if(busy||blocked())throw unavailable();
     const b=basis(),preflight=checkPrepared(b);
     if(!same(scope.basis,b)||JSON.stringify(preflight.steps)!==JSON.stringify(scope.steps)||!ownerCurrent()||blocked())throw unavailable();
-    const row=newRow(args.requestId,'start',args.selectionToken);row.points=preflight.points;row.originalProject=b.project;
+    const row=newRow(args.requestId,'start',args.selectionToken);row.points=preflight.points;row.originalProject=b.project;row.originalProjectId=b.ownerProjectId;
     receipts.set(args.requestId,row);owned=row;busy=true;
     try{
      // Local reference receipt plus *native* durable reserve/claim before launch.
@@ -749,7 +779,7 @@
      if(!await record(row)){markUncertain(row);return response(row);}
      if(owned!==row||row.stopLatch||!ownerCurrent()||!same(b,basis()))return await rejectNoLaunch(row);
      const status=runtime.status({summary:true});
-     if(status.run?.running||status.saving||status.closing||status.shutdownUnknown||runtime.hotUpdateHeld?.()||live||approvalPending||options.busy?.()){
+     if(!durableReady()||status.run?.running||status.saving||status.closing||status.shutdownUnknown||runtime.hotUpdateHeld?.()||live||approvalPending||options.busy?.()){
       return await rejectNoLaunch(row);
      }
      const checked=checkPrepared(b);
@@ -763,7 +793,7 @@
        pairedRequestId:row.requestId,grantId:row.leaseToken,
        deviceId:b.recipe.device.id,continueOnFinish:false};
      let result;
-     try{result=runtime.startRoutine(b.recipe.pages,b.recipe.routine.loops,true,b.recipe.routine.name);}
+     try{result=runtime.startRoutine(b.recipe.pages,b.recipe.routine.loops,true,b.recipe.routine.name,{pairedRunToken:permit.runToken});}
      catch{
       const actual=runtime.status({summary:true});
       if(actual.runId&&actual.runId!==before&&actual.runInfo?.kind==='routine'&&actual.runInfo?.routineId===b.routineId){
@@ -816,6 +846,7 @@
     t.rows=integer(row.rows)?row.rows:integer(t.rows)?t.rows:0;t.points=integer(event.run?.totalPoints)?event.run.totalPoints:t.points;t.archive='pending';
     t.terminalAck=track(record(t).then(ok=>{if(!ok)markUncertain(t);return ok;}));
    }
+   function ownsRun(id){return !!owned&&typeof id==='string'&&owned.actualRunId===id;}
    function journalSettled(row){
     const t=owned;if(!t||row.source!==PAIRED_SOURCE||t.actualRunId!==row.id||t.state!=='terminal')return;
     if(row.publicationDeferred||row.rows>0&&!row.artifactIds?.length)return;
@@ -827,14 +858,35 @@
     const archivedIdentity=r=>r&&JSON.stringify([r.id,r.source,r.state,r.shutdown,r.rows,r.artifactIds||[],r.publicationDeferred]);
     const expected=archivedIdentity(row),readCaptured=()=>archivedIdentity(capturedSlice(owner)?.runs?.find(r=>r.id===row.id));
     if(projectKey()!==t.originalProject||readCaptured()!==expected){markUncertain(t);return;}
-    // Raw archive succeeded locally. Wait for the terminal and archive
-    // acknowledgements in order. Until durable acknowledgement, both
-    // the receipt and owner remain pending; no new start or hot-update.
+    t.captureProof={row:Object.freeze({...row,artifactIds:Object.freeze([...(row.artifactIds||[])])}),readCaptured,expected};
+    maybeArchive(t);
+   }
+   function publicationSettled(proof){
+    // The private mount calls this only after workspace recovery's strict
+    // transaction + exact acquisition journal receipt, not RAM publication.
+    // It is never a registered command or a remote-supplied assertion.
+    const t=owned;if(!requireDurablePublication||!t||proof?.runId!==t.actualRunId)return false;
+    if(!exact(proof,['runId','projectId','rows','artifactIds'])||proof.projectId!==t.originalProjectId||
+      !integer(proof.rows)||!Array.isArray(proof.artifactIds)||proof.artifactIds.some(x=>typeof x!=='string'||!x)||
+      new Set(proof.artifactIds).size!==proof.artifactIds.length||Boolean(proof.rows)!==Boolean(proof.artifactIds.length)){
+     markUncertain(t);return false;
+    }
+    const evidence=Object.freeze({...proof,artifactIds:Object.freeze(proof.artifactIds.slice())});
+    if(t.publicationProof&&JSON.stringify(t.publicationProof)!==JSON.stringify(evidence)){markUncertain(t);return false;}
+    t.publicationProof=evidence;maybeArchive(t);return !t.recordFault;
+   }
+   function maybeArchive(t){
+    if(owned!==t||t.archiveAck||t.recordFault||t.state!=='terminal'||!t.captureProof||
+      requireDurablePublication&&!t.publicationProof)return;
+    const {row,readCaptured,expected}=t.captureProof;
+    if(requireDurablePublication&&(t.publicationProof.rows!==row.rows||JSON.stringify(t.publicationProof.artifactIds)!==JSON.stringify(row.artifactIds))){
+     markUncertain(t);return;
+    }
+    // The history capture and actual durable raw archive must agree. Wait
+    // for native terminal and archive acknowledgements in order.
     t.archiveAck=track((async()=>{
      if(!t.terminalAck||!await t.terminalAck||t.recordFault||t.state!=='terminal')return false;
      if(readCaptured()!==expected){markUncertain(t);return false;}
-     // This private tuple is taken only from the original successfully
-     // recorded/archived runtime result, not a remotely supplied value.
      t.archiveReceipt=JSON.stringify([t.actualRunId,row.id,row.source,row.state,row.shutdown,row.rows,row.artifactIds||[]]);
      if(!await record(t,{archive:'archived'})){markUncertain(t);return false;}
      t.archive='archived';
@@ -846,8 +898,11 @@
      if(owned===t)owned=null;return true;
     })());
    }
-   pairedControl=Object.freeze({open,describe,start,stop,status,revoke:retire,observeOwner,terminalSeen,journalSettled,waitDurable,
-      hotUpdateIdle:()=>!busy&&!owned&&!pendingWrites&&!continuations.size});
+   const hotUpdateIdle=()=>!busy&&!owned&&!pendingWrites&&!continuations.size&&!revokeFaultLease;
+   // Called only by a new native-only SDK factory after the previous native
+   // closed witness and its old bridge's full local receipt drain.
+   function retireForReplacement(){if(scope?.active||!hotUpdateIdle())return false;permanentlyClosed=true;return true;}
+   pairedControl=Object.freeze({open,describe,start,stop,status,revoke:retire,ackNativeRevoked,observeOwner,terminalSeen,journalSettled,publicationSettled,ownsRun,waitDurable,retireForReplacement,hotUpdateIdle});
    return pairedControl;
   }
   // R-20261208-010: read and edit every parameter of a test page, as the UI does.
@@ -2079,7 +2134,7 @@
    return true;
   }
   return Object.freeze({authorize,revoke,grantStatus,invalidateAuthorization,connectionChanged,recordStart,recordFinish,recordRestore,readRunRecord,flush,history,journal,projectKey,exportPatch,
-   createPairedRoutineControl,observePairedOwner:()=>pairedControl?.observeOwner(),
+   createPairedRoutineControl,observePairedOwner:()=>pairedControl?.observeOwner(),publicationSettled:proof=>pairedControl?.publicationSettled(proof)===true,
    hotUpdateIdle,retireHotUpdateHistory,
    hotUpdateSnapshot:()=>store.snapshot?.(),
    invalidateSimulation(){simulation.invalidate();study?.invalidate();},

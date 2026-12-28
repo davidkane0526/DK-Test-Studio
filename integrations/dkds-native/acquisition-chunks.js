@@ -50,10 +50,32 @@
     await req(runs.put(next));return next;
    });
   }
+  // Zero actual rows are not a fabricated measurement table. Persist a
+  // separate exact owner/final-state receipt only for a finalized empty run
+  // with software shutdown commands accepted or no output ever started.
+  async function markEmptyTerminal(p,r,proof){
+   const k=key(p,r);
+   if(!proof||Object.keys(proof).length!==5||proof.runId!==r||!id(proof.projectId)||proof.totalRows!==0||
+     !['completed','stopped','failed'].includes(proof.state)||!['commands-sent','not-started'].includes(proof.shutdown))
+    throw Error('Verified empty terminal receipt required');
+   return transact('readwrite',async(runs,chunks)=>{
+    const m=checked(await req(runs.get(k)),p,r);
+    if(!m.requireReceipt||m.ownerProjectId!==proof.projectId||m.cursor!==0||m.chunkCount!==0||
+      !m.final||m.final.totalRows!==0||m.final.state!==proof.state||m.final.shutdown!==proof.shutdown||
+      (await req(chunks.index('run').getAll(k))).length!==0)throw Error('Incomplete or mismatched empty terminal receipt');
+    if(m.archived){
+     if(JSON.stringify(m.artifactIds)!=='[]'||JSON.stringify(m.emptyTerminalReceipt)!==JSON.stringify(proof))
+      throw Error('Conflicting empty terminal receipt');
+     return m;
+    }
+    const next={...m,archived:true,artifactIds:[],emptyTerminalReceipt:clone(proof),archivedAt:new Date().toISOString()};
+    await req(runs.put(next));return next;
+   });
+  }
   // R-20261211-008: archived runs are receipts for data already in a project; drop those archived before
   // the cutoff (manifest and chunks in one transaction) so the device store does not grow without end.
   async function pruneArchived(p,beforeMs){if(!id(p)||!Number.isFinite(beforeMs))throw Error('Stable project ID and cutoff required');return transact('readwrite',async(runs,chunks)=>{let removed=0;for(const m of await req(runs.index('project').getAll(p))){const at=Date.parse(m.archivedAt||'');if(!m.archived||!Number.isFinite(at)||at>=beforeMs)continue;for(const c of await req(chunks.index('run').getAll([p,m.runId])))await req(chunks.delete([p,m.runId,c.from]));await req(runs.delete([p,m.runId]));removed++;}return removed;});}
-  return Object.freeze({begin,append,finalize,recover,listPending,markArchived,pruneArchived,close:()=>db.close()});
+  return Object.freeze({begin,append,finalize,recover,listPending,markArchived,markEmptyTerminal,pruneArchived,close:()=>db.close()});
  }
  // Bridge reads only committed runner rows (not liveRows/previewRows). Calls
  // are coalesced; persistence never controls the instrument's timing loop.

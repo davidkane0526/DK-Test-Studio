@@ -49,6 +49,7 @@
     "panel-editor.js",
     "plugin-update.js",
     "paired-test-context.js",
+    "paired-routine-bridge.js",
     "plugin.js"
   ],
   "enabled": true,
