@@ -1,12 +1,12 @@
 'use strict';
 // Isolated hosted proof only. Official .290 is the bundled baseline. The
-// selected version .9001 is *only* a disposable signed candidate in a new
+// selected version .9002 is *only* a disposable signed candidate in a new
 // hosted profile; no publishing, update fetch, or existing signer.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),cp=require('node:child_process'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),branch='refs/heads/proof/dkts-paired-archive-recovery-290';
-const version='0.8.9001',id='com.dkts.keithley-4200',apiVersion='1.19.0',minimumCoreVersion='3.72.126';
+const version='0.8.9002',id='com.dkts.keithley-4200',apiVersion='1.19.0',minimumCoreVersion='3.72.126';
 const baseline='0.8.290',baselineDigest='5a4566f303ab2ba649543667307b559d519fd11a382fa07f97cb928145fa8cf7';
-const heldPatchSha='9403870f3a7d26a97761ac5899c697ce9a95731ee6c5c2c0c3d7a406eb9101fd';
+const heldPatchSha='79ed2038184f847cbda64dc3fe577d5216da69711b04940327b781013a17da8c';
 const file='DKTS-4200A-native-v'+version+'.dkplugin',sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 function inside(p,base){const rel=path.relative(base,p);return rel!==''&&!rel.startsWith('..'+path.sep)&&rel!=='..'&&!path.isAbsolute(rel);}
 function checkHosted(env=process.env){
@@ -52,7 +52,7 @@ function fixtureSource(source,core,temp){
  const bytes=codec.writePackage(pkg);
  const decoded=require(path.join(core,'desktop/plugin-package-reader.js')).readPinnedPluginPackage(bytes,{id,version,apiVersion,packageFormat:2,bytes:bytes.length,sha256:sha(bytes)});
  assert.deepEqual(decoded,pkg);assert.ok(bytes.length>0&&bytes.length<=10*1024*1024);
- assert.equal(bytes.length,2192346,'Exact held recovery fixture byte length');assert.equal(sha(bytes),'2de7dd8efa148a04a761d722ac2dd4fbcb923f4c2b4f391ac5e407c1aabc9fd2','Exact held recovery fixture digest');
+ assert.equal(bytes.length,2198715,'Exact held recovery fixture byte length');assert.equal(sha(bytes),'bc56bf1656543b59187d75202a74cf36e4c07769bdf2e26735837df80e2ac462','Exact held recovery fixture digest');
  return bytes;
 }
 function verifyStage(stage){

@@ -40,4 +40,4 @@ $exe=$ProviderExe
 Set-Content -NoNewline -LiteralPath (Join-Path ([IO.Path]::GetDirectoryName($ProviderExe)) 'sha256.txt') -Encoding ascii -Value (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
 $config=Get-Content (Join-Path $Stage 'src-tauri/tauri.conf.json') -Raw | ConvertFrom-Json
 if($config.bundle.active -ne $false -or $config.plugins.updater){throw 'Unpublished bundled proof must have no updater'}
-Write-Host ('BRANDED_PAIRED_PROOF '+ (@{product=$record.identity;core=$record.dkdsCandidate;canonical=$record.pluginVersion;fixture='0.8.9001';sha=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant();bytes=(Get-Item $exe).Length;exe=$exe;fixtureRoot=$SignedFixtureRoot;published=$false;hardware=$false}|ConvertTo-Json -Compress))
+Write-Host ('BRANDED_PAIRED_PROOF '+ (@{product=$record.identity;core=$record.dkdsCandidate;canonical=$record.pluginVersion;fixture='0.8.9002';sha=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant();bytes=(Get-Item $exe).Length;exe=$exe;fixtureRoot=$SignedFixtureRoot;published=$false;hardware=$false}|ConvertTo-Json -Compress))
