@@ -1203,6 +1203,10 @@ function compileSmuTimed(input,hardware){
  check(plan&&Array.isArray(plan.segments)&&plan.segments.length>=1&&plan.segments.length<=64&&
   Number.isInteger(t.cycles)&&t.cycles>=1&&Array.isArray(t.channels)&&t.channels.length>=1&&t.channels.length<=4&&
   plan.channels===t.channels.length,'时间偏置计划无效');
+ // Smutimed ABI-1 rejects total durations beyond 24 hours before output.
+ check(plan.segments.every(row=>Number.isFinite(row.durationMs)&&row.durationMs>=1&&row.durationMs<=3600000)
+  &&plan.segments.reduce((ms,row)=>ms+row.durationMs,0)*t.cycles<=86400000,
+  '时间偏置单次最多 24 小时（包含全部循环）；请减少时长或循环次数。');
  const roles=t.channels.map(c=>c.role);
  // Object.fromEntries below must never hide an earlier active SMU (and its OV).
  check(new Set(roles).size===roles.length,'时间偏置端子重复，无法逐通道核实过压上限');

@@ -180,7 +180,10 @@ function pageToBasicProgram(page, model, globalIntegration='medium', preampFor, 
    const linear=x.segments.length===1&&((current?seg.stopA:seg.stopV)!==(current?seg.startA:seg.startV))&&Math.abs((current?seg.stopA-seg.startA:seg.stopV-seg.startV)/(current?seg.stepA:seg.stepV))+1<=1024&&(!current&&[seg.startV,seg.stopV,seg.stepV].every(z=>z===0||Math.abs(z)>=.001));
    // R-20261211-012: point by point sets the follower itself at each point, so any X axis works there.
    const userMode=dc.preset!=='optimized';
-   let affine=(userMode||linear)&&hasGenerator&&!dualP;for(const [role,formula] of Object.entries(generatorFormulas)){try{if(sourceModes[role]!=='voltage')throw Error('current generator');generators[role]=model.dcAffine(formula,vars,dc.polarity);}catch{affine=false;}}
+   // VAR2 supports one linear outer segment only. If the user selected an
+   // explicit or multi-segment Psweep, even an affine/constant Generator
+   // must follow the same indexed master/follower lists as getp().
+   let affine=(userMode||(linear&&(!p||p.segments.length===1)))&&hasGenerator&&!dualP;for(const [role,formula] of Object.entries(generatorFormulas)){try{if(sourceModes[role]!=='voltage')throw Error('current generator');generators[role]=model.dcAffine(formula,vars,dc.polarity);}catch{affine=false;}}
    // R-20261211-019: point by point sets each follower itself, so a function of getx() (sin(), pow()...)
    // works there too: the level for every X (and P) point is worked out here and looked up at that point.
    if(userMode&&hasGenerator&&!affine){
