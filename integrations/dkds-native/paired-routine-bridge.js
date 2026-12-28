@@ -9,6 +9,7 @@ const count=v=>Number.isSafeInteger(v)&&v>=0;
 const permitShape=v=>exact(v,['commitToken','runToken'])&&tok(v.commitToken)&&tok(v.runToken);
 const err=()=>Error('Scoped native routine unavailable.');
 const stepKinds=new Set(['dc-system','dc-point-by-point']);
+const stepAllowed=(step,supportsSmuTimeSystem)=>stepKinds.has(step)||supportsSmuTimeSystem===true&&step==='smu-time-system';
 const states=new Set(['reserved','committed','running','stopping','terminal','uncertain','rejected']);
 const shutdown=new Set(['not-applicable','not-started','pending','commands-sent','confirmed','unknown','failed']);
 const archives=new Set(['not-applicable','pending','archived','failed']);
@@ -20,13 +21,13 @@ function validReceipt(r){
   shutdown.has(r.shutdown)&&archives.has(r.archive)&&typeof r.stopPending==='boolean'&&typeof r.stopRequested==='boolean'&&!(r.stopPending&&r.stopRequested)&&
   (r.state!=='rejected'||r.runToken===null&&r.rows===null&&r.points===null&&r.outcome===null&&r.shutdown==='not-applicable'&&r.archive==='not-applicable'&&!r.stopPending&&!r.stopRequested);
 }
-function validSelected(v){
+function validSelected(v,supportsSmuTimeSystem){
  return exact(v,['selectionToken','steps','loopCount','canStart','blocker','stopCapability'])&&tok(v.selectionToken)&&
-  Array.isArray(v.steps)&&v.steps.length>0&&v.steps.length<=256&&v.steps.every(x=>stepKinds.has(x))&&
+  Array.isArray(v.steps)&&v.steps.length>0&&v.steps.length<=256&&v.steps.every(x=>stepAllowed(x,supportsSmuTimeSystem))&&
   Number.isInteger(v.loopCount)&&v.loopCount>=1&&v.loopCount<=10000&&typeof v.canStart==='boolean'&&
   typeof v.blocker==='string'&&['none','busy','unavailable','disconnected','authorization-required','shutdown-unknown','interlock','unsaved','unsupported','archive-pending','stale-selection'].includes(v.blocker)&&v.stopCapability==='owned-run-only';
 }
-function createBridge({enabled,session,native,createControl,cryptoImpl=globalThis.crypto}={}){
+function createBridge({enabled,session,native,createControl,supportsSmuTimeSystem=false,cryptoImpl=globalThis.crypto}={}){
  if(enabled!==true||!tok(session)||!cryptoImpl?.subtle||typeof createControl!=='function'||
   ['approve','claimStart','claimStop','record','complete','revokeLocal'].some(k=>typeof native?.[k]!=='function'))throw err();
  let lease=null,opening=null,disposed=false;
@@ -59,7 +60,7 @@ function createBridge({enabled,session,native,createControl,cryptoImpl=globalThi
   revokeLocal,
   async approve(p){
    if(!opening||opening.used||disposed||!exact(p,['tab','recipeSignature','binding','serial','session','routineId','steps','loops'])||
-     !Array.isArray(p.steps)||!p.steps.length||p.steps.length>256||p.steps.some(x=>!stepKinds.has(x))||!Number.isInteger(p.loops)||p.loops<1||p.loops>10000)throw err();
+     !Array.isArray(p.steps)||!p.steps.length||p.steps.length>256||p.steps.some(x=>!stepAllowed(x,supportsSmuTimeSystem))||!Number.isInteger(p.loops)||p.loops<1||p.loops>10000)throw err();
    const o=opening;o.used=true;const hs=await hashes(p),ownerHint=await hash(JSON.stringify([p.tab,p.routineId]));
    if(disposed||opening!==o)throw err();
    // Only local hashes and bounded stage labels cross this internal IPC.
@@ -142,10 +143,10 @@ function createBridge({enabled,session,native,createControl,cryptoImpl=globalThi
     case 'open':
      if(opening||lease?.live||lease&&!control.hotUpdateIdle())throw err();
      requests.clear();opening={ticket:p.ticket,used:false};
-     try{value=await control.open();if(!validSelected(value)||value.selectionToken!==lease?.selectionToken)throw err();}
+     try{value=await control.open();if(!validSelected(value,supportsSmuTimeSystem)||value.selectionToken!==lease?.selectionToken)throw err();}
      finally{opening=null;}
      break;
-    case 'selected':value=control.describe();if(!validSelected(value)||value.selectionToken!==lease.selectionToken)throw err();break;
+    case 'selected':value=control.describe();if(!validSelected(value,supportsSmuTimeSystem)||value.selectionToken!==lease.selectionToken)throw err();break;
     case 'start':value=await control.start({requestId:p.requestId,selectionToken:p.selectionToken});if(!validReceipt(value))throw err();break;
     case 'stop':value=await control.stop({requestId:p.requestId,runToken:p.runToken});if(!validReceipt(value))throw err();break;
     case 'status':value=control.status({startRequestId:p.startRequestId});if(!validReceipt(value))throw err();break;

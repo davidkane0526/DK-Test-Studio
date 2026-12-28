@@ -12,7 +12,7 @@ const allowed=new Set([
  'panel-fields.js','panel-history.js','panel-ordering.js','panel-navigation.js','panel-numeric-pad.js',
  'plot-live.js','plot-lod.js','plot-lod-task.js','panel-plan-check.js','panel-plots.js','panel-preview.js','panel-pulse.js',
  'panel-render.js','panel-results.js','panel-run.js','panel-settings.js',
- 'panel-time.js','panel-waveform.js','panel-mixed-timeline.js','plugin-update.js','paired-test-context.js','paired-routine-bridge.js','paired-archive-recovery.js','plugin.js','ui-shell.js',
+ 'panel-time.js','panel-waveform.js','panel-mixed-timeline.js','plugin-update.js','paired-test-context.js','paired-smu-time-policy.js','paired-routine-bridge.js','paired-archive-recovery.js','plugin.js','ui-shell.js',
  'ui-page.css','ui-shell.css','workspace-recovery.js'
 ]);
 const resources=Object.freeze(['resources/kult-v1.json','resources/kult-v2.json']);
@@ -20,10 +20,11 @@ const dependencies=[
  ['hardware-capabilities.js','kxci-protocol.js','identity-core.js'],
  ['corun-wire.js','corun-task.js','identity-core.js','kxci-measurement.js'],
  ['measurement-plan.js','kxci-measurement.js','measurement-runtime.js'],
- ['model.js','measurement-runtime.js','offline-parameters.js','offline-routine.js','ai-workflow.js'],['measurement-data.js','measurement-runtime.js'],
+ ['model.js','measurement-runtime.js','offline-parameters.js','offline-routine.js','paired-smu-time-policy.js','ai-workflow.js'],['measurement-data.js','measurement-runtime.js'],
  ['ui-shell.js','panel-context.js','panel-ordering.js','panel-navigation.js','panel-render.js','panel-editor.js'],
  ['model.js','measurement-runtime.js','paired-test-context.js','paired-routine-bridge.js','paired-archive-recovery.js','plugin.js'],
  ['measurement-data.js','workspace-recovery.js','acquisition-chunks.js','paired-archive-recovery.js','plugin.js'],
+ ['paired-smu-time-policy.js','paired-archive-recovery.js'],
  ['ui-shell.css','ui-page.css']
 ];
 function validate(manifest){
