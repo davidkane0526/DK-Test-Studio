@@ -152,7 +152,7 @@ try{
  $card=@(Rows $child|Where-Object{$_.Current.Name -match 'DK Test Studio.*Keithley 4200A' -or $_.Current.Name -eq 'v0.8.285'})
  if(!$card.Count){throw 'Cannot attest exact DKTS 4200 card'}
  Click $child (Find $child @('检查更新') 'ControlType.Button')
- $modal=$null;$end=[DateTime]::UtcNow.AddSeconds(90)
+ $modal=$null;$observedModal='';$end=[DateTime]::UtcNow.AddSeconds(60)
  do{
    if($child.HasExited){throw 'Unexpected exit before approval'}
    $h=[PairedProductDialogProof]::Dialog([uint32]$ownPid,'更新 DKTS 插件')
@@ -161,11 +161,23 @@ try{
      $nodes=@($u.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)|Where-Object{!$_.Current.IsOffscreen})
      $body=($nodes|ForEach-Object{$_.Current.Name}) -join "`n"
      $ok=@($nodes|Where-Object{$_.Current.Name -eq '更新' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled})
+     $observedModal=$body
      if($body.Contains('0.8.286') -and $body.Contains('自动重启') -and $ok.Count -eq 1){$modal=$h;$r=$ok[0].Current.BoundingRectangle;break}
+     if($body.Contains('0.8.286') -and $body.Contains('重启后生效') -and $ok.Count -eq 1){break}
    }catch [System.Windows.Automation.ElementNotAvailableException]{}}
    Start-Sleep -Milliseconds 200
  }while([DateTime]::UtcNow -lt $end)
- if(!$modal){throw 'Missing exact approved version native hot-capable modal'}
+ if(!$modal){
+   if($observedModal){Write-Host ('PROOF OBSERVED NATIVE MODAL: '+($observedModal.Substring(0,[Math]::Min(600,$observedModal.Length))|ConvertTo-Json -Compress))}
+   if(!$child.HasExited){
+     $status=@(Rows $child|Where-Object {$_.Current.Name -match '插件更新|检查更新|更新失败|重启|等待|0\.8\.28[56]|校验|官方 DKTS'}|ForEach-Object{$_.Current.Name}|Select-Object -Unique)
+     Write-Host ('PROOF OBSERVED UPDATE UI: '+($status|ConvertTo-Json -AsArray -Compress))
+   }
+   $stages=@((Trace $trace) -split '\r?\n'|Where-Object{$_ -match '^[a-z0-9-]+\t[0-9]+\t[0-9]+$'}|ForEach-Object {($_ -split '\t')[0]})
+   Write-Host ('PROOF BEFORE APPROVAL TRACE: '+($stages -join ','))
+   throw 'Missing exact approved version native hot-capable modal'
+ }
+
  # The production confirm page intentionally arms acceptance 350ms after ready.
  # Do not send the first button press until the same exact visible modal is armed.
  Start-Sleep -Milliseconds 1000

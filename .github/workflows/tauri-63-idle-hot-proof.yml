@@ -12,6 +12,7 @@ jobs:
     env:
       DKTS_TAURI_SHADOW: '1'
       DKDS_TAURI_TOP_PREVIEW: '1'
+      DKDS_TAURI_OFFICIAL_HOT_MAIN: '1'
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +45,10 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           npm install --ignore-scripts --no-package-lock --no-audit --no-fund
           node scripts/prepare-tauri-desktop.cjs
+          $entry=Get-Content -LiteralPath 'dist/tauri-web/src/index.html' -Raw
+          if($entry -notmatch 'tauri-main-hot-official-host\.js' -or $entry -match 'tauri-main-hot-update-host\.js'){throw 'Exact product official hot bridge missing or fixture bridge staged'}
+          if(!(Test-Path -LiteralPath 'dist/tauri-web/src/core/host/tauri-main-hot-official-host.js' -PathType Leaf) -or (Test-Path -LiteralPath 'dist/tauri-web/src/core/host/tauri-main-hot-update-host.js')){throw 'Exact product hot asset inventory invalid'}
+          Write-Host 'EXACT PRODUCT RENDERER HOT BRIDGE: true; fixtureBridge=false'
           node ../dkts/tools/check-dkts-tauri-plugin-export.cjs .
       - name: Build actual native unsigned host candidate
         shell: pwsh
