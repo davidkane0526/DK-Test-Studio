@@ -1,0 +1,60 @@
+name: DKTS branded paired product signed fixture (unpublished)
+on:
+  push:
+    branches: ['proof/dkts-paired-measurement-native-289']
+permissions:
+  contents: read
+concurrency:
+  group: dkts-paired-run-branded-hosted-proof
+  cancel-in-progress: false
+jobs:
+  actual-branded:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && github.ref == 'refs/heads/proof/dkts-paired-measurement-native-289' && contains(github.event.head_commit.message, '[dkts-paired-run-branded-proof]')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dkts
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: 61e6b7c709a645edbcfe24b422618b0604c92fdd
+          path: core
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Derive exact .186 branded provider with unchanged official .289; build and independently verify the disposable selected fixture
+        shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          $root=Join-Path $env:RUNNER_TEMP 'dkts-branded-paired-signed-fixture'
+          ./dkts/tools/paired-run-branded-build.ps1 -Core ./core -Stage ./dkts-shadow -SignedFixtureRoot $root
+      - name: Build separate Core receiver with the exact same declared proof feature, not an updater or installer
+        shell: pwsh
+        working-directory: core
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          $c=Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          if($c.bundle.active -ne $false -or $c.plugins.updater){throw 'Expected unpublished Core receiver'}
+          Remove-Item Env:DKDS_TAURI_OFFICIAL_HOT_MAIN -ErrorAction SilentlyContinue
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+          node scripts/prepare-tauri-desktop.cjs
+          cargo +stable build --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol,paired-run-product-branded-proof
+      - name: Actual two native applications, freshly scoped authorization, synthetic loopback and preserved original archive
+        shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          $root=Join-Path $env:RUNNER_TEMP 'dkts-branded-paired-signed-fixture'
+          ./core/scripts/prove-tauri-native-scoped-run-branded.ps1 -ProviderExe ./dkts-shadow/src-tauri/target/release/dkds-tauri-desktop.exe -ReceiverExe ./core/src-tauri/target/release/dkds-tauri-desktop.exe -SignedFixtureRoot $root
