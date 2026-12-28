@@ -227,6 +227,7 @@ try{
  $signed=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([string]$selection.selected.index))|ConvertFrom-Json
  $mark=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([string]$selection.watermark.index))|ConvertFrom-Json
  if($raw.Length -ne 2092941 -or $hash -cne '3a9ce06bf105ed711813c250887501b5990757c08f29ea02f8cbe21fd5f4ad98' -or $signed.version -cne '0.8.286' -or $signed.sha256 -cne $hash -or $mark.version -cne '0.8.286' -or $mark.sha256 -cne $hash){throw 'Settled selected signed archive identity wrong'}
+ Write-Host 'PROOF HOT DURABLE: exactSignedBytes=true trial=false watermark=.286 originalProcessAlive=true restartRequested=false'
  # Navigate through the actual product's Plugin Manager again after hot
  # activation. The same HWND/process must report .286 as the installed version.
  Click $child (Find $child @('软件管理','软件管理 ▾') 'ControlType.Button')
@@ -237,10 +238,14 @@ try{
  ([System.Windows.Automation.ValuePattern]$value).SetValue('com.dkts.keithley-4200')
  $end=[DateTime]::UtcNow.AddSeconds(10)
  do{
-   $card=@(Rows $child|Where-Object {$_.Current.Name -eq 'v0.8.286'})
+   # The actual shared Manager template renders one composite line:
+   # '<exact plugin id> · v<version>'; it has no separate version-only node.
+   $card=@(Rows $child|Where-Object {$_.Current.Name -match '^com\.dkts\.keithley-4200\s*·\s*v0\.8\.286$'})
    if($card.Count){break};Start-Sleep -Milliseconds 150
  }while([DateTime]::UtcNow -lt $end)
- if(!$card.Count -or $child.HasExited -or (Trace $trace) -match '(?m)^official-hot-restart-requested\t'){throw 'Exact new plugin UI or same process not observed'}
+ $observed=@(Rows $child|Where-Object {$_.Current.Name -match 'com\.dkts\.keithley-4200|v0\.8\.28[56]'}|ForEach-Object{$_.Current.Name}|Select-Object -Unique)
+ Write-Host ('PROOF OBSERVED EXACT PLUGIN CARD: '+($observed|ConvertTo-Json -AsArray -Compress))
+ if(!$card.Count -or $child.HasExited -or (Trace $trace) -match '(?m)^official-hot-restart-requested\t'){throw 'Exact composite new plugin UI or same process not observed'}
  Write-Host 'PROOF HOT IDLE GREEN: exactCore=0.1.63 baseline=0.8.285 signedTarget=0.8.286 manualNativeApproval=true originalProcessAlive=true selectedSignedBytesExact=true selectedTrial=false watermarkExact=true installedCardVersion=0.8.286 restartRequested=false'
  # Keep this one disposable process alive another 2s to catch an unexpected delayed exit.
  Start-Sleep -Milliseconds 2000
