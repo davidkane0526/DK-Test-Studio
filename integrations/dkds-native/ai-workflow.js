@@ -623,12 +623,16 @@
     const g=grantStatus();
     return g.active===true&&g.scope==='instrument'&&g.remaining===null&&g.expiresAt===null;
    }
+   // A new private native marker is discovery only; the existing standing,
+   // recipe/owner, native consent and per-start compiled gates remain intact.
+   const timePolicy=options.pairedSmuTimePolicy;
+   function timeAvailable(){try{return options.supportsSmuTimeSystem===true&&typeof timePolicy?.pageSpec==='function'&&typeof timePolicy?.compiledFixedTime==='function';}catch{return false;}}
    function basis(){
     const project=ensureProject(),tab=editBasis().tabId,st=state(),routineId=st.activeRoutineId;
     const r=recipe(routineId),c=runtime.status({summary:true}).connection;
     const ownerProjectId=ctx.project.current?.()?.projectId;
     if(requireDurablePublication&&(typeof ownerProjectId!=='string'||!ownerProjectId))throw unavailable();
-    if(!routineId||!r.pages.length||r.pages.length>256||r.pages.some(p=>p.kind!=='dc'||p.stress||p.routineId!==routineId)||c?.phase!=='connected'||
+    if(!routineId||!r.pages.length||r.pages.length>256||r.pages.some(p=>p.stress||p.routineId!==routineId||p.kind!=='dc'&&!(timeAvailable()&&timePolicy.pageSpec(p)))||c?.phase!=='connected'||
        !c.identity?.serial||!c.sessionId||!localUnlimited())throw unavailable();
     const loops=Number(r.routine.loops);
     if(!Number.isSafeInteger(loops)||loops<1||loops>10000)throw unavailable();
@@ -659,8 +663,12 @@
      const page=b.recipe.pages[i],c=compiledStages[i]?.compiled,mode=entry?.input?.executionMode;
      if(entry?.scope?.pageId!==page.id||entry.scope.routineId!==b.routineId||compiledStages[i]?.scope?.pageId!==page.id||
         compiledStages[i]?.scope?.routineId!==b.routineId||c?.canExecute!==true||c.physicalVerified!==true||c.capabilityVerified!==true||
-        c.requiresInterlock!==false||c.stopCapability||c.pulse||c.smuPulse||c.corun||c.timeProgram||c.stages||
-        !(mode==='system'&&c.system&&!c.system.retentionSmu||mode==='user'&&!c.system))throw unavailable();
+        c.requiresInterlock!==false||c.stopCapability||c.pulse||c.smuPulse||c.corun||c.stages)throw unavailable();
+     if(page.kind==='time'){
+      if(!timeAvailable()||!timePolicy.compiledFixedTime(page,entry,compiledStages[i]))throw unavailable();
+      return 'smu-time-system';
+     }
+     if(page.kind!=='dc'||c.timeProgram||!(mode==='system'&&c.system&&!c.system.retentionSmu||mode==='user'&&!c.system))throw unavailable();
      return mode==='system'?'dc-system':'dc-point-by-point';
     });
     if(!integer(p.pointCount))throw unavailable();

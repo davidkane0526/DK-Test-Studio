@@ -102,7 +102,7 @@ async function createDigest(cryptoImpl,check){
   hex:()=>Array.from(chain,b=>b.toString(16).padStart(2,'0')).join('')
  };
 }
-function readManifest(run,runId,projectId,bucket){
+function readManifest(run,runId,projectId,bucket,timePolicy,parseSystemValues){
  if(!run||run.schema!==RAW_SCHEMA||run.projectId!==bucket||run.runId!==runId||
     run.ownerProjectId!==projectId||run.requireReceipt!==true||run.archived!==true||
     !Number.isFinite(Date.parse(run.startedAt))||!Number.isFinite(Date.parse(run.archivedAt))||
@@ -121,22 +121,31 @@ function readManifest(run,runId,projectId,bucket){
   cursor+=c.count;
  }
  if(cursor!==run.cursor)throw refuse();
- // Only ordinary selected DC stages are eligible for the private purpose.
+ // Only the original admitted ordinary DC or exact fixed-bias time stage
  // Check original final stage records; never synthesize missing final data
  // from the newly edited recipe or a fallback stage scope.
  const stages=new Map();
  for(const s of run.final.stageResults){
   if(!Number.isSafeInteger(s?.routineCycle)||s.routineCycle<1||!Number.isSafeInteger(s.stageIndex)||s.stageIndex<1||
-     s.routineId!==run.scope.routineId||!nonempty(s.pageId)||s.pageKind!=='dc'||s.stress||s.hybrid||s.timeEvents||
+     s.routineId!==run.scope.routineId||!nonempty(s.pageId)||!['dc','time'].includes(s.pageKind)||s.stress||s.hybrid||s.timeEvents||
      !terminal.has(s.state)||!stageShutdown.has(s.shutdown)||!count(s.rows))throw refuse();
   const key=s.routineCycle+':'+s.stageIndex;if(stages.has(key))throw refuse();
-  stages.set(key,{s,seen:0});
+  const time=s.pageKind==='time'?timePolicy?.originalStageSpec?.(s,run.scope.stageScopes?.[s.stageIndex-1]):null;
+  if(s.pageKind==='time'&&!time)throw refuse();
+  stages.set(key,{s,seen:0,time,previous:null,partial:false});
  }
  for(const [i,row] of run.rows.entries()){
   if(row?.sequence!==i+1||row.routineId!==run.scope.routineId||
      !['4200A-KXCI-TI','4200A-KXCI-DO','4200A-KXCI-RD'].includes(row.source))throw refuse();
   const entry=stages.get(row.routineCycle+':'+row.stageIndex);
   if(!entry||entry.s.pageId!==row.pageId||row.stageSequence!==++entry.seen)throw refuse();
+  if(entry.time){
+   if(!timePolicy.originalRow(row,entry.time,parseSystemValues)||
+      entry.previous&&entry.previous.cycle===row.cycle&&row.timeS<entry.previous.timeS||
+      entry.partial&&(row.source!=='4200A-KXCI-RD'||row.cycle!==entry.previous.cycle)||
+      row.source==='4200A-KXCI-RD'&&entry.s.state==='completed')throw refuse();
+   entry.previous=row;entry.partial||=row.source==='4200A-KXCI-RD';
+  }
  }
  for(const {s,seen} of stages.values())if(s.rows!==seen)throw refuse();
  if(run.cursor===0){
@@ -158,7 +167,7 @@ function readManifest(run,runId,projectId,bucket){
  }
  return run;
 }
-function createOriginalArchiveVerifier({ctx,journal,bucket,data,recovery,cryptoImpl=globalThis.crypto}={}){
+function createOriginalArchiveVerifier({ctx,journal,bucket,data,recovery,timePolicy,parseSystemValues,cryptoImpl=globalThis.crypto}={}){
  // The only caller is the SDK's private, local, single-use native challenge.
  // A caller supplies one stable ID plus the actual locally captured owner.
  return async function verifyOriginalArchive(request,currentOwner){
@@ -174,7 +183,7 @@ function createOriginalArchiveVerifier({ctx,journal,bucket,data,recovery,cryptoI
     if(currentOwner.stillCurrent()!==true||ctx.project.current?.()!==tab||!recovery.current(ctx.project,scope))throw refuse();
    };
    check();
-   const run=readManifest(await journal.recover(bucket,runId,{includeChunkRanges:true}),runId,projectId,bucket);check();
+   const run=readManifest(await journal.recover(bucket,runId,{includeChunkRanges:true}),runId,projectId,bucket,timePolicy,parseSystemValues);check();
    const store=ctx.data?.artifacts,versions=new Map();
    let recoveredMode=null;
    if(run.cursor>0){

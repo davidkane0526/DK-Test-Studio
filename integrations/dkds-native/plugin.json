@@ -1,7 +1,7 @@
 {
   "id": "com.dkts.keithley-4200",
   "name": "DK Test Studio - Keithley 4200A",
-  "version": "0.8.291",
+  "version": "0.8.292",
   "apiVersion": "1.19.0",
   "entry": "plugin.js",
   "scripts": [
@@ -19,6 +19,7 @@
     "measurement-runtime.js",
     "offline-parameters.js",
     "offline-routine.js",
+    "paired-smu-time-policy.js",
     "ai-workflow.js",
     "workspace-recovery.js",
     "acquisition-chunks.js",

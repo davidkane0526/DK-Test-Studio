@@ -11,9 +11,9 @@ function loadModules(protocolVerified=false){
   define:(id,name,value)=>{assert.equal(id,OWNER);modules.set(name,value);},
   require:(id,name)=>{assert.equal(id,OWNER);if(!modules.has(name))throw Error('missing module '+name);return modules.get(name);}
  };
- const sandbox={window,atob,btoa,console,setTimeout,clearTimeout,Date,Math,Promise,Object,Array,Number,String,RegExp,Error,RangeError,Map,Set,Symbol};
+ const sandbox={window,atob,btoa,console,setTimeout,clearTimeout,Date,Math,Promise,Object,Array,Number,String,RegExp,Error,RangeError,Map,Set,Symbol,TextEncoder};
  for(const file of ['hardware-capabilities.js','kxci-protocol.js','corun-wire.js','corun-task.js','identity-core.js',
-  'measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','measurement-runtime.js','ai-workflow.js'])
+  'measurement-plan.js','kxci-measurement.js','model.js','measurement-data.js','measurement-runtime.js','paired-smu-time-policy.js','ai-workflow.js','paired-routine-bridge.js'])
   vm.runInNewContext(fs.readFileSync(path.join(dir,file),'utf8'),sandbox,{filename:file});
  if(!protocolVerified){
   // User mode is enabled by policy since R-20261201-007; disable its scoped
@@ -165,6 +165,15 @@ function makeInstrumentContext(modules,options={}){
     if(/^NR \d+\0$/.test(command))nativeCount=Number(command.slice(3,-1));
     if(command==='ME1\0'){systemRun=true;measurementStarted=true;return reply('ACK\0');}
     if(command==='ME4\0'){systemRun=false;return reply('ACK\0');}
+    // Exact finite synthetic fixed-time fixture. RD returns one real-shaped
+    // acquired prefix, then the test owns a barrier before a second read.
+    if(options.pairedTime?.partial){
+     if(command==="RD 'CH1T',1\0")return reply('0.05\0');
+     if(command==="RD 'V1',1\0")return reply('N0.1\0');
+     if(command==="RD 'I1',1\0")return reply('N1E-9\0');
+     if(command==="RD 'V2',1\0"||command==="RD 'I2',1\0")return reply('N0\0');
+     if(command==="RD 'CH1T',2\0"){await options.pairedTime.beforeSecondRead();return reply('0.17\0');}
+    }
     if(command.startsWith("RD 'CH1T',")&&options.systemPreview){
      await options.systemPreview();
      return reply('0.12\0');
@@ -174,7 +183,7 @@ function makeInstrumentContext(modules,options={}){
     if(command==="DO 'I1'\0")return reply(nativeCount===1?'N1E-9\0':'N1E-9,N2E-9\0');
     if(command==="DO 'V2'\0")return reply(options.gateTimeSignals?'N0.5,N0.5\0':'N0,N0\0');
     if(command==="DO 'I2'\0")return reply(options.gateTimeSignals?'N3E-9,N4E-9\0':'N0,N0\0');
-    if(command==="DO 'CH1T'\0")return reply(nativeCount===1?'0\0':'0,0.12\0');
+    if(command==="DO 'CH1T'\0")return reply(options.pairedTime?'0.05,0.17\0':nativeCount===1?'0\0':'0,0.12\0');
     if(measurementStarted&&options.syntaxOnFirstDv&&firstOutput&&/^DV[1-8],/.test(command)){firstOutput=false;syntaxPending=true;}
     if(options.failDvAck&&/^DV[1-8]/.test(command))return reply('');
     if(command==='UL\0'||command==='DE\0'||command==='US\0'||
@@ -192,7 +201,7 @@ function makeInstrumentContext(modules,options={}){
     if(command==='TI2\0')return reply('NBI+0.0000E+00\0');
     if(/^TV[12]\0$/.test(command)){const ch=Number(command[2]);const last=commands.filter(r=>r.command.startsWith('DV'+ch+',')).at(-1);const v=last?Number(last.command.split(',')[2]):0;return reply('N'+(ch===1?'A':'B')+'V'+v.toExponential(4)+'\0');}
     if(command==='SP\0'){
-      if(systemRun){if(options.systemPreview)return reply('16\0');systemRun=false;return reply('1\0');}
+      if(systemRun){if(options.systemPreview||options.pairedTime?.partial)return reply('16\0');systemRun=false;return reply('1\0');}
       if(options.busyAtStart&&!measurementStarted)return reply('16\0');
       if(syntaxPending){syntaxPending=false;return reply('2\0');}
       return reply('0\0');
@@ -2555,3 +2564,129 @@ test('actual paired DC runner handles a preexisting stable native run collision 
   await assert.rejects(control.start({requestId:token(2),selectionToken:scope.selectionToken}),/unavailable/);
  }finally{control.revoke();await runtime.dispose();}
 });
+
+// Existing saved native-fixed SMU time, real compiler/runner and production
+// paired bridge. Only the deterministic in-memory KXCI transport is synthetic.
+// No command leaves the process; the same original raw rows feed actual Core
+// DataStore publication, raw journal receipt and read-only verifier.
+async function pairedFixedTimeCase(mode){
+ const {modules}=loadModules(true),model=modules.get('model'),policy=modules.get('pairedSmuTimePolicy'),plain=x=>JSON.parse(JSON.stringify(x));
+ const {webcrypto}=require('node:crypto'),tok=n=>n.toString(16).padStart(32,'0');
+ let enter,release;const entered=new Promise(r=>enter=r),gate=new Promise(r=>release=r);
+ const partial=['stop','owner'].includes(mode),mixed=mode==='mixed',fixture=makeInstrumentContext(modules,{pairedTime:{partial,beforeSecondRead:()=>{enter();return gate;}}});
+ const win={};vm.runInNewContext(fs.readFileSync(require('../tools/dkds-source.cjs').file('src/core/data/model.js'),'utf8'),{window:win,structuredClone,console});
+ const core=win.DKDSData,artifacts=core.createStore();
+ const old=core.createTable({id:'previous-original-'+mode,name:'prior synthetic untouched',columns:[{key:'value',dtype:'float64',values:[17,-0,NaN]}]});
+ artifacts.publish(old);const data=modules.get('measurementData'),oldBefore=artifacts.get(old.id);
+ fixture.ctx.data={model:core,artifacts};
+ let p=model.add(model.validate(model.initial()),'time');const page=p.pages.at(-1),routine=p.routines.find(r=>r.id===page.routineId);
+ const dc=mixed?p.pages.find(x=>x.routineId===routine.id&&x.kind==='dc'):null;
+ if(dc){dc.dc.preset='optimized';Object.assign(dc.dc.terminals.D.segments[0],{start:'0',stop:'0.1',step:'0.1'});}
+ p.pages=p.pages.filter(x=>x.routineId!==routine.id||x.id===page.id||x.id===dc?.id);
+ if(dc){const index=p.pages.findIndex(x=>x.id===page.id),item=p.pages.splice(index,1)[0];p.pages.unshift(item);}
+ p.activeId=page.id;p.activeRoutineId=routine.id;
+ routine.loops=partial?'1':'2';page.timing.mode='native-fixed';page.timing.integrationPreset='short';page.timing.cycles='1';page.timing.reference='GND';
+ page.timing.segments=[{...page.timing.segments[0],durationS:'0.3',bias:{...page.timing.segments[0].bias,D:'0.1'}}];
+ page.timing.events=[{...page.timing.events[0],terminal:'D',quantity:'Current',startS:'0.05',intervalS:'0.1',averageS:'0.08',points:'2'}];
+ p=model.validate(p);const selectedPage=p.pages.find(x=>x.id===page.id);assert(policy.pageSpec(selectedPage),'actual saved time page shape');
+ const project={id:'tab-paired-time-'+mode,projectId:'project-original-'+mode,history:{},title:'Synthetic existing native-fixed project'},foreign={id:'foreign-tab',projectId:'foreign',history:{}};
+ let active=project,flow,control,bridge,publication,metadata,final,ledger,marker=false,rawRows=[],ranges=[],runArchive=null;
+ const ledgers=new Map(),nativeRecords=[],nativeCalls=[];
+ const bucket='dkts-device';
+ fixture.ctx.project.current=()=>active;fixture.ctx.project.capture=()=>{active.pluginState={[OWNER]:{'ai-workflow':plain(ledgers.get(active))}};};
+ fixture.ctx.state={create(initial){for(const t of [project,foreign])ledgers.set(t,plain(initial));return {get:()=>ledgers.get(active),patch:x=>Object.assign(ledgers.get(active),x),restore:x=>ledgers.set(active,plain(x))};}};
+ fixture.ctx.commands={register(){}};fixture.ctx.events={emit(){}};fixture.ctx.capabilities.register=()=>{};
+ const journal={async begin(meta){assert.equal(meta.ownerProjectId,project.projectId);metadata=plain(meta);},
+  async append(p,r,from,rows){assert.equal(p,bucket);assert.equal(r,metadata.runId);assert.equal(from,rawRows.length);ranges.push({from,count:rows.length});rawRows.push(...plain(rows));},
+  async finalize(p,r,value){assert.equal(value.totalRows,rawRows.length);final=plain(value);},
+  async markArchived(p,r,artifactIds,receipt){assert.equal(p,bucket);assert.equal(r,metadata.runId);assert.equal(receipt.totalRows,rawRows.length);runArchive={...metadata,schema:'dkts.raw-acquisition-chunks.v1',cursor:rawRows.length,chunkCount:ranges.length,chunkRanges:plain(ranges),rows:plain(rawRows),final,archived:true,archivedAt:new Date().toISOString(),artifactIds:plain(artifactIds),receipt:plain(receipt),shutdown:final.shutdown,recoveryState:final.state};},
+  async recover(p,r){assert.equal(p,bucket);assert.equal(r,metadata.runId);return plain(runArchive);}};
+ const {createBatchPump}=require(path.join(dir,'acquisition-chunks.js'));
+ const workspace=require(path.join(dir,'workspace-recovery.js')).attach(require(require('../tools/dkds-source.cjs').file('src/core/project/recovery-runtime.js'))),historyStore=workspace.create(workspace.memoryStorage());
+ const snapshot=()=>workspace.snapshotWithWorkflow({state:p,artifactIds:artifacts.listMetadata().filter(x=>x.id.startsWith('dkts:kxci:')).map(x=>x.id),projectId:active.projectId},flow.recoveryJournal());
+ const runtime=modules.get('measurementRuntime').createRuntime(fixture.ctx,{durableProjectId:()=>bucket,
+  createAcquisitionPump:(meta,read)=>createBatchPump(journal,{...meta,ownerProjectId:project.projectId,requireReceipt:true},read),
+  onPublished:entry=>{publication=entry;},onChange:update=>{
+   if(update.event==='measurement-started')flow.recordStart(update);
+   if(update.event==='measurement-finished')flow.recordFinish(update);
+   if(update.event==='measurement-data-restored')flow.recordRestore(update);
+  }});
+ const pluginSource=fs.readFileSync(path.join(dir,'plugin.js'),'utf8'),beginHistory=pluginSource.indexOf('  async function persistPairedHistory('),endHistory=pluginSource.indexOf('  function pairedPublication(',beginHistory);
+ const persistHistory=new Function('ctx','recovery','recoveryModule','recoverySnapshot','owner','recoveryLog',`let recoveryReady=true,hotRecoveryWrites=0;${pluginSource.slice(beginHistory,endHistory)};return persistPairedHistory;`)(fixture.ctx,historyStore,workspace,snapshot,()=>active,e=>{throw e;});
+ flow=modules.get('aiWorkflow').create(fixture.ctx,{model,runtime,state:()=>p,editRevision:()=>0,standingSerial:()=> '1498377',pairedControlEnabled:true,
+  requireDurablePublication:true,durablePublicationReady:()=>true,pairedSmuTimePolicy:policy,get supportsSmuTimeSystem(){return marker;},persistPairedHistory:persistHistory,
+  markPairedArchiveAcknowledged:proof=>{nativeCalls.push({kind:'local-marker',proof:plain(proof)});return true;}});
+ const native={approve:async proof=>{nativeCalls.push({kind:'approve',proof:plain(proof)});return {leaseToken:tok(101),selectionToken:tok(102)};},
+  claimStart:async proof=>{nativeCalls.push({kind:'claimStart',proof:plain(proof)});return {commitToken:tok(103),runToken:tok(104)};},
+  claimStop:async proof=>{nativeCalls.push({kind:'claimStop',proof:plain(proof)});return true;},
+  record:async row=>{nativeRecords.push(plain(row));return true;},complete:async()=>true,revokeLocal:async()=>true};
+ const makeBridge=flag=>modules.get('pairedRoutineBridge').createBridge({enabled:true,session:tok(flag?100:99),native,supportsSmuTimeSystem:flag,cryptoImpl:webcrypto,createControl:authority=>(control=flow.createPairedRoutineControl(authority))});
+ try{
+  await runtime.connectAndInspect({host:'fixture.in-memory.invalid',port:1225,expectedSerial:'1498377'});
+  const prep=runtime.prepareRoutine(p.pages.filter(x=>x.routineId===routine.id),routine.loops),stage=prep.compiled?.stages?.[0];
+  assert.equal(prep.canExecute,true,prep.reason);assert.equal(stage.compiled.commandMode,'KXCI-SYSTEM-ME1');
+  assert.equal(stage.compiled.stopCapability,undefined);
+  assert.equal(policy.compiledFixedTime(selectedPage,prep.input.stages[0],stage),true,'actual saved compiler admission');
+  if(mode==='unsupported'){
+   for(const change of [x=>x.input.timeProgram.events=[],x=>x.input.rpmRoutes=[{pmu:'PMU1-1'}],x=>x.input.timeList={},x=>x.input.retentionPlan={},x=>x.compiled.system.stopCapability={},x=>x.compiled.system.rpmRoutes=[{}],x=>x.compiled.requiresInterlock=true,x=>x.compiled.stopCapability={},x=>x.compiled.system.timing={...x.compiled.system.timing,count:3},x=>x.compiled.system.signals[0].name='I2',x=>x.scope.savedColumns=['timeS','gateCurrentA']]){
+    const e=plain(prep.input.stages[0]),s=plain(stage);change({input:e.input,compiled:s.compiled,scope:e.scope});
+    assert.equal(policy.compiledFixedTime(selectedPage,e,s),false);
+   }
+   for(const change of [x=>x.timing.events.push({...x.timing.events[0],quantity:'Voltage'}),x=>x.timing.mode='native-list',x=>x.timing.mode='smu-timed',x=>x.template='smu-list-pulse',x=>x.terminals[0].resource='PMU1-1',x=>x.stress={}]){
+    const next=plain(selectedPage);change(next);assert.equal(policy.pageSpec(next),null);
+   }
+  }
+  for(const value of [undefined,false,'true',true]){
+   // Even when the classifier's trusted boolean is true, an old bridge's
+   // absent/false marker must independently refuse a new token before IPC.
+   marker=value;bridge=makeBridge(false);
+   await assert.rejects(bridge.deliver({kind:'open',ticket:tok(201)}),/unavailable/);assert(!nativeCalls.some(x=>x.kind==='approve'));assert(!fixture.commands.some(c=>c.command==='ME1\0'));
+   await bridge.dispose({nativeClosed:true});bridge=null;
+  }
+  if(mode==='unsupported')return;
+  marker=true;bridge=makeBridge(true);
+  const chosen=await bridge.deliver({kind:'open',ticket:tok(202)});assert.deepEqual(plain(chosen.steps),mixed?['smu-time-system','dc-system']:['smu-time-system']);assert.equal(chosen.loopCount,Number(routine.loops));
+  const req={requestId:tok(301),selectionToken:chosen.selectionToken},started=await bridge.deliver({kind:'start',ticket:tok(203),leaseToken:tok(101),...req});
+  assert.equal(started.runToken,tok(104));
+  const id='dkts-routine-paired-'+tok(104);assert.equal(runtime.status().runId,id);
+  if(partial){
+   await Promise.race([entered,new Promise((_,reject)=>setTimeout(()=>reject(Error('synthetic time RD not reached')),2500).unref())]);
+   if(mode==='owner') {active=foreign;flow.observePairedOwner();assert.equal(runtime.status().activeProjectRun,false);}
+   else{const stop=await bridge.deliver({kind:'stop',ticket:tok(204),leaseToken:tok(101),requestId:tok(302),runToken:started.runToken});assert.equal(stop.stopRequested,true);}
+   release();
+  }
+  const done=await runtime.waitForCompletion();await control.waitDurable();assert.equal(done.run.state,partial?'stopped':'completed',done.run.error);
+  assert.equal(done.run.shutdown,'commands-sent');assert.equal(done.rows,partial?1:mixed?8:4);assert.equal(done.journalError,'');
+  if(mode==='owner'){
+   assert.equal(done.publicationDeferred,true);assert.equal(artifacts.listMetadata().length,1);assert.equal(ledgers.get(foreign).runs.length,0);
+   runtime.flushPendingResults();assert.equal(artifacts.listMetadata().length,1);
+   active=project;flow.flush();runtime.flushPendingResults();assert.equal(ledgers.get(project).runs.length,1);
+  }
+  assert.ok(publication);assert.equal(publication.result.runId,id);assert.equal(rawRows.length,done.rows);
+  assert.ok(rawRows.every(r=>r.source=== (partial?'4200A-KXCI-RD':'4200A-KXCI-DO')));
+  assert.deepEqual(rawRows.map(r=>r.timeS),partial?[.05]:mixed?[.05,.17,.05,.17,.05,.17,.05,.17]:[.05,.17,.05,.17]);
+  const origin=workspace.owner(fixture.ctx.project),receipt=await workspace.persist({ctx:fixture.ctx,recovery:historyStore,journal,bucket,origin,
+   result:publication.result,kind:publication.kind,published:publication.published,snapshot});
+  assert.equal(flow.publicationSettled({runId:id,projectId:project.projectId,rows:done.rows,artifactIds:receipt.artifactIds}),true);
+  await control.waitDurable();assert(nativeRecords.some(x=>x.receipt.archive==='archived'));assert.equal(nativeCalls.filter(x=>x.kind==='claimStart').length,1);
+  if(mode!=='owner'){const replay=await control.start(req);assert.equal(replay.runToken,started.runToken);assert.equal(replay.archive,'archived');}
+  assert.equal(nativeCalls.filter(x=>x.kind==='claimStart').length,1);assert.equal(fixture.commands.filter(x=>x.command==='ME1\0').length,partial?1:mixed?4:2);
+  assert(!fixture.commands.some(x=>/^TI|^EX DKTS|^RP |^:PMU/.test(x.command)),'ordinary direct SMU system only');
+  if(partial){const cmds=fixture.commands.map(x=>x.command),i=cmds.lastIndexOf("RD 'CH1T',2\0");assert.equal(cmds[i+1],'ME4\0');assert(cmds.indexOf('ZE\0',i)>i);}
+  assert(data.sameAppendArtifact(oldBefore,artifacts.get(old.id)),'untouched earlier raw table');
+  const {createOriginalArchiveVerifier}=require(path.join(dir,'paired-archive-recovery.js')),parser=modules.get('dkts-kxci-measurement').parseSystemValues;
+  const verify=createOriginalArchiveVerifier({ctx:fixture.ctx,journal,bucket,data,recovery:workspace,timePolicy:policy,parseSystemValues:parser,cryptoImpl:webcrypto});
+  const owner=()=>({...workspace.owner(fixture.ctx.project),stillCurrent:()=>active===project});
+  const proof=await verify({runId:id},owner());assert.ok(proof,'actual original fixed-time raw and DataStore verifier');assert.equal(proof.rows,done.rows);assert.equal(proof.artifactCount,partial?1:mixed?4:2);
+  const correct=plain(runArchive);
+  for(const tamper of [x=>x.final.stageResults[0].settings.timing.mode='smu-timed',x=>x.scope.stageScopes[0].settings.timing.mode='native-list',x=>x.rows[0].source='4200A-KXCI-TI',x=>x.rows[0].rawKxciResponses.I1='N9E-9',x=>x.final.stageResults[0].savedColumns=['timeS','gateCurrentA'],x=>x.rows[0].point=2]){
+   runArchive=plain(correct);tamper(runArchive);assert.equal(await verify({runId:id},owner()),null);
+  }
+  runArchive=correct;assert.deepEqual(await verify({runId:id},owner()),proof);active=foreign;assert.equal(await verify({runId:id},owner()),null);active=project;
+  const disk=await historyStore.loadDeferred();assert.equal(disk.projectId,project.projectId);assert.equal(workspace.splitWorkflowSnapshot(disk).workflow.runs[0].id,id);
+  if(process.env.DKTS_SYNTHETIC_TIME_PROOF_OUT&&mode!=='owner'){
+   const f=path.join(process.env.DKTS_SYNTHETIC_TIME_PROOF_OUT,'native-fixed-'+mode+'.json');fs.writeFileSync(f,JSON.stringify({project:p,prepared:{setup:stage.compiled.system.setup,reads:stage.compiled.system.reads,rdNames:stage.compiled.system.rdNames,cleanup:stage.compiled.system.cleanup,count:stage.compiled.system.count,cycles:stage.compiled.system.cycles,input:prep.input.stages[0].input,scope:prep.input.stages[0].scope},commands:fixture.commands.map(c=>c.command),rawArchive:runArchive,publication:publication.result,proof},null,2)+'\n');
+  }
+ }finally{release();if(bridge)await bridge.dispose().catch(()=>{});await runtime.dispose();}
+}
+for(const kind of ['complete','stop','owner','unsupported','mixed'])test('paired fixed-time actual saved System Mode '+kind,async()=>pairedFixedTimeCase(kind));
