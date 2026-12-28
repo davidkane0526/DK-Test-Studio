@@ -1,0 +1,57 @@
+name: Disposable DKTS Core .63 idle official update proof
+on:
+  push:
+    branches: [proof/tauri-63-idle-hot-285-286]
+permissions:
+  contents: read
+jobs:
+  actual-idle:
+    if: github.repository == 'davidkane0526/DK-Test-Studio' && github.ref == 'refs/heads/proof/tauri-63-idle-hot-285-286' && contains(github.event.head_commit.message, '[dkts-idle-hot-63-proof]')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DKTS_TAURI_SHADOW: '1'
+      DKDS_TAURI_TOP_PREVIEW: '1'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dkts
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: davidkane0526/DK-Data-Studio
+          ref: 122f8a0c8aa7d8cd208105e0884a7575d073fcad
+          path: dkds-candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Derive exact nonpublishing .183 baseline plus .63 Core
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (!$IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path -LiteralPath 'C:/S4200')) { throw 'Disposable hosted runner only' }
+          node dkts/tools/dkts-tauri-shadow.cjs dkds-candidate dkts-shadow
+          git -C dkts diff --exit-code HEAD -- tools/dkds-pin.json
+          node dkts/scripts/proof-idle-hot-63/stage-nonpublishing.cjs
+      - name: Stage renderer SDK and canonical plugin byte verification
+        shell: pwsh
+        working-directory: dkts-shadow
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+          node scripts/prepare-tauri-desktop.cjs
+          node ../dkts/tools/check-dkts-tauri-plugin-export.cjs .
+      - name: Build actual native unsigned host candidate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --locked --release --manifest-path dkts-shadow/src-tauri/Cargo.toml --features custom-protocol,experimental-top,preview-updater,native-project-sharing,native-window-recording-internal,paired-peer,official-hot-main
+      - name: Actual official signed .286 plugin update in unchanged idle native process
+        shell: pwsh
+        run: ./dkts/scripts/proof-idle-hot-63/Probe-IdleOfficialUpdate.ps1

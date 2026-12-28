@@ -3,7 +3,8 @@
 // Explicit, SHA-verified preview lane. No path from this lane to release.
 const fs=require('node:fs'), path=require('node:path'), cp=require('node:child_process');
 const {committedDigest}=require('./core-source-integrity.cjs');
-const expectedBranch='refs/heads/feat/tauri-windows-shadow';
+const expectedBranch='refs/heads/proof/tauri-63-idle-hot-285-286';
+// This source island is for one disposable host proof, never the publisher.
 const expectedRepo='davidkane0526/DK-Test-Studio';
 const invariant=(ok,message)=>{if(!ok)throw Error(message);};
 const read=(root,name)=>JSON.parse(fs.readFileSync(path.join(root,name),'utf8'));
