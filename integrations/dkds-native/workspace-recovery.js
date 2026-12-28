@@ -4,6 +4,28 @@
 (() => {
  const SCHEMA='dkts.workspace-recovery.v1';
  const validResult=result=>Array.isArray(result?.rows)&&result.rows.length>0;
+ // Core's v1 recovery transport persists its `state` document unchanged.
+ // Carry the optional, independent project slice inside that document rather
+ // than adding a top-level field that older Core silently drops. The DKTS
+ // model never consumes it as test settings. No raw table or live grant here.
+ const AI_KEY='__dktsAiWorkflowRecoveryV1';
+ const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
+ function snapshotWithWorkflow(snapshot,slice){
+  const {[AI_KEY]:_old,...settings}=snapshot.state;
+  if(slice===null||slice===undefined)return {...snapshot,state:settings};
+  if(typeof snapshot.projectId!=='string'||!snapshot.projectId.trim())throw Error('Workflow recovery requires original project identity');
+  return {...snapshot,state:{...settings,[AI_KEY]:{schema:1,projectId:snapshot.projectId,slice}}};
+ }
+ function splitWorkflowSnapshot(saved){
+  if(!saved?.state||typeof saved.state!=='object')throw Error('Invalid recovery snapshot');
+  const {[AI_KEY]:record,...settings}=saved.state;
+  if(!own(saved.state,AI_KEY))return {settings,workflow:null}; // legacy bytes unchanged
+  if(!record||record.schema!==1||typeof saved.projectId!=='string'||!saved.projectId.trim()||
+    record.projectId!==saved.projectId||Object.keys(record).length!==3||!own(record,'slice')||
+    !record.slice||typeof record.slice!=='object'||Array.isArray(record.slice))throw Error('Invalid original workflow recovery receipt');
+  return {settings,workflow:record.slice};
+ }
+
  // R-20261209-041: a project closed without saving must not come back, but the
  // records of the projects still open must stay. Only the snapshot points at the
  // closed project: replace it with the open one, or drop it when nothing is open.
@@ -98,12 +120,24 @@
  // Assemble all tables with the real publisher before touching Data Center. A
  // stage error, same-ID conflict, partial table or cancellation cannot replace
  // an existing measurement. A retry writes only missing child tables.
- function restoreTables(ctx,data,result,{write=false,kind,expectedArtifactIds,checkCurrent=()=>{}}={}){
+ function restoreTables(ctx,data,result,{write=false,kind,expectedArtifactIds,checkCurrent=()=>{},streamReadOnly=false}={}){
   const tables=new Map(),missing=[],paired=data.pairedRunId?.(result.runId)===true;
   const target=paired?data.appendOnlyContext(ctx,()=>{checkCurrent();return true;}):ctx;
+  // Private original-archive verification uses the exact same publisher and
+  // paired comparator but does not retain every full re-created DataTable
+  // simultaneously. Only this explicitly read-only paired path compares at
+  // creation time. Ordinary restore/import/write behavior stays unchanged.
+  const streaming=streamReadOnly===true&&write===false&&paired;
   const stage={data:{model:ctx.data.model,artifacts:{publish(table){
    if(tables.has(table.id))throw Error('Duplicate recovery table: '+table.id);
-   tables.set(table.id,table);return {changed:false};
+   if(streaming){
+    checkCurrent();
+    const existing=ctx.data.artifacts.get(table.id);
+    if(!existing)missing.push(table.id);
+    else if(!data.sameAppendArtifact(existing,table))throw Error('Conflicting existing paired measurement; kept journal: '+table.id);
+    tables.set(table.id,{rowCount:table.rowCount});
+   }else tables.set(table.id,table);
+   return {changed:false};
   }}}};
   const published=(kind==='sequence'||!kind&&result.scope?.routineSequence?data.publishSequence:data.publishRun)(stage,{...result,capture:false});
   if(published?.errors?.length)throw Error(published.errors.join('；'));
@@ -111,6 +145,11 @@
   if(!tables.size||tables.size!==children.length||children.some(a=>tables.get(a.artifactId)?.rowCount!==a.rows))throw Error('Incomplete recovery table set');
   if(expectedArtifactIds&&(new Set(expectedArtifactIds).size!==tables.size||expectedArtifactIds.some(id=>!tables.has(id))))
    throw Error('Recovery publication does not match its saved artifacts');
+  if(streaming){
+   if(missing.length)return null;
+   checkCurrent();receipt(ctx,result,published);
+   return {published,inserted:0};
+  }
 
   for(const [id,table] of tables){
    const existing=ctx.data.artifacts.get(id);
@@ -262,7 +301,7 @@
  }
  const dropCarriedEdits=storage=>{try{storage.removeItem(EDITS_KEY);}catch{}};
 
- const attach=host=>Object.freeze({SCHEMA,carryEdits,carriedEdits,dropCarriedEdits,forgetProject,owner,current,pendingHere,recoveredResult,restoreTables,stageWorkspace,persist,persistEmptyTerminal,
+ const attach=host=>Object.freeze({SCHEMA,carryEdits,carriedEdits,dropCarriedEdits,forgetProject,owner,current,pendingHere,recoveredResult,restoreTables,stageWorkspace,persist,persistEmptyTerminal,snapshotWithWorkflow,splitWorkflowSnapshot,
   create:(storage,options={})=>host.create(storage,{...options,schema:SCHEMA,validResult}),
   memoryStorage:()=>host.memoryStorage(),
   indexedDbStorage:(factory,name='dkts-workspace-recovery-v1')=>host.indexedDbStorage(factory,name)});

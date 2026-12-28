@@ -34,3 +34,65 @@ const old=await j.markEmptyTerminal(p,'zero',proof);check(old.archived&&old.curs
     third=page.evaluate('''async()=>{const j=await journalApi.openChunkJournal(indexedDB);const p='paired-proof';const empty=await j.recover(p,'zero');check(empty.archived&&empty.rows.length===0&&empty.emptyTerminalReceipt.projectId==='original'&&!empty.artifactIds.length,'empty terminal persisted');const pending=await j.listPending(p);check(pending.length===2&&pending.some(r=>r.runId==='nonempty')&&pending.some(r=>r.runId==='unknown'),'unsafe/nonempty still pending');check((await j.recover(p,'nonempty')).rows[0].rawKxciResponse===row(1).rawKxciResponse,'original raw unchanged');j.close();return 3}''')
     print('PASS: second browser restart, empty terminal persisted; existing nonempty and unknown journals retained')
     ctx.close()
+    # Native durable ACK is separate from the local raw archive. Use a real
+    # dedicated IDB, exact stable IDs and a disposable strict transaction.
+    ctx,page=open_page()
+    marker=page.evaluate('''async()=>{
+      const j=await journalApi.openChunkJournal(indexedDB),p='paired-ack-proof',owner='durable-original';
+      const stable=i=>'dkts-routine-paired-'+i.toString(16).padStart(32,'b');
+      async function make(i,rows=3){
+       const r=stable(i),state=rows?'completed':'stopped',shutdown=rows?'commands-sent':'not-started';
+       const artifactIds=rows?['dkts:kxci:'+r+'-c1-s1']:[];
+       await j.begin({...meta(p,r),ownerProjectId:owner,requireReceipt:true});
+       if(rows)await j.append(p,r,0,Array.from({length:rows},(_,k)=>row(k+1)));
+       await j.finalize(p,r,{state,shutdown,totalRows:rows});
+       if(rows)await j.markArchived(p,r,artifactIds,{projectId:owner,runId:r,totalRows:rows,tables:[{id:artifactIds[0],rows}]});
+       else await j.markEmptyTerminal(p,r,{projectId:owner,runId:r,totalRows:0,state,shutdown});
+       return {runId:r,projectId:owner,rows,artifactIds,state,shutdown};
+      }
+      const acked=await make(1),unacknowledged=await make(2),empty=await make(3,0),failed=await make(4);
+      const before=await j.recover(p,unacknowledged.runId),failedBefore=await j.recover(p,failed.runId);
+      check(await j.pruneArchived(p,Date.now()+8*864e5)===0,'unacknowledged paired archives all retained');
+      for(const delta of [{projectId:'wrong'},{rows:1},{state:'stopped'},{shutdown:'unknown'},{artifactIds:['wrong']}])
+       await reject(()=>j.markPairedArchiveAcknowledged(p,unacknowledged.runId,{...unacknowledged,...delta}),/mismatch/);
+      check(JSON.stringify(await j.recover(p,unacknowledged.runId))===JSON.stringify(before),'invalid proof no mutation');
+      // Force an actual strict IDB transaction to abort after the marker
+      // put is queued (not fake successful RAM state). No real user database.
+      const original=IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put=function(value,...args){
+       const request=original.call(this,value,...args);
+       if(value?.runId===failed.runId&&value.pairedNativeArchiveAck){this.transaction.abort();}
+       return request;
+      };
+      try{await reject(()=>j.markPairedArchiveAcknowledged(p,failed.runId,failed),/abort/i);}
+      finally{IDBObjectStore.prototype.put=original;}
+      check(JSON.stringify(await j.recover(p,failed.runId))===JSON.stringify(failedBefore),'aborted strict write retained original manifest/raw');
+      check(await j.markPairedArchiveAcknowledged(p,acked.runId,acked)===true,'exact nonempty ACK');
+      check(await j.markPairedArchiveAcknowledged(p,acked.runId,acked)===true,'exact ACK replay');
+      check(await j.markPairedArchiveAcknowledged(p,empty.runId,empty)===true,'exact empty ACK');
+      const ordinary='ordinary-owned-archive';await j.begin(meta(p,ordinary));await j.append(p,ordinary,0,[row(1)]);
+      await j.finalize(p,ordinary,{state:'completed',shutdown:'commands-sent',totalRows:1});await j.markArchived(p,ordinary,['ordinary-data']);
+      j.close();return {acked,unacknowledged,empty,failed,before,failedBefore,ordinary};
+    }''')
+    print('PASS: actual paired ACK strict owner/rows/artifacts/terminal, aborted IDB transaction leaves original manifest and raw rows')
+    ctx.close()
+    ctx,page=open_page()
+    page.evaluate('''async marker=>{
+      const j=await journalApi.openChunkJournal(indexedDB),p='paired-ack-proof';
+      for(const key of ['acked','empty']){
+       const saved=await j.recover(p,marker[key].runId);
+       const proof={...saved.pairedNativeArchiveAck};delete proof.schema;
+       check(JSON.stringify(proof)===JSON.stringify(marker[key]),'exact local native flag persisted across browser restart');
+       check(saved.rows.length===marker[key].rows,'raw row count unchanged');
+      }
+      check(JSON.stringify(await j.recover(p,marker.unacknowledged.runId))===JSON.stringify(marker.before),'unacked original persisted across browser restart');
+      check(JSON.stringify(await j.recover(p,marker.failed.runId))===JSON.stringify(marker.failedBefore),'aborted marker did not survive restart');
+      check(await j.pruneArchived(p,Date.now()-7*864e5)===0,'normal recent retention');
+      check(await j.pruneArchived(p,Date.now()+8*864e5)===3,'only ACKed pair/zero and ordinary aged journal eligible');
+      for(const id of [marker.acked.runId,marker.empty.runId,marker.ordinary])await reject(()=>j.recover(p,id),/Invalid acquisition manifest/);
+      check(JSON.stringify(await j.recover(p,marker.unacknowledged.runId))===JSON.stringify(marker.before),'original unacked raw kept after aged cutoff');
+      check(JSON.stringify(await j.recover(p,marker.failed.runId))===JSON.stringify(marker.failedBefore),'failed ACK raw kept after aged cutoff');
+      j.close();
+    }''',marker)
+    print('PASS: actual browser restart + seven-day cutoff; exact native ACK permits only existing prune, unacknowledged/failed ones retained')
+    ctx.close()

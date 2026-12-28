@@ -2428,7 +2428,17 @@ async function pairedNativeProcessCase(mode){
  routine.loops=mode==='complete'?'30':'10';p.pages=p.pages.filter(row=>row.id===page.id||row.routineId!==routine.id);
  page.dc.preset=mode==='complete'?'point-by-point':'optimized';page.dc.strategy.onLimit='stop';
  Object.assign(page.dc.terminals.D.segments[0],{start:'0',stop:'0.2',step:'0.1'});
- const project={id:'actual-native-broker-fixture-'+mode,history:{},title:'synthetic original project'};
+ const project={id:'actual-native-broker-fixture-'+mode,projectId:'actual-native-broker-origin-'+mode,history:{},title:'synthetic original project'};
+ const markerCalls=[];
+ // Actual production history callback + Core recovery queue. This fixture
+ // remains instrument-free; strict IndexedDB and process restart are covered
+ // by the separate full Chromium/native brand proofs, not a fake success.
+ const workspace=require(path.join(dir,'workspace-recovery.js')).attach(require(require('../tools/dkds-source.cjs').file('src/core/project/recovery-runtime.js')));
+ const historyStore=workspace.create(workspace.memoryStorage());
+ const pluginSource=fs.readFileSync(path.join(dir,'plugin.js'),'utf8'),beginHistory=pluginSource.indexOf('  async function persistPairedHistory('),endHistory=pluginSource.indexOf('  function pairedPublication(',beginHistory);
+ assert(beginHistory>=0&&endHistory>beginHistory);
+ const createHistorySave=new Function('ctx','recovery','recoveryModule','recoverySnapshot','owner','recoveryLog',`let recoveryReady=true,hotRecoveryWrites=0;${pluginSource.slice(beginHistory,endHistory)};return persistPairedHistory;`);
+ const persistHistory=createHistorySave(mock.ctx,historyStore,workspace,()=>workspace.snapshotWithWorkflow({state:p,artifactIds:journal.runs[0].artifactIds,projectId:project.projectId},flow.recoveryJournal()),()=>project,error=>{throw error;});
  const prior={id:'older-synthetic-record',kind:'data.table',columns:[{key:'raw',values:[4,7,12]}]};
  mock.published.push(prior);const priorBytes=JSON.stringify(prior);let journal,flow,control,bridge,native;
  let releaseGate,gated=false;const gate=new Promise(r=>{releaseGate=r;});
@@ -2448,7 +2458,9 @@ async function pairedNativeProcessCase(mode){
   if(update.event==='measurement-finished')flow.recordFinish(update);
  }});
  try{
-  flow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>p,editRevision:()=>0,standingSerial:()=> '1498377',pairedControlEnabled:true});
+  flow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>p,editRevision:()=>0,standingSerial:()=> '1498377',pairedControlEnabled:true,
+   requireDurablePublication:true,durablePublicationReady:()=>true,persistPairedHistory:persistHistory,
+   markPairedArchiveAcknowledged:proof=>{markerCalls.push(JSON.parse(JSON.stringify(proof)));return true;}});
   native=await startNativeFixture();
   bridge=createBridge({enabled:true,session:native.session,cryptoImpl:webcrypto,native:native.native,createControl:authority=>(control=flow.createPairedRoutineControl(authority))});
   await runtime.connectAndInspect({host:'fixture.in-memory.invalid',port:1225,expectedSerial:'1498377'});
@@ -2477,6 +2489,18 @@ async function pairedNativeProcessCase(mode){
   }
   const completed=await runtime.waitForCompletion();await control.waitDurable();
   assert.equal(completed.run.state,mode==='complete'?'completed':'stopped',completed.run.error);
+  assert.equal(markerCalls.length,0,'native terminal ACK alone is insufficient');
+  assert.equal(bridge.hotUpdateIdle(),false);
+  // This harness owns the actual instrument-free runtime/publication fixture;
+  // the real IndexedDB strict-mark/restart is covered by the separate store
+  // and browser tests. Supply its exact original synthetic publication.
+  const row=journal.runs[0];
+  assert.equal(row.rows,completed.rows);assert.equal(row.id,'dkts-routine-paired-'+started.runToken);
+  assert.equal(flow.publicationSettled({runId:row.id,projectId:project.projectId,rows:row.rows,artifactIds:row.artifactIds}),true);
+  await control.waitDurable();
+  const restoredHistory=await historyStore.loadDeferred();assert.equal(restoredHistory.projectId,project.projectId);
+  assert.deepEqual(workspace.splitWorkflowSnapshot(restoredHistory).workflow,JSON.parse(JSON.stringify(journal)));
+  assert.deepEqual(markerCalls,[{runId:row.id,projectId:project.projectId,rows:row.rows,artifactIds:JSON.parse(JSON.stringify(row.artifactIds)),state:row.state,shutdown:row.shutdown}]);
   if(mode==='complete'){assert.equal(completed.rows,90);assert.equal(mock.commands.filter(r=>r.command==='TI1\0').length,90);}
   if(mode!=='revoke'){
    const status=await native.request('controllerStatus',{startRequestId:token(1)});

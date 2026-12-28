@@ -5,7 +5,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const dir=path.join(__dirname,'../integrations/dkds-native');
 const tok=n=>n.toString(16).padStart(32,'0'),plain=x=>JSON.parse(JSON.stringify(x));
-function fixture(enabled=true,deferControl=false,requireDurablePublication=false){
+function fixture(enabled=true,deferControl=false,requireDurablePublication=false,stableIdentity=false){
  const modules=new Map(),commands=new Map(),events=[],calls=[],receipts=[],timers=[];
  const window={DKDSPluginModules:{define:(id,name,api)=>modules.set(name,api)}};
  for(const file of ['model','ai-workflow'])vm.runInNewContext(fs.readFileSync(path.join(dir,file+'.js'),'utf8'),{window,console:{warn(){}},Date},{filename:file});
@@ -14,12 +14,12 @@ function fixture(enabled=true,deferControl=false,requireDurablePublication=false
  const s={project:a,state:dcOnly,revision:0,savedSerial:'fake-serial',nativeCurrent:true,nativeApprove:true,
   status:{connection:{phase:'connected',sessionId:'synthetic-session',identity:{serial:'fake-serial',version:'F'},inventory:{slots:[{family:'SMU'}]}},
     run:{running:false,state:'idle',totalRows:0},runId:null,activeProjectRun:false,saving:false,closing:false,shutdownUnknown:false},
-  existing:[{artifact:'keep-old-raw',rows:[17,23]}],published:[]};
+  existing:[{artifact:'keep-old-raw',rows:[17,23]}],published:[],nativeArchiveMarkerCalls:[],nativeArchiveMarkers:[]};
  const logs=new Map();let nextToken=100,runCount=0,flow;
  const ctx={project:{current:()=>s.project,capture:()=>{if(!s.failCapture)s.project.pluginState={'com.dkts.keithley-4200':{'ai-workflow':plain(logs.get(s.project))}};}},events:{emit:(name,data)=>events.push({name,data})},
   commands:{register:(name,handler,meta)=>commands.set(name,{handler,meta})},
   capabilities:{register:(name,cap)=>{s.cap=cap;}},
-  state:{create(initial){for(const p of [a,b])logs.set(p,structuredClone(initial));return{get:()=>logs.get(s.project),patch:patch=>Object.assign(logs.get(s.project),patch)};}},
+  state:{create(initial){for(const p of [a,b])logs.set(p,structuredClone(initial));return{get:()=>logs.get(s.project),patch:patch=>Object.assign(logs.get(s.project),patch),restore:value=>logs.set(s.project,structuredClone(plain(value)))};}},
   ui:{dom:{timeout:(fn,ms)=>{timers.push({fn,ms});return ()=>{};}}}};
  const runtime={status:()=>s.status,hotUpdateHeld:()=>!!s.hold,
    prepareRoutine:(pages,loops)=>{
@@ -31,10 +31,10 @@ function fixture(enabled=true,deferControl=false,requireDurablePublication=false
     return {ready:true,canExecute:!s.blocked,pointCount:5,input:{executionMode:'routine',repeat:Number(loops),stages:entries},
       compiled:{canExecute:!s.blocked,physicalVerified:!s.unverified,capabilityVerified:true,requiresInterlock:false,stages:compiled,...(s.globalStop?{stopCapability:{mode:'stage-dependent'}}:{})}};
    },prepare:()=>({ready:true,canExecute:true,pointCount:5}),
-   startRoutine:(pages,loops,confirmed,name)=>{
+   startRoutine:(pages,loops,confirmed,name,privateIdentity)=>{
     assert.equal(confirmed,true);calls.push('start');assert.ok(pages.length&&pages.every(p=>p.kind==='dc'));
     if(s.failBefore)throw Error('synthetic before launch');
-    const runId='synthetic-run-'+(++runCount);
+    const order=++runCount,runId=stableIdentity?'dkts-routine-paired-'+privateIdentity.pairedRunToken:'synthetic-run-'+order;
     Object.assign(s.status,{connection:s.status.connection,runId,run:{running:true,state:'running',totalRows:0,totalPoints:5},
        activeProjectRun:true,runInfo:{kind:'routine',name,routineId:pages[0].routineId}});
     flow.recordStart(s.status);
@@ -42,6 +42,15 @@ function fixture(enabled=true,deferControl=false,requireDurablePublication=false
     return {runId};
    },stop:()=>{calls.push('stop');if(s.failStop)throw Error('synthetic uncertain stop');s.status.run={...s.status.run,state:'stopping',running:true};}};
  flow=modules.get('aiWorkflow').create(ctx,{model,runtime,pairedControlEnabled:enabled,durablePublicationReady:()=>s.durableReady!==false,state:()=>s.state,
+   persistPairedHistory:async proof=>{s.persistedHistoryCalls=(s.persistedHistoryCalls||[]).concat([plain({projectId:proof.projectId,row:proof.row})]);
+    if(s.historyFailure)return false;if(s.historyGate)await s.historyGate;return true;},
+   markPairedArchiveAcknowledged:proof=>{
+    s.nativeArchiveMarkerCalls.push(plain(proof));
+    assert(Object.isFrozen(proof)&&Object.isFrozen(proof.artifactIds));
+    if(s.throwNativeMarker)throw Error('synthetic synchronous journal write failure');
+    if(s.waitNativeMarker)return s.waitNativeMarker.then(()=>{s.nativeArchiveMarkers.push(plain(proof));return true;});
+    s.nativeArchiveMarkers.push(plain(proof));return true;
+   },
    editRevision:()=>s.revision,promptOnStart:true,standingSerial:()=>s.savedSerial,clearStanding:()=>{s.savedSerial='';calls.push('clear-standing');},
    confirmGrant:()=>true,topology:()=>s.topology,protection:()=>s.protection,refresh(){},started:()=>{s.revision++;flow.observePairedOwner();}});
  const authority={requireDurablePublication,approve:async data=>{calls.push('native-approve');s.approved=plain(data);return s.nativeApprove?{leaseToken:tok(++nextToken),selectionToken:tok(++nextToken)}:null;},
@@ -52,7 +61,7 @@ function fixture(enabled=true,deferControl=false,requireDurablePublication=false
  let control;if(enabled&&!deferControl)control=flow.createPairedRoutineControl(authority);
  const finish=({shutdown='commands-sent',state='completed',pending=false,rows=3}={})=>{
     s.status.run={running:false,state,shutdown,totalRows:rows,totalPoints:5};s.status.shutdownUnknown=shutdown==='unconfirmed'||shutdown==='failed';
-    const published=pending||!rows?null:{artifactId:'synthetic-result-'+s.status.runId};
+    const published=pending||!rows?null:{artifactId:stableIdentity?'dkts:kxci:'+s.status.runId+'-c1-s1':'synthetic-result-'+s.status.runId};
     if(published)s.published.push({artifact:published.artifactId,source:'fixture-only',rows:[1,2,3]});
     const update={...s.status,rows,published,publicationDeferred:pending,publishError:'',commandTrace:[]};
     flow.recordFinish(update);return update;
@@ -393,4 +402,107 @@ test('actual production pairedRoutineBridge uses real private flow, durable rece
  assert.deepEqual(f.s.existing,oldRaw);
  assert.equal(nativeCalls.filter(x=>x.op==='claimStart').length,1);
  assert(nativeCalls.find(x=>x.op==='record'&&x.p.receipt.archive==='archived').p.archiveFingerprint);
+});
+
+
+test('actual private native terminal plus start and owned-stop durable ACKs mark exact original archive only after all succeed',async()=>{
+ const f=fixture(true,false,true,true),sel=await f.open(),run=await f.start(sel,1),stop=await f.control.stop({requestId:tok(2),runToken:run.runToken});
+ assert.equal(stop.stopRequested,true);
+ const lastStopAck=deferred(),slowLocalFlag=deferred();
+ f.s.waitNativeMarker=slowLocalFlag.promise;
+ const record=f.authority.record;
+ f.authority.record=async e=>{
+  const ok=await record(e);
+  return e.requestId===tok(2)&&e.receipt.archive==='archived'?lastStopAck.promise:ok;
+ };
+ const u=f.finish({state:'stopped'}),original=plain(f.s.existing);
+ assert.equal(f.control.publicationSettled({runId:u.runId,projectId:'project-A',rows:3,artifactIds:[u.published.artifactId]}),true);
+ await until(()=>f.receipts.some(e=>e.requestId===tok(2)&&e.receipt.archive==='archived'));
+ assert.equal(f.s.nativeArchiveMarkerCalls.length,0,'start archive ACK alone is insufficient');
+ assert.equal(f.control.hotUpdateIdle(),false);
+ // The already captured exact original tab is retained even if the user
+ // switches during native ACK; the current tab is NOT the receipt owner.
+ f.s.project=f.b;f.flow.observePairedOwner();
+ lastStopAck.resolve(true);await f.control.waitDurable();
+ assert.equal(f.control.hotUpdateIdle(),true,'optional local flag write cannot extend active native scope');
+ assert.equal(f.s.nativeArchiveMarkers.length,0,'local IDB flag has not yet become durable');
+ assert.deepEqual(f.s.nativeArchiveMarkerCalls,[{runId:'dkts-routine-paired-'+run.runToken,projectId:'project-A',rows:3,artifactIds:[u.published.artifactId],state:'stopped',shutdown:'commands-sent'}]);
+ assert.deepEqual(f.s.existing,original);assert.equal(f.logs.get(f.b).runs.length,0);
+ slowLocalFlag.resolve(true);await until(()=>f.s.nativeArchiveMarkers.length===1);
+ assert.deepEqual(f.s.nativeArchiveMarkers,f.s.nativeArchiveMarkerCalls);
+ assert.equal(f.s.savedSerial,'fake-serial');
+});
+
+test('native archive ACK rejection or mismatched original durable publication never marks local pruning eligibility',async()=>{
+ for(const mode of ['failed-native-archive','wrong-owner','unknown-shutdown','non-stable-id']){
+  const f=fixture(true,false,true,mode!=='non-stable-id'),sel=await f.open();
+  const run=await f.start(sel,1);
+  if(mode==='failed-native-archive'){
+   const record=f.authority.record;f.authority.record=async e=>{await record(e);return e.receipt.archive!=='archived';};
+  }
+  const u=f.finish(mode==='unknown-shutdown'?{shutdown:'unconfirmed',state:'failed'}:{});
+  f.control.publicationSettled({runId:u.runId,projectId:mode==='wrong-owner'?'project-B':'project-A',rows:3,artifactIds:[u.published.artifactId]});
+  await f.control.waitDurable();
+  assert.equal(f.s.nativeArchiveMarkerCalls.length,0,mode);
+  assert.equal(f.s.nativeArchiveMarkers.length,0,mode);
+  if(mode==='non-stable-id')assert.equal(f.control.status({runToken:run.runToken}).archive,'archived');
+ }
+});
+
+test('local marker rejection or throw after actual native ACK only retains evidence; no new control or hot-update gate',async()=>{
+ for(const mode of ['throw','reject','zero']){
+  const f=fixture(true,false,true,true),sel=await f.open(),run=await f.start(sel,1);
+  let pending;
+  if(mode==='throw')f.s.throwNativeMarker=true;
+  if(mode==='reject'){pending=deferred();f.s.waitNativeMarker=pending.promise;}
+  const u=f.finish(mode==='zero'?{rows:0,state:'stopped',shutdown:'not-started'}:{});
+  assert.equal(f.control.publicationSettled({runId:u.runId,projectId:'project-A',rows:u.rows,artifactIds:u.published?[u.published.artifactId]:[]}),true);
+  await f.control.waitDurable();
+  assert.equal(f.control.status({runToken:run.runToken}).archive,'archived');
+  assert.equal(f.control.hotUpdateIdle(),true);assert.equal(f.flow.hotUpdateIdle(),true);
+  assert.equal(f.s.nativeArchiveMarkerCalls.length,1);
+  if(mode==='reject'){pending.reject(Error('synthetic IDB strict transaction failed'));await new Promise(r=>setImmediate(r));}
+  assert.equal(f.s.nativeArchiveMarkers.length,mode==='zero'?1:0);
+  if(mode==='zero')assert.deepEqual(f.s.nativeArchiveMarkers[0],{runId:u.runId,projectId:'project-A',rows:0,artifactIds:[],state:'stopped',shutdown:'not-started'});
+  assert.equal(f.s.savedSerial,'fake-serial');
+ }
+});
+
+// Raw journal ACK alone is no longer enough: native archive advertisement
+// follows strict storage of the original detailed project workflow slice.
+test('paired native archive waits for the exact detailed history save even when raw receipt settled',async()=>{
+ const f=fixture(true,false,true),selection=await f.open(),run=await f.start(selection,1),u=f.finish();
+ let resolve;f.s.historyGate=new Promise(r=>resolve=r);
+ assert.equal(f.control.publicationSettled({runId:u.runId,projectId:'project-A',rows:u.rows,artifactIds:[u.published.artifactId]}),true);
+ for(let n=0;n<10&&!f.s.persistedHistoryCalls?.length;n++)await new Promise(r=>setImmediate(r));
+ assert.equal(f.s.persistedHistoryCalls.length,1);assert.equal(f.s.persistedHistoryCalls[0].projectId,'project-A');
+ assert.equal(f.s.persistedHistoryCalls[0].row.id,u.runId);assert.equal(f.s.persistedHistoryCalls[0].row.rows,u.rows);
+ assert.equal(f.control.status({runToken:run.runToken}).archive,'pending');
+ assert(!f.receipts.some(e=>e.receipt.archive==='archived'));assert.equal(f.control.hotUpdateIdle(),false);
+ assert.equal(f.s.nativeArchiveMarkerCalls.length,0);resolve();await f.control.waitDurable();
+ assert.equal(f.control.status({runToken:run.runToken}).archive,'archived');assert.equal(f.s.nativeArchiveMarkerCalls.length,0); // synthetic ID not native stable
+ assert.equal(f.control.hotUpdateIdle(),true);
+});
+test('failed detailed history write never advertises archived or prunes original acquisition evidence',async()=>{
+ for(const zero of [false,true]){
+  const f=fixture(true,false,true,true),sel=await f.open(),r=await f.start(sel,1),u=f.finish({state:zero?'stopped':'completed',rows:zero?0:3});
+  f.s.historyFailure=true;
+  f.control.publicationSettled({runId:u.runId,projectId:'project-A',rows:u.rows,artifactIds:u.published?[u.published.artifactId]:[]});
+  await f.control.waitDurable();assert(!f.receipts.some(e=>e.receipt.archive==='archived'));
+  assert.equal(f.s.nativeArchiveMarkerCalls.length,0);assert.equal(f.control.hotUpdateIdle(),false);
+  assert.equal(f.logs.get(f.a).runs[0].id,u.runId);assert.equal(f.logs.get(f.b).runs.length,0);
+ }
+});
+test('recover exact complete detailed history and replay receipts, without creating runtime authority',async()=>{
+ const f=fixture(true,false,true,true),sel=await f.open(),r=await f.start(sel,1),u=f.finish();
+ f.control.publicationSettled({runId:u.runId,projectId:'project-A',rows:u.rows,artifactIds:[u.published.artifactId]});
+ await f.control.waitDurable();const original=f.flow.recoveryJournal();assert.equal(original.runs.length,1);
+ const copy=fixture();assert.equal(copy.flow.recoveryJournalEmpty(),true);copy.flow.restoreRecoveryJournal(plain(original));
+ assert.equal(copy.flow.recoveryJournalEmpty(),false);assert.deepEqual(plain(copy.flow.recoveryJournal()),plain(original));
+ assert.deepEqual(plain(copy.flow.readRunRecord(u.runId)),plain(original.runs[0]));assert(!copy.calls.includes('start'));
+ // A forged authority/session is not a project workflow slice. Old slices
+ // may omit the optional compact ledger; no empty ledger is invented.
+ assert.throws(()=>copy.flow.validateRecoveryJournal({...plain(original),grant:{remaining:999}}),/Invalid workflow/);
+ assert.throws(()=>copy.flow.validateRecoveryJournal({...plain(original),startReceipts:[{bad:true}]}),/Invalid workflow/);
+ assert.deepEqual(plain(copy.flow.recoveryJournal()),plain(original));
 });
