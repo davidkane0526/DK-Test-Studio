@@ -3860,3 +3860,7 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 - 同一执行的三张原表仍分别保留，历史归为一组，仅已知 CoRun 能去掉 D 后缀。不重写测量行、原始数值、时钟、仪器指令或旧历史文件。自动图窗用 SMU 调用起始时刻展示 Id / Vd（I 与 V 读数依序各自的时间点）；图窗菜单可用 PMU 卡时钟展示两路 Ig / Ib 或 Vg / Vb。通用 timeS 不得把两种时钟作为同一横轴。用户手选合法时间轴仍保留；失败/取消但已经返回可用的 PMU 原表时选择正确 PMU 时间轴，仍标记非完整。
 - 真正的云端 Electron .151 / Tauri .181 渲染入口通过三表自动恢复、SMU SVG 两条曲线、PMU 实际菜单及两条 SVG 曲线测试。SMU I 0.050 / 0.100 s、V 0.056 / 0.106 s；PMU A .001/.002/.003 s，B .0015/.0045 s，原始采样均保持。0.8.284 精确 SDK ZIP 用 .118/.119/Tauri Core SDK 产生一致哈希；923 项串行测试全部通过。无真实仪器或用户电脑/测量数据参与。
 - 能力边界保持：CoRun 在一个 KULT EX 内先偏置独立直连 SMU、启动同卡双 PMU，SMU 按宿主节奏串行 I/V，并在确认 PMU idle 后归零。一条 EX 执行结束后 GP 才返回独立结果（参见 PmusmuCorun.ABI.md 和 Keithley KXCI 手册 Rev F），不能承诺硬件边沿同起停或 EX 内实时返回；现有 888 SMU I/V 对及每路 PMU 3999 行返回上限不变。原生多 SMU 主从列表按 Keithley KXCI Rev F p5-21 的 VL/IL 主/从 1/0 编译，主 SMU 时间戳非各 ADC 物理同步；模拟多从通道、非零返回、一次 ME 与数据映射回归通过。
+
+### 2026-12-28 · DKTS 0.3.152 release source
+- Pin DKDS Core `9698e47042a77035f3f5e9d82903ff65a464e754` (3.72.121), including the shared menu/keyboard, translated content sizing and deferred-registration changes. Keep the DKTS product-specific plugin selection.
+- Include the canonical, independently signed 4200A 0.8.284 archive (2,089,695 bytes; SHA-256 `4bed4cbfa580fd66e8d07e967a185bda3115616840caa626fd960f12e2f5794e`). This wrapper does not change hardware instructions, source data or the independent update channel.
