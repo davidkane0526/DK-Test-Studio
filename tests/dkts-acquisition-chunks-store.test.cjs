@@ -74,3 +74,26 @@ test('a guarded device journal cannot archive without an exact owner/row/table r
  await assert.rejects(j.markArchived(p,r,ids,{...proof,tables:[{id:ids[0],rows:2}]}),/Conflicting/);
  assert.equal((await j.listPending(p)).length,0);
 });
+
+test('exact empty terminal journal receipt cannot fabricate archive for raw, unknown, unfinalized or other owner',async()=>{
+ const j=await openChunkJournal(fakeIndexedDb()),p=meta.projectId,r=meta.runId;
+ await j.begin({...meta,ownerProjectId:'projectA',requireReceipt:true});
+ const proof={projectId:'projectA',runId:r,totalRows:0,state:'stopped',shutdown:'commands-sent'};
+ await assert.rejects(j.markEmptyTerminal(p,r,proof),/mismatched/);
+ await j.finalize(p,r,{state:'stopped',shutdown:'commands-sent',totalRows:0});
+ for(const delta of [{projectId:'projectB'},{runId:'other'},{totalRows:1},{state:'failed'},{shutdown:'unknown'}])
+  await assert.rejects(j.markEmptyTerminal(p,r,{...proof,...delta}),/receipt/);
+ await assert.rejects(j.markArchived(p,r,[]),/artifact IDs/);
+ const saved=await j.markEmptyTerminal(p,r,proof);
+ assert.equal(saved.archived,true);assert.deepEqual(saved.artifactIds,[]);assert.deepEqual(saved.emptyTerminalReceipt,proof);
+ assert.deepEqual(await j.markEmptyTerminal(p,r,proof),saved);
+ assert.equal((await j.listPending(p)).length,0);
+ for(const [id,rows,shutdown] of [['raw',1,'commands-sent'],['unknown',0,'unknown']]){
+  await j.begin({...meta,runId:id,ownerProjectId:'projectA',requireReceipt:true});
+  if(rows)await j.append(p,id,0,[row(1)]);
+  await j.finalize(p,id,{state:'stopped',shutdown,totalRows:rows});
+  await assert.rejects(j.markEmptyTerminal(p,id,{...proof,runId:id}),/mismatched/);
+  assert.equal((await j.recover(p,id)).rows.length,rows);
+ }
+ assert.equal((await j.listPending(p)).length,2);
+});

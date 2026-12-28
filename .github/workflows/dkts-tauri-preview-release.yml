@@ -41,9 +41,15 @@ jobs:
           $featureArgs = @{}
           if ($hotFeature -ceq 'official-hot-main') { $featureArgs.OfficialHotMain = $true }
           $pairedStatus = node dkts/tools/dkts-tauri-preview-release.cjs paired-status-feature
-          if ($LASTEXITCODE -ne 0 -or $pairedStatus -cnotin @('ordinary','paired-status-mcp-candidate','paired-test-context-candidate')) { throw 'Invalid explicit paired status MCP feature request.' }
+          if ($LASTEXITCODE -ne 0 -or $pairedStatus -cnotin @('ordinary','paired-status-mcp-candidate','paired-test-context-candidate','paired-run-product-candidate')) { throw 'Invalid explicit paired status MCP feature request.' }
           if ($pairedStatus -ceq 'paired-status-mcp-candidate') { $featureArgs.PairedStatusMcp = $true }
           if ($pairedStatus -ceq 'paired-test-context-candidate') { $featureArgs.PairedStatusMcp = $true; $featureArgs.PairedTestContextMcp = $true }
+          if ($pairedStatus -ceq 'paired-run-product-candidate') {
+            if ($hotFeature -cne 'official-hot-main') { throw 'Selected-routine DKTS product requires official main host.' }
+            $featureArgs.PairedStatusMcp = $true
+            $featureArgs.PairedTestContextMcp = $true
+            $featureArgs.PairedSelectedRoutineMcp = $true
+          }
           node dkts/tools/dkts-tauri-preview-release.cjs overlay "$env:RUNNER_TEMP/dkts-preview-overlay.json" dkts-shadow
           if ($LASTEXITCODE -ne 0) { throw 'Dedicated DKTS updater overlay failed.' }
           Push-Location dkts-shadow

@@ -1,7 +1,8 @@
 {
-  "version": "0.3.186",
+  "version": "0.3.187",
   "publicKeySha256": "0b934e8cdf5b98d3700a95d0c67aed1d71ab3b4eb6b43e11bcfff7a8b0472a2e",
   "officialHotMain": true,
   "pairedStatusMcp": true,
-  "pairedTestContextMcp": true
+  "pairedTestContextMcp": true,
+  "pairedSelectedRoutineMcp": true
 }

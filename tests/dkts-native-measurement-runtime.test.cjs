@@ -206,7 +206,10 @@ function makeInstrumentContext(modules,options={}){
   project:{capture:()=>{}},
   data:{
    model:{createTable:spec=>({kind:'data.table',rowCount:spec.columns[0]?.values?.length||0,...spec})},
-   artifacts:{publish:artifact=>{published.push(artifact);return {changed:true};}}
+   artifacts:{get:id=>published.findLast(a=>a.id===id)||null,publish:(artifact,opts={})=>{
+    if(opts.appendOnly&&published.some(a=>a.id===artifact.id))throw Error('Append-only collision');
+    published.push(artifact);return {changed:true};
+   }}
   }
  };
  return {ctx,commands,published,status,timerState,get closed(){return closed;}};
@@ -1204,7 +1207,7 @@ test('SMU Pulse I–V uses the installed LPT module and publishes only returned 
   }finally{await api.dispose();}
  }
  for(const [options,message] of [
-  [{missingKult:true},/安装并构建/],
+  [{missingKult:true},/GD DKTSsmu Smupulse.*插件管理器 → Keithley 4200A/],
   [{staleKult:true},/本次运行的关断回执/],
   [{kultShutdownFails:true},/ZE/]
  ]){
@@ -1632,7 +1635,7 @@ test('segmented SMU scans pass one KULT voltage list and preserve point order, r
    assert.equal(commands.filter(cmd=>cmd.startsWith('EX DKTSsmu')).length,hasModule?1:0);
    if(!hasModule){
     assert.equal(result.run.state,'failed');
-    assert.match(result.run.error,/安装并构建 DKTSsmu\/Smupulselist/);
+    assert.match(result.run.error,/接口不匹配.*GD DKTSsmu Smupulselist.*插件管理器 → Keithley 4200A/);
     assert.equal(result.run.shutdown,'not-started');
    }else{
     assert.equal(result.run.state,'completed',result.run.error);
@@ -1809,7 +1812,7 @@ test('R-20261207-009: SMU time bias runs on Smutimed and publishes only returned
   api.start(page,true);
   const result=await api.waitForCompletion();
   assert.equal(result.run.state,'failed');
-  assert.match(result.run.error,/install-DKTSsmu\.cmd 安装并构建 DKTSsmu\/Smutimed/);
+  assert.match(result.run.error,/GD DKTSsmu Smutimed.*插件管理器 → Keithley 4200A/);
   assert.equal(missing.commands.some(row=>row.command.startsWith('EX DKTSsmu')),false);
  }finally{await api.dispose();}
  // A module failure names its return code and the LPT status instead of a bare missing receipt.
@@ -1881,6 +1884,7 @@ test('AI runs an authorized measured plan, archives trace and analysis, and deri
  const commands=new Map(),caps=new Map();
  let project={id:'a',title:'设备 A'},journalState;
  mock.ctx.project.current=()=>project;
+ mock.ctx.project.capture=()=>{project.pluginState={'com.dkts.keithley-4200':{'ai-workflow':JSON.parse(JSON.stringify(journalState))}};};
  mock.ctx.state={create(value){journalState=value;return {get:()=>journalState,patch:patch=>Object.assign(journalState,patch)};}};
  mock.ctx.commands={register:(id,handler)=>commands.set(id,handler)};
  mock.ctx.capabilities.register=(id,spec)=>caps.set(id,spec.methods);
@@ -2030,7 +2034,8 @@ test('R-20261207-005: an unlimited grant has no run count or expiry and still en
  Object.assign(page.timing,{readType:'legacy',firstS:'0',lastS:'0.002',points:'2',spacing:'linear'});
  const commands=new Map(),caps=new Map(),timers=[];
  let journalState;
- mock.ctx.project.current=()=>({id:'a',title:'设备 A'});
+ const project={id:'a',title:'设备 A'};mock.ctx.project.current=()=>project;
+ mock.ctx.project.capture=()=>{project.pluginState={'com.dkts.keithley-4200':{'ai-workflow':JSON.parse(JSON.stringify(journalState))}};};
  mock.ctx.state={create(value){journalState=value;return {get:()=>journalState,patch:patch=>Object.assign(journalState,patch)};}};
  mock.ctx.commands={register:(id,handler)=>commands.set(id,handler)};
  mock.ctx.capabilities.register=(id,spec)=>caps.set(id,spec.methods);
@@ -2265,7 +2270,8 @@ test('MCP submits a saved 30-cycle routine once; the host archives it or stops a
   const commands=new Map(),project={id:'long',title:'synthetic routine'};
   let journal,flow;
   mock.ctx.project.current=()=>project;
-  mock.ctx.state={create(value){journal=value;return {get:()=>journal,patch:x=>Object.assign(journal,x)};}};
+  mock.ctx.project.capture=()=>{project.pluginState={'com.dkts.keithley-4200':{'ai-workflow':JSON.parse(JSON.stringify(journal))}};};
+ mock.ctx.state={create(value){journal=value;return {get:()=>journal,patch:x=>Object.assign(journal,x)};}};
   mock.ctx.commands={register:(id,fn)=>commands.set(id,fn)};
   mock.ctx.events={emit(){}};
   mock.ctx.capabilities.register=()=>{};
@@ -2274,7 +2280,7 @@ test('MCP submits a saved 30-cycle routine once; the host archives it or stops a
    if(update.event==='measurement-started')flow.recordStart(update);
    if(update.event==='measurement-finished')flow.recordFinish(update);
   }});
-  flow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>p,confirmGrant:()=>true});
+  flow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>p,confirmGrant:()=>true,canRetireHotHistory:()=>true});
   try{
    await runtime.connectAndInspect({host:'169.254.111.118',port:1225,expectedSerial:'1498377'});
    assert.equal(await flow.authorize(null,null),true);
@@ -2296,6 +2302,11 @@ test('MCP submits a saved 30-cycle routine once; the host archives it or stops a
    assert.equal(readCount(),fail?9:90);
    assert.equal(call('status').authorization.active,!fail);
    if(fail)assert.throws(()=>call('start',{...req,requestId:'new'}));
+   else{
+    assert.equal(flow.hotUpdateIdle(),false,'explicit nonstanding grant remains active');
+    flow.revoke();assert.equal(flow.hotUpdateIdle(),true,'actual 30-cycle runner completed with exact captured receipt');
+    assert.equal(project.pluginState['com.dkts.keithley-4200']['ai-workflow'].startReceipts[0].rows,90);
+   }
   }finally{flow.revoke();await runtime.dispose();}
  }
 });
@@ -2319,4 +2330,204 @@ test('DKTS new parallel page reaches actual controller path in KXCI mock, preser
   assert.equal(commands.filter(x=>x.startsWith('EX DKTSCoRunCompile')).length,1);
   assert(!commands.includes('AB\0'));assert(commands.includes('GP 10 18\0'));
  }finally{await runtime.dispose()}
+});
+
+// Independent paired-control candidate. Actual DKTS runtime/preflight/runner
+// and Data Center publication, but transport is the existing deterministic
+// in-memory laboratory fixture. No socket or instrument is used.
+test('paired candidate: actual saved DC runtime routine is idempotent, archives its new rows and leaves earlier raw data untouched',async()=>{
+ const {modules}=loadModules(true),mock=makeInstrumentContext(modules),model=modules.get('model'),p=model.validate(model.initial());
+ const page=p.pages.find(row=>row.kind==='dc'),routine=p.routines.find(row=>row.id===page.routineId);routine.loops='30';
+ p.pages=p.pages.filter(row=>row.id===page.id||row.routineId!==routine.id);page.dc.preset='point-by-point';page.dc.strategy.onLimit='stop';
+ Object.assign(page.dc.terminals.D.segments[0],{start:'0',stop:'0.2',step:'0.1'});
+ const project={id:'paired-synthetic-only',history:{},title:'synthetic fixture'},prior={id:'original-fixture',kind:'data.table',columns:[{key:'raw',values:[123,456]}]};
+ mock.published.push(prior);const priorBytes=JSON.stringify(prior);let journal,flow;const commands=new Map(),events=[];
+ mock.ctx.project.current=()=>project;mock.ctx.project.capture=()=>{project.pluginState={'com.dkts.keithley-4200':{'ai-workflow':JSON.parse(JSON.stringify(journal))}};};
+ mock.ctx.state={create(value){journal=value;return {get:()=>journal,patch:x=>Object.assign(journal,x)};}};
+ mock.ctx.commands={register:(id,fn)=>commands.set(id,fn)};mock.ctx.events={emit(){}};mock.ctx.capabilities.register=()=>{};
+ const runtime=modules.get('measurementRuntime').createRuntime(mock.ctx,{onChange:update=>{
+  if(update.event==='measurement-started')flow.recordStart(update);
+  if(update.event==='measurement-finished')flow.recordFinish(update);
+ }});
+ flow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>p,editRevision:()=>0,standingSerial:()=> '1498377',pairedControlEnabled:true});
+ const token=n=>n.toString(16).padStart(32,'0');let control;
+ const {createBridge}=require('./fixtures/paired-run-control-renderer-bridge.cjs'),{webcrypto}=require('node:crypto');
+ const nativeRecords=[];
+ const bridge=createBridge({enabled:true,session:token(100),cryptoImpl:webcrypto,createControl:authority=>(control=flow.createPairedRoutineControl(authority)),native:{
+  approve:async()=>({leaseToken:token(101),selectionToken:token(102)}),
+  claimStart:async()=>{events.push('commit-before-run');return {commitToken:token(103),runToken:token(104)};},
+  claimStop:async()=>true,record:async row=>{events.push(row.receipt.state);nativeRecords.push(row);return true;},complete:async()=>true
+ }});
+ try{
+  // makeInstrumentContext intercepts every transport call; this name is never resolved.
+  await runtime.connectAndInspect({host:'fixture.in-memory.invalid',port:1225,expectedSerial:'1498377'});
+  const selected=await bridge.deliver({kind:'open',ticket:token(110)});assert.equal(selected.canStart,true);assert.equal(selected.loopCount,30);assert.equal(selected.steps[0],'dc-point-by-point');
+  const request={requestId:token(1),selectionToken:selected.selectionToken},start=await bridge.deliver({kind:'start',ticket:token(111),leaseToken:token(101),...request});assert.ok(['running','terminal'].includes(start.state));
+  const replay=await control.start(request);assert.equal(replay.runToken,start.runToken);
+  const done=await runtime.waitForCompletion();await control.waitDurable();assert.equal(done.run.state,'completed',done.run.error);assert.equal(runtime.status().runId,'dkts-routine-paired-'+token(104));
+  assert.equal(done.rows,90);assert.equal(mock.commands.filter(r=>r.command==='TI1\0').length,90);
+  const receipt=control.status({runToken:start.runToken});assert.equal(receipt.state,'terminal');assert.equal(receipt.rows,90);assert.equal(receipt.shutdown,'commands-sent');assert.equal(receipt.archive,'archived');
+  assert.equal((await control.start(request)).state,'terminal');assert.equal(mock.commands.filter(r=>r.command==='TI1\0').length,90);
+  assert.equal(journal.runs.length,1);assert.equal(journal.runs[0].source,'paired-selected-routine');assert.ok(journal.runs[0].artifactIds.length);
+  assert.equal(JSON.stringify(mock.published[0]),priorBytes);assert.ok(mock.published.length>1);assert.equal(events.filter(x=>x==='commit-before-run').length,1);
+  assert.equal(control.hotUpdateIdle(),true);assert.equal(flow.hotUpdateIdle(),true);
+  const durable=nativeRecords.find(r=>r.receipt.archive==='archived');assert.ok(/^[0-9a-f]{64}$/.test(durable.runFingerprint));assert.ok(/^[0-9a-f]{64}$/.test(durable.archiveFingerprint));
+  assert.equal(durable.runFingerprint,nativeRecords.find(r=>r.receipt.state==='running').runFingerprint);
+  assert(!JSON.stringify(nativeRecords).includes('1498377'));assert(!JSON.stringify(nativeRecords).includes('original-fixture'));
+ }finally{control.revoke();await runtime.dispose();}
+});
+test('paired candidate: genuine compiled DC preflight and explicit exact-owned stop use existing runner/cleanup',async()=>{
+ const {modules}=loadModules(true),mock=makeInstrumentContext(modules),model=modules.get('model'),p=model.validate(model.initial());
+ const page=p.pages.find(row=>row.kind==='dc'),routine=p.routines.find(row=>row.id===page.routineId);routine.loops='10';
+ p.pages=p.pages.filter(row=>row.id===page.id||row.routineId!==routine.id);page.dc.preset='optimized';
+ Object.assign(page.dc.terminals.D.segments[0],{start:'0',stop:'0.1',step:'0.1'});
+ // Hold the first actual optimized KXCI fixture ME1 exchange until the
+ // exact stop request is delivered. No timing assumption about fast mock
+ // I/O or WebCrypto/native local acknowledgement scheduling.
+ let releaseGate,gated=false,gate=new Promise(resolve=>{releaseGate=resolve;});
+ const baseInvoke=mock.ctx.capabilities.invoke;
+ mock.ctx.capabilities.invoke=async (id,method,payload)=>{
+  const value=await baseInvoke(id,method,payload);
+  if(!gated&&method==='exchange'&&Buffer.from(payload?.base64||'','base64').toString('ascii')==='ME1\0'){
+   gated=true;await gate;
+  }
+  return value;
+ };
+ const project={id:'paired-stop-fixture',history:{},title:'synthetic fixture'};let journal,flow,stopTask;const token=n=>n.toString(16).padStart(32,'0');let control;
+ mock.ctx.project.current=()=>project;mock.ctx.project.capture=()=>{project.pluginState={'com.dkts.keithley-4200':{'ai-workflow':JSON.parse(JSON.stringify(journal))}};};mock.ctx.state={create(value){journal=value;return {get:()=>journal,patch:x=>Object.assign(journal,x)};}};
+ mock.ctx.commands={register(){}};mock.ctx.events={emit(){}};mock.ctx.capabilities.register=()=>{};
+ const runtime=modules.get('measurementRuntime').createRuntime(mock.ctx,{onChange:update=>{
+  if(update.event==='measurement-started')flow.recordStart(update);
+  if(update.event==='measurement-finished')flow.recordFinish(update);
+ }});
+ flow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>p,editRevision:()=>0,standingSerial:()=> '1498377',pairedControlEnabled:true});
+ const {createBridge}=require('./fixtures/paired-run-control-renderer-bridge.cjs'),{webcrypto}=require('node:crypto');
+ const bridge=createBridge({enabled:true,session:token(200),cryptoImpl:webcrypto,createControl:authority=>(control=flow.createPairedRoutineControl(authority)),native:{
+  approve:async()=>({leaseToken:token(201),selectionToken:token(202)}),claimStart:async()=>({commitToken:token(203),runToken:token(204)}),claimStop:async()=>true,record:async()=>true,complete:async()=>true
+ }});
+ try{
+  await runtime.connectAndInspect({host:'fixture.in-memory.invalid',port:1225,expectedSerial:'1498377'});
+  const scope=await bridge.deliver({kind:'open',ticket:token(210)});assert.equal(scope.steps[0],'dc-system');
+  const start=await bridge.deliver({kind:'start',ticket:token(211),leaseToken:token(201),requestId:token(1),selectionToken:scope.selectionToken});assert.equal(start.state,'running');
+  for(let i=0;!gated&&i<200;i++)await new Promise(r=>setTimeout(r,1));assert.equal(gated,true,'Actual optimized runtime reaches fixture ME1');
+  stopTask=bridge.deliver({kind:'stop',ticket:token(212),leaseToken:token(201),requestId:token(2),runToken:start.runToken});const stop=await stopTask;assert.ok(['stopping','terminal'].includes(stop.state));releaseGate();
+  const done=await runtime.waitForCompletion();await control.waitDurable();assert.equal(done.run.state,'stopped',done.run.error);
+  const status=control.status({runToken:start.runToken});assert.equal(status.state,'terminal');assert.equal(status.outcome,'stopped');assert.ok(['commands-sent','not-started'].includes(status.shutdown));
+  assert.equal(status.archive,'archived');assert.equal(journal.runs.length,1);assert.equal(journal.runs[0].continuation,false);assert.equal(control.hotUpdateIdle(),true);
+ }finally{releaseGate();control.revoke();await runtime.dispose();}
+});
+
+// Independent *actual cross-process* Rust broker + durable journal -> fixed
+// private renderer mailbox -> real existing DKTS compiler/runner/archival
+// path. Only the instrument transport remains the existing in-memory fixture.
+// Ordinary release tests never start this native proof executable.
+async function pairedNativeProcessCase(mode){
+ const {startNativeFixture}=require('./fixtures/paired-run-control-native-client.cjs'),{createBridge}=require('./fixtures/paired-run-control-renderer-bridge.cjs'),{webcrypto}=require('node:crypto');
+ const {modules}=loadModules(true),mock=makeInstrumentContext(modules),model=modules.get('model'),p=model.validate(model.initial());
+ const token=n=>n.toString(16).padStart(32,'0'),page=p.pages.find(r=>r.kind==='dc'),routine=p.routines.find(r=>r.id===page.routineId);
+ routine.loops=mode==='complete'?'30':'10';p.pages=p.pages.filter(row=>row.id===page.id||row.routineId!==routine.id);
+ page.dc.preset=mode==='complete'?'point-by-point':'optimized';page.dc.strategy.onLimit='stop';
+ Object.assign(page.dc.terminals.D.segments[0],{start:'0',stop:'0.2',step:'0.1'});
+ const project={id:'actual-native-broker-fixture-'+mode,history:{},title:'synthetic original project'};
+ const prior={id:'older-synthetic-record',kind:'data.table',columns:[{key:'raw',values:[4,7,12]}]};
+ mock.published.push(prior);const priorBytes=JSON.stringify(prior);let journal,flow,control,bridge,native;
+ let releaseGate,gated=false;const gate=new Promise(r=>{releaseGate=r;});
+ if(mode!=='complete'){
+  const oldInvoke=mock.ctx.capabilities.invoke;
+  mock.ctx.capabilities.invoke=async(id,method,payload)=>{
+   const value=await oldInvoke(id,method,payload);
+   if(!gated&&method==='exchange'&&Buffer.from(payload?.base64||'','base64').toString('ascii')==='ME1\0'){gated=true;await gate;}
+   return value;
+  };
+ }
+ mock.ctx.project.current=()=>project;mock.ctx.project.capture=()=>{project.pluginState={'com.dkts.keithley-4200':{'ai-workflow':JSON.parse(JSON.stringify(journal))}};};
+ mock.ctx.state={create(value){journal=value;return {get:()=>journal,patch:x=>Object.assign(journal,x)};}};
+ mock.ctx.commands={register(){}};mock.ctx.events={emit(){}};mock.ctx.capabilities.register=()=>{};
+ const runtime=modules.get('measurementRuntime').createRuntime(mock.ctx,{onChange:update=>{
+  if(update.event==='measurement-started')flow.recordStart(update);
+  if(update.event==='measurement-finished')flow.recordFinish(update);
+ }});
+ try{
+  flow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>p,editRevision:()=>0,standingSerial:()=> '1498377',pairedControlEnabled:true});
+  native=await startNativeFixture();
+  bridge=createBridge({enabled:true,session:native.session,cryptoImpl:webcrypto,native:native.native,createControl:authority=>(control=flow.createPairedRoutineControl(authority))});
+  await runtime.connectAndInspect({host:'fixture.in-memory.invalid',port:1225,expectedSerial:'1498377'});
+  const selected=await bridge.deliver(await native.request('controllerOpen'));
+  assert.equal(selected.canStart,true);assert.equal(selected.steps[0],mode==='complete'?'dc-point-by-point':'dc-system');
+  const input={requestId:token(1),selectionToken:selected.selectionToken};
+  const dispatched=await native.request('controllerStart',input);
+  assert.equal(dispatched.packet.kind,'start');assert.equal(dispatched.packet.requestId,input.requestId);
+  const duplicateBefore=await native.request('controllerStart',input);assert.equal(duplicateBefore.packet,null);
+  const started=await bridge.deliver(dispatched.packet);assert(started.runToken);assert.ok(['running','terminal'].includes(started.state));
+  assert.equal((await native.request('controllerStart',input)).packet,null);
+  if(mode!=='complete'){
+   for(let i=0;!gated&&i<500;i++)await new Promise(r=>setTimeout(r,1));assert.equal(gated,true,'Real optimized runner reached fake transport ME1');
+   if(mode==='stop'){
+    const stop=await native.request('controllerStop',{requestId:token(2),runToken:started.runToken});
+    assert.equal(stop.packet.kind,'stop');assert.equal(stop.packet.runToken,started.runToken);
+    assert.equal((await native.request('controllerStop',{requestId:token(2),runToken:started.runToken})).packet,null);
+    const stopped=await bridge.deliver(stop.packet);assert.equal(stopped.stopRequested,true);
+   }else{
+    const revoked=await native.request('controllerRevoke');assert.equal(revoked.kind,'revoke');
+    // The exact old owner stop request is latched immediately; no arbitrary
+    // later local run or raw data is touched.
+    const report=await bridge.deliver(revoked);assert.equal(report.idle,false);
+   }
+   releaseGate();
+  }
+  const completed=await runtime.waitForCompletion();await control.waitDurable();
+  assert.equal(completed.run.state,mode==='complete'?'completed':'stopped',completed.run.error);
+  if(mode==='complete'){assert.equal(completed.rows,90);assert.equal(mock.commands.filter(r=>r.command==='TI1\0').length,90);}
+  if(mode!=='revoke'){
+   const status=await native.request('controllerStatus',{startRequestId:token(1)});
+   assert.equal(status.runToken,started.runToken);assert.equal(status.state,'terminal');assert.equal(status.archive,'archived');
+   assert.equal(status.outcome,mode==='complete'?'completed':'stopped');
+   const replay=await native.request('controllerStart',input);assert.equal(replay.packet,null);assert.equal(replay.receipt.runToken,started.runToken);
+  }else{
+   await assert.rejects(native.request('controllerStatus',{startRequestId:token(1)}),/rejected/);
+  }
+  const summary=await native.request('controllerSummary');assert.equal(summary.starts,1);assert.equal(summary.archived,1);assert.equal(summary.busy,false);
+  assert.equal(bridge.hotUpdateIdle(),true);assert.equal(journal.runs.length,1);assert.equal(journal.runs[0].source,'paired-selected-routine');
+  assert.equal(JSON.stringify(mock.published[0]),priorBytes);assert.ok(mock.published.length>=1);
+  const recovery=await native.stop();native=null;assert.equal(recovery.historyVerified,true);assert.equal(recovery.recoveryOnly,true);assert.equal(recovery.archived,1);
+ }finally{releaseGate();if(bridge)await bridge.dispose().catch(()=>{});await runtime.dispose();native?.dispose();}
+}
+test('paired native process: durable Rust broker and actual .289 point DC compiler/runner/archive', {skip:!process.env.DKTS_PAIRED_NATIVE_FIXTURE},async()=>pairedNativeProcessCase('complete'));
+test('paired native process: durable Rust broker and actual .289 exact optimized DC stop/cleanup', {skip:!process.env.DKTS_PAIRED_NATIVE_FIXTURE},async()=>pairedNativeProcessCase('stop'));
+test('paired native process: native revoke with actual .289 owned optimized DC runner', {skip:!process.env.DKTS_PAIRED_NATIVE_FIXTURE},async()=>pairedNativeProcessCase('revoke'));
+
+test('actual paired DC runner handles a preexisting stable native run collision without replacing old raw bytes or measuring twice',async()=>{
+ const {modules}=loadModules(true),mock=makeInstrumentContext(modules),model=modules.get('model'),p=model.validate(model.initial());
+ const token=n=>n.toString(16).padStart(32,'0'),page=p.pages.find(row=>row.kind==='dc'),routine=p.routines.find(row=>row.id===page.routineId);
+ routine.loops='1';p.pages=p.pages.filter(row=>row.id===page.id||row.routineId!==routine.id);page.dc.preset='point-by-point';page.dc.strategy.onLimit='stop';
+ Object.assign(page.dc.terminals.D.segments[0],{start:'0',stop:'0.2',step:'0.1'});
+ const runId='dkts-routine-paired-'+token(104),prior={id:'dkts:kxci:'+runId+'-c1-s1',kind:'data.table',columns:[{key:'raw',values:[123,456]}]};
+ mock.published.push(prior);const oldBytes=JSON.stringify(prior),project={id:'collision-original-synthetic',history:{},title:'collision fixture'};
+ let journal,flow,control;
+ mock.ctx.project.current=()=>project;mock.ctx.project.capture=()=>{project.pluginState={'com.dkts.keithley-4200':{'ai-workflow':JSON.parse(JSON.stringify(journal))}};};
+ mock.ctx.state={create(value){journal=value;return{get:()=>journal,patch:x=>Object.assign(journal,x)};}};
+ mock.ctx.commands={register(){}};mock.ctx.events={emit(){}};mock.ctx.capabilities.register=()=>{};
+ const runtime=modules.get('measurementRuntime').createRuntime(mock.ctx,{onChange:update=>{
+  if(update.event==='measurement-started')flow.recordStart(update);
+  if(update.event==='measurement-finished')flow.recordFinish(update);
+  if(update.event==='measurement-data-restored')flow.recordRestore(update);
+ }});
+ flow=modules.get('aiWorkflow').create(mock.ctx,{model,runtime,state:()=>p,editRevision:()=>0,standingSerial:()=> '1498377',pairedControlEnabled:true});
+ const nativeRecords=[];control=flow.createPairedRoutineControl({approve:async()=>({leaseToken:token(101),selectionToken:token(102)}),current:()=>true,
+  claimStart:async()=>({commitToken:token(103),runToken:token(104)}),claimStop:async()=>true,record:async row=>{nativeRecords.push(row);return true;}});
+ try{
+  await runtime.connectAndInspect({host:'fixture.in-memory.invalid',port:1225,expectedSerial:'1498377'});
+  const scope=await control.open(),request={requestId:token(1),selectionToken:scope.selectionToken};
+  const started=await control.start(request);const done=await runtime.waitForCompletion();await control.waitDurable();
+  assert.equal(runtime.status().runId,runId);assert.equal(done.run.state,'completed');assert.equal(done.rows,3);assert.match(done.publishError,/Conflicting existing paired measurement/);
+  assert.equal(JSON.stringify(mock.published[0]),oldBytes);assert.equal(mock.published.length,1);
+  assert.equal(control.status({runToken:started.runToken}).archive,'pending');assert.equal(control.hotUpdateIdle(),false);
+  assert.equal(journal.runs[0].publicationDeferred,true);assert(!nativeRecords.some(r=>r.receipt.archive==='archived'));
+  const readCount=mock.commands.filter(r=>r.command==='TI1\0').length;assert.equal(readCount,3);
+  runtime.flushPendingResults();await control.waitDurable();
+  assert.equal(JSON.stringify(mock.published[0]),oldBytes);assert.equal(mock.published.length,1);
+  assert.equal(mock.commands.filter(r=>r.command==='TI1\0').length,readCount);
+  assert.equal((await control.start(request)).archive,'pending');
+  await assert.rejects(control.start({requestId:token(2),selectionToken:scope.selectionToken}),/unavailable/);
+ }finally{control.revoke();await runtime.dispose();}
 });

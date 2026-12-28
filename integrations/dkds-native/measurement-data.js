@@ -660,6 +660,41 @@ function publishTimeEvents(ctx,opts){
  if(!artifacts.length)throw Error('No time event received any instrument sample');
  return {...artifacts[0],rows:opts.rows.length,artifacts,canonical:true,unprocessed:true};
 }
+// Only the native private scope chooses this CSPRNG run identity. A
+// concrete ID is stable across retries and independent of wall-clock time.
+const pairedRunId=id=>typeof id==='string'&&/^dkts-routine-paired-[a-f0-9]{32}$/.test(id)&&!id.endsWith('0'.repeat(32));
+function sameAppendArtifact(a,b,root=true){
+ if(Object.is(a,b))return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object')return false;
+ const seq=v=>Array.isArray(v)||ArrayBuffer.isView(v)&&!(v instanceof DataView);
+ if(seq(a)||seq(b)){
+  if(!seq(a)||!seq(b)||a.length!==b.length)return false;
+  for(let i=0;i<a.length;i++)if(!sameAppendArtifact(a[i],b[i],false))return false;
+  return true;
+ }
+ const keys=o=>Object.keys(o).filter(k=>!root||!['createdAt','updatedAt'].includes(k)).sort();
+ const ak=keys(a),bk=keys(b);
+ return ak.length===bk.length&&ak.every((key,i)=>key===bk[i]&&sameAppendArtifact(a[key],b[key],false));
+}
+function appendOnlyContext(ctx,current){
+ const source=ctx.data.artifacts,owner=ctx.project?.current?.();
+ const check=()=>{if(current?.()!==true||ctx.project?.current?.()!==owner)throw Error('Original paired measurement project changed; journal kept');};
+ const store={...source,publish(artifact,options={}){
+  check();const existing=source.get?.(artifact.id);
+  if(existing){
+   if(!sameAppendArtifact(existing,artifact))throw Error('Conflicting existing paired measurement; kept journal: '+artifact.id);
+   return {id:artifact.id,artifact:existing,changed:false};
+  }
+  // Core also refuses overwrite atomically; a synchronous event/other
+  // listener cannot cause a later child of this run to hit a new project.
+  const written=source.publish(artifact,{...options,appendOnly:true});
+  check();
+  const actual=source.get?.(artifact.id);
+  if(!sameAppendArtifact(actual,artifact))throw Error('Original paired measurement publication changed; journal kept: '+artifact.id);
+  return written;
+ }};
+ return {...ctx,data:{...ctx.data,artifacts:store},project:{...ctx.project,capture:()=>{check();const captured=ctx.project?.capture?.();check();return captured;}}};
+}
 function publishRun(ctx,opts){
  const rows=opts.rows;
  if(Array.isArray(opts.scope?.timeEvents)&&opts.scope.timeEvents.length>1)return publishTimeEvents(ctx,opts);
@@ -747,6 +782,6 @@ function publishSequence(ctx,opts){
  }
  return {rows:opts.rows.length,artifacts,errors,canonical:true,unprocessed:true};
 }
- const api=Object.freeze({originalRange,pundSummary,pundMetadata,enduranceSummary,enduranceMetadata,peLoopSummary,peLoopMetadata,publishRaw,publishRun,publishSequence,statusSummary,assignAxes,localStamp,owner:OWNER,fields:FIELDS.map(x=>x[0])});
+ const api=Object.freeze({originalRange,pundSummary,pundMetadata,enduranceSummary,enduranceMetadata,peLoopSummary,peLoopMetadata,publishRaw,publishRun,pairedRunId,sameAppendArtifact,appendOnlyContext,publishSequence,statusSummary,assignAxes,localStamp,owner:OWNER,fields:FIELDS.map(x=>x[0])});
  window.DKDSPluginModules.define(OWNER,'measurementData',api,{replace:true});
 })();

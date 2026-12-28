@@ -89,3 +89,22 @@ test('current-test scope requires both explicit booleans and never changes the o
  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'..','.github/workflows/dkts-tauri-preview-release.yml'),'utf8');
  assert.match(source,/paired-test-context-candidate'\) \{ \$featureArgs\.PairedStatusMcp = \$true; \$featureArgs\.PairedTestContextMcp = \$true \}/);
 });
+
+
+test('selected-routine release requires explicit three scopes and official signed main host; ordinary lane stays unchanged',()=>{
+ const all={pairedStatusMcp:true,pairedTestContextMcp:true,pairedSelectedRoutineMcp:true,officialHotMain:true};
+ assert.equal(release.pairedStatusFeature(all),'paired-run-product-candidate');
+ assert.equal(release.pairedStatusFeature({...all,pairedSelectedRoutineMcp:false}),'paired-test-context-candidate');
+ assert.equal(release.pairedStatusFeature({pairedSelectedRoutineMcp:false}),'ordinary');
+ for(const flag of ['true',1,null,{},[]])assert.throws(()=>release.pairedStatusFeature({...all,pairedSelectedRoutineMcp:flag}),/boolean/);
+ for(const flag of ['pairedStatusMcp','pairedTestContextMcp','officialHotMain']){
+   const missing={...all};delete missing[flag];
+   assert.throws(()=>release.pairedStatusFeature(missing),/requires/);
+   assert.throws(()=>release.pairedStatusFeature({...all,[flag]:false}),/requires/);
+ }
+ const flow=fs.readFileSync(path.join(root,'.github/workflows/dkts-tauri-preview-release.yml'),'utf8');
+ const newLane=flow.split("if ($pairedStatus -ceq 'paired-run-product-candidate') {")[1].split('          node dkts/tools/dkts-tauri-preview-release.cjs overlay')[0];
+ assert.match(newLane,/official-hot-main/);
+ for(const name of ['PairedStatusMcp','PairedTestContextMcp','PairedSelectedRoutineMcp'])assert.ok(newLane.includes('$featureArgs.'+name+' = $true'));
+ assert.doesNotMatch(newLane,/paired-run-product-branded-proof|dkts-shadow-ci|top-ci|fixture/);
+});
