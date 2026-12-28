@@ -3873,3 +3873,7 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 ### 2026-12-28 · DKTS 0.3.153 release source
 - Pin DKDS Core `2d92be75b76a3afa62c77df42fc6dbc03f9be718` (3.72.123), for the independent resource owner and active-only KULT status/retry. Keep the product-specific plugin selection and payload protection.
 - Include the canonical .285 ZIP, SHA-256 `6e78f7dfbb90be96c485058600c9c922698c96136f6b51726a645c594d848f83`. No KULT module code, instrument command or measurement-data changes.
+
+### 2026-12-28 · DKTS 0.3.154 release source
+- Pin DKDS Core `95845f29f2befc0e67c9d2922596f085424af3b3` (3.72.125), for common framework checks with real resource-card renderer. Preserve product-specific plugin selection and signed native members.
+- Bundle exact .286 ZIP SHA-256 `3a9ce06bf105ed711813c250887501b5990757c08f29ea02f8cbe21fd5f4ad98` from the independent signed channel. Existing histories and KULT resource files unchanged.

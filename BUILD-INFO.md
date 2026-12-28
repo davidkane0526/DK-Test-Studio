@@ -1,10 +1,14 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a634` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.153`.
-- **Pinned read-only DKDS source:** 3.72.123 (2d92be75b76a), see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.285` (same source and exact archive bytes as the independent update).
-- **Previous published full release:** `V0.3.152 a634`.
+- **Development identity:** `a637` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.154`.
+- **Pinned read-only DKDS source:** 3.72.125 (95845f29f2be), see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.286` (same source and exact archive bytes as the independent update).
+- **Previous published full release:** `V0.3.153 a637`.
+
+## 2026-12-28 · Core 3.72.125 / shared framework and resource-card renderer
+- Adopt common framework checks and real resource-card rendering; preserve product-specific plugin set.
+- Bundle independently signed .286, fixing DC generated outer values and SMU timed alignment. Keep old scientific data and the existing KULT resource payload unchanged.
 
 ## 2026-12-28 · Core 3.72.123 / KULT resource management
 - Use the same desktop plugin-management state and retry workflow for the local instrument; inactive resource polling is timer-free. The host remains product-isolated.
