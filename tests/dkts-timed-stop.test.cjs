@@ -27,7 +27,7 @@ function setup(blocks={}){
   async measurementExchange(command){
    commands.push(command);
    if(blocks.before&&command===program.description){blocks.before.enter();await blocks.before.waiting;}
-   if(command===program.description)return signature;
+   if(command===program.description){if(blocks.gdReadError)throw Error('GD fixture: peer reset');return blocks.badGd?'wrong ABI':signature;}
    if(command===program.moduleExecute){didExecute=true;busy=true;return 'ACK';}
    if(command==='SP')return busy?'16':'0';
    if(command===program.receipt){blocks.read?.enter();await blocks.read?.waiting;return '1';}
@@ -180,3 +180,13 @@ test('Smutimed runner archives signed Ib and Vb separately from the planned B bi
  assert.equal(commands.filter(c=>c===p.moduleExecute).length,1);
  assert.ok(commands.includes('ZE'));
 });
+
+// Re-enter the real runner after a failed GD; never synthesize an installation or replay EX.
+for(const [failure,detail] of [['read','GD fixture: peer reset'],['mismatch','不匹配']]){
+ test('KULT SMU '+failure+' shows the instrument-local plugin card without starting EX; explicit next run recovers',async()=>{
+  const blocks=failure==='read'?{gdReadError:true}:{badGd:true};const f=setup(blocks);
+  f.start(timed);const r=await f.runner.waitForCompletion();assert.equal(r.state,'failed');assert.ok(r.error.includes('GD DKTSsmu Smutimed'));assert.ok(r.error.includes(detail));
+  assert.match(r.error,/4200A 本机/);assert.match(r.error,/插件管理器 → Keithley 4200A/);assert.match(r.error,/远程电脑/);assert.doesNotMatch(r.error,/install-.*\.cmd/i);assert.ok(!f.commands.some(c=>c.startsWith('EX ')));
+  blocks.gdReadError=blocks.badGd=false;f.start(timed);const next=await f.runner.waitForCompletion();assert.equal(next.state,'completed');assert.equal(next.totalRows,600);assert.equal(f.commands.filter(c=>c.startsWith('EX ')).length,1);
+ });
+}

@@ -1332,9 +1332,8 @@ async function executeSmuPulseTask(p,io){
   if(cancelled())return {state:'stopped',shutdown,error};
   switched=true;
   await command('UL');await status();
-  const installHint='请在 4200A 上运行 install-DKTSsmu.cmd 安装并构建 DKTSsmu/'+p.module+'。';
-  const description=await command(p.description,true).catch(()=>{throw Error('未读到仪器模块。'+installHint);});
-  if(kultSignature(description)!==p.signature)throw Error('仪器模块版本或接口未核验。'+installHint);
+  let description;try{description=await command(p.description,true)}catch(e){throw corunTaskApi().kultInterfaceError(p.description,false,e)}
+  if(kultSignature(description)!==p.signature)throw corunTaskApi().kultInterfaceError(p.description,true);
   if(!cancelled()){
    attempted=true;
    const moduleReply=command(p.moduleExecute);

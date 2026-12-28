@@ -3864,3 +3864,8 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 ### 2026-12-28 · DKTS 0.3.152 release source
 - Pin DKDS Core `9698e47042a77035f3f5e9d82903ff65a464e754` (3.72.121), including the shared menu/keyboard, translated content sizing and deferred-registration changes. Keep the DKTS product-specific plugin selection.
 - Include the canonical, independently signed 4200A 0.8.284 archive (2,089,695 bytes; SHA-256 `4bed4cbfa580fd66e8d07e967a185bda3115616840caa626fd960f12e2f5794e`). This wrapper does not change hardware instructions, source data or the independent update channel.
+
+### 0.8.285 · 桌面 KULT 资源实际入口（独立插件候选）
+- R-20261228-KULT-01：公开 .284 ZIP 的 `resources/kult-v1.json`（38,062 字节，SHA256 `e6f0496f02083b563d78eabdf1c52d95f5ad22b8a61b42bf05bb33eecadaa0dd`）和在线后备完全一致；四个测量模块及头文件均和 `.284` 源码一致。ZIP 中没有旧版单独源码包的 `install-DKTSsmu.cmd`。
+- 修复实际执行失败路径：单/列表 SMU 脉冲、SMU 定时及双 PMU + SMU CoRun 在 `GD` 失败/ABI 不符时，保留具体 GD、原始错误原因且不发 EX，指明 4200A 本机的桌面版「插件管理器 → Keithley 4200A」。不把读异常断言为模块丢失、不自动重跑测量。旧宿主也有此状态入口，不依赖未来的重试按钮。更新中英文错误和当前安装指南，保留旧手工源码文档。
+- 以正式 c059c772 / 锁 fd2f4bab 为起点。原执行器合成失败四例全部先红；两条路径人工再发起后正常恢复（SMU 600 合成点；CoRun 三经独立列）。固定 Core 3.72.119 的完整 `tests/*.test.cjs` 加模块独立事务组，932/932 通过。未操作真实设备或用户数据；KULT 文件内容、采集协议、原始数据格式与宿主应用更新索引不变。未签发时不视为正式上线。

@@ -1204,7 +1204,7 @@ test('SMU Pulse I–V uses the installed LPT module and publishes only returned 
   }finally{await api.dispose();}
  }
  for(const [options,message] of [
-  [{missingKult:true},/安装并构建/],
+  [{missingKult:true},/GD DKTSsmu Smupulse.*插件管理器 → Keithley 4200A/],
   [{staleKult:true},/本次运行的关断回执/],
   [{kultShutdownFails:true},/ZE/]
  ]){
@@ -1632,7 +1632,7 @@ test('segmented SMU scans pass one KULT voltage list and preserve point order, r
    assert.equal(commands.filter(cmd=>cmd.startsWith('EX DKTSsmu')).length,hasModule?1:0);
    if(!hasModule){
     assert.equal(result.run.state,'failed');
-    assert.match(result.run.error,/安装并构建 DKTSsmu\/Smupulselist/);
+    assert.match(result.run.error,/接口不匹配.*GD DKTSsmu Smupulselist.*插件管理器 → Keithley 4200A/);
     assert.equal(result.run.shutdown,'not-started');
    }else{
     assert.equal(result.run.state,'completed',result.run.error);
@@ -1809,7 +1809,7 @@ test('R-20261207-009: SMU time bias runs on Smutimed and publishes only returned
   api.start(page,true);
   const result=await api.waitForCompletion();
   assert.equal(result.run.state,'failed');
-  assert.match(result.run.error,/install-DKTSsmu\.cmd 安装并构建 DKTSsmu\/Smutimed/);
+  assert.match(result.run.error,/GD DKTSsmu Smutimed.*插件管理器 → Keithley 4200A/);
   assert.equal(missing.commands.some(row=>row.command.startsWith('EX DKTSsmu')),false);
  }finally{await api.dispose();}
  // A module failure names its return code and the LPT status instead of a bare missing receipt.

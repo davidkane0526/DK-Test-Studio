@@ -32,3 +32,10 @@ test('pinch zoom lives in the framework only',()=>{
  for(const name of fs.readdirSync(plugin).filter(entry=>entry.endsWith('.js')))
   assert.doesNotMatch(fs.readFileSync(path.join(plugin,name),'utf8'),/touchstart|touchmove/,name);
 });
+test('SMU and CoRun GD diagnostics translate the real local action while keeping the raw command and cause',()=>{
+ const {kultInterfaceError}=require('../integrations/dkds-native/corun-task.js'),language=create();language.build(Object.values(tables()));
+ for(const [cmd,mismatch] of [['GD DKTSsmu Smutimed',false],['GD DKTSCoRunCompile PmusmuCorun',true]]){
+  const english=language.translate(kultInterfaceError(cmd,mismatch,mismatch?undefined:Error('GD fixture: peer reset')).message);
+  assert.doesNotMatch(english,/[㐀-鿿]/);assert.ok(english.includes(cmd));assert.match(english,/Plugin Manager → Keithley 4200A/);assert.match(english,/A remote computer/);assert.match(english,/EX was not sent/);if(!mismatch)assert.match(english,/GD fixture: peer reset/);
+ }
+});

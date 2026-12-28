@@ -1,6 +1,14 @@
 # 在 Keithley 4200A 安装 DKTS SMU 脉冲用户模块
 
-## 一键安装（推荐）
+## 当前桌面版（推荐）
+
+在装有 Keithley KULT 的 4200A 本机运行 DKTS（Electron 或 Tauri），打开「插件管理器 → Keithley 4200A」看状态，不需要单独下载 CMD。后台优先使用 4200A 插件 ZIP 中的固定版本资源，安装 `DKTSsmu` 的 `Smupulse`、`Smupulselist`、`Smutimed` 和 `DKTSCoRunCompile` 的 `PmusmuCorun`。
+
+- 「资源等待空闲」：先结束测试，再退出 KXCI/Clarius；主机会重试，不要在测量中关闭它们。「资源已就绪」后重新启动 KXCI，再执行测试。
+- 「需在设备上安装」：确认是在 4200A 本机运行 Windows 桌面版，且已装原厂 KULT；不会从远程电脑往仪器静默复制。
+- 「资源安装失败」：核对 KULT 本机工具链、是否有同名但不同内容的自定义库。不删除原用户库；旧宿主纠正原因后可重启桌面版再尝试。单凭该徽章不能确认硬件返回或测量精度。
+
+## 旧版或单独源码包：手工安装
 
 1. 把本文件夹的 `install-DKTSsmu.cmd`、`install-DKTSsmu.ps1`、`Smupulse.c`、`Smupulselist.c`、`Smutimed.c` 五个文件拷到 4200A 上的同一个文件夹。
 2. 关闭 Clarius 和 KXCI，双击 `install-DKTSsmu.cmd`。

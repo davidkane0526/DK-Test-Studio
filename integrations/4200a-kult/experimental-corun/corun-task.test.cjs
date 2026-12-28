@@ -14,7 +14,7 @@ function fixture(options={}){
     if(cmd==='SP')return started?(options.busyForever||polls++<2?'16':'0'):(options.initialBusy?'16':'0');
     if(cmd===':PMU:TEST:STATUS?')return '0';
     if(cmd==='UL'||cmd==='DE')return '';
-    if(cmd===plan.description)return options.badSignature?'wrong':describe;
+    if(cmd===plan.description){if(options.gdReadError)throw Error('GD fixture: peer reset');return options.badSignature?'wrong':describe;}
     if(cmd===plan.execute){assert.equal(reply,false);started=true;if(options.stopAfterEX)stopped=true;return ''}
     if(cmd===plan.metaQuery)return meta.join(';');
     if(cmd===plan.receiptQuery)return options.badReceipt?'513':'513';
@@ -28,3 +28,11 @@ function fixture(options={}){
 test('transaction orders known GD, one EX, idle check then exact GP and DE',async()=>{const f=fixture(),r=await executeCorun(input(),f.io);assert.equal(r.state,'completed');assert.equal(r.shutdown,'commands-sent');assert.equal(r.result.pmuB[0][3],4294967295);assert.equal(f.released.uncertain,false);assert.equal(f.commands.filter(s=>s.startsWith('EX ')).length,1);assert(f.commands.indexOf('GP 16 32')>f.commands.indexOf(f.commands.find(s=>s.startsWith('EX '))));assert(!f.commands.some(s=>s==='AB'||s==='ZE'))});
 test('cancel after EX defers until full raw data and cleanup; no abort',async()=>{const f=fixture({stopAfterEX:true}),r=await executeCorun(input(),f.io);assert.equal(r.state,'stopped');assert(r.result.complete);assert(!f.commands.includes('AB'));assert.equal(f.released.uncertain,false)});
 test('busy, wrong GD, disconnection, timeout and stale receipt never cause second EX or AB',async()=>{for(const opt of [{initialBusy:true},{badSignature:true},{disconnect:true},{busyForever:true},{badReceipt:true}]){const f=fixture(opt),r=await executeCorun(input(),f.io);assert.equal(r.state,'failed');assert(!f.commands.includes('AB'));assert(f.commands.filter(s=>s.startsWith('EX ')).length<=1);if(opt.initialBusy||opt.badSignature)assert(!f.commands.some(s=>s.startsWith('EX ')));else {assert.equal(f.released.uncertain,true);assert(!f.commands.includes('DE'))}}});
+
+for(const [opt,detail] of [[{gdReadError:true},'GD fixture: peer reset'],[{badSignature:true},'不匹配']]){
+ test('CoRun GD '+Object.keys(opt)[0]+' gives the real desktop resource route and retains transport diagnostics',async()=>{
+  const f=fixture(opt),r=await executeCorun(input(),f.io);assert.equal(r.state,'failed');assert.ok(r.error.includes('GD DKTSCoRunCompile PmusmuCorun'));assert.ok(r.error.includes(detail));
+  assert.match(r.error,/4200A 本机/);assert.match(r.error,/插件管理器 → Keithley 4200A/);assert.match(r.error,/远程电脑/);assert.doesNotMatch(r.error,/install-.*\.cmd/i);assert.equal(f.commands.filter(c=>c.startsWith('EX ')).length,0);
+  const next=fixture(),ok=await executeCorun(input(),next.io);assert.equal(ok.state,'completed');assert.equal(next.commands.filter(c=>c.startsWith('EX ')).length,1);
+ });
+}

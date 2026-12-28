@@ -46,6 +46,7 @@ async function setup(options={}){
   const frame=atob(payload.base64);
   assert.ok(frame.endsWith('\0'));
   const c=frame.slice(0,-1);sent.push(c);
+  if(c.startsWith('GD DKTSsmu ')&&options.badKultSignature)return reply('wrong,double,input;');
   if(c==='*IDN?')return reply('KI4200A,TEST1,V1.14');
   if(c==='*OPT?')return reply('SMU1,SMU2,PMU1');
   if(c===protocol.INSTRUMENT_INFO_REQUEST.slice(0,-1))return reply(inventory);
@@ -262,4 +263,12 @@ test('PMU transport accepts only the exact planned range once and only before tr
  await assert.rejects(controller.measurementExchange(program.drainRangeCommand),/设定一次/);
  controller.endSystemProgram();
  assert.deepEqual(sent,[program.drainRangeCommand,':PMU:EXECUTE']);
+});
+
+test('SMU pulse and list-pulse wrong ABI report their own GD and never emit EX',async()=>{
+ const listed={...smuPulse,settings:{...smuPulse.settings,segments:[{start:0,stop:0,points:1,step:0},{start:-0.3,stop:-0.3,points:1,step:0}]}};
+ for(const [p,mod] of [[smuPulse,'Smupulse'],[listed,'Smupulselist']]){
+  const f=await setup({badKultSignature:true}),r=await f.run(p);assert.equal(r.state,'failed');assert.ok(r.error.includes('GD DKTSsmu '+mod));assert.match(r.error,/接口不匹配/);assert.match(r.error,/插件管理器 → Keithley 4200A/);
+  assert.ok(f.sent.includes('GD DKTSsmu '+mod));assert.equal(f.sent.filter(c=>c.startsWith('EX ')).length,0);
+ }
 });
