@@ -24,7 +24,9 @@ function fixtureSource(source,core,temp){
  const raw=Buffer.from(fs.readFileSync(held,'ascii').trim(),'base64');
  assert.equal(sha(raw),heldPatchSha);
  const patch=path.join(temp,'sealed-plugin-patch');fs.writeFileSync(patch,raw,{flag:'wx'});
- const args=['apply','--include=integrations/dkds-native/*','--include=tools/native-plugin-source.cjs',patch];
+ // Temporary source has no repository config. Preserve the sealed LF patch bytes
+ // regardless of the Windows runner's global core.autocrlf setting.
+ const args=['-c','core.autocrlf=false','-c','core.eol=lf','apply','--include=integrations/dkds-native/*','--include=tools/native-plugin-source.cjs',patch];
  cp.execFileSync('git',args,{cwd:src,stdio:'pipe'});
  const manifest=path.join(src,'integrations/dkds-native/plugin.json'),m=JSON.parse(fs.readFileSync(manifest,'utf8'));
  assert.equal(m.id,id);assert.equal(m.apiVersion,apiVersion);assert.equal(m.version,baseline);assert.ok(m.scripts.includes('paired-routine-bridge.js'));assert.ok(m.scripts.includes('paired-archive-recovery.js'));
