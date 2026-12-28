@@ -20,12 +20,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: davidkane0526/DK-Data-Studio
-          ref: e2d30e11c3f1fffaebda94bf579e95e9e5caeb2a
+          ref: 0e75c820a545b3e34d925fc4b983f686093aa07f
           path: core
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify exact hosted proof probe routing before building
+        run: node ./core/scripts/test-paired-branded-probe-routing.cjs
       - name: Derive exact .186 branded provider with unchanged official .289; build and independently verify the disposable selected fixture
         shell: pwsh
         env:
