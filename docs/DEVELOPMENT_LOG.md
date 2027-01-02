@@ -3881,3 +3881,7 @@ R-20261219-009/010. Maintain default unlimited values and a revocable local seri
 ### 2026-12-28 · DKTS 0.3.155 release source
 - Pin DKDS Core `0cd738d1ba1e0dc865db27bb1ea93bdbe90326b3` (3.72.126) for genuine KULT v2 compatibility and SDK identity. Keep product-specific plugin inventory and existing data protection.
 - Preserve officially signed .286 bundled ZIP; release v2 plugin separately only after compatible hosts are available.
+
+## 2027-01-02 · DKTS 0.3.156 · Core 3.72.127 · Action optical spacing
+- 复用 Core 的普通操作按钮：按文字可见范围与图标轮廓分别校准留白。容器分配的宽度、紧凑工具栏、键盘/指针命中区和移动触控下限保持原规则。
+- 4200A 继续随宿主使用原有 0.8.292，不发布新的仪器插件，也不改测试流程、数据或硬件指令。

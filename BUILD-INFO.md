@@ -1,10 +1,10 @@
 # DKTS Cloud Workspace snapshot
 
-- **Development identity:** `a640` (previous published full-app build; new revision assigned by CI).
-- **Application source version:** `V0.3.155`.
-- **Pinned read-only DKDS source:** 3.72.126 (0cd738d1ba1e), see `tools/dkds-pin.json`.
-- **Bundled DKTS native plugin:** `0.8.286` (same source and exact archive bytes as the independent update).
-- **Previous published full release:** `V0.3.154 a640`.
+- **Development identity:** `a641` (previous published full-app build; new revision assigned by CI).
+- **Application source version:** `V0.3.156`.
+- **Pinned read-only DKDS source:** 3.72.127 (a17e3e17f884), see `tools/dkds-pin.json`.
+- **Bundled DKTS native plugin:** `0.8.292` (unchanged independent signed plugin).
+- **Previous published full release:** `V0.3.155 a641`.
 
 ## 2026-12-28 · Independent 4200A plugin 0.8.290 candidate / explicit selected routine
 - Add a private optional native paired-routine bridge for a locally selected, saved ordinary DC system or point-by-point routine. It requires the separately scoped native mount, local purpose confirmation, verified current owner/recipe/connection, and the existing exact runtime preflight. Hosts without that optional bridge retain the existing local workflow; no remote execution provider is registered by this package.
